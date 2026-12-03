@@ -100,12 +100,39 @@ const presence = new Float32Array(blocks);
     presence[b] = v;
   }
 }
-const presenceAt = (i) => {
+const envAt = (env) => (i) => {
   const x = i / BLOCK;
   const b = Math.min(blocks - 1, Math.floor(x));
   const n = Math.min(blocks - 1, b + 1);
-  return presence[b] + (presence[n] - presence[b]) * (x - b);
+  return env[b] + (env[n] - env[b]) * (x - b);
 };
+const presenceAt = envAt(presence);
+
+// A lull, 0..1: a long stretch with nobody talking (a fight left to play out). It rises once the voice has
+// been away for a couple of seconds and is back down before the voice returns, so music and effects can
+// come forward to fill the space instead of sitting at "just stopped talking" level.
+const lull = new Float32Array(blocks);
+{
+  const clear = 220; // 2.2 s free of speech on both sides
+  const since = new Float32Array(blocks);
+  let last = -1e9;
+  for (let b = 0; b < blocks; b++) {
+    if (held[b]) last = b;
+    since[b] = b - last;
+  }
+  let next = 1e9;
+  let v = 0;
+  const target = new Uint8Array(blocks);
+  for (let b = blocks - 1; b >= 0; b--) {
+    if (held[b]) next = b;
+    target[b] = Math.min(since[b], next - b) > clear ? 1 : 0;
+  }
+  for (let b = 0; b < blocks; b++) {
+    v += (target[b] - v) * 0.012; // ~0.8 s either way
+    lull[b] = v;
+  }
+}
+const lullAt = envAt(lull);
 
 /* ------------------------------------------------------------------ mix ----------------------- */
 const mix = new Float32Array(N * 2);
@@ -118,15 +145,21 @@ for (const s of scenes) {
   const pcm = decode(s.audio);
   const at = Math.round(s.start * SR);
   // In the chapters that sit in a full-screen UI a match is still fighting behind it: keep that further back.
-  const trim = db(/^(07|08|09|10|11)-/.test(s.id) ? -7 : 0);
-  const open = (isTrailer(s) ? db(-5) : db(-8)) * trim;
-  const under = (isTrailer(s) ? db(-11) : db(-15)) * trim;
+  const ui = /^(07|08|09|10|11)-/.test(s.id) ? -7 : 0;
+  // ...except in the season chapters, where the long lulls are matches played on camera: full level there.
+  const onCamera = /^(10|11)-/.test(s.id);
+  const open = isTrailer(s) ? db(-5) : db(-8);
+  const under = isTrailer(s) ? db(-11) : db(-15);
   const frames = Math.min(pcm.length / 2, Math.round(s.duration * SR));
+  // Fades at scene edges so a cut never clicks; chapters ease in, and the outro's fight eases in slowly
+  // because it follows a quiet screen.
+  const fadeIn = (isTrailer(s) ? 0.05 : isOutro(s) ? 1.5 : 0.4) * SR;
+  const fadeOut = (isTrailer(s) ? 0.05 : 0.4) * SR;
   for (let i = 0; i < frames && at + i < N; i++) {
     const p = presenceAt(at + i);
-    // Short fades at scene edges so a cut never clicks.
-    const edge = Math.min(1, i / 2400, (frames - i) / 2400);
-    const g = (open + (under - open) * p) * edge;
+    const l = isTrailer(s) ? 0 : lullAt(at + i);
+    const edge = Math.min(1, i / fadeIn, (frames - i) / fadeOut);
+    const g = (open + (under - open) * p) * db((onCamera ? ui * (1 - l) : ui) + 2 * l) * edge;
     mix[(at + i) * 2] += pcm[i * 2] * g;
     mix[(at + i) * 2 + 1] += pcm[i * 2 + 1] * g;
   }
@@ -146,7 +179,7 @@ if (!opt("no-music")) {
     return tracks[n];
   };
   /** Lay `track` from its offset `from` (s) at film time `at` (s) for `len` s, with fades, at open/under levels. */
-  const lay = (n, { at, from = 0, len, fadeIn = 0.05, fadeOut = 1.5, open, under }) => {
+  const lay = (n, { at, from = 0, len, fadeIn = 0.05, fadeOut = 1.5, open, under, lift = 0 }) => {
     const tr = load(n);
     const a = Math.round(at * SR);
     const f = Math.round(from * SR);
@@ -155,7 +188,7 @@ if (!opt("no-music")) {
       if (a + i < 0) continue;
       const p = presenceAt(a + i);
       const fade = Math.min(1, i / (fadeIn * SR), (frames - i) / (fadeOut * SR));
-      const g = tr.gain * (open + (under - open) * p) * fade;
+      const g = tr.gain * (open + (under - open) * p) * fade * (lift ? db(lift * lullAt(a + i)) : 1); // `lift` dB more in a lull
       mix[(a + i) * 2] += tr.pcm[(f + i) * 2] * g;
       mix[(a + i) * 2 + 1] += tr.pcm[(f + i) * 2 + 1] * g;
     }
@@ -188,7 +221,7 @@ if (!opt("no-music")) {
       const usable = tr.pcm.length / 2 / SR - from - 10;
       const len = Math.min(usable, bedEnd - at);
       if (len <= X * 2) break; // too short to be worth a cross-fade (and the loop must always advance)
-      lay(n, { at, from, len, fadeIn: k === 0 ? 1.5 : X, fadeOut: at + len >= bedEnd - 0.01 ? 1.6 : X, open: db(-11), under: db(-19) });
+      lay(n, { at, from, len, fadeIn: k === 0 ? 1.5 : X, fadeOut: at + len >= bedEnd - 0.01 ? 1.6 : X, open: db(-11), under: db(-19), lift: 3 });
       at += len - X;
     }
     if (reprise) lay("trailer", { at: reprise.at, from: reprise.from, len: total - reprise.at, fadeIn: 1.2, fadeOut: 1.8, open: db(-5), under: db(-12) });

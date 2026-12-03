@@ -291,7 +291,7 @@ export default {
     await stage.label("HAVOC", "Ana's build, deployed", { left: box.x + box.w + 16 + "px", top: "118px", maxWidth: "240px" }, 3.2);
     await stage.run(3.0);
     await stage.shot("havoc-fights");
-    await stage.runUntil(() => window.__s1.world.fightTime >= 9.4, { max: 8, every: 0.1 });
+    await stage.runUntil(() => window.__s1.world.fightTime >= 5.0, { max: 8, every: 0.1 });
     await stage.shot("end");
     console.log("[08] match C:", JSON.stringify(await liveBot(stage, "HAVOC")), JSON.stringify(await stage.js(() => window.__s1.roster.map((x) => x.name))));
     await stage.fadeOut(0.5);

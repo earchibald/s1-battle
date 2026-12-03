@@ -73,6 +73,14 @@ node promo/dev/sheet.mjs 07-garage-build  # tile the stills into contact sheets 
 Look at the stills. A draft and a take run the page identically, so what the draft shows is what gets filmed.
 An unvoiced or reworded line is timed by an estimate until `narrate.mjs` has voiced it.
 
+After a real take, `node promo/dev/take-sheet.mjs 07-garage-build 4` tiles one frame every 4 s of the filmed
+video (it also takes a path to any mp4, such as the finished film).
+
+Film at most two scenes at a time (`--jobs=2`). With a third Chrome capturing alongside, one take stopped
+answering mid-scene and had to be killed; a browser call that goes 30 s without an answer is now named in the log
+(`[cdp] no answer after 30s: …`). The build id in the game's top bar is read when Vite starts, so leave the dev
+server running across a filming session.
+
 ### The stage
 
 Time only moves when the scene says so. `run` films, `skip` passes time off camera.
@@ -168,6 +176,11 @@ music ducked under the voice (they come back up between lines); beds alternate u
 the trailer cue's last bars so its final hit lands on the end card (the outro's `final-card` mark). Each music
 track is brought to −16 LUFS before mixing and the result is mastered to −14 LUFS. Subtitles (soft track, `.srt`,
 `.vtt`) come from the narration text; chapters from the scene titles.
+
+Two more rules shape the levels. In the chapters that sit in a full-screen UI (07–11) the match still fighting
+behind it is kept 7 dB further back. And in a lull, more than about two seconds clear of speech on both sides, the
+music comes up 3 dB and the effects 2 dB, so a fight left to play out does not sound like the film stopped; in the
+season chapters the lulls are matches played on camera, and the 7 dB is given back there too.
 
 The trailer is cut to the trailer track's bars. `music.mjs` asks a listening model for the track's tempo, first
 big hit and ring-out (`out/music/notes.json`) and `01-trailer` sizes its shots from that, so a regenerated track
