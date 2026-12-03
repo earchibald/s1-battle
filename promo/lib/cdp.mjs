@@ -96,7 +96,11 @@ export class CDP {
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
+      // A call that never answers would hang a take silently; name it after 30 s so the log says where.
+      const slow = setTimeout(() => console.error(`[cdp] no answer after 30s: ${method} ${JSON.stringify(params).slice(0, 160)}`), 30000);
+      slow.unref?.();
+      const settle = (fn) => (v) => (clearTimeout(slow), fn(v));
+      this.pending.set(id, { resolve: settle(resolve), reject: settle(reject), method });
       this.ws.send(JSON.stringify(payload));
     });
   }

@@ -16,7 +16,8 @@ export default {
     await startExhibition(stage, { kinds: ["spinner", "hammer", "torch", "ram"], seed: 5 });
     await showHud(stage, false);
     // Name tags and damage numbers would show through the cards.
-    await stage.js(() => ((document.getElementById("labels").style.display = "none"), true));
+    // Nothing of the game's own text behind the cards: no bot labels, no comic hit callouts.
+    await stage.js(() => (["labels", "callouts"].forEach((id) => (document.getElementById(id).style.display = "none")), true));
     await skipToFight(stage, 2);
     await followCam(stage, { dist: 13, height: 8.5, angle: 0.2, orbit: 0.09, smooth: 1.5 });
     await stage.skip(0.5);

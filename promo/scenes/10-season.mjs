@@ -24,7 +24,7 @@ export default {
     },
     "season-book": "Back a bot to win, take a handicap, bet the fight length, or bet the whole season.",
     "season-bet": "Pick a selection, set a stake, place the bet. It's held in escrow in full, and the match seed stays sealed until betting closes.",
-    "season-matchbet": "Then back a bot in the opening match.",
+    "season-matchbet": "Then pick a winner for the opening match.",
     "season-hub": "The hub is the season on one screen: the league table, the schedule, and the next match.",
     "season-hook": "Every fixture arrives with a hook: a grudge, a streak, a fight for the cut line.",
     "season-play": "Then play the match.",
