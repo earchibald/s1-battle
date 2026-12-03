@@ -1,7 +1,8 @@
 import express, { type Express, type Router } from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { v1Router } from "./api/v1";
+import { RULES_VERSION, v1Router } from "./api/v1";
+import { matchesRouter } from "./matches/router";
 import { Auth } from "./auth";
 import { House, bettingRouter, dataDir, openHouse } from "./betting";
 import { Store } from "./db";
@@ -71,6 +72,22 @@ export function createApp(opts: AppOptions = {}): { app: Express; ctx: AppContex
   /** The public API (docs/api/openapi.yaml). */
   app.use("/api/v1", v1Router(ctx.auth, house));
   for (const make of opts.v1 ?? []) app.use("/api/v1", make(ctx));
+
+  /** Matches people and programs create and drive (server/matches). Season fixtures are answered by v1 above. */
+  app.use(
+    "/api/v1",
+    matchesRouter(
+      {
+        auth: ctx.auth,
+        entryOf: (userId) => house().entryOf(userId)?.build ?? null,
+        seasonBuild: (seasonId, botId) => {
+          const h = house();
+          return seasonId === "current" || seasonId === h.sb.seasonId ? (h.sb.season.entrants.find((e) => e.id === botId)?.build ?? null) : null;
+        },
+      },
+      { rulesVersion: RULES_VERSION },
+    ),
+  );
 
   /** The API specification and its browsable reference (docs/api, built by `npm run api:docs`). */
   app.use("/api/docs", express.static(path.resolve(here, "../docs/api"), { index: "index.html" }));

@@ -25,6 +25,7 @@ const { createApp } = await import("../server/app");
 const { House } = await import("../server/betting");
 const { Store } = await import("../server/db");
 const { SESSION_COOKIE } = await import("../server/auth");
+const { resimulate } = await import("../server/matches/replay");
 
 let failed = 0;
 let checks = 0;
@@ -195,10 +196,11 @@ await group("betting", async () => {
   const all = (await get("/markets")).body.markets;
   ok(all.length === season.markets.length && all.every((m: Json) => m.selections.every((s: Json) => s.maxStake === 0)), "markets without a credential quote no stake");
   const win = (await get("/markets?id=s1/w1a/win", ann)).body.markets;
-  ok(win.length === 1 && win[0].kind === "match_win" && win[0].selections.length === 4 && win[0].selections[0].maxStake > 0, "one market by id, personalised");
+  ok(win.length === 1 && win[0].kind === "match_win" && win[0].selections.length === 4 && win[0].selections.some((s: Json) => s.maxStake > 0), "one market by id, personalised");
   ok((await get("/markets?fixtureId=w1a")).body.markets.every((m: Json) => m.fixtureId === "w1a") && (await get("/markets?scope=season")).body.markets.every((m: Json) => m.scope === "season"), "filters by fixture and scope");
   ok((await get("/markets?kind=match_time&fixtureId=w1b")).body.markets.length === 1 && (await get("/markets?status=settled")).body.markets.length === 0 && (await get("/markets?seasonId=s7")).body.markets.length === 0, "filters by kind, status and season");
-  const sel = win[0].selections[0];
+  // A bot the simulations never saw win is not offered (price 0), so pick one that is.
+  const sel = win[0].selections.find((s: Json) => s.price > 0);
   const bet = await call("POST", "/bets", { key: "k1", marketId: "s1/w1a/win", selectionId: sel.id, stake: 25, minPrice: sel.price }, betsKey);
   ok(bet.status === 200 && bet.body.ok && bet.body.duplicate === false && bet.body.balance === 975 && bet.body.bet.price === sel.price, "a key with bets places a bet");
   betId = bet.body.bet.id;
@@ -208,7 +210,7 @@ await group("betting", async () => {
   ok(rej.status === 409 && rej.body.ok === false && rej.body.code === "price_changed" && typeof rej.body.message === "string" && rej.body.price > 0, "a rejection keeps the book's shape");
   ok((await call("POST", "/bets", { key: "k3" }, ann)).status === 400, "a malformed bet is 400");
   ok(isErr(await call("POST", "/bets", { key: "k4", marketId: "s1/w1a/win", selectionId: sel.id, stake: 5 }, driveKey), 403, "forbidden") && (await call("POST", "/bets", {})).status === 401, "betting needs the bets scope");
-  await call("POST", "/bets", { key: "k5", marketId: "s1/w1b/win", selectionId: (await get("/markets?id=s1/w1b/win")).body.markets[0].selections[1].id, stake: 10 }, ann);
+  await call("POST", "/bets", { key: "k5", marketId: "s1/w1b/win", selectionId: (await get("/markets?id=s1/w1b/win")).body.markets[0].selections.find((s: Json) => s.price > 0).id, stake: 10 }, ann);
   const mine = (await get("/bets", ann)).body;
   ok(mine.items.length === 2 && mine.items[0].key === "k5" && mine.nextCursor === null, "my bets, newest first");
   const p1 = (await get("/bets?limit=1", ann)).body;
@@ -235,6 +237,17 @@ await group("admin, results and simulation", async () => {
   ok(adv.body.ok && adv.body.played === "w1a" && adv.body.order.length === 4, "advance plays the next match");
   const f = (await get("/seasons/current/fixtures/w1a")).body.fixture;
   ok(f.record.rows.length === 4 && f.matchId === "s1.w1a" && f.locked && typeof f.fairness.seed === "number" && typeof f.fairness.secret === "string", "the fixture now has a record, a match id and a revealed seed");
+  // The fixture as a match anyone can re-run: the revealed seed and the frozen builds must give the recorded result.
+  const sm = (await get("/matches/s1.w1a")).body.match;
+  ok(sm.kind === "season" && sm.phase === "ended" && sm.bettable === true && sm.seed === f.fairness.seed && sm.seats.length === 4 && sm.seats.every((s: Json) => s.controller.type === "builtin" && s.controller.brain === "rules"), "the fixture reads as a finished match of rule-tree brains on the revealed seed");
+  ok(JSON.stringify(sm.result.rows.map((r: Json) => [r.id, r.place, r.points])) === JSON.stringify(f.record.rows.map((r: Json) => [r.id, r.place, r.points])) && sm.result.winner === f.record.rows[0].id, "re-running it from seed and builds gives the classification the house recorded");
+  const rep = (await get("/matches/s1.w1a/replay")).body.replay;
+  ok(rep.seed === f.fairness.seed && rep.inputs.length === 0 && rep.resultHash === sm.result.resultHash && /^[0-9a-f]{64}$/.test(rep.resultHash) && rep.rulesVersion === (await get("/rules")).body.rulesVersion, "its replay carries the seed, no inputs, the result hash and the rules version");
+  ok(resimulate(rep)?.resultHash === rep.resultHash, "and the replay re-simulates to the same hash");
+  ok(isErr(await get("/matches/s1.w4b"), 409, "wrong_phase") && isErr(await get("/matches/s1.zzz/replay"), 404, "not_found") && isErr(await get("/matches/s9.w1a"), 404, "not_found"), "an unplayed fixture is 409; an unknown one is 404");
+  const made = await call("POST", "/matches", { seed: 5, seats: [{ bot: { entry: "mine" }, controller: { type: "builtin", brain: "trained" } }, { bot: { season: "current", bot: f.bots[0] }, controller: { type: "builtin", brain: "rules" } }] }, driveKey);
+  ok(made.body.ok && made.body.match.phase === "ended" && made.body.match.seats[0].botId === "TIN OPENER" && made.body.match.seats[1].botId === f.bots[0] && typeof made.body.match.result.resultHash === "string", "a created match takes the caller's entry and a season entrant, on the trained and rules brains");
+  ok(isErr(await call("POST", "/matches", { seats: [] }, betsKey), 403, "forbidden") && (await get(`/matches/${made.body.match.id}/replay`, driveKey)).body.replay.seed === 5, "matches need the drive scope; the creator can fetch the replay");
   const settled = (await get(`/bets/${encodeURIComponent(betId)}`, ann)).body.bet;
   ok(settled.status !== "open" && typeof settled.settledAt === "number", "the bet on it is settled");
   ok((await get("/seasons")).body.items[0].matchesPlayed === 1 && (await get("/audit")).body.ok, "the list and the audit follow");

@@ -9,6 +9,9 @@ import { DIRECT_FINALISTS, LAST_CHANCE_CUT, LEAGUE_SIZE, LEAGUE_WEEKS, POINTS, S
 import { ARENA } from "../../src/sim/arena";
 import { Auth, MAX_KEYS, isAdmin } from "../auth";
 import { HOUSE_RULES, limiter, openHouse, type House } from "../betting";
+import { builtinReplay } from "../matches/replay";
+import { DEFAULT_LIMITS as MATCH_LIMITS } from "../matches/store";
+import type { MatchResult, Replay } from "../matches/types";
 import { ENGINE_VERSION, SCOPES, fail, need, ok, type Scope } from "../ports";
 
 /**
@@ -20,8 +23,15 @@ import { ENGINE_VERSION, SCOPES, fail, need, ok, type Scope } from "../ports";
  * `price` or `maxStake` where that helps), as the spec says.
  */
 
-/** Limits on driven matches, published in /rules. The match engine enforces the ones it implements. */
-export const DRIVE_LIMITS = { maxConcurrentMatches: 4, maxInputsPerSecond: 120, lobbyTimeoutSeconds: 120, lockstepIdleSeconds: 600, lockstepTicksPerSecond: 20000, maxForksPerMatch: 64 };
+/** Limits on driven matches, published in /rules: the match engine's own numbers (server/matches/store.ts). */
+export const DRIVE_LIMITS = {
+  maxConcurrentMatches: MATCH_LIMITS.maxConcurrent,
+  maxInputsPerSecond: 120,
+  lobbyTimeoutSeconds: MATCH_LIMITS.lobbyMs / 1000,
+  lockstepIdleSeconds: MATCH_LIMITS.idleMs / 1000,
+  lockstepTicksPerSecond: MATCH_LIMITS.ticksPerSecond,
+  maxForksPerMatch: MATCH_LIMITS.maxForks,
+};
 
 /** `?limit=&cursor=` in, a slice and the next cursor out. The cursor is an offset, opaque to clients. */
 function page<T>(req: Request, items: T[], dflt = 50, max = 200): { items: T[]; nextCursor: string | null } {
@@ -62,6 +72,9 @@ function rulesBody() {
   const rulesVersion = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 12);
   return { rulesVersion, ...body };
 }
+const RULES = rulesBody();
+/** Changes whenever any published constant does. Replays are stamped with it. */
+export const RULES_VERSION = RULES.rulesVersion;
 
 /** Where a bot comes from (`BotSource` in the spec), turned into a build, or a sentence saying why not. */
 export function resolveBot(house: House, src: unknown, userId: string | null, id: string): BotBuild | string {
@@ -101,7 +114,7 @@ function checkBuild(raw: unknown, id: string) {
 
 export function v1Router(auth: Auth, house: () => House = openHouse): Router {
   const r = Router();
-  const rules = rulesBody();
+  const rules = RULES;
   const etag = `"${rules.rulesVersion}"`;
   const regLimit = limiter(5, 0.05);
   const betLimit = limiter(20, 2);
@@ -306,6 +319,63 @@ export function v1Router(auth: Auth, house: () => House = openHouse): Router {
   r.get("/seasons/:seasonId/fairness", (req, res) => {
     const h = seasonOf(req, res);
     if (h) ok(res, { seasonId: h.sb.seasonId, fairness: h.sb.fairness() });
+  });
+
+  /* ---- season fixtures as matches ---- */
+
+  /**
+   * A played fixture is a match of rule-tree brains from the seed the house revealed and the builds frozen at
+   * season start, so anyone can run it again. `GET /matches/s12.w1a` and its `/replay` are answered here by
+   * doing exactly that; ids of created matches (`m-…`) fall through to the match router. Replays are worked
+   * out once per fixture and kept for the season.
+   */
+  const fixtureRuns = new Map<string, { replay: Replay; result: MatchResult }>();
+  const fixtureRun = (req: Request, res: Response): { h: House; fx: Fixture; run: { replay: Replay; result: MatchResult } } | null => {
+    const key = String(req.params.matchId);
+    const [seasonId, fixtureId] = key.split(".");
+    const h = house();
+    if (seasonId !== h.sb.seasonId) {
+      fail(res, 404, "not_found", h.past.some((p) => p.seasonId === seasonId) ? `${seasonId} has finished; its builds are no longer kept, so its matches cannot be replayed` : "no such match");
+      return null;
+    }
+    const fx = h.sb.season.fixtures.find((f) => f.id === fixtureId);
+    if (!fx) return fail(res, 404, "not_found", "no such match"), null;
+    if (!recordFor(h.sb.season, fx.id)) return fail(res, 409, "wrong_phase", "that fixture has not been played yet"), null;
+    if (!fixtureRuns.has(key)) {
+      for (const k of fixtureRuns.keys()) if (!k.startsWith(`${h.sb.seasonId}.`)) fixtureRuns.delete(k);
+      fixtureRuns.set(key, builtinReplay(key, fx.seed, fx.bots.map((id) => h.sb.season.entrants.find((e) => e.id === id)!.build), RULES_VERSION));
+    }
+    return { h, fx, run: fixtureRuns.get(key)! };
+  };
+  const SEASON_MATCH = /^s[1-9][0-9]*\.[a-z0-9]+$/;
+
+  r.get("/matches/:matchId", (req, res, next) => {
+    if (!SEASON_MATCH.test(req.params.matchId)) return next();
+    const x = fixtureRun(req, res);
+    if (!x) return;
+    ok(res, {
+      match: {
+        id: req.params.matchId,
+        kind: "season",
+        phase: "ended",
+        tick: x.run.replay.ticks,
+        seed: x.fx.seed,
+        clock: { mode: "lockstep" },
+        seats: x.run.replay.seats.map((s) => ({ seat: s.seat, botId: s.build.name, kind: s.build.kind, controller: s.controller, holder: null, connected: true, ready: true })),
+        createdAt: x.h.sb.season.startedAt,
+        createdBy: null,
+        forkOf: null,
+        engineVersion: ENGINE_VERSION,
+        bettable: true,
+        result: x.run.result,
+      },
+    });
+  });
+
+  r.get("/matches/:matchId/replay", (req, res, next) => {
+    if (!SEASON_MATCH.test(req.params.matchId)) return next();
+    const x = fixtureRun(req, res);
+    if (x) ok(res, { replay: x.run.replay });
   });
 
   /* ---- design ---- */

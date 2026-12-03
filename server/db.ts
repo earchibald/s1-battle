@@ -92,10 +92,13 @@ export class Store {
     return (this.db.prepare("select * from identities where user_id = ? order by created_at").all(userId) as Row[]).map((r) => this.identityRow(r));
   }
 
-  /** Attach a provider identity to a user, or refresh the display name of one already attached. */
+  /**
+   * Attach a provider identity to a user, or refresh one already attached. Callers decide whether an identity
+   * may move to another user; this only records the answer.
+   */
   link(provider: string, subject: string, userId: string, name: string, now: number): void {
     this.db
-      .prepare("insert into identities (provider, subject, user_id, name, created_at) values (?, ?, ?, ?, ?) on conflict (provider, subject) do update set name = excluded.name")
+      .prepare("insert into identities (provider, subject, user_id, name, created_at) values (?, ?, ?, ?, ?) on conflict (provider, subject) do update set name = excluded.name, user_id = excluded.user_id")
       .run(provider, subject, userId, name, now);
   }
 
