@@ -20,7 +20,9 @@ export async function generate(model, body, { retries = 4 } = {}) {
     if (res.ok) return res.json();
     const text = await res.text();
     lastErr = new Error(`${model}: HTTP ${res.status} ${text.slice(0, 400)}`);
-    if (![429, 500, 502, 503, 504].includes(res.status)) throw lastErr;
+    // A spent daily quota will not come back in the next minute: say so instead of backing off.
+    lastErr.daily = res.status === 429 && /per_day|PerDay/.test(text);
+    if (lastErr.daily || ![429, 500, 502, 503, 504].includes(res.status)) throw lastErr;
     await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
   }
   throw lastErr;

@@ -31,11 +31,12 @@ export default {
     const cards = stage.say("arena-cards");
     const card = "#hud-cards .card:nth-child(2)"; // PILEDRIVER, who survives
     await stage.run(0.8);
-    await stage.note(`${card} .bar.hp`, "Health", "Drops as the bot takes damage", { seconds: 2.6, dim: false, pad: 5 });
+    await stage.note(`${card} .bar.hp`, "Health", "Drops as the bot takes damage", { seconds: 2.7, dim: false, pad: 5 });
     await stage.run(2.9);
-    await stage.note(`${card} .charge-row`, "Weapon charge", "Ready, spinning up or recharging", { seconds: 2.4, dim: false, pad: 5 });
+    await stage.note(`${card} .charge-row`, "Weapon charge", "Ready, spinning up or recharging", { seconds: 2.5, dim: false, pad: 5 });
     await stage.run(2.7);
-    await stage.note(`${card} .decision`, "Last decision", "Maneuver → target, and the brain's confidence in each option", { seconds: 4.6, dim: false, pad: 5 });
+    // Up until just before the next line's first label, so two captions are never on screen together.
+    await stage.note(`${card} .decision`, "Last decision", "Maneuver → target, and the brain's confidence in each option", { seconds: Math.max(2.5, cards.end - stage.time + 0.3), dim: false, pad: 5 });
     await stage.until(cards);
 
     const top = stage.say("arena-top");

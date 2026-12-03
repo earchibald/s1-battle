@@ -30,6 +30,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         const keep = window.__promoEvents.filter(
           (e) =>
             (e.type === "hit" && (e.crit ? e.amount >= 12 : e.amount >= 22)) ||
+            (e.type === "hit" && e.weapon === "saws" && e.power > 0) ||
             ["pitted", "destroyed", "trapped", "grab", "match_end", "pit_open"].includes(e.type) ||
             ((e.type === "pad_fire" || e.type === "shock_fire") && e.caught > 0),
         );

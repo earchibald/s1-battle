@@ -58,6 +58,11 @@
 
   let rafQueue = [];
   let rafId = 1;
+  // The real one is still needed: Chrome delivers mouse input on the next frame, and with the page's own
+  // requestAnimationFrame replaced nothing would ever ask for one (a mouse move then hangs for minutes
+  // unless a screenshot happens to force a frame). Every step asks for a real frame; see step().
+  const realRaf = window.requestAnimationFrame.bind(window);
+  const noop = () => {};
   window.requestAnimationFrame = (fn) => {
     const id = rafId++;
     rafQueue.push({ id, fn });
@@ -163,6 +168,10 @@
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : (input && input.url) || "";
     if (!/\/api\/decide/.test(url)) return realFetch(input, init);
+    // Only a take that is about Jev may call it. Everywhere else the page's boot match would otherwise spend
+    // API calls off camera and drag the server's latency statistics (shown in the HUD) with whatever load
+    // the capture machine is under. A refused call makes the bot fall back to its baseline for that decision.
+    if (!window.__promoAllowJev) throw new TypeError("Jev is off for this take");
     const r0 = realNow();
     const v0 = vnow;
     let res;
@@ -215,6 +224,7 @@
   function step(ms) {
     vnow += ms;
     stepReal = realNow();
+    realRaf(noop);
     // Timers that were due before this step started (a zero-delay timer set during the step waits for the next).
     const due = [...timers.entries()].filter(([, t]) => t.at <= vnow).sort((a, b) => a[1].at - b[1].at);
     for (const [id, t] of due) {
@@ -528,5 +538,7 @@
       rngState = seed >>> 0 || 1;
     },
     pendingDecides: () => waiters.length,
+    /** Ask the browser for a frame (flushes pending input) without moving the clock. */
+    kick: () => (realRaf(noop), true),
   };
 })();

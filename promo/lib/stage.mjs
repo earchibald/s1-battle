@@ -54,7 +54,9 @@ export class Stage {
     this.cues = [];
     this.marks = [];
     this.pcmFrames = 0;
-    this.jev = false; // when true, off-camera time is throttled to real time so Jev latency stays honest
+    // Set true (before goto) in a take that shows Jev: the page may then call the model, and off-camera time
+    // is held to real time so the latency on screen is the real figure.
+    this.jev = false;
     this.lastSheet = -1e9;
     this.shots = 0;
   }
@@ -115,6 +117,8 @@ export class Stage {
   async goto(urlPath = "/", { storage = null, reset = false, settle = 1.2 } = {}) {
     await this.#flushAudio();
     let scriptId = null;
+    let jevId = null;
+    if (this.jev) jevId = (await this.page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__promoAllowJev = true;" })).identifier;
     if (storage || reset) {
       const src = `(() => { try { if (sessionStorage.getItem("__promoSeeded")) return; sessionStorage.setItem("__promoSeeded", "1");
         ${reset ? "localStorage.clear();" : ""}
@@ -135,6 +139,7 @@ export class Stage {
     await this.page.send("Page.navigate", { url: this.base + urlPath });
     await Promise.race([loaded, sleep(20000)]);
     if (scriptId) await this.page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId });
+    if (jevId) await this.page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: jevId });
     this.vnow = 0;
     this.docRanges = [];
     await this.js(`document.fonts.ready.then(() => true)`);
@@ -236,6 +241,20 @@ export class Stage {
 
   /* ----------------------------------------------------------------- hands ---------------- */
 
+  /**
+   * Send an input event and wait until the page has taken it. Chrome hands mouse input to the page on its
+   * next frame; nothing here draws frames on its own, so keep asking for one until the event is acknowledged.
+   */
+  async input(method, params) {
+    let done = false;
+    const sent = this.page.send(method, params).finally(() => (done = true));
+    while (!done) {
+      await Promise.race([sent.catch(() => {}), sleep(12)]);
+      if (!done) await this.page.send("Runtime.evaluate", { expression: "window.__promo && window.__promo.kick()" }).catch(() => {});
+    }
+    return sent;
+  }
+
   async rect(sel) {
     const r = await this.js((s) => {
       const el = window.__promo.find(s);
@@ -264,18 +283,18 @@ export class Stage {
     await this.js((x, y, ms) => window.__promo.overlay.cursorTo(x, y, ms), x, y, seconds * 1000);
     await this.run(seconds, async () => {
       const p = await this.js(() => window.__promo.overlay.cursorPos());
-      await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y });
+      await this.input("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y });
     });
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await this.input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     return { x, y };
   }
 
   async click(target, { move = 0.55, hold = 0.12, after = 0.35, dx = 0, dy = 0 } = {}) {
     const { x, y } = await this.moveTo(target, move, { dx, dy });
     await this.js(() => window.__promo.overlay.ripple());
-    await this.page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+    await this.input("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
     await this.run(hold);
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+    await this.input("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
     await this.run(after);
   }
 
@@ -283,7 +302,7 @@ export class Stage {
   async drag(from, to, seconds = 1.2, { button = "left", modifiers = 0 } = {}) {
     const a = await this.moveTo(from, 0.5);
     const buttons = button === "right" ? 2 : 1;
-    await this.page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: a.x, y: a.y, button, buttons, clickCount: 1, modifiers });
+    await this.input("Input.dispatchMouseEvent", { type: "mousePressed", x: a.x, y: a.y, button, buttons, clickCount: 1, modifiers });
     let b = to;
     if (typeof to === "string") {
       const r = await this.rect(to);
@@ -292,14 +311,14 @@ export class Stage {
     await this.js((x, y, ms) => window.__promo.overlay.cursorTo(x, y, ms), b.x, b.y, seconds * 1000);
     await this.run(seconds, async () => {
       const p = await this.js(() => window.__promo.overlay.cursorPos());
-      await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y, button, buttons, modifiers });
+      await this.input("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y, button, buttons, modifiers });
     });
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: b.x, y: b.y, button, buttons: 0, clickCount: 1, modifiers });
+    await this.input("Input.dispatchMouseEvent", { type: "mouseReleased", x: b.x, y: b.y, button, buttons: 0, clickCount: 1, modifiers });
   }
 
   async wheel(deltaY, at = null) {
     const p = at ?? (await this.js(() => window.__promo.overlay.cursorPos()));
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: p.x, y: p.y, deltaX: 0, deltaY });
+    await this.input("Input.dispatchMouseEvent", { type: "mouseWheel", x: p.x, y: p.y, deltaX: 0, deltaY });
   }
 
   /** Press a key. `label` shows a keycap badge with that caption (pass false for a silent press). */
@@ -307,9 +326,9 @@ export class Stage {
     const d = keyDef(k);
     if (label !== false) await this.js((keys, text, ms) => window.__promo.overlay.keys(keys, text, ms), [cap ?? (d.key.length === 1 ? d.key.toUpperCase() : d.key === "Escape" ? "Esc" : d.key)], label, ms);
     const base = { key: d.key, code: d.code, windowsVirtualKeyCode: d.vk, nativeVirtualKeyCode: d.vk };
-    await this.page.send("Input.dispatchKeyEvent", { type: d.text ? "keyDown" : "rawKeyDown", ...base, ...(d.text ? { text: d.text } : {}) });
+    await this.input("Input.dispatchKeyEvent", { type: d.text ? "keyDown" : "rawKeyDown", ...base, ...(d.text ? { text: d.text } : {}) });
     await this.run(0.08);
-    await this.page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    await this.input("Input.dispatchKeyEvent", { type: "keyUp", ...base });
     await this.run(after);
   }
 

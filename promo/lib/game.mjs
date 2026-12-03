@@ -61,6 +61,49 @@ export const worldState = (stage) =>
     return { t: w.fightTime, phase: w.phase, bots: w.bots.map((b) => ({ id: b.id, kind: b.kind, hp: Math.round(b.hp), alive: b.alive, x: b.p.x, y: b.p.y })) };
   });
 
+/**
+ * A film camera that follows named bots: it looks at their midpoint from `dist` away and `height` up, starting
+ * at `angle` (radians, 0 = from the south) and drifting round at `orbit` rad/s. Closer than the game's own free
+ * camera allows; for cinematic shots only. Pass ids = null to follow every living bot.
+ */
+export async function followCam(stage, { ids = null, dist = 7, height = 4.2, angle = 0.5, orbit = 0.12, smooth = 3.5, lookUp = 0.6 } = {}) {
+  await stage.js(
+    (c) => {
+      const s1 = window.__s1;
+      const sc = s1.scene;
+      sc.autoCamera = false;
+      window.__promoCam = c;
+      if (sc.__promoCam) return true;
+      sc.__promoCam = true;
+      const orig = sc.updateCamera.bind(sc);
+      sc.updateCamera = (focus, dt, aggression) => {
+        const cam = window.__promoCam;
+        if (!cam) return orig(focus, dt, aggression);
+        const all = s1.world.bots;
+        let bots = cam.ids ? cam.ids.map((id) => all.find((b) => b.id === id)).filter(Boolean) : all.filter((b) => b.alive);
+        if (!bots.length) bots = all;
+        const tx = bots.reduce((s, b) => s + b.p.x, 0) / bots.length;
+        const tz = bots.reduce((s, b) => s - b.p.y, 0) / bots.length;
+        const k = cam.tx === undefined ? 1 : Math.min(1, dt * cam.smooth);
+        cam.tx = (cam.tx ?? tx) + (tx - (cam.tx ?? tx)) * k;
+        cam.tz = (cam.tz ?? tz) + (tz - (cam.tz ?? tz)) * k;
+        cam.angle += cam.orbit * dt;
+        // Stay inside the arena walls (half-width 10) so the rail never crosses the lens.
+        const lim = 9.2;
+        const px = Math.max(-lim, Math.min(lim, cam.tx + Math.sin(cam.angle) * cam.dist));
+        const pz = Math.max(-lim, Math.min(lim, cam.tz + Math.cos(cam.angle) * cam.dist));
+        sc.camera.position.set(px, cam.height, pz);
+        sc.camera.lookAt(cam.tx, cam.lookUp, cam.tz);
+      };
+      return true;
+    },
+    { ids, dist, height, angle, orbit, smooth, lookUp },
+  );
+}
+
+/** Hide (or bring back) the HUD panels for a clean cinematic frame. Name tags, damage numbers and callouts stay. */
+export const showHud = (stage, on) => stage.js((on) => ((document.getElementById("hud").style.visibility = on ? "" : "hidden"), true), on);
+
 /** Point the free camera: position and look-at target in world units (y up). Turns the auto camera off. */
 export async function setCamera(stage, pos, target) {
   await stage.js(
