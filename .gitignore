@@ -6,3 +6,6 @@ dist
 .claude/worktrees/
 data/
 __pycache__/
+
+# promo film build output (takes, narration, music, final cuts)
+promo/out/
