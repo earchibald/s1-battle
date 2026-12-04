@@ -221,10 +221,10 @@ its seasons on a clock when `BET_MATCH_EVERY` is set. `npm run bet:house` checks
 [`docs/api/`](docs/api/README.md) specifies one API for reading and driving all of this from outside the
 browser: seasons, betting, bot design and direct control of a robot in a match, by any mix of scripts, models
 and people. It is an OpenAPI 3.1 file for HTTP, an AsyncAPI 3.0 file for the sockets, and a guide. The house
-server serves the HTTP half at `/api/v1`: accounts and API keys, sign-in with Discord, seasons, design, betting,
-and matches on the lockstep clock. Each operation is marked `live` (served as written), `partial` (served, with
-what is missing named) or `proposed`. The realtime clock and the sockets are specified and not served yet. The
-older `/api/bet` routes still answer.
+server serves both halves at `/api/v1`: accounts and API keys, sign-in with Discord, seasons, design, betting,
+matches on a lockstep or a realtime clock, and the three sockets (seat control, spectating, the live feed).
+Each operation and message is marked `live` (served as written), `partial` (served, with what is missing
+named) or `proposed`. The older `/api/bet` routes still answer.
 
 ```
 npm run api:docs       # check both specs and rebuild docs/api/index.html
@@ -232,6 +232,7 @@ npm run api:check      # check only: every $ref resolves, every example validate
 npm run api:lint       # the standard linters (Redocly, AsyncAPI CLI), fetched with npx
 npm run v1:check       # the server over HTTP: accounts, keys, seasons, design, betting, admin
 npm run match:check    # matches: the engine, limits, and every match operation over HTTP
+npm run realtime:check # the realtime clock and the seat, watch and feed sockets
 npm run discord:check  # sign-in and the Discord commands, against a local stand-in for Discord
 ```
 

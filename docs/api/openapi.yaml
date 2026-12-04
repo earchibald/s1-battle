@@ -4,7 +4,7 @@ info:
   version: 1.0.0-draft.1
   summary: Read and drive betting, seasons, bot design and direct robot control.
   description: |
-    The HTTP half of the S1 Arena API. The realtime half (seat control, spectating and the live feed) is
+    The HTTP half of the S1 Arena API. The WebSocket half (seat control, spectating and the live feed) is
     specified in `asyncapi.yaml`; the concepts both share are explained in the guide (`README.md`).
 
     Every operation carries `x-status`:
@@ -49,9 +49,8 @@ tags:
   - name: Matches
     description: >-
       Matches you create and drive. Seats are filled by built-in brains, remote controllers, recorded inputs or
-      nothing at all. Served on the lockstep clock: create, step, control over HTTP, forks, replays and timing.
-      The realtime clock is specified and not served yet; creating a realtime match answers 501
-      `not_implemented`.
+      nothing at all. Covers both clocks (realtime and lockstep), control over HTTP, forks, replays and timing.
+      The same matches are driven and watched over the sockets in `asyncapi.yaml`.
   - name: Admin
     description: >-
       Driving the house season by hand. Needs the `X-Admin-Token` header; no bearer credential carries admin
@@ -368,9 +367,10 @@ paths:
         Browsers cannot set an `Authorization` header on a WebSocket. A ticket is a single-use credential,
         valid for 30 seconds, passed as `?ticket=` when opening any socket in `asyncapi.yaml`. Clients that can
         set headers may send the bearer token on the upgrade request instead. Any valid credential may ask,
-        and the ticket carries that credential's scopes.
-      x-status: partial
-      x-missing: The ticket is issued, but no socket is served yet, so there is nowhere to spend it.
+        and the ticket carries that credential's scopes. A ticket that has been used, has expired or was never
+        issued closes the socket with 4401. Sockets do not read the `s1_session` cookie, so a page signed in by
+        cookie gets its ticket here first.
+      x-status: live
       security: [{ bearer: [] }]
       responses:
         "200":
@@ -1268,15 +1268,21 @@ paths:
         Creates a match with two to four seats. Each seat names a bot and who controls it: a built-in brain, a
         remote controller, a recorded input log, or nothing.
 
-        A match with no remote seat runs to completion inside this request and the response already holds its
-        result (about 15 ms for four bots). Otherwise the match waits in `lobby` until every remote seat has a
-        holder, then stands at tick 0 in `countdown` until it is stepped. Seats with `claim: owner` (the
-        default) belong to the creator from the start, so a match whose remote seats are all the creator's
-        never shows `lobby`.
+        With no `clock`, a sandbox is lockstep and an exhibition is realtime. Either kind may name the other
+        clock.
 
-        With no `clock`, a sandbox is lockstep and an exhibition is realtime. An exhibition may be lockstep if
-        it says so. A realtime clock is answered 501 `not_implemented`, so for now an exhibition must send
-        `clock: { mode: lockstep }`.
+        **Lockstep.** A match with no remote seat runs to completion inside this request and the response
+        already holds its result (about 15 ms for four bots). Otherwise the match waits in `lobby` until
+        every remote seat has a holder, then stands at tick 0 in `countdown` until it is stepped. Seats with
+        `claim: owner` (the default) belong to the creator from the start, so a match whose remote seats are
+        all the creator's never shows `lobby`.
+
+        **Realtime.** The match waits in `lobby` until every remote seat is held and ready, then its clock
+        starts and it runs at 60 ticks a second times `speed`. A seat becomes ready when its socket sends
+        `ready`, or with its first input over HTTP. A seat whose socket drops while the match is still in its
+        lobby is no longer ready. A realtime match with no remote seat starts at once and the response shows
+        it in `countdown`. A sandbox may set `speed` from 0.1 to 8; an exhibition runs at 1 only. `stepTicks`
+        and `stepTimeoutMs` on a realtime clock are a 400, as `speed` is on a lockstep one.
 
         The body is read strictly: an unknown field anywhere in it is a 400 that names the field, so a
         misspelt `holdTick` does not silently become the default. `seed` is for sandbox matches; `public` and
@@ -1289,10 +1295,7 @@ paths:
         Driven matches are never priced and never bettable: see Integrity in the guide. Nothing about a match
         is stored on disk; a server restart forgets every match.
       x-status: partial
-      x-missing: >-
-        `clock.mode: realtime` (and with it `clock.speed`) is answered 501 `not_implemented`.
-        `assists.hazardAvoid` on a `direct` seat is answered 400. `observation` is accepted and has no effect,
-        because it configures the sockets.
+      x-missing: "`assists.hazardAvoid` on a `direct` seat. It is answered 400."
       security: [{ bearer: [drive] }]
       requestBody:
         required: true
@@ -1301,7 +1304,7 @@ paths:
             schema: { $ref: "#/components/schemas/MatchRequest" }
             examples:
               pilot:
-                summary: A human pilot against three stock bots, in real time (answered 501 until the realtime clock is served)
+                summary: A human pilot against three stock bots, in real time
                 value:
                   kind: exhibition
                   clock: { mode: realtime }
@@ -1379,15 +1382,14 @@ paths:
         "429":
           description: >-
             The caller already has 4 matches in progress, or has overdrawn the lockstep tick budget. Retry
-            after the number of seconds in `Retry-After`. Matches that finish inside the request, and forks,
-            do not count towards the 4.
+            after the number of seconds in `Retry-After`. Lockstep matches with no remote seat (they finish
+            inside the request) and forks do not count towards the 4. Every realtime match does until it ends.
           headers:
             Retry-After: { schema: { type: integer } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { ok: false, code: rate_limited, error: "you have 4 matches in progress; finish one or DELETE it" }
-        "501": { $ref: "#/components/responses/NotImplemented" }
         "503": { $ref: "#/components/responses/Unavailable" }
     get:
       tags: [Matches]
@@ -1471,8 +1473,10 @@ paths:
       description: >-
         Only its creator may abort it. An aborted match has no result and no replay, and a step waiting on it
         is answered 409. Aborting it again changes nothing. A match that has already ended cannot be aborted
-        (409 `wrong_phase`). The server aborts a match by itself when its seats are not all claimed within
-        120 s of creation, or when nobody has stepped it or sent it an input for 10 minutes.
+        (409 `wrong_phase`). Sockets on the match hear `phase: aborted` and are closed with 1000. The server
+        aborts a match by itself when it is still in its lobby 120 s after creation, or when it is a lockstep
+        match that nobody has stepped or sent an input for 10 minutes; those close its sockets with 4408. A
+        realtime match that has started cannot idle: its clock ends it.
       x-status: live
       security: [{ bearer: [drive] }]
       parameters:
@@ -1539,9 +1543,13 @@ paths:
         The world now, for clients that poll. Without `seat` it is the spectator's view: the present, never
         conditioned, with no `you`. With `seat` it is that seat's view: the newest state its downlink
         conditioning has let through, with `you` filled in. Reading as a seat needs the credential of the
-        user who holds it (403 `not_your_seat` otherwise). Reading never changes anything: the delay and loss
-        of each tick's state are fixed by the seat's `net.seed`, the seat and the tick. While the match is
-        in `lobby` or after it is aborted, `phase` says so. Numbers are rounded to 4 decimal places.
+        user who holds it (403 `not_your_seat` otherwise). On a lockstep match reading never changes
+        anything: the delay and loss of each tick's state are fixed by the seat's `net.seed`, the seat and
+        the tick. On a realtime match the state read as a seat is the present, and the answer is held back
+        by the seat's downlink delay in real milliseconds; it is never lost. While the match is in `lobby` or
+        after it is aborted, `phase` says so. Numbers are rounded to 4 decimal places. A sandbox match's state
+        needs its creator's credential; an exhibition that is not public needs the credential of its creator
+        or of a seat holder (401 without one, 403 with someone else's).
       x-status: live
       security: [{}, { bearer: [] }]
       parameters:
@@ -1580,8 +1588,8 @@ paths:
 
         This is the natural input for a commander. Call it, decide, then `PUT .../intent`. The caller must
         hold the seat, which may be at any control level. The sense passes through the seat's downlink
-        conditioning like its state does, and its `reason` is `requested`. A match that has ended has no
-        sense (409).
+        conditioning like its state does (on a realtime match, the answer is held back by the downlink
+        delay), and its `reason` is `requested`. A match that has ended has no sense (409).
       x-status: live
       security: [{ bearer: [drive] }]
       parameters:
@@ -1623,6 +1631,9 @@ paths:
         For `intent` and `hybrid` seats; a `direct` seat answers 400. A `target` that is not a bot in this
         match, or is the seat's own bot, is a 400 at once. So is a `basedOnTick` ahead of the match. A target
         that has since been eliminated is not an error: the build's targeting policy chooses instead.
+
+        On a realtime match the intent is taken as it arrives and shares the seat's input allowance with
+        control frames and with the seat's socket: see `PUT .../control`.
       x-status: live
       security: [{ bearer: [drive] }]
       parameters:
@@ -1641,6 +1652,7 @@ paths:
         "403": { $ref: "#/components/responses/NotYourSeat" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/InputRateLimited" }
 
   /matches/{matchId}/seats/{seat}/control:
     put:
@@ -1648,8 +1660,8 @@ paths:
       operationId: putControl
       summary: Set the motors
       description: |
-        Direct control over HTTP, for lockstep matches. Realtime piloting will use the seat socket, which
-        carries the same frame without a request per input.
+        Direct control over HTTP, on either clock. For realtime piloting the seat socket carries the same
+        frame without a request per input.
 
         Each channel present in the frame overrides the controller for that channel. Channels left out stay
         with the controller (in `hybrid`) or hold their last value (in `direct`). See Control levels in the
@@ -1658,6 +1670,12 @@ paths:
         The frame is queued and takes effect on the next tick simulated, or later by the seat's uplink
         conditioning and `forTick`. Frames sent during the countdown are taken and logged and move nothing.
         A bot that is stunned, in the air or held ignores its controls, as it does for a built-in brain.
+
+        On a lockstep match an input is refused with 409 while the match is in its lobby. On a realtime match
+        it is taken as it arrives, and a seat's first input while the match is in its lobby also counts as
+        the seat's `ready`. A realtime seat takes at most 120 input messages a second, with a burst of 120,
+        counted across HTTP and its socket together; one more is answered 429 and counted in the timing
+        report's `dropped`. Lockstep matches are not limited this way.
       x-status: live
       security: [{ bearer: [drive] }]
       parameters:
@@ -1676,6 +1694,7 @@ paths:
         "403": { $ref: "#/components/responses/NotYourSeat" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/InputRateLimited" }
 
   /matches/{matchId}/step:
     post:
@@ -1691,10 +1710,12 @@ paths:
         not exist in lockstep: a model that takes four seconds to answer plays exactly the same match as one
         that takes four milliseconds. Latency is whatever the seat's `net` says it is.
 
-        When several users hold seats, each user's call waits until all of them have stepped (or, with
-        `stepTimeoutMs`, until that long after the first). Their inputs are then applied in seat order and
-        the match advances by the smallest `ticks` asked for, so the outcome does not depend on whose request
-        arrived first. A second step from a user who is already waiting is a 409.
+        A step runs when every remote seat has committed. This call commits every seat the caller holds; a
+        seat driven over its socket commits with a `commit` message, which asks for the match's `stepTicks`.
+        So when several users hold seats, each user's call waits until the others have stepped or committed
+        (or, with `stepTimeoutMs`, until that long after the first). The inputs are then applied in seat
+        order and the match advances by the smallest number of ticks asked for, so the outcome does not
+        depend on whose request arrived first. A second step from a user who is already waiting is a 409.
 
         `state` is the caller's own seat view, through its downlink conditioning and with `you`, only when
         the caller holds exactly one seat. A caller holding several gets the plain present world; each
@@ -1703,7 +1724,8 @@ paths:
         the match is done.
 
         Inputs are checked before anything is applied: one bad input refuses the whole step and changes
-        nothing. A step is charged to the caller's tick budget after it runs (see Limits in the guide).
+        nothing. A step is charged, after it runs, to the tick budget of every user who holds a seat in the
+        match (see Limits in the guide).
 
         Not available on realtime matches (409 `not_lockstep`).
       x-status: live
@@ -1829,7 +1851,9 @@ paths:
         Everything that happened, oldest first. Events are never conditioned by a seat's `net`. To follow a
         match by polling, pass the previous answer's `tick` as `sinceTick`: the answer holds the events
         strictly after `sinceTick`, and its `tick` is how far it is complete. A tick is never split, so an
-        answer may run a few events over `limit` to finish the tick it ends on.
+        answer may run a few events over `limit` to finish the tick it ends on. Who may read them is the same
+        as for the state: anyone for a public exhibition, the creator and seat holders for one that is not,
+        the creator for a sandbox match.
       x-status: live
       security: [{}, { bearer: [] }]
       parameters:
@@ -1884,7 +1908,8 @@ paths:
         feeds the inputs on those ticks and does not apply the conditioning again.
 
         Available once the match has ended (409 before that, and for an aborted match). A sandbox match's
-        replay needs its creator's credential. For a played fixture of the season in play it is the public
+        replay needs its creator's credential, and the replay of an exhibition that is not public needs the
+        credential of its creator or of a seat holder. For a played fixture of the season in play it is the public
         proof behind the seed, and has no inputs. Fixtures of finished seasons cannot be replayed (404).
       x-status: live
       security: [{}, { bearer: [] }]
@@ -1916,8 +1941,9 @@ paths:
         behind each input was, how many inputs arrived late or not at all, and how long the seat spent on
         hold-last, in neutral or on its fallback brain. Available during the match and after it, to the
         match's creator and to anyone holding one of its seats. In lockstep the figures are the configured
-        `net` conditioning made exact, and `rttMs` is empty because round trips are measured by ping on a
-        socket.
+        `net` conditioning made exact. In realtime they are what happened on the wall clock, in ticks.
+        `rttMs` has a sample for every `ping` sent on the seat's socket, on either clock, and is empty for a
+        seat driven over HTTP only.
       x-status: live
       security: [{ bearer: [drive] }]
       parameters:
@@ -2121,9 +2147,11 @@ components:
     InputAccepted:
       description: >-
         The input was queued. `effectiveTick` is the tick it will take effect in, after uplink conditioning
-        and `forTick`. An input the seat's `lossPct` drops gets the same answer, as a real sender would not
-        know either; it shows up in the timing report's `dropped`. So does an input whose `seq` turns out to
-        be stale when its tick comes.
+        and `forTick`. On a lockstep match that is exact. On a realtime match with an uplink delay it is an
+        estimate from the delay and the match's speed, made before `forTick` is applied, and `late` is false.
+        An input the seat's `lossPct` drops gets the same answer, as a real sender would not know either; it
+        shows up in the timing report's `dropped`. So does an input whose `seq` turns out to be stale when
+        its tick comes.
       content:
         application/json:
           schema:
@@ -2191,12 +2219,14 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { ok: false, code: not_configured, error: "Discord sign-in is not set up on this server" }
-    NotImplemented:
-      description: Specified, not served yet.
+    InputRateLimited:
+      description: A realtime seat's input allowance is spent. The input was dropped and counted. Retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After: { schema: { type: integer } }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
-          example: { ok: false, code: not_implemented, error: "realtime matches are not built yet; create the match with clock: { mode: \"lockstep\" } and advance it with POST /matches/{id}/step" }
+          example: { ok: false, code: rate_limited, error: "a seat takes at most 120 input messages a second" }
     Unavailable:
       description: Something this request needs is not installed on the server.
       content:
@@ -2278,12 +2308,11 @@ components:
             | 413 | `too_large` (a body over 256 kB) |
             | 429 | `rate_limited` |
             | 500 | `server_error` |
-            | 501 | `not_implemented` (a realtime match) |
             | 503 | `unavailable` (the trained brain's model file is missing), `not_configured` (Discord sign-in is off) |
 
             `wrong_engine` is the code the server's own replay check gives a replay recorded on another
             engine version. No HTTP operation returns it yet.
-          examples: [bad_request, unauthorized, forbidden, not_found, wrong_phase, rate_limited, seat_taken, not_your_seat, not_lockstep, not_sandbox, not_implemented, unavailable, too_large, server_error, too_many_keys, not_configured, conflict]
+          examples: [bad_request, unauthorized, forbidden, not_found, wrong_phase, rate_limited, seat_taken, not_your_seat, not_lockstep, not_sandbox, unavailable, too_large, server_error, too_many_keys, not_configured, conflict]
         error: { type: string, description: A sentence for a person. }
 
     # ---- account ------------------------------------------------------------------------------------
@@ -2906,7 +2935,7 @@ components:
     # ---- matches ------------------------------------------------------------------------------------
     MatchPhase:
       type: string
-      description: "`lobby` (a remote seat has no holder yet), `countdown` (ticks 0 to 180; controls are taken and move nothing), `fighting` (from tick 181), then `ended` or `aborted`."
+      description: "`lobby` (a remote seat has no holder yet or, on a realtime match, is not ready yet), `countdown` (ticks 0 to 180; controls are taken and move nothing), `fighting` (from tick 181), then `ended` or `aborted`."
       enum: [lobby, countdown, fighting, ended, aborted]
     BuiltinBrain:
       type: string
@@ -2927,12 +2956,12 @@ components:
         mode:
           type: string
           description: |
-            * `realtime`: the server steps 60 ticks per second of wall-clock time (times `speed`). Inputs take effect when they arrive. Not served yet: answered 501 `not_implemented`.
-            * `lockstep`: the server steps only when every user holding a remote seat has asked it to. No wall clock; fully reproducible.
+            * `realtime`: the server steps 60 ticks per second of wall-clock time (times `speed`). Inputs take effect when they arrive.
+            * `lockstep`: the server steps only when every remote seat has committed, by `POST /step` or a `commit` on its socket. No wall clock; fully reproducible.
           enum: [realtime, lockstep]
-        speed: { type: number, minimum: 0.1, maximum: 8, default: 1, description: "Realtime only, so not served yet; on a lockstep clock it is a 400. Sandbox matches may run slow or fast; exhibitions are always 1." }
-        stepTicks: { type: integer, minimum: 1, maximum: 60, default: 1, description: "Lockstep only. Ticks advanced per step when the step does not say: 1 is every frame, 6 is ten decisions a second." }
-        stepTimeoutMs: { type: integer, minimum: 0, maximum: 600000, default: 0, description: "Lockstep only, and only matters when several users hold seats. If positive, a step runs this long after the first user asked for it, without the users who have not; their seats hold and lapse as usual. 0 waits for ever (subject to the idle limit)." }
+        speed: { type: number, minimum: 0.1, maximum: 8, default: 1, description: "Realtime only; on a lockstep clock it is a 400. Sandbox matches may run slow or fast; an exhibition is 1 and any other value is a 400. A match shows it filled in." }
+        stepTicks: { type: integer, minimum: 1, maximum: 60, default: 1, description: "Lockstep only; on a realtime clock it is a 400. Ticks advanced per step when the step does not say: 1 is every frame, 6 is ten decisions a second." }
+        stepTimeoutMs: { type: integer, minimum: 0, maximum: 600000, default: 0, description: "Lockstep only; on a realtime clock it is a 400. It only matters when a step has to wait for other seats. If positive, a step runs this long after the first seat committed, without the seats that have not; those hold and lapse as usual. 0 waits for ever (subject to the idle limit)." }
     NetConfig:
       type: object
       description: |
@@ -2941,14 +2970,21 @@ components:
         and the same inputs give the same delays and losses.
 
         In lockstep these are the only latency there is, converted to whole ticks (rounded up: 50 ms is 3
-        ticks, 75 ms is 5). In realtime they add to whatever the real network does.
+        ticks, 75 ms is 5). Uplink draws come from a stream seeded by `seed` and the seat, two per input in
+        the order inputs are sent. Downlink draws are a pure function of `seed`, the seat and the tick: the
+        server is taken to send the seat one state per tick, each delayed and lost on its own draw, and the
+        seat sees the newest one that has reached it. So reading a state or a sense, any number of times,
+        changes nothing. Only the seat's own `state` and `sense` are conditioned. Events, the spectator's
+        state and the replay are not.
 
-        Uplink draws come from a stream seeded by `seed` and the seat, two per input in the order inputs are
-        sent. Downlink draws are a pure function of `seed`, the seat and the tick: the server is taken to
-        send the seat one state per tick, each delayed and lost on its own draw, and the seat sees the newest
-        one that has reached it. So reading a state or a sense, any number of times, changes nothing. Only
-        the seat's own `state` and `sense` are conditioned. Events, the spectator's state and the replay are
-        not.
+        In realtime they are real milliseconds, added to whatever the real network does. An input is held
+        for its uplink delay and reaches the simulation on the first 60 Hz beat after that. On the downlink
+        only states are lost, and each state has its own delay with jitter. Everything else the seat's socket
+        is sent (events, senses, phases, rejections) is held back by the fixed `downlinkMs` and never lost.
+        `pong` is not conditioned, and nothing is delayed once the match is over. A state or a sense read as
+        a seat over HTTP is answered after the downlink delay. The delays and losses are drawn from the same
+        seeded streams, but which message meets which draw depends on wall-clock timing, so a realtime match
+        is reproduced from its replay, not from its seed and conditioning.
       properties:
         uplinkMs: { type: number, minimum: 0, maximum: 2000, default: 0, description: Delay on this seat's inputs before the simulation sees them. }
         downlinkMs: { type: number, minimum: 0, maximum: 2000, default: 0, description: "Delay on observations before the seat gets them. Add a human's reaction time here." }
@@ -2957,7 +2993,7 @@ components:
         seed: { type: integer, minimum: 0, maximum: 4294967295, default: 1 }
     ObservationConfig:
       type: object
-      description: What the sockets send a seat. Accepted and checked when a match is created; it has no effect until the sockets are served. Over HTTP, `observe` in each step says what to return.
+      description: What the seat's socket is sent, on either clock. It has no effect over HTTP, where `observe` in each step says what to return.
       properties:
         rateHz: { type: integer, enum: [10, 20, 30, 60], default: 30, description: State snapshots per second of simulated time on the sockets. }
         sense: { type: boolean, default: false, description: Also send `sense` at each of this seat's decision points. Always on for `intent` seats. }
@@ -3001,9 +3037,9 @@ components:
               type: object
               properties:
                 autoFire: { type: boolean, default: false, description: "For `direct` seats. The server fires the weapon when a target slides into reach, as it does for built-in brains: the weapon fires if the controller's `trigger` or the server's reflex says so. Worth about 9 points of win share at 200 ms of lag. On `intent` and `hybrid` seats it is accepted and changes nothing, because the server already times the weapon there." }
-                hazardAvoid: { type: boolean, default: false, description: "`intent` and `hybrid` seats always avoid live hazards, so there it is accepted and changes nothing. On a `direct` seat it is not served yet and is answered 400." }
-            holdTicks: { type: integer, minimum: 1, maximum: 120, default: 15, description: "How long a control channel keeps its last value with no new input before it lapses: a value that took effect on tick E is applied on ticks E to E + holdTicks - 1." }
-            takeoverMs: { type: integer, minimum: 0, maximum: 600000, default: 2000, description: "Silence after which the fallback brain takes the seat until input resumes, at every control level. Counted in whole ticks from the seat's last input, or from the bell if that is later: the countdown is not silence. 0 never takes over." }
+                hazardAvoid: { type: boolean, default: false, description: "`intent` and `hybrid` seats always avoid live hazards, so there it is accepted and changes nothing. On a `direct` seat it is not built and is answered 400." }
+            holdTicks: { type: integer, minimum: 1, maximum: 120, default: 15, description: "How long a control channel keeps its last value with no new input before it lapses: a value that took effect on tick E is applied on ticks E to E + holdTicks - 1. Simulated time: at speed 8 it passes eight times faster on the wall." }
+            takeoverMs: { type: integer, minimum: 0, maximum: 600000, default: 2000, description: "Silence after which the fallback brain takes the seat until input resumes, at every control level. Counted in whole ticks from the seat's last input, or from the bell if that is later: the countdown is not silence. Simulated time, like `holdTicks`. 0 never takes over." }
             maxLeadTicks: { type: integer, minimum: 0, maximum: 30, default: 6, description: "How far ahead an input may be scheduled with `forTick`. A `forTick` further ahead is brought in to this many ticks ahead, not refused." }
         - type: object
           title: Recorded inputs
@@ -3042,8 +3078,8 @@ components:
         kind:
           type: string
           description: |
-            * `sandbox`: anything goes (forks, chosen seeds, network conditioning). Private to its creator: every seat is the creator's and every read needs the creator's credential. Lockstep unless `clock` says otherwise.
-            * `exhibition`: anyone may read it, seats may be claimed by invite or in the open, the seed is hidden until it ends, and it cannot be forked. For people playing people. Realtime unless `clock` says otherwise, so until the realtime clock is served it must say `lockstep`.
+            * `sandbox`: anything goes (forks, chosen seeds, network conditioning, a realtime clock at any speed from 0.1 to 8). Private to its creator: every seat is the creator's, and every read and its watch socket need the creator's credential. Lockstep unless `clock` says otherwise.
+            * `exhibition`: anyone who knows its id may read its record (seats, phase, result); its state, events and replay are open to all only when `public` is true. Seats may be claimed by invite or in the open, the seed is hidden until it ends, and it cannot be forked. For people playing people. Realtime at speed 1 unless `clock` says lockstep.
           enum: [sandbox, exhibition]
           default: sandbox
         seed: { type: integer, minimum: 0, maximum: 4294967295, description: Sandbox only. Omit for a random seed. }
@@ -3060,7 +3096,7 @@ components:
               controller: { $ref: "#/components/schemas/SeatController" }
               net: { $ref: "#/components/schemas/NetConfig", description: Remote and replay seats only. }
               observation: { $ref: "#/components/schemas/ObservationConfig" }
-        public: { type: boolean, default: false, description: "Exhibitions only. Lists the match under `GET /matches?scope=public`. An exhibition can be read by anyone who knows its id either way." }
+        public: { type: boolean, default: false, description: "Exhibitions only. Lists the match under `GET /matches?scope=public`, announces it on the feed's `matches` topic and opens its state, events, replay and watch socket to anyone. Without it those are for the creator and the seat holders; the match's own record can be read by anyone who knows its id either way." }
     Match:
       type: object
       required: [id, kind, phase, tick, seed, clock, seats, createdAt, engineVersion, bettable, result]
@@ -3072,7 +3108,7 @@ components:
         seed:
           description: Hidden (null) until the match ends, except in sandbox matches.
           oneOf: [{ type: integer }, { type: "null" }]
-        clock: { $ref: "#/components/schemas/ClockConfig", description: "With `stepTicks` and `stepTimeoutMs` filled in. A season fixture shows `{ mode: lockstep }` only." }
+        clock: { $ref: "#/components/schemas/ClockConfig", description: "A lockstep match shows `stepTicks` and `stepTimeoutMs` filled in; a realtime one shows `speed`. A season fixture shows `{ mode: lockstep }` only." }
         seats:
           type: array
           items:
@@ -3090,8 +3126,8 @@ components:
               invite:
                 type: string
                 description: "The invite code of a `claim: invite` seat, 16 hex characters, shown only to the match's creator."
-              connected: { type: boolean, description: "There is no connection in lockstep: true for every seat that is not remote, and for a remote seat as soon as it has a holder." }
-              ready: { type: boolean, description: The same as `connected` in lockstep. }
+              connected: { type: boolean, description: "Realtime: a seat socket is open on this remote seat. Lockstep has no connection to speak of: true for a remote seat as soon as it has a holder. Always true for a seat that is not remote." }
+              ready: { type: boolean, description: "Realtime: the remote seat has sent `ready` on its socket, or a first input over HTTP, and has not dropped out of the lobby since. Lockstep: the same as `connected`. Always true for a seat that is not remote." }
         createdAt: { $ref: "#/components/schemas/Millis" }
         createdBy:
           oneOf: [{ $ref: "#/components/schemas/Handle" }, { type: "null" }]
@@ -3387,7 +3423,7 @@ components:
             * Eliminations: `destroyed`, `pitted` (bot, by, at).
             * Hazards: `pit_warning`, `pit_open`, `saws_rising`, `saws_up`, `vents_warning`, `vent_erupt` (vent, at), `pad_warning` (at), `pad_fire` (at, caught), `shock_warning` (plate, at), `shock_fire` (plate, at, caught), `trapped` (trap, bot, by, at).
             * Match: `match_start` (tick 181), `match_end` (winner, reason), `decision` (bot, seat, maneuver, target, note, source). A `decision` is logged when a seat changes its mind, that is when its maneuver, target or source differs from its last logged decision, not at every decision point. A direct seat's fallback is logged only while it is driving.
-            * Seats (seat, bot): `seat_hold` when a seat's control channels have all lapsed (a direct seat goes to neutral, a hybrid seat back to the server's controller), also on the first fighting tick of a direct seat nobody has driven yet; `seat_fallback` when the fallback brain takes the seat after `takeoverMs`; `seat_resumed` on the first input after either; `input_rejected` (reason) the first time an intent's maneuver is unavailable at a decision point.
+            * Seats (seat, bot): `seat_hold` when a seat's control channels have all lapsed (a direct seat goes to neutral, a hybrid seat back to the server's controller), also on the first fighting tick of a direct seat nobody has driven yet; `seat_fallback` when the fallback brain takes the seat after `takeoverMs`; `seat_resumed` on the first input after either; `input_rejected` (code, reason) the first time an intent's maneuver is unavailable at a decision point, with `code` `not_installed` or `not_available`.
           enum: [hit, strike, grab, release, flip, wall, slam, boost, destroyed, pitted, pit_open, pit_warning, saws_rising, saws_up, vents_warning, vent_erupt, pad_warning, pad_fire, shock_warning, shock_fire, trapped, match_start, match_end, decision, seat_hold, seat_fallback, seat_resumed, input_rejected]
         bot: { type: string }
         attacker: { type: string }
@@ -3401,6 +3437,7 @@ components:
         at: { $ref: "#/components/schemas/Vec" }
         seat: { $ref: "#/components/schemas/SeatIndex" }
         reason: { type: string }
+        code: { type: string, enum: [not_installed, not_available], description: "On `input_rejected`." }
         note: { type: string }
         maneuver: { $ref: "#/components/schemas/Maneuver" }
         target:
@@ -3456,12 +3493,12 @@ components:
         net: { $ref: "#/components/schemas/NetConfig", description: Present when the seat has one. }
         inputs: { type: integer, description: Inputs that took effect. }
         late: { type: integer, description: "Inputs whose `forTick` had passed on arrival." }
-        dropped: { type: integer, description: "Inputs discarded: lost to `lossPct`, or carrying a `seq` at or below the last applied when their tick came." }
+        dropped: { type: integer, description: "Inputs discarded: lost to `lossPct`, carrying a `seq` at or below the last applied when their tick came, or over a realtime seat's 120 a second." }
         rejected: { type: integer, description: Intents whose maneuver was unavailable at the first decision point that weighed them. }
         holdTicks: { type: integer, description: Ticks with no fresh input in which a channel ran on its last value. }
         lapsedTicks: { type: integer, description: "Ticks a direct seat sat in neutral: after its hold ran out, or before its first input, and before the fallback took over." }
         fallbackTicks: { type: integer, description: "Ticks the fallback brain drove. On an intent or hybrid seat that includes every tick spent acting on an intent the fallback chose." }
-        rttMs: { $ref: "#/components/schemas/Distribution", description: Round trip measured by ping on a socket. Empty in lockstep. }
+        rttMs: { $ref: "#/components/schemas/Distribution", description: "Round trips on the seat's socket, in milliseconds to a tenth: one sample per `ping` the client sends. Empty for a seat with no socket." }
         stalenessTicks: { $ref: "#/components/schemas/Distribution", description: "For each input that carried `basedOnTick`, the tick it took effect minus that: the full loop from world to hands and back." }
         inputDelayTicks: { $ref: "#/components/schemas/Distribution", description: "From the tick an input was sent in to the tick it took effect. 1 with no conditioning." }
     Distribution:
@@ -3627,8 +3664,8 @@ components:
           required: [maxConcurrentMatches, maxInputsPerSecond, lobbyTimeoutSeconds, lockstepIdleSeconds, lockstepTicksPerSecond, maxForksPerMatch]
           properties:
             maxConcurrentMatches: { type: integer, examples: [4], description: "Matches in progress per user. Forks, and matches with no remote seat, do not count." }
-            maxInputsPerSecond: { type: integer, examples: [120], description: The limit the seat socket will apply. It is not enforced on the HTTP input routes. }
-            lobbyTimeoutSeconds: { type: integer, examples: [120] }
-            lockstepIdleSeconds: { type: integer, examples: [600] }
+            maxInputsPerSecond: { type: integer, examples: [120], description: "Input messages a second per seat of a realtime match, with a burst of the same size, counted across HTTP and the seat's socket. Lockstep matches are not limited this way." }
+            lobbyTimeoutSeconds: { type: integer, examples: [120], description: A match still in its lobby this long after creation is aborted. }
+            lockstepIdleSeconds: { type: integer, examples: [600], description: A lockstep match nobody has stepped or sent an input for this long is aborted. }
             lockstepTicksPerSecond: { type: integer, examples: [20000], description: "Per-user budget of simulated ticks per wall-clock second across lockstep matches. Up to 60,000 ticks may be spent at once; that burst size is not published here." }
             maxForksPerMatch: { type: integer, examples: [64], description: Forks in progress descended from one match. }

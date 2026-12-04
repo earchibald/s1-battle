@@ -821,7 +821,8 @@ await group("HTTP: the spec's example requests", async () => {
   const c0 = pm.seats[0].controller as Json;
   ok(c0.type === "remote" && c0.level === "direct" && c0.assists.autoFire === true && c0.holdTicks === 15 && c0.takeoverMs === 2000 && c0.maxLeadTicks === 6 && c0.fallback === "rules" && c0.claim === "owner", "the controller is echoed with every default filled in");
   ok(pm.seats[0].holder === "ann" && pm.seats[0].ready === true && pm.seats[1].holder === null && pm.seats[1].controller.brain === "trained", "the creator holds the owner seat; built-in seats have no holder");
-  ok((await get(`/matches/${pm.id}`)).body.match?.id === pm.id && (await get(`/matches/${pm.id}/state`)).body.state?.bots.length === 4 && (await get(`/matches/${pm.id}/events`)).body.ok === true, "an exhibition, its state and its events are public");
+  ok((await get(`/matches/${pm.id}`)).body.match?.id === pm.id && (await get(`/matches/${pm.id}/state`, "ann")).body.state?.bots.length === 4 && (await get(`/matches/${pm.id}/events`, "ann")).body.ok === true, "an exhibition's record is readable by anyone; its creator reads its state and events");
+  ok(errored(await get(`/matches/${pm.id}/state`), 401, "unauthorized") && errored(await get(`/matches/${pm.id}/events`, "bob"), 403, "forbidden"), "an exhibition that is not public keeps its state and events from strangers");
   let out = (await post(`/matches/${pm.id}/step`, { ticks: 181 }, "ann")).body;
   ok(out.tick === 181 && out.state.phase === "fighting" && out.state.you.seat === 0 && out.events.some((e: Json) => e.type === "match_start"), "stepping it through the countdown");
   let steps = 0;
@@ -831,8 +832,9 @@ await group("HTTP: the spec's example requests", async () => {
   }
   const ended = (await get(`/matches/${pm.id}`)).body.match as Json;
   ok(out.done && out.result.rows.length === 4 && ended.phase === "ended" && typeof ended.seed === "number" && ended.result.resultHash === out.result.resultHash, `the pilot's match is driven to its end over HTTP (${steps} steps); the seed is revealed`);
-  const rp = (await get(`/matches/${pm.id}/replay`)).body.replay as Replay;
-  ok(rp.rulesVersion === "check" && rp.seats.length === 4 && rp.ticks === out.tick && rp.seed === ended.seed && resimulate(rp)?.resultHash === out.result.resultHash, "its replay is public and re-simulates to the result's hash (a direct seat with autoFire, two trained brains)");
+  ok(errored(await get(`/matches/${pm.id}/replay`), 401, "unauthorized"), "its replay is kept from strangers too");
+  const rp = (await get(`/matches/${pm.id}/replay`, "ann")).body.replay as Replay;
+  ok(rp.rulesVersion === "check" && rp.seats.length === 4 && rp.ticks === out.tick && rp.seed === ended.seed && resimulate(rp)?.resultHash === out.result.resultHash, "its replay re-simulates to the result's hash (a direct seat with autoFire, two trained brains)");
 
   // The latency study, run twice from scratch: the conditioning is part of the match, so it must repeat.
   const study = async () => {

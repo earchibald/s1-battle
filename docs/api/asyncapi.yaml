@@ -7,18 +7,41 @@ info:
     market and account events. The HTTP half is `openapi.yaml`, and the schemas of world state, senses,
     control frames and intents are defined there and referenced from here.
 
-    All three sockets are `proposed`: none is built yet.
+    All three sockets are served. Every message carries `x-status`, with the same meaning as in
+    `openapi.yaml`: `live` (served as written), `partial` (served, with `x-missing` saying what is not) or
+    `proposed`.
 
     Frames are JSON text, one message per frame, each with a `type`. The seat socket also accepts a 5-byte
-    binary control frame (see `ControlBinary`). Operations below are written from the server's point of view,
-    as AsyncAPI requires: the server `receive`s what a client sends, and `send`s what a client gets.
+    binary control frame (see `ControlBinary`). A message may be at most 16 kB. Operations below are written
+    from the server's point of view, as AsyncAPI requires: the server `receive`s what a client sends, and
+    `send`s what a client gets.
 
     Authentication: send `Authorization: Bearer <credential>` on the upgrade request, or pass a one-time
-    `?ticket=` from `POST /ws-tickets` (the only option in a browser).
+    `?ticket=` from `POST /ws-tickets` (the only option in a browser). Cookies are not read on a socket, so a
+    page on another site cannot open one as its visitor. A credential that is shown and is not valid closes
+    the socket with 4401 even where none is needed.
 
-    Close codes: 1000 match over or normal close · 4400 malformed message · 4401 no valid credential ·
-    4403 not your seat or missing scope · 4404 no such match or seat · 4408 lobby or idle timeout ·
-    4409 replaced by a newer connection for the same seat · 4429 input rate limit.
+    The upgrade is always completed and a refusal is a close code, because a browser cannot see the status
+    of a refused handshake. Before any close in the 4000s the server sends an `error` message with
+    `fatal: true` that says why. Only a path that is not one of the three sockets is refused in HTTP, with
+    404.
+
+    | Close code | Meaning |
+    | --- | --- |
+    | 1000 | The match is over or was aborted by its creator |
+    | 1001 | The server is shutting down |
+    | 1009 | A message over 16 kB |
+    | 1011 | The server failed |
+    | 1013 | Full: the match has 64 spectators, or the feed has 1,000 sockets. Try again later |
+    | 4400 | Malformed: not JSON, no `type`, a `type` this socket does not take, a binary frame that is not 5 bytes, a `ping` without a number `t`, a `commit` without a whole `tick`, a `rateHz` that is not offered, an unknown feed topic |
+    | 4401 | No valid credential where one is needed, or a ticket or credential that is not valid |
+    | 4403 | Not your seat, a key without the `drive` scope, or a match that is not open to this spectator |
+    | 4404 | No such match or seat |
+    | 4408 | The socket sent nothing for 30 seconds, or the match was aborted by a timeout (120 s in its lobby, or 10 minutes without a step) |
+    | 4409 | Replaced by a newer connection for the same seat |
+    | 4429 | 120 input messages over the seat's allowance were dropped on this connection |
+
+    Nothing is kept across a restart: matches are forgotten and every feed topic's `seq` starts again at 0.
 servers:
   local:
     host: localhost:8787
@@ -39,15 +62,35 @@ channels:
     address: /matches/{matchId}/seats/{seat}
     title: Seat control
     description: |
-      One connection drives one seat. Opening it needs the `drive` scope and the seat must be the caller's
-      (created with `claim: owner`, or claimed).
+      One connection drives one seat, on either clock. Opening it needs the `drive` scope and the seat must
+      be a remote seat the caller holds (created with `claim: owner`, or claimed).
 
-      Sequence: the server sends `welcome`; the client sends `ready`; when every remote seat is ready the
-      server sends `phase: countdown`, then streams `state` (and `sense`, `events`) until `result`.
+      Sequence: the server sends `welcome`, then `phase`, then one `state`, then a `sense` if the seat gets
+      them, so a client can draw its first frame before anything moves. On a realtime match the client
+      sends `ready`; while the match waits, `phase: lobby` is sent again whenever `waitingFor` changes. When
+      every remote seat is held and ready the server sends `phase: countdown` with `bellTick` and the clock
+      starts. Then come `state`, `sense` and `events`, and at the end `phase: ended`, the final `state`,
+      `result`, and a close with 1000. A lockstep match has no `ready` to wait for: it is in `countdown` as
+      soon as every remote seat is held, and it moves when its seats `commit`.
 
-      A seat may reconnect at any time while the match lives. The newer connection wins and the older one is
-      closed with 4409. While a seat is disconnected its channels hold, lapse, and after `takeoverMs` the
-      fallback brain drives; in a lockstep match the step simply waits (up to `stepTimeoutMs`).
+      Inputs are taken during the countdown (they are logged and move nothing) and during the fight. In
+      the lobby and after the end they are answered `rejected` with `not_fighting`.
+
+      A seat may reconnect at any time while the match lives, and gets `welcome` again at the present tick.
+      The newer connection wins and the older one is closed with 4409. While a seat is disconnected its
+      channels hold, lapse, and after `takeoverMs` the fallback brain drives; in a lockstep match the step
+      simply waits (up to `stepTimeoutMs`). A seat whose socket drops while a realtime match is still in
+      its lobby is no longer ready. A socket opened on a match that has ended gets `welcome`, `phase`,
+      `state` and `result`, and is closed with 1000.
+
+      What the seat is sent is set by its `observation` block when the match is created: `rateHz` for
+      states, `sense` for senses on a seat that is not an `intent` seat, `events` to turn events off. On a
+      realtime match the seat's `net` block delays what it is sent, in real milliseconds: see `NetConfig`.
+
+      A realtime seat takes 120 input messages a second, with a burst of 120, counted together with its
+      inputs over HTTP. Frames over that are dropped without an answer and counted in the timing report's
+      `dropped`; when 120 have been dropped on one connection it is closed with 4429. `ping`, `ready` and
+      `commit` do not count. Lockstep seats are not limited this way.
     parameters:
       matchId:
         description: The match id, for example `m-9c41d07be2a1`.
@@ -73,10 +116,23 @@ channels:
   watch:
     address: /matches/{matchId}/watch
     title: Spectate a match
-    description: >-
-      Read-only. Public exhibitions and season fixtures need no credential; a sandbox match can be watched
-      only by its creator. Sends the same `state` and `events` a seat gets, without `you` and without any
-      network conditioning. Query `?rateHz=10|20|30|60` chooses the snapshot rate (default 30).
+    description: |
+      Read-only. Sends `welcome`, `phase`, `state` and `events` as a seat gets them, without `you`, without
+      `sense` and without any network conditioning, then `result`. Query `?rateHz=10|20|30|60` chooses the
+      snapshot rate (default 30). The only message a spectator may send is `ping`; anything else closes the
+      socket with 4400.
+
+      Who may watch:
+
+      * a public exhibition (`public: true`): anyone, with no credential;
+      * an exhibition that is not public: its creator and the holders of its seats;
+      * a sandbox match: its creator.
+
+      Without a credential a match that is not public closes with 4401; with someone else's, 4403. A match
+      takes 64 spectators; one more is closed with 1013.
+    x-missing: >-
+      Season fixtures. A fixture is played inside one step of the house and is never a match in progress, so
+      its id (`s12.w1a`) is answered 4404 here. Read its replay over HTTP.
     parameters:
       matchId:
         description: The match id.
@@ -95,14 +151,28 @@ channels:
     title: Live feed
     description: |
       Season, market and account events as they happen, so a client need not poll `/seasons/current`.
+      Opening it needs no credential. Nothing is sent until the client subscribes.
 
       Topics: `season` (fixtures locking and finishing, pricing progress, the match clock), `markets`
-      (markets opening, repricing, changing status, settling), `matches` (public exhibitions starting and
-      ending) and `account` (the caller's bets and wallet; needs a credential with the `account` scope).
+      (markets opening, repricing, changing status, settling), `matches` (public exhibitions being created,
+      starting and ending) and `account` (the caller's bets and wallet; needs a credential with the
+      `account` scope). Asking for `account` without one gets an `error` that is not fatal, and the other
+      topics asked for are still subscribed.
 
-      Every event carries a `seq` that rises by one per connection topic. To resume after a drop, subscribe
-      again with `since` set to the last `seq` seen. The server keeps a short buffer; if the gap is too old it
-      answers `resync` and the client should re-read state over HTTP.
+      Every event carries a `seq` that rises by one per event within its topic; the `account` topic is
+      numbered per user. To resume after a drop, subscribe again with `since` set to the last `seq` seen:
+      the missed events follow `subscribed`. The server keeps the last 256 events of each topic. If the gap
+      is older than that, or `since` is ahead of the topic (the server restarted), it answers `resync` and
+      the client should re-read state over HTTP.
+
+      The server reads the house four times a second, so an event can trail its cause by up to 250 ms.
+      Within a topic events are in the order things happened. When the house plays a match it locks the
+      fixture, plays it and settles its markets in one step, so `fixture.locked` and `fixture.played`
+      arrive together, and each of the match's markets is reported `market.status: closed` and then
+      `market.settled`.
+
+      The feed takes 1,000 sockets; one more is closed with 1013. Send a `ping` every second or two: a
+      socket that sends nothing for 30 seconds is closed with 4408.
     messages:
       subscribe: { $ref: "#/components/messages/Subscribe" }
       unsubscribe: { $ref: "#/components/messages/Unsubscribe" }
@@ -211,6 +281,11 @@ components:
       name: ready
       title: Ready
       summary: The controller is connected and wants the match to start.
+      description: >-
+        A realtime match starts its clock when every remote seat is held and ready. Sending it again, or on
+        a lockstep match, changes nothing. A seat's first input over HTTP while the match is in its lobby
+        counts as its `ready` too.
+      x-status: live
       payload:
         type: object
         required: [type]
@@ -227,13 +302,17 @@ components:
         fresh input a channel holds its last value for `holdTicks` (default 15 ticks, a quarter of a second),
         then lapses: back to the server's controller on a `hybrid` seat, to neutral (throttle 0, steer 0,
         trigger off) on a `direct` seat. After `takeoverMs` of silence the fallback brain takes the seat.
+        Both are simulated time: at speed 8 they pass eight times faster on the wall.
 
-        `forTick` schedules the frame for a future tick, at most `maxLeadTicks` ahead. A client that stamps
-        every frame `forTick = latest tick seen + N` gets a constant N-tick input delay and stops feeling
-        jitter smaller than N ticks. A `forTick` already past is applied at once and counted late.
+        `forTick` schedules the frame for a future tick. A client that stamps every frame
+        `forTick = latest tick seen + N` gets a constant N-tick input delay and stops feeling jitter smaller
+        than N ticks. A `forTick` more than `maxLeadTicks` ahead is brought in to that many ticks ahead; one
+        already past is applied at once and counted late.
 
-        Limit: 120 input messages per second per seat. Above it frames are dropped, then the socket is closed
-        with 4429.
+        A frame that fails validation (a number out of range, a wrong type, a field the frame does not
+        have, a `basedOnTick` ahead of the match) is answered `rejected` with `out_of_range` and its `seq`.
+        A frame on an `intent` seat is `wrong_level`.
+      x-status: live
       payload:
         allOf:
           - type: object
@@ -253,7 +332,8 @@ components:
       title: Control frame (binary)
       summary: The same frame in 5 bytes, for 60 Hz piloting on constrained links.
       description: |
-        A binary WebSocket frame of exactly 5 bytes. Provisional: the layout may change before it ships.
+        A binary WebSocket frame of exactly 5 bytes; any other length closes the socket with 4400. The
+        layout is provisional and may still change.
 
         ```
         byte 0   throttle   int8, -127..127 maps to -1..1
@@ -265,8 +345,10 @@ components:
         ```
 
         A WebSocket delivers frames in order, so binary frames carry no `seq`: the server numbers them in
-        arrival order and reports that number as `you.lastSeq`. There is no binary `forTick`; use JSON frames
-        when scheduling inputs ahead.
+        arrival order, starting after the last `seq` applied on the seat, and reports that number as
+        `you.lastSeq`. `basedOnTick` is read as the newest tick with those low 16 bits that is not ahead of
+        the match. There is no binary `forTick`; use JSON frames when scheduling inputs ahead.
+      x-status: live
       contentType: application/octet-stream
       payload:
         type: string
@@ -283,8 +365,15 @@ components:
         every `cadence` seconds of fight time for this bot (0.25 to 0.45 s by sensors level) and within
         about 80 ms of an urgent event; the server announces each with a `sense` carrying its `deadlineTick`.
 
-        A maneuver that is not installed on the build, or not in that decision point's `available` list, is
-        refused: the server sends `rejected` and the fallback brain decides that decision point.
+        The intent is weighed at every decision point while it stands. At a decision point where its
+        maneuver is not installed on the build, or not in the `available` list, the fallback brain decides
+        that one decision. The first time that happens to an intent the server sends `rejected` with
+        `not_installed` or `not_available`.
+
+        An intent that fails validation is answered `rejected` at once with its `seq`: `unknown_target` for
+        a target that is not a bot in the match or is the seat's own, `wrong_level` on a `direct` seat,
+        `out_of_range` for anything else.
+      x-status: live
       payload:
         allOf:
           - type: object
@@ -299,9 +388,15 @@ components:
       title: Commit a step
       summary: Lockstep only. "I have sent my inputs for this step; advance when everyone has."
       description: >-
-        The match advances `stepTicks` ticks once every remote seat has committed the current tick. Inputs
-        sent before the commit are applied to this step; a commit with no inputs keeps the previous ones.
-        Committing a tick other than the current one is rejected.
+        The step runs once every remote seat has committed the current tick. A seat driven over HTTP commits
+        with `POST /matches/{id}/step`, which commits every seat its caller holds. A commit on a socket asks
+        for the match's `stepTicks`; when HTTP steps ask for other numbers the match advances by the
+        smallest. Inputs sent before the commit are applied to this step; a commit with no inputs sends
+        none, and the seat's channels hold and lapse as usual. After the step each seat socket is sent one
+        `state`. Committing a tick other than the current one is answered `rejected` with `wrong_tick`. On a
+        realtime match it is answered with an `error` that is not fatal, code `not_lockstep`; in a lobby,
+        code `wrong_phase`. A `tick` that is not a whole number closes the socket with 4400.
+      x-status: live
       payload:
         type: object
         required: [type, tick]
@@ -313,11 +408,15 @@ components:
     Ping:
       name: ping
       title: Ping
-      summary: Measure round-trip time and clock offset.
+      summary: Keep the socket alive, and measure round-trip time and clock offset.
       description: >-
         The server answers at once with `pong`, bypassing any network conditioning, so a ping measures the
-        real link. Send one every second or two; the timing report's `rttMs` is built from them. A socket that
-        sends nothing for 30 seconds is closed with 4408.
+        real link. Send one every second or two. A socket that sends nothing for 30 seconds is closed with
+        4408; any message counts, on all three sockets. On a seat socket each `ping` also makes the server
+        send a WebSocket protocol ping, which every client's WebSocket answers by itself; the time to that
+        answer is one sample of the seat's `rttMs` in the timing report. Without a number `t` a ping closes
+        the socket with 4400.
+      x-status: live
       payload:
         type: object
         required: [type, t]
@@ -330,6 +429,11 @@ components:
       name: subscribe
       title: Subscribe
       summary: Start receiving one or more feed topics.
+      description: >-
+        Answered with `subscribed`, listing every topic the socket now follows, and then with the events
+        after `since` for the topics that gave one (or `resync`). A topic that is not one of the four, or an
+        empty list, closes the socket with 4400.
+      x-status: live
       payload:
         type: object
         required: [type, topics]
@@ -348,6 +452,8 @@ components:
     Unsubscribe:
       name: unsubscribe
       title: Unsubscribe
+      summary: Stop receiving topics. Answered with `subscribed`, listing what is left.
+      x-status: live
       payload:
         type: object
         required: [type, topics]
@@ -356,12 +462,19 @@ components:
           topics:
             type: array
             items: { type: string, enum: [season, markets, matches, account] }
+      examples:
+        - payload: { type: unsubscribe, topics: [season] }
 
     # ---- server to client: match --------------------------------------------------------------------
     Welcome:
       name: welcome
       title: Welcome
       summary: First message on a seat or watch socket. Everything fixed for the life of the match.
+      description: >-
+        Followed at once by `phase`, one `state`, and on a seat that gets them a `sense`. `match` is the
+        match as `GET /matches/{id}` shows it to this caller at this moment; a spectator of an exhibition
+        sees no seed and no invite codes.
+      x-status: live
       payload:
         type: object
         required: [type, match, tickRate, tick, serverTime, engineVersion, rulesVersion]
@@ -371,20 +484,28 @@ components:
           seat:
             description: The seat this socket drives. Absent on a watch socket.
             $ref: "./openapi.yaml#/components/schemas/SeatIndex"
-          botId: { $ref: "./openapi.yaml#/components/schemas/BotId" }
+          botId:
+            description: The seat's callsign in this match. Absent on a watch socket.
+            $ref: "./openapi.yaml#/components/schemas/BotId"
           build:
-            description: The seat's normalised build, so the controller knows its techniques and stats.
+            description: The seat's normalised build, so the controller knows its techniques and stats. Absent on a watch socket.
             $ref: "./openapi.yaml#/components/schemas/BotBuild"
-          derived: { $ref: "./openapi.yaml#/components/schemas/Derived" }
+          derived:
+            description: The numbers the simulation derives from that build. Absent on a watch socket.
+            $ref: "./openapi.yaml#/components/schemas/Derived"
           tickRate: { type: integer, const: 60 }
           tick: { $ref: "./openapi.yaml#/components/schemas/Tick" }
           serverTime: { $ref: "./openapi.yaml#/components/schemas/Millis" }
           engineVersion: { $ref: "./openapi.yaml#/components/schemas/EngineVersion" }
-          rulesVersion: { type: string }
+          rulesVersion: { type: string, description: "The `rulesVersion` of `GET /rules`." }
     Phase:
       name: phase
       title: Phase change
-      summary: The match moved to a new phase.
+      summary: Where the match stands. Sent after `welcome`, and whenever it changes.
+      description: >-
+        In a lobby it is sent again each time `waitingFor` changes. The last one a socket hears is `ended`
+        (before the final `state` and `result`) or `aborted` (before the close).
+      x-status: live
       payload:
         type: object
         required: [type, phase, tick]
@@ -393,32 +514,46 @@ components:
           phase: { $ref: "./openapi.yaml#/components/schemas/MatchPhase" }
           tick: { $ref: "./openapi.yaml#/components/schemas/Tick" }
           bellTick:
-            description: On `countdown`, the tick at which fighting starts.
+            description: "On `countdown`, the tick at which fighting starts: 181 for a match that starts at tick 0."
             $ref: "./openapi.yaml#/components/schemas/Tick"
           waitingFor:
             type: array
-            description: On `lobby`, the seats not yet ready.
+            description: On `lobby`, the remote seats that are not yet held or (realtime) not yet ready.
             items: { $ref: "./openapi.yaml#/components/schemas/SeatIndex" }
       examples:
-        - payload: { type: phase, phase: countdown, tick: 0, bellTick: 180 }
+        - name: lobby
+          summary: A realtime match waiting for seat 1
+          payload: { type: phase, phase: lobby, tick: 0, waitingFor: [1] }
+        - name: countdown
+          summary: Every seat is ready and the clock has started
+          payload: { type: phase, phase: countdown, tick: 0, bellTick: 181 }
     State:
       name: state
       title: World state
       summary: A snapshot of every bot and hazard at one tick.
       description: |
-        Sent `rateHz` times per second of simulated time (realtime), or once per step (lockstep). On a seat
-        socket it passes through the seat's downlink conditioning and carries `you`: the newest of the seat's
-        inputs to have reached the simulation and the tick it took effect, which is how a client measures its
-        true input latency.
+        Realtime: sent on the ticks that are multiples of 60 / `rateHz`, so `rateHz` times per second of
+        simulated time. A 60 Hz beat that simulates several ticks (speed above 1) sends one state, the
+        newest, so no socket gets more than 60 a wall-clock second. Lockstep: one per step. One is always
+        sent after `welcome`, and the final one before `result`.
 
-        Snapshots are whole, never deltas, so a lost or skipped one costs nothing but freshness.
+        On a seat socket it carries `you`: the newest of the seat's inputs to have reached the simulation
+        and the tick it took effect, which is how a client measures its true input latency. It passes
+        through the seat's downlink conditioning: on a realtime match it is delayed in real milliseconds and
+        may be lost; on a lockstep match it shows an older tick. A spectator's state has no `you` and is
+        never conditioned. While the match is in its lobby, `phase` says `lobby`.
+
+        Snapshots are whole, never deltas, so a lost or skipped one costs nothing but freshness. A client
+        that has fallen more than 1 MB behind on reading is skipped until it catches up. A four-bot state
+        is about 1.3 kB, so about 37 kB a second at 30 Hz.
+      x-status: live
       payload:
         allOf:
           - type: object
-            required: [type]
+            required: [type, serverTime]
             properties:
               type: { type: string, const: state }
-              serverTime: { $ref: "./openapi.yaml#/components/schemas/Millis" }
+              serverTime: { $ref: "./openapi.yaml#/components/schemas/Millis", description: When the server made this state. }
           - $ref: "./openapi.yaml#/components/schemas/WorldState"
       examples:
         - name: midFight
@@ -428,8 +563,8 @@ components:
             serverTime: 1794596553820
             tick: 1490
             phase: fighting
-            fightTime: 21.83
-            timeLeft: 158.17
+            fightTime: 21.8167
+            timeLeft: 158.1833
             bots:
               - { id: "RIPSAW", seat: 0, kind: saw, x: -1.42, y: 0.37, heading: 0.61, vx: 3.9, vy: 2.7, z: 0, airborne: false, hp: 251, hpFrac: 0.84, alive: true, eliminated: null, stun: 0, burn: 0, heldBy: null, holding: null, weapon: { ready: true, charge: 0.93 } }
               - { id: "PILEDRIVER", seat: 1, kind: hammer, x: 2.05, y: 2.9, heading: -2.4, vx: -0.8, vy: -0.6, z: 0, airborne: false, hp: 318, hpFrac: 0.91, alive: true, eliminated: null, stun: 0, burn: 0, heldBy: null, holding: null, weapon: { ready: false, charge: 0.4, cooldown: 1.9, phase: idle } }
@@ -447,9 +582,12 @@ components:
       title: Sense
       summary: A decision point is coming. Here is what the bot perceives, in words and in numbers.
       description: >-
-        Sent to `intent` seats (and to others that ask with `observation.sense`) shortly before each of the
-        bot's decision points, with `deadlineTick` set to the decision point. Answer with `intent` in time and
-        it takes effect there; miss it and the previous intent stays in force.
+        Sent to `intent` seats, and to others that ask with `observation.sense`: once after `welcome`, then
+        each time the bot's next decision point becomes known or moves (after a decision, or when an urgent
+        event pulls it forward), with `deadlineTick` set to that decision point. Answer with `intent` in
+        time and it takes effect there; miss it and the previous intent stays in force. Never sent to
+        spectators.
+      x-status: live
       payload:
         allOf:
           - type: object
@@ -461,6 +599,11 @@ components:
       name: events
       title: Events
       summary: What happened since the last message, in tick order.
+      description: >-
+        One message for the events of each beat or step that had any. A seat created with
+        `observation.events: false` is not sent them. Events are never lost; on a realtime seat they are
+        held back by the fixed `downlinkMs`.
+      x-status: live
       payload:
         type: object
         required: [type, events]
@@ -479,31 +622,45 @@ components:
       name: rejected
       title: Input rejected
       summary: An input was refused. Nothing changed.
+      description: >-
+        An input refused on arrival is answered at once, with its `seq` if it had one. An intent refused at
+        a decision point (`not_installed`, `not_available`) is answered when that decision point comes, and
+        the same refusal is in the event stream as `input_rejected`. Inputs dropped by the rate limit or by
+        `lossPct` get no `rejected`.
+      x-status: partial
+      x-missing: "`seq` on a refusal made at a decision point (`not_installed`, `not_available`). Those carry no `seq`."
       payload:
         type: object
         required: [type, code, message]
         properties:
           type: { type: string, const: rejected }
           seq:
-            description: The `seq` of the refused input, when it had one.
+            description: The `seq` of the refused input, when it had one and was refused on arrival.
             type: integer
           code:
             type: string
             description: |
               * `wrong_level`: a control frame on an `intent` seat, or an intent on a `direct` seat.
-              * `not_installed`: the build does not have this technique.
-              * `not_available`: the maneuver makes no sense right now (for example `drag_to_pit` with nothing held).
-              * `unknown_target`: no living opponent has that name.
-              * `out_of_range`: a number outside its range, or `forTick` beyond `maxLeadTicks`.
+              * `not_installed`: the build does not have this technique. Found at the decision point.
+              * `not_available`: the maneuver makes no sense right now (for example `drag_to_pit` with nothing held). Found at the decision point.
+              * `unknown_target`: no bot in the match has that name, or it is the seat's own bot.
+              * `out_of_range`: the input failed validation: a number outside its range, a wrong type, an unknown field or maneuver, or a `basedOnTick` ahead of the match. A `forTick` beyond `maxLeadTicks` is not refused; it is brought in.
               * `wrong_tick`: a commit for a tick that is not the current one.
-              * `not_fighting`: input before the bell or after the end.
+              * `not_fighting`: an input while the match is in its lobby, or after its end. Inputs during the countdown are accepted.
             enum: [wrong_level, not_installed, not_available, unknown_target, out_of_range, wrong_tick, not_fighting]
           message: { type: string }
       examples:
-        - payload: { type: rejected, seq: 19, code: not_available, message: "drag_to_pit: nothing is held" }
+        - name: onArrival
+          summary: Refused on arrival, with the input's seq
+          payload: { type: rejected, seq: 19, code: unknown_target, message: "no bot called NOBODY in this match" }
+        - name: atDecisionPoint
+          summary: Refused at the decision point
+          payload: { type: rejected, code: not_available, message: "drag_to_pit is not available to CLAMP at this decision point" }
     Pong:
       name: pong
       title: Pong
+      summary: The answer to a `ping`, sent at once and never conditioned.
+      x-status: live
       payload:
         type: object
         required: [type, t, serverTime]
@@ -514,10 +671,14 @@ components:
           tick:
             description: The match's current tick. Absent on the feed socket.
             $ref: "./openapi.yaml#/components/schemas/Tick"
+      examples:
+        - payload: { type: pong, t: 88213.4, serverTime: 1794596553820, tick: 1490 }
     Result:
       name: result
       title: Result
       summary: The match is over. The socket closes with 1000 after this message.
+      description: "An aborted match has no result; its sockets hear `phase: aborted` and are closed."
+      x-status: live
       payload:
         type: object
         required: [type, matchId, result]
@@ -531,20 +692,36 @@ components:
     ErrorMessage:
       name: error
       title: Error
-      summary: Something is wrong with the connection. If `fatal`, the socket closes next.
+      summary: Something is wrong with the connection or a request. If `fatal`, the socket closes next.
+      x-status: live
       payload:
         type: object
         required: [type, code, message, fatal]
         properties:
           type: { type: string, const: error }
-          code: { type: string }
+          code:
+            type: string
+            description: |
+              Fatal, with the close code that follows: `malformed` (4400), `unauthorized` (4401), `forbidden` and `not_your_seat` (4403), `not_found` (4404), `idle` (4408), `replaced` (4409), `rate_limited` (4429), `full` (1013).
+
+              Not fatal: `not_lockstep` (a `commit` on a realtime match), `wrong_phase` (a `commit` while the match waits in its lobby), and on the feed `unauthorized` or `forbidden` (the `account` topic without a credential that has the `account` scope).
+            examples: [malformed, unauthorized, forbidden, not_your_seat, not_found, idle, replaced, rate_limited, full, not_lockstep, wrong_phase]
           message: { type: string }
           fatal: { type: boolean }
+      examples:
+        - name: fatal
+          summary: Before a close with 4403
+          payload: { type: error, code: not_your_seat, message: "you do not hold seat 1 of this match", fatal: true }
+        - name: notFatal
+          summary: A commit on a realtime match
+          payload: { type: error, code: not_lockstep, message: "this match runs on the wall clock; it cannot be stepped", fatal: false }
 
     # ---- server to client: feed ---------------------------------------------------------------------
     Subscribed:
       name: subscribed
       title: Subscribed
+      summary: The answer to `subscribe` and to `unsubscribe`. Every topic the socket now follows.
+      x-status: live
       payload:
         type: object
         required: [type, topics]
@@ -552,22 +729,32 @@ components:
           type: { type: string, const: subscribed }
           topics:
             type: object
-            description: The current `seq` of each topic now subscribed.
+            description: The current `seq` of each topic now subscribed. Empty when none is left.
             additionalProperties: { type: integer }
+      examples:
+        - payload: { type: subscribed, topics: { season: 14, markets: 5121 } }
     Resync:
       name: resync
       title: Resync
       summary: Events were missed and cannot be replayed. Re-read state over HTTP.
+      description: >-
+        Sent after `subscribed` for a topic whose `since` is more than 256 events behind, or ahead of the
+        topic's `seq`. The subscription stands and new events follow.
+      x-status: live
       payload:
         type: object
         required: [type, topic]
         properties:
           type: { type: string, const: resync }
           topic: { type: string }
+      examples:
+        - payload: { type: resync, topic: markets }
     SeasonStarted:
       name: season.started
       title: Season started
       summary: Topic `season`. A new season's league is frozen.
+      description: Its markets follow as `market.opened` when the first pricing run ends.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -582,6 +769,8 @@ components:
       name: season.pricing
       title: Pricing progress
       summary: Topic `season`. A pricing run is under way; markets for the next round open when it reaches 1.
+      description: "Sent when a run starts, each time its progress crosses another 5%, and once with `progress: 1` when it ends."
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -590,10 +779,13 @@ components:
             properties:
               seasonId: { $ref: "./openapi.yaml#/components/schemas/SeasonIdValue" }
               progress: { type: number, minimum: 0, maximum: 1 }
+      examples:
+        - payload: { type: season.pricing, seq: 15, t: 1794596553820, seasonId: "s12", progress: 0.45 }
     SeasonClockChanged:
       name: season.clock
       title: Match clock
-      summary: Topic `season`. When the next match will be played.
+      summary: Topic `season`. When the next match will be played. Null when the clock is stopped.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -606,6 +798,8 @@ components:
       name: fixture.locked
       title: Fixture locked
       summary: Topic `season`. Betting on a fixture has closed and its seed is revealed.
+      description: The house locks and plays a fixture in one step, so `fixture.played` follows at once.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -619,6 +813,7 @@ components:
       name: fixture.played
       title: Fixture played
       summary: Topic `season`. A match has a result; its markets settle in the same step.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -641,7 +836,8 @@ components:
     SeasonCompleted:
       name: season.completed
       title: Season completed
-      summary: Topic `season`. The Grand Final is over.
+      summary: Topic `season`. The Grand Final is over. Follows its `fixture.played`.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -654,6 +850,8 @@ components:
       name: market.opened
       title: Market opened
       summary: Topic `markets`. A new market, with its first prices.
+      description: The market as `GET /markets` shows it with no credential, so every `maxStake` is 0.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -665,6 +863,7 @@ components:
       name: market.price
       title: Prices moved
       summary: Topic `markets`. A reprice, or exposure shading after a bet. Prices here are not personalised.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -693,6 +892,10 @@ components:
       name: market.status
       title: Market status
       summary: Topic `markets`. Open, suspended or closed.
+      description: >-
+        A market that settles is always reported `closed` first, then `market.settled`, even though the
+        house closes and settles it in one step.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -700,11 +903,14 @@ components:
             required: [marketId, status]
             properties:
               marketId: { $ref: "./openapi.yaml#/components/schemas/MarketId" }
-              status: { $ref: "./openapi.yaml#/components/schemas/MarketStatus" }
+              status: { type: string, enum: [open, suspended, closed] }
+      examples:
+        - payload: { type: market.status, seq: 5122, t: 1794596553820, marketId: "s12/w1a/win", status: closed }
     MarketSettled:
       name: market.settled
       title: Market settled
       summary: Topic `markets`. Settled with grades, or voided.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -721,7 +927,12 @@ components:
     MatchListed:
       name: match.phase
       title: Public match
-      summary: Topic `matches`. A public exhibition was created, started or ended.
+      summary: Topic `matches`. A public exhibition was created, or moved to a new phase.
+      description: >-
+        One event when a public exhibition is created and one for each phase it then reaches, the last
+        being `ended` or `aborted`. `match` is the match as a stranger sees it: no invite codes, and no seed
+        until it has ended. Sandbox matches and exhibitions that are not public are never announced.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -733,6 +944,8 @@ components:
       name: bet.placed
       title: Bet placed
       summary: Topic `account`. One of the caller's bets was struck (from any client).
+      description: Followed by `wallet.changed` for the stake.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -744,6 +957,8 @@ components:
       name: bet.settled
       title: Bet settled
       summary: Topic `account`. One of the caller's bets was paid, lost or voided.
+      description: Followed by `wallet.changed` when money moved. A lost bet moves none.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -756,6 +971,7 @@ components:
       name: wallet.changed
       title: Wallet changed
       summary: Topic `account`. Any movement on the caller's wallet, prizes and stipends included.
+      x-status: live
       payload:
         allOf:
           - $ref: "#/components/schemas/FeedHeader"
@@ -772,5 +988,5 @@ components:
       required: [type, seq, t]
       properties:
         type: { type: string, description: The event name. }
-        seq: { type: integer, description: Rises by one per event within its topic. }
+        seq: { type: integer, description: "Rises by one per event within its topic, from 1. The `account` topic is numbered per user." }
         t: { $ref: "./openapi.yaml#/components/schemas/Millis" }

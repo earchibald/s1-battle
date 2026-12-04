@@ -538,6 +538,7 @@ await group("the input rate limit, over HTTP and on a socket", async (ok) => {
   await abort(m.id);
 });
 
+const isErrStatus = (r: { status: number; body: Json }, status: number) => r.status === status && r.body.ok === false;
 await group("who may watch", async (ok) => {
   const w = await S.sock(`/matches/${show.id}/watch`);
   const hello = (await w.type("welcome"))!;
@@ -556,6 +557,12 @@ await group("who may watch", async (ok) => {
   ok((await watch(hidden.id)).code === 4401 && (await watch(hidden.id, "cat")).code === 4403, "an exhibition that is not public is not open to strangers either");
   const holder = await S.sock(`/matches/${hidden.id}/watch`, { token: "bob" });
   ok((await holder.type("welcome")) !== null, "but the holder of one of its seats may watch");
+  // HTTP follows the same rule for what is inside a match; the match's own record stays readable.
+  const inside = async (id: string, token?: string) => [(await S.get(`/matches/${id}/state`, token)).status, (await S.get(`/matches/${id}/events`, token)).status].join();
+  ok((await inside(hidden.id)) === "401,401" && (await inside(hidden.id, "cat")) === "403,403" && (await inside(hidden.id, "bob")) === "200,200" && (await inside(hidden.id, "ann")) === "200,200", "over HTTP its state and events are for its creator and seat holders too");
+  ok((await S.get(`/matches/${hidden.id}`)).status === 200 && (await inside(show.id)) === "200,200", "its record can be read by anyone who knows the id; a public exhibition is open throughout");
+  const late = await S.sock(`/matches/${sandbox.id}/watch`, { token: "ann" });
+  await late.type("welcome");
   ok((await watch(sandbox.id, "ann", "?rateHz=25")).code === 4400 && (await watch("m-000000000000")).code === 4404, "a rate that is not offered is 4400; a match that does not exist is 4404");
   const seat = (id: string, n: string, token?: string) => turnedAway(S, `/matches/${id}/seats/${n}`, token ? { token } : undefined);
   ok((await seat(hidden.id, "1")).code === 4401 && (await seat(hidden.id, "1", "dan")).code === 4403 && (await seat(hidden.id, "1", "cat")).code === 4403 && (await seat(hidden.id, "0", "ann")).code === 4403, "a seat socket: no credential 4401; no drive scope 4403; someone else's seat 4403; a built-in seat is nobody's");
@@ -569,6 +576,11 @@ await group("who may watch", async (ok) => {
   holder.close();
   await abort(hidden.id);
   await abort(sandbox.id);
+  late.close();
+  const after = await S.sock(`/matches/${sandbox.id}/watch`, { token: "ann" });
+  await after.type("welcome");
+  ok((await after.type("state"))?.phase === "aborted" && (await S.get(`/matches/${sandbox.id}/state`, "ann")).body.state.phase === "aborted", "a socket opened on an aborted match is sent a state that says aborted, as GET /state does");
+  ok(isErrStatus(await S.get(`/matches/${hidden.id}/replay`), 401) && isErrStatus(await S.get(`/matches/${hidden.id}/replay`, "ann"), 409), "the replay of a match that is not public follows the same rule (and an aborted match has none)");
 });
 
 await group("a socket that says nothing is closed", async (ok) => {

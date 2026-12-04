@@ -24,8 +24,11 @@ import { controlFrame, intentInput, matchRequest, stepRequest } from "./validate
  *   GET    /matches/:id/replay                    everything needed to run a finished match again
  *   GET    /matches/:id/timing                    what the (simulated) network did to each driven seat
  *
- * WHO MAY READ  A sandbox match is private: every read needs its creator's credential. An exhibition's match,
- *               state, events and replay are public. Driving, sensing and timing always need the `drive` scope.
+ * WHO MAY READ  A sandbox match is private: every read needs its creator's credential. An exhibition's own
+ *               record (seats, phase, result) is readable by anyone who knows its id, so an invited player can
+ *               find the seat to claim. Its state, events and replay are public only when it was created with
+ *               `public: true`; otherwise they are for its creator and seat holders, as on the watch socket.
+ *               Driving, sensing and timing always need the `drive` scope.
  * REALTIME      A realtime match takes PUT intent and PUT control as they arrive (a first one in the lobby
  *               counts as the seat's `ready`); it refuses /step and /fork with `not_lockstep`. A state or
  *               sense read as a seat is answered after that seat's downlink delay.
@@ -83,7 +86,20 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
     }
     return { rec, caller };
   };
-  const seatParam = (req: Request, rec: MatchRecord): number => {
+  /**
+   * The same, for a caller allowed to see inside the match (its state, events and replay). An exhibition that
+   * is not public is for its creator and the holders of its seats, exactly as on the watch socket.
+   */
+  const watchable = (req: Request): { rec: MatchRecord; caller: Caller | null } => {
+    const x = readable(req);
+    const { rec, caller } = x;
+    if (rec.kind === "exhibition" && !rec.public && !(caller && (caller.id === rec.createdBy.id || matches.seatsOf(rec, caller.id).length))) {
+      if (!caller) throw new MatchError(401, "unauthorized", "this exhibition is not public; send the credential of its creator or of a seat holder");
+      throw new MatchError(403, "forbidden", "this exhibition is not public; only its creator and its seat holders may watch it");
+    }
+    return x;
+  };
+  const seatParam =(req: Request, rec: MatchRecord): number => {
     const seat = /^[0-3]$/.test(String(req.params.seat)) ? Number(req.params.seat) : -1;
     if (seat < 0) throw bad("the seat is an index from 0 to 3");
     if (seat >= rec.session.seatCount()) throw new MatchError(404, "not_found", `this match has no seat ${seat}`);
@@ -156,7 +172,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
   r.get(
     "/matches/:matchId/state",
     route(async (req, res) => {
-      const { rec, caller } = readable(req);
+      const { rec, caller } = watchable(req);
       let seat: number | null = null;
       if (req.query.seat !== undefined) {
         seat = queryInt(req.query.seat, "seat", 0, 3, 0);
@@ -231,7 +247,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
   r.get(
     "/matches/:matchId/events",
     route((req, res) => {
-      const { rec } = readable(req);
+      const { rec } = watchable(req);
       const t = req.query.type;
       const types = t === undefined ? null : (Array.isArray(t) ? t : [t]).map(String);
       ok(res, rec.session.eventsAfter(queryInt(req.query.sinceTick, "sinceTick", 0, Number.MAX_SAFE_INTEGER, 0), types, queryInt(req.query.limit, "limit", 1, 200, 50)));
@@ -241,7 +257,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
   r.get(
     "/matches/:matchId/replay",
     route((req, res) => {
-      const { rec } = readable(req);
+      const { rec } = watchable(req);
       ok(res, { replay: matches.replay(rec) });
     }),
   );

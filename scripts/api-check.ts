@@ -199,8 +199,10 @@ await group("betting", async () => {
   ok(win.length === 1 && win[0].kind === "match_win" && win[0].selections.length === 4 && win[0].selections.some((s: Json) => s.maxStake > 0), "one market by id, personalised");
   ok((await get("/markets?fixtureId=w1a")).body.markets.every((m: Json) => m.fixtureId === "w1a") && (await get("/markets?scope=season")).body.markets.every((m: Json) => m.scope === "season"), "filters by fixture and scope");
   ok((await get("/markets?kind=match_time&fixtureId=w1b")).body.markets.length === 1 && (await get("/markets?status=settled")).body.markets.length === 0 && (await get("/markets?seasonId=s7")).body.markets.length === 0, "filters by kind, status and season");
-  // A bot the simulations never saw win is not offered (price 0), so pick one that is.
-  const sel = win[0].selections.find((s: Json) => s.price > 0);
+  // The favourite: a bot the simulations never saw win is not offered (price 0), and a long shot's liability
+  // cap can be smaller than the stake.
+  const favourite = (m: Json) => m.selections.filter((s: Json) => s.price > 0).sort((a: Json, b: Json) => a.price - b.price)[0];
+  const sel = favourite(win[0]);
   const bet = await call("POST", "/bets", { key: "k1", marketId: "s1/w1a/win", selectionId: sel.id, stake: 25, minPrice: sel.price }, betsKey);
   ok(bet.status === 200 && bet.body.ok && bet.body.duplicate === false && bet.body.balance === 975 && bet.body.bet.price === sel.price, "a key with bets places a bet");
   betId = bet.body.bet.id;
@@ -210,7 +212,7 @@ await group("betting", async () => {
   ok(rej.status === 409 && rej.body.ok === false && rej.body.code === "price_changed" && typeof rej.body.message === "string" && rej.body.price > 0, "a rejection keeps the book's shape");
   ok((await call("POST", "/bets", { key: "k3" }, ann)).status === 400, "a malformed bet is 400");
   ok(isErr(await call("POST", "/bets", { key: "k4", marketId: "s1/w1a/win", selectionId: sel.id, stake: 5 }, driveKey), 403, "forbidden") && (await call("POST", "/bets", {})).status === 401, "betting needs the bets scope");
-  await call("POST", "/bets", { key: "k5", marketId: "s1/w1b/win", selectionId: (await get("/markets?id=s1/w1b/win")).body.markets[0].selections.find((s: Json) => s.price > 0).id, stake: 10 }, ann);
+  await call("POST", "/bets", { key: "k5", marketId: "s1/w1b/win", selectionId: favourite((await get("/markets?id=s1/w1b/win")).body.markets[0]).id, stake: 10 }, ann);
   const mine = (await get("/bets", ann)).body;
   ok(mine.items.length === 2 && mine.items[0].key === "k5" && mine.nextCursor === null, "my bets, newest first");
   const p1 = (await get("/bets?limit=1", ann)).body;

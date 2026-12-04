@@ -13,31 +13,33 @@ bot and enter it, and drive a robot directly in a match.
 `npm run api:lint` checks both specs with the standard linters. With the server running, the page is served at
 `http://localhost:8787/api/docs/`. The specs load unchanged into Swagger UI, Redoc, Postman and code generators.
 
-`npm run v1:check`, `npm run match:check` and `npm run discord:check` exercise the server over HTTP: accounts,
-keys, seasons, design and betting; matches; sign-in and the Discord commands.
+`npm run v1:check`, `npm run match:check`, `npm run realtime:check` and `npm run discord:check` exercise the
+server over HTTP and WebSocket: accounts, keys, seasons, design and betting; lockstep matches; the realtime
+clock and the three sockets; sign-in and the Discord commands.
 <!-- /repo-only -->
 
 ## Status
 
-The house server serves the HTTP API at `/api/v1`. Every operation is marked:
+The house server serves both halves at `/api/v1`: the HTTP API, and the three sockets (seat control,
+spectating, the live feed). Every HTTP operation and every socket message is marked:
 
-| Mark | Meaning | Count |
-| --- | --- | --- |
-| `live` | Served at this path under `/api/v1`, as written | 48 |
-| `partial` | Served at this path, but something written here is missing. The operation's "Missing" line says what | 3 |
-| `proposed` | Specified here, not served | 0 |
+| Mark | Meaning | HTTP operations | Socket messages |
+| --- | --- | --- | --- |
+| `live` | Served at this path under `/api/v1`, as written | 49 | 32 |
+| `partial` | Served, but something written here is missing. Its "Missing" line says what | 2 | 1 |
+| `proposed` | Specified here, not served | 0 | 0 |
 
-All 51 HTTP operations answer. The three partial ones:
+All 51 HTTP operations answer, and all 33 message types are sent or taken. What is missing:
 
-| Operation | What is missing |
+| Where | What is missing |
 | --- | --- |
-| `POST /matches` | The realtime clock: `clock.mode: realtime` is answered 501 `not_implemented`. `assists.hazardAvoid` on a `direct` seat is answered 400. `observation` is accepted and has no effect |
+| `POST /matches` | `assists.hazardAvoid` on a `direct` seat. It is answered 400 |
 | `POST /seasons/simulate` | `brain: trained`. Seasons simulate on the rule tree only |
-| `POST /ws-tickets` | A ticket is issued, but there is no socket to spend it on |
+| `rejected` on the seat socket | `seq` on a refusal made at a decision point (`not_installed`, `not_available`) |
+| The watch socket | Season fixtures. They are played inside one step of the house, so there is nothing to watch live; their ids are answered 4404 |
 
-Not served: the realtime clock, and all three sockets in `asyncapi.yaml` with their 33 message types. Matches
-run on the lockstep clock, over HTTP. Where this guide describes realtime play, sockets, `ping` or the binary
-control frame, it describes what is specified, and says so.
+The house's state (users, the ledger, the season in play) and the identity store (sign-ins, keys, sessions) are
+kept across a restart. Matches, socket tickets and the feed's event numbers are not.
 
 The older `/api/bet/...` routes still answer for clients written against them: register, me, bot, season,
 bets, leaderboard, audit and advance. They are a second face on the same house, so a wallet or a market reads
@@ -139,11 +141,15 @@ rules, stock builds, build checks, exhibitions, and season fixtures with their r
 | Registration token, 64 hex | `POST /users` with a handle | Every scope |
 | API key, `s1_` + 64 hex | `POST /me/keys`, with the scopes you choose | Only its scopes |
 | Session, `ss_` + 64 hex | Sign in with Discord. Lasts 30 days | Every scope |
-| Socket ticket, `wt_` + 48 hex | `POST /ws-tickets`. Single use, 30 s | Opens one WebSocket, once sockets are served |
+| Socket ticket, `wt_` + 48 hex | `POST /ws-tickets`. Single use, 30 s | Opens one WebSocket, with the scopes of the credential that asked |
 
-A session is a bearer credential like the others. It is also set as the `s1_session` cookie, and a request
-with no `Authorization` header is read from that cookie, which is what lets a browser page call the API
-without holding the session in script.
+A session is a bearer credential like the others. It is also set as the `s1_session` cookie, and an HTTP
+request with no `Authorization` header is read from that cookie, which is what lets a browser page call the
+API without holding the session in script.
+
+Sockets take `Authorization: Bearer` on the upgrade request, or `?ticket=` in the address, which is the only
+way from a browser. They do not read cookies, so a page on another site cannot open a socket as its visitor. A
+page signed in by cookie asks `POST /ws-tickets` for a ticket first.
 
 Scopes on API keys: `account` (read your profile, wallet, bets and keys), `bets` (place bets), `bots` (enter or
 withdraw your bot), `drive` (create matches, control seats and simulate seasons). A key cannot mint or revoke
@@ -208,7 +214,7 @@ The house runs one season at a time, either on a clock (`BET_MATCH_EVERY` second
 the next fixture, reveals its seed, plays it, settles its markets and pays designer prizes, atomically.
 
 Pricing a new round simulates a few thousand matches (10 to 20 s of one core). `pricing.progress` in the season
-view shows it, as `season.pricing` on the feed will; a round's markets open when its prices are ready.
+view shows it, and so does `season.pricing` on the feed; a round's markets open when its prices are ready.
 
 **Seeds are provably not chosen by the house.** When a fixture's markets open the house publishes
 `commit = sha256("s1-commit|season|fixture|secret")`. When betting closes it takes the ledger's head hash as
@@ -270,7 +276,9 @@ and it is what the house prices. The other ways are below.
 
 ## Driving a robot
 
-Everything in this section is served on the lockstep clock, over HTTP, unless it says otherwise.
+A match runs on one of two clocks. A lockstep match is driven over HTTP, one step per request, or over a seat
+socket with `commit`. A realtime match is driven over a seat socket, or over HTTP one input per request. The
+rules below are the same for both unless they say otherwise.
 
 ### Who can control a seat
 
@@ -330,7 +338,7 @@ whose target is not a bot in the match, or is the seat's own bot, is refused wit
 
 Two assists exist for remote seats. `assists.autoFire` is for direct seats: the server fires the weapon when a
 target slides into reach, so the weapon fires when your `trigger` or the server's reflex says so.
-`assists.hazardAvoid` on a direct seat is not served and is refused when the match is created. On intent and
+`assists.hazardAvoid` on a direct seat is not built and is refused when the match is created. On intent and
 hybrid seats both are accepted and change nothing, because the server already times the weapon and avoids
 hazards there.
 
@@ -338,13 +346,15 @@ hazards there.
 
 The simulation hides nothing. Every seat and every spectator sees the same world.
 
-| Observation | Contents | Over HTTP | On the sockets (not served yet) |
+| Observation | Contents | Over HTTP | On a socket |
 | --- | --- | --- | --- |
-| `state` | Every bot's position, heading, velocity, health, stun, weapon charge; every hazard's phase; your seat's control status | In each step's answer, and `GET /state` | 10, 20, 30 or 60 per second |
-| `sense` | One bot's decision-level view: `perception` in words for language models, `facts` in numbers for code, and the `available` maneuvers | In each step's answer when asked for, and `GET /sense` | Before each decision point |
-| `events` | Hits, grabs, flips, eliminations, hazard warnings, decisions, seat status changes | In each step's answer, and `GET /events` | As they happen |
+| `state` | Every bot's position, heading, velocity, health, stun, weapon charge; every hazard's phase; your seat's control status | In each step's answer, and `GET /state` | 10, 20, 30 or 60 per second of simulated time (realtime); one per step (lockstep) |
+| `sense` | One bot's decision-level view: `perception` in words for language models, `facts` in numbers for code, and the `available` maneuvers | In each step's answer when asked for, and `GET /sense` | As soon as the bot's next decision point is known or moves. To intent seats, and to others that ask |
+| `events` | Hits, grabs, flips, eliminations, hazard warnings, decisions, seat status changes | In each step's answer, and `GET /events` | As they happen, one message per beat or step |
 
-A state for four bots is about 1.3 kB of JSON. A `decision` event is logged when a seat changes its mind (its
+A state for four bots is about 1.3 kB of JSON (1,277 bytes measured on the socket, so 37 kB a second at
+30 Hz). Above speed 1 a 60 Hz beat simulates several ticks and sends one state, the newest, so no socket gets
+more than 60 a wall-clock second. A `decision` event is logged when a seat changes its mind (its
 maneuver, target or source differs from its last logged decision), not at every decision point. `GET
 /events?sinceTick=` returns the events strictly after that tick, and the `tick` in its answer is the next
 `sinceTick`.
@@ -359,18 +369,28 @@ same ticks give the same match, bit for bit, on the same engine version. One tic
 for four bots, and a whole four-bot match played inside one request takes about 15 ms. The clock mode decides
 how those ticks relate to real time.
 
-**`lockstep`** steps only when every user holding a remote seat has asked it to. There is no wall clock. A
-model that needs four seconds to think plays the same match as one that needs four milliseconds, and a test can
-run a three-minute fight in the time it takes to exchange the messages. Use `POST /matches/{id}/step`, one call
-per step, like a reinforcement-learning environment. When several users hold seats, each call waits for the
-others, the inputs are applied in seat order and the match advances by the smallest `ticks` asked for.
+**`lockstep`** steps only when every remote seat has committed. There is no wall clock. A model that needs
+four seconds to think plays the same match as one that needs four milliseconds, and a test can run a
+three-minute fight in the time it takes to exchange the messages. Use `POST /matches/{id}/step`, one call per
+step, like a reinforcement-learning environment; it commits every seat the caller holds. A seat on a socket
+commits with `commit`. When several users hold seats, each waits for the others, the inputs are applied in seat
+order and the match advances by the smallest number of ticks asked for.
 
 **`realtime`** steps on the wall clock. Inputs take effect when they arrive. This is the mode for people, and
-for measuring what a real network does. It is specified and not served yet: creating a realtime match answers
-501 `not_implemented`.
+for measuring what a real network does. A realtime match waits in its lobby until every remote seat is held
+and ready, then counts down and runs at 60 ticks a second times `speed`. A seat is ready when its socket sends
+`ready`, or with its first input over HTTP; a seat whose socket drops while the match is still in the lobby is
+no longer ready. A realtime match with no remote seat starts at once. A sandbox may run at any `speed` from 0.1
+to 8; an exhibition runs at 1. `POST /step` and `POST /fork` on a realtime match are answered 409
+`not_lockstep`.
 
-With no `clock` in the request, a sandbox is lockstep and an exhibition is realtime. An exhibition may be
-lockstep if it says so, and until the realtime clock is served it has to.
+One 60 Hz timer on a monotonic clock steps every running realtime match. After a stall (a suspended process, a
+long pause) a match makes up at most 250 ms of play and forgets the rest, so it resumes where the players left
+it. `holdTicks` and `takeoverMs` are simulated time: at speed 8 they pass eight times faster on the wall.
+Fifty realtime matches of four built-in bots cost about 1% of one core, and with twenty running an HTTP read
+still answers in about 1 ms at the 95th percentile.
+
+With no `clock` in the request, a sandbox is lockstep and an exhibition is realtime. Either may name the other.
 
 ```
 direct seat, holdTicks 15, takeoverMs 2000
@@ -388,7 +408,7 @@ event                                          seat_hold        seat_fallback
 
 ### Timing semantics
 
-These rules are written for both clocks. Today they run on the lockstep clock.
+These rules hold on both clocks.
 
 1. **Arrival.** An input takes effect on the first tick simulated after it reaches the simulation. With
    `forTick` it takes effect at that tick instead. A `forTick` more than `maxLeadTicks` (default 6) ahead is
@@ -410,8 +430,11 @@ These rules are written for both clocks. Today they run on the lockstep clock.
    to your eyes, to your hands, and back into the world.
 6. **Loss.** An input the seat's `lossPct` drops is still answered as accepted, because a real sender would not
    know either. It is counted in the timing report's `dropped`.
-7. **Rate.** At most 120 input messages per second per seat on the seat socket. The HTTP input routes do not
-   enforce it; the lockstep tick budget is the limit there.
+7. **Rate.** A seat of a realtime match takes at most 120 input messages a second, with a burst of 120,
+   counted across its socket and HTTP together. On the socket the excess is dropped without an answer, and a
+   connection that has had 120 frames dropped is closed with 4429. Over HTTP the excess is answered 429 with
+   `Retry-After`. Either way it is counted in the timing report's `dropped`. Lockstep matches are not limited
+   this way; the tick budget is the limit there.
 
 A client that stamps every frame `forTick = latest tick seen + N` gets a constant N-tick delay and stops
 feeling jitter smaller than N ticks. That trade is the standard way to make a jittery link feel steady.
@@ -431,19 +454,27 @@ simulation:
 
 In `lockstep` the conditioning is the only latency there is, converted to whole ticks and rounded up (50 ms is
 3 ticks, 75 ms is 5). That makes network experiments exact and repeatable: run the same controller, the same
-seed and the same opponents at 0, 50, 100, 150 and 200 ms and the only thing that changed is the lag. In
-`realtime` it will add to whatever the real link does.
+seed and the same opponents at 0, 50, 100, 150 and 200 ms and the only thing that changed is the lag.
 
-Downlink conditioning is a pure function of the seat's `seed`, the seat and the tick. The server is taken to
-send the seat one state per tick, each delayed and lost on its own draw, and the seat sees the newest one that
-has reached it. So reading a state twice gives the same answer and changes nothing. Only the seat's own `state`
-and `sense` are conditioned. Events, the spectator's state and the replay are not. In a step's answer, `state`
-is the caller's seat view only when the caller holds exactly one seat; a caller holding several gets the plain
-present world and reads each seat's view from `GET /state?seat=`.
+In lockstep, downlink conditioning is a pure function of the seat's `seed`, the seat and the tick. The server
+is taken to send the seat one state per tick, each delayed and lost on its own draw, and the seat sees the
+newest one that has reached it. So reading a state twice gives the same answer and changes nothing. Only the
+seat's own `state` and `sense` are conditioned. Events, the spectator's state and the replay are not. In a
+step's answer, `state` is the caller's seat view only when the caller holds exactly one seat; a caller holding
+several gets the plain present world and reads each seat's view from `GET /state?seat=`.
+
+In `realtime` the conditioning is real milliseconds, on top of whatever the real link does. An input is held
+for its uplink delay and reaches the simulation on the next 60 Hz beat, so the `effectiveTick` in the answer to
+an HTTP input is an estimate. On the downlink only states are lost. Events, senses, phases and rejections are
+held back by the fixed `downlinkMs` and always arrive; `pong` is not conditioned; and nothing is delayed once
+the match is over. `GET /state?seat=` and `GET /sense` are answered after the delay. A realtime match is
+reproduced from its replay, which records the tick each input took effect, not from its seed and `net` block.
 
 `GET /matches/{id}/timing` reports, per driven seat: inputs applied, late, dropped and rejected; ticks spent on
-hold, in neutral (`lapsedTicks`) and on the fallback brain; and distributions of input delay and staleness.
-`rttMs` is empty in lockstep, since round trips are measured by `ping` on a socket.
+hold, in neutral (`lapsedTicks`) and on the fallback brain; and distributions of input delay, staleness and
+round-trip time. `rttMs` gets one sample for each `ping` a client sends on the seat's socket: the server times
+a WebSocket protocol ping, which every client answers by itself. On loopback it reads 0.2 to 0.6 ms. A seat
+driven over HTTP only has no `rttMs`.
 
 ### What lag costs
 
@@ -493,6 +524,59 @@ Matches are held in memory. The server keeps every match in progress and the new
 restart forgets them all. A played fixture of the season in play is also a match: `GET /matches/s12.w1a` and
 its `/replay` run it again from the revealed seed and the frozen builds.
 
+### The sockets
+
+| Socket | Address | For |
+| --- | --- | --- |
+| Seat | `/api/v1/matches/{id}/seats/{seat}` | Driving one seat: `ready`, `control` (JSON, or 5 bytes of binary), `intent`, `commit`, `ping` in; `welcome`, `phase`, `state`, `sense`, `events`, `rejected`, `result` out |
+| Watch | `/api/v1/matches/{id}/watch?rateHz=30` | Spectating: the same without `you`, senses or conditioning. A spectator may send only `ping` |
+| Feed | `/api/v1/feed` | Season, market, match and account events, by topic |
+
+On a seat or watch socket the server sends `welcome`, then `phase`, one `state`, and on an intent seat a
+`sense`, so a client can draw before anything moves. In a lobby `phase` is sent again whenever the seats it is
+waiting for change. `phase: countdown` carries `bellTick`, which is 181. Inputs are accepted during the
+countdown and move nothing; in the lobby and after the end they are answered `rejected` with `not_fighting`.
+The match ends with `phase: ended`, the final `state`, `result` and a close with 1000. A socket opened on a
+finished match gets `welcome`, `phase`, `state`, `result` and the same close.
+
+Who may watch: anyone for a public exhibition; the creator and the seat holders for an exhibition that is not
+public; the creator for a sandbox match. Season fixtures are not live matches and cannot be watched. HTTP
+follows the same rule for a match's state, events and replay. An exhibition's own record (seats, phase and
+result) can be read by anyone who knows its id, so an invited player can find the seat to claim.
+
+The upgrade is always completed, and a refusal is a WebSocket close code, because a browser cannot see the
+status of a refused handshake. An `error` message with `fatal: true` says why first.
+
+| Close code | Meaning |
+| --- | --- |
+| 1000 | The match is over, or was aborted by its creator |
+| 1009 | A message over 16 kB |
+| 1013 | Full: 64 spectators on the match, or 1,000 sockets on the feed |
+| 4400 | Malformed: not JSON, no `type`, an unknown `type`, a binary frame that is not 5 bytes, a `ping` without `t`, anything but `ping` from a spectator |
+| 4401 | No valid credential |
+| 4403 | Not your seat, no `drive` scope, or not open to this spectator |
+| 4404 | No such match or seat |
+| 4408 | Nothing heard from the socket for 30 s, or the match timed out in its lobby |
+| 4409 | Replaced by a newer connection to the same seat |
+| 4429 | 120 input frames over the rate limit were dropped |
+
+Send a `ping` every second or two. It keeps the socket open, and its `pong` carries the server's time and the
+match's tick.
+
+A refused input gets `rejected` with a code. Failed validation of any kind is `out_of_range`; an unknown
+target, a wrong control level and a `commit` for the wrong tick have their own codes, and all of these carry
+the input's `seq`. A maneuver that turns out to be unavailable or not installed is refused when its decision
+point comes, with `not_available` or `not_installed` and no `seq`. A `forTick` beyond the lead is brought in,
+not refused. `commit` on a realtime match gets an `error` that is not fatal, code `not_lockstep`.
+
+The feed sends nothing until the client subscribes to topics: `season`, `markets`, `matches` (public
+exhibitions) and `account` (the caller's bets and wallet, which needs a credential with the `account` scope).
+`subscribed` answers both `subscribe` and `unsubscribe`. Each topic numbers its events with `seq` and keeps the
+last 256, so a client that reconnects with `since` gets what it missed, or `resync` when the gap is too old.
+The server reads the house every 250 ms, so an event can trail its cause by that much. `fixture.locked` and
+`fixture.played` arrive together, a match's markets are reported `market.status: closed` and then
+`market.settled`, and `season.pricing` moves in steps of 5%.
+
 ### Integrity: driven matches are not bettable
 
 The house prices a season by simulating it on built-in brains from the entrants' builds. That is only honest if
@@ -530,9 +614,10 @@ print(out["result"]["winner"])
 goes into a step when it has an opinion; code reads `state` from each step and sends `throttle` and `steer`
 in the next; `trigger` is left to the server.
 
-**A human pilot.** An `exhibition` in `realtime` with a `direct` seat and `assists.autoFire`. The client sends
-a control frame on every input change and at least every 200 ms, and renders from `state` at 30 or 60 Hz. This
-needs the realtime clock and the seat socket, which are not served yet.
+**A human pilot.** An `exhibition` in `realtime` with a `direct` seat and `assists.autoFire`. The page gets a
+ticket from `POST /ws-tickets`, opens the seat socket with it and sends `ready`. It sends a control frame on
+every input change and at least every 200 ms, renders from `state` at 30 or 60 Hz, and sends a `ping` every
+second or two.
 
 **A latency study.** One `sandbox` lockstep match per condition, same `seed`, same opponents, the `net` block
 swept. Compare results and `GET /timing`. To replay a real person's session under worse conditions, use a
@@ -555,21 +640,28 @@ tests, and the house still came out ahead on the rest of the field.
 | Request body | 256 kB, then 413 `too_large` |
 | API keys | 20 live keys per user, then 409 `too_many_keys` |
 | Session | 30 days |
-| Matches in progress | 4 per user. Forks, and matches with no remote seat, do not count |
+| Matches in progress | 4 per user. Forks, and lockstep matches with no remote seat, do not count. Every realtime match does |
 | Forks | 64 in progress per match and its descendants |
 | Lockstep budget | 20,000 simulated ticks per wall-clock second per user, with a burst of 60,000 |
 | Step size | 1 to 600 ticks per `POST /step` |
-| Seat inputs | 120 messages per second on the seat socket. Not enforced over HTTP |
-| Lobby wait | 120 s from creation with a seat unclaimed, then the match is aborted |
+| Seat inputs, realtime | 120 messages a second with a burst of 120, per seat, socket and HTTP together |
+| Socket message | 16 kB, then close 1009 |
+| Silent socket | 30 s without a message from the client, then close 4408 |
+| Spectators | 64 per match, then close 1013 |
+| Feed sockets | 1,000, then close 1013 |
+| Feed history | 256 events per topic |
+| Realtime speed | 0.1 to 8 in a sandbox; 1 in an exhibition |
+| Realtime catch-up | 250 ms of play after a stall |
+| Lobby wait | 120 s from creation with a seat unclaimed or (realtime) not ready, then the match is aborted |
 | Lockstep idle | 10 minutes without a step or an input, then aborted |
 | Match length | 180 s of fight time after a countdown of 181 ticks |
 | Finished matches kept | The newest 200 on the server; none across a restart |
 | Season clock | `matchEverySeconds` is 0 (stopped) or at least 5 |
 
-A limited request gets `429` with `Retry-After`. A fifth match in progress, a 65th fork and an overdrawn tick
-budget are all `429 rate_limited`. A step is charged to the tick budget after it runs, so the step that
-overdraws it still runs and the next one waits. The limits on driven matches are published in `/rules` under
-`drive`, except the 60,000-tick burst.
+A limited request gets `429` with `Retry-After`. A fifth match in progress, a 65th fork, an overdrawn tick
+budget and a realtime seat's 121st input in a second are all `429 rate_limited`. A step is charged to the tick
+budget of every user holding a seat, after it runs, so the step that overdraws it still runs and the next one
+waits. The limits on driven matches are published in `/rules` under `drive`, except the 60,000-tick burst.
 
 ## Open decisions
 
@@ -585,9 +677,9 @@ These are choices this spec makes that have not been confirmed. Each is easy to 
    buys it only threat awareness. Ranked piloting may want sensors to set the observation delay instead.
 4. **Full information.** Every seat sees the whole arena, as built-in brains do today. Fog of war would be a
    rules change, not an API change, but it would add a per-seat view to `state`.
-5. **JSON first.** Snapshots are whole JSON objects, measured at 1.3 kB for four bots, so about 40 kB/s at
-   30 Hz. The 5-byte binary control frame is specified for input on the socket; a binary state format is
-   deferred until measurement says JSON is the bottleneck.
+5. **JSON first.** Snapshots are whole JSON objects, measured at 1,277 bytes for four bots on the socket, so
+   37 kB/s at 30 Hz. The 5-byte binary control frame is served for input on the seat socket and its layout
+   is still provisional; a binary state format is deferred until measurement says JSON is the bottleneck.
 6. **No server-side user code.** Custom logic runs either as a rule tree (server-side, sandboxed by
    construction) or on the client through this API. Uploading arbitrary programs to run next to the simulation
    is deliberately out of scope.
@@ -608,14 +700,17 @@ What is built, and what remains.
 | Part | State |
 | --- | --- |
 | The read side at `/api/v1`: rules, stock builds, build checks, fixtures, entrants with builds, uniform error codes | Built |
-| Accounts: API keys with scopes, sessions, socket tickets | Built. Tickets have no socket to open yet |
+| Accounts: API keys with scopes, sessions, socket tickets | Built |
 | The input seam: a per-bot hook in `World.step` that lets a control frame replace or partly replace what `control()` wrote | Built |
 | Lockstep matches over HTTP: create, step, intents and control frames, `net` conditioning, forks, replays, timing, replay seats, season fixtures as matches | Built |
 | Sign-in with Discord, server side, and the slash commands | Built. Run against a stand-in for Discord only |
-| Realtime and sockets: a 60 Hz server loop per match, the seat and watch sockets, `ping` and `rttMs`, the 120 inputs per second limit, `observation` | Remains |
-| The feed socket | Remains |
+| The realtime clock: one 60 Hz timer for every running match, speed, `ready`, real-millisecond `net` conditioning, the 120 inputs a second limit | Built |
+| The seat and watch sockets: JSON and binary control frames, intents, `commit`, `observation`, `ping` and `rttMs`, reconnection | Built |
+| The feed socket: four topics, `since` and `resync` | Built |
 | The Activity front end: the game's page loading the Embedded App SDK, signing in and calling the house | Remains |
 | Sign-in providers beyond Discord | Remains. The identity store already keys on `(provider, provider user id)` |
 
-Smaller gaps in what is built: `assists.hazardAvoid` on a direct seat, `brain: trained` in
-`/seasons/simulate`, and anything more than a summary of a finished season.
+Smaller gaps in what is built: `assists.hazardAvoid` on a direct seat; `brain: trained` in
+`/seasons/simulate`; anything more than a summary of a finished season; season fixtures on the watch socket;
+`seq` on a `rejected` made at a decision point; and persistence, since matches, tickets and the feed's event
+numbers do not survive a restart.

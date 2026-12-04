@@ -213,7 +213,8 @@ await group("slash commands", async () => {
   const sel = await run({ ...cmd("bet", [opt("market", "s1/w1a/win"), opt("selection", "", true)]), type: 4 });
   const offered = house.book.quote("s1/w1a/win").filter((q) => q.price > 0).length;
   ok(offered >= 2 && sel.data.choices.length === offered && / at \d+\.\d\d$/.test(sel.data.choices[0].name), "selections on offer come with their live price");
-  const pick = sel.data.choices[0].value;
+  // The favourite, so the stake cannot run into a long shot's liability cap.
+  const pick = house.book.quote("s1/w1a/win").filter((q) => q.price > 0).sort((a, b) => a.price - b.price)[0].selectionId;
   const bet = cmd("bet", [opt("market", "s1/w1a/win"), opt("selection", pick), opt("stake", 40)]);
   const placed = await run(bet);
   const zoeUser = house.users.find((u) => u.handle === "zoeb")!;

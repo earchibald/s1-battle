@@ -282,9 +282,13 @@ export class MatchSockets {
     const fate = s.downlink(c.seat);
     if (!fate.lost || force) this.later(c, json, fate.delayMs);
   }
-  /** The simulation counts down from the moment it exists; the match knows when it is still a lobby. */
+  /**
+   * The simulation counts down from the moment it exists and knows nothing of being called off; the match
+   * knows when it is still a lobby and when it was aborted, and the state says so (as GET /state does).
+   */
   private phased<T extends { phase: string }>(rec: MatchRecord, state: T): T {
-    return this.matches.phaseOf(rec) === "lobby" ? { ...state, phase: "lobby" } : state;
+    const phase = this.matches.phaseOf(rec);
+    return phase === "lobby" || phase === "aborted" ? { ...state, phase } : state;
   }
 
   /** A `sense` for a seat that wants them, whenever the decision point it should answer for has moved. */

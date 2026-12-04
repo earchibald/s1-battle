@@ -418,6 +418,9 @@ function channelMessages(channelKey: string): Msg[] {
       }
       const { node } = deref(inChannel.node, "rt");
       for (const e of examplesOf(node)) for (const err of validate(node.payload, e.value, "rt", `message ${node.name} example`)) bad(err);
+      // Messages are marked like HTTP operations: `partial` must say what is missing, and only `partial` may.
+      if (!["live", "partial", "proposed"].includes(node["x-status"])) bad(`message ${node.name}: x-status must be live, partial or proposed`);
+      if ((node["x-status"] === "partial") !== !!node["x-missing"]) bad(`message ${node.name}: x-missing goes with partial, and only with partial`);
       // The server receives what a client sends.
       out.push({ key: inChannel.name, name: node.name, node, dir: op.action === "receive" ? "send" : "receive", channel: channelKey });
     }
@@ -432,10 +435,12 @@ const msgId = (m: Msg) => `msg-${m.channel}-${slug(m.name)}`;
 
 function renderMsg(m: Msg): string {
   const n = m.node;
-  return `<article class="op msg" id="${msgId(m)}" data-status="proposed" data-text="${esc(`${m.name} ${n.title ?? ""} ${m.channel}`.toLowerCase())}">
-<header><span class="m m-${m.dir}">${m.dir === "send" ? "SEND" : "RECV"}</span><code class="path">${esc(m.name)}</code><span class="st st-proposed">proposed</span></header>
+  const status = n["x-status"] as string;
+  return `<article class="op msg" id="${msgId(m)}" data-status="${esc(status)}" data-text="${esc(`${m.name} ${n.title ?? ""} ${m.channel}`.toLowerCase())}">
+<header><span class="m m-${m.dir}">${m.dir === "send" ? "SEND" : "RECV"}</span><code class="path">${esc(m.name)}</code><span class="st st-${esc(status)}">${esc(status)}</span></header>
 <h4>${esc(n.title ?? m.name)}</h4>
 ${n.summary ? `<p class="lede">${md(n.summary, true)}</p>` : ""}
+${n["x-missing"] ? `<dl class="meta"><div><dt>Missing</dt><dd>${md(String(n["x-missing"]), true)}</dd></div></dl>` : ""}
 ${md(n.description)}
 <h5>Payload</h5>${n.contentType === "application/octet-stream" ? '<p class="from">Binary frame, 5 bytes.</p>' : schemaBody(n.payload, "rt")}
 ${exampleBlocks(n)}
@@ -446,7 +451,7 @@ ${exampleBlocks(n)}
 /* Page                                                                                              */
 /* ------------------------------------------------------------------------------------------------ */
 
-function build(): { html: string; counts: Record<string, number>; ops: number; msgs: number; schemas: number } {
+function build(): { html: string; counts: Record<string, number>; msgCounts: Record<string, number>; ops: number; msgs: number; schemas: number } {
   checkRefs(docs.http, "http", "openapi");
   checkRefs(docs.rt, "rt", "asyncapi");
   const ops = operations();
@@ -473,21 +478,23 @@ function build(): { html: string; counts: Record<string, number>; ops: number; m
     .join("");
 
   const channels = Object.entries<Node>(docs.rt.channels);
-  const msgNames = new Set<string>();
+  // A message type that several sockets carry (ping, state, error) is counted once.
+  const msgNames = new Map<string, string>();
   const rtNav: string[] = [];
   const rtHtml = channels
     .map(([key, ch]) => {
       const msgs = channelMessages(key);
-      for (const m of msgs) msgNames.add(m.name);
+      for (const m of msgs) msgNames.set(m.name, m.node["x-status"]);
       const send = msgs.filter((m) => m.dir === "send");
       const recv = msgs.filter((m) => m.dir === "receive");
       const params = Object.entries<Node>(ch.parameters ?? {})
         .map(([k, p]) => `<div class="prop"><div class="pk"><code>${esc(k)}</code><span class="req">required</span></div><div class="pt">path</div><div class="pd">${md(p.description)}</div></div>`)
         .join("");
-      rtNav.push(`<li class="navh"><a href="#ch-${key}">${esc(ch.title)}</a></li>${msgs.map((m) => `<li data-status="proposed" data-text="${esc(`${m.name} ${m.node.title ?? ""}`.toLowerCase())}"><a href="#${msgId(m)}"><span class="m m-${m.dir}">${m.dir === "send" ? "SEND" : "RECV"}</span>${esc(m.name)}</a></li>`).join("")}`);
+      rtNav.push(`<li class="navh"><a href="#ch-${key}">${esc(ch.title)}</a></li>${msgs.map((m) => `<li data-status="${esc(m.node["x-status"])}" data-text="${esc(`${m.name} ${m.node.title ?? ""}`.toLowerCase())}"><a href="#${msgId(m)}"><span class="m m-${m.dir}">${m.dir === "send" ? "SEND" : "RECV"}</span>${esc(m.name)}</a></li>`).join("")}`);
       return `<section class="group" id="ch-${key}"><h3>${esc(ch.title)}</h3>
 <p class="addr"><span class="m m-ws">WS</span><code class="path">${esc(docs.rt.servers.local.pathname + ch.address).replace(/\{(\w+)\}/g, "<i>{$1}</i>")}</code></p>
 ${md(ch.description)}
+${ch["x-missing"] ? `<dl class="meta"><div><dt>Missing</dt><dd>${md(String(ch["x-missing"]), true)}</dd></div></dl>` : ""}
 ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
 <h4 class="dir">You send</h4>${send.map(renderMsg).join("")}
 <h4 class="dir">You receive</h4>${recv.map(renderMsg).join("")}
@@ -515,6 +522,14 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
 <div class="navgroup"><h2>Schemas</h2><ul><li><a href="#schemas">All ${schemaList.length} schemas</a></li></ul></div>`;
 
   const info = docs.http.info;
+  const msgCounts: Record<string, number> = { live: 0, partial: 0, proposed: 0 };
+  for (const s of msgNames.values()) msgCounts[s] = (msgCounts[s] ?? 0) + 1;
+  /** "live 48 partial 3", leaving out a mark nothing carries. */
+  const marks = (c: Record<string, number>) =>
+    ["live", "partial", "proposed"]
+      .filter((k) => c[k] > 0)
+      .map((k) => `<span class="st st-${k}">${k}</span> <b>${c[k]}</b>`)
+      .join(" ");
   const html = `<title>S1 Arena API</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Saira+Condensed:wght@500;600;700&display=swap">
@@ -523,8 +538,8 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
   <div class="brand"><span class="mark">S1 ARENA</span><span class="what">API</span><span class="ver">v${esc(info.version)}</span></div>
   <p class="sum">${esc(info.summary)}</p>
   <ul class="tally">
-    <li><b>${ops.length}</b> HTTP operations</li><li><b>${msgNames.size}</b> message types on ${channels.length} sockets</li>
-    <li><span class="st st-live">live</span> <b>${counts.live}</b></li><li><span class="st st-partial">partial</span> <b>${counts.partial}</b></li><li><span class="st st-proposed">proposed</span> <b>${counts.proposed}</b> HTTP + all ${msgNames.size} socket messages</li>
+    <li><b>${ops.length}</b> HTTP operations: ${marks(counts)}</li>
+    <li><b>${msgNames.size}</b> message types on ${channels.length} sockets: ${marks(msgCounts)}</li>
   </ul>
 </div></div>
 <div class="shell">
@@ -535,7 +550,7 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
     <div class="chips" role="group" aria-label="Show by status">
       <button type="button" id="f-all" data-f="all" aria-pressed="true">All</button>
       <button type="button" id="f-live" data-f="live" aria-pressed="false">Served today</button>
-      <button type="button" id="f-proposed" data-f="proposed" aria-pressed="false">Not served yet</button>
+      ${counts.proposed + msgCounts.proposed > 0 ? '<button type="button" id="f-proposed" data-f="proposed" aria-pressed="false">Not served yet</button>' : ""}
     </div>
     <button type="button" class="navtoggle" id="navtoggle" aria-expanded="false" aria-controls="nav">Contents</button>
   </div>
@@ -555,7 +570,7 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
 </div>
 <a class="totop" href="#side">Contents</a>
 <script>${JS}</script>`;
-  return { html, counts, ops: ops.length, msgs: msgNames.size, schemas: schemaList.length };
+  return { html, counts, msgCounts, ops: ops.length, msgs: msgNames.size, schemas: schemaList.length };
 }
 
 const CSS = `
@@ -750,7 +765,7 @@ if (problems.length) {
   console.error(`${problems.length} problem${problems.length === 1 ? "" : "s"}:\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`specs ok: ${out.ops} HTTP operations (${out.counts.live} live, ${out.counts.partial} partial, ${out.counts.proposed} proposed), ${out.msgs} socket message types, ${out.schemas} schemas; every $ref resolves and every example validates`);
+console.log(`specs ok: ${out.ops} HTTP operations (${out.counts.live} live, ${out.counts.partial} partial, ${out.counts.proposed} proposed), ${out.msgs} socket message types (${out.msgCounts.live} live, ${out.msgCounts.partial} partial, ${out.msgCounts.proposed} proposed), ${out.schemas} schemas; every $ref resolves and every example validates`);
 if (!args.includes("--check")) {
   const page = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n</head>\n<body>\n${out.html}\n</body>\n</html>\n`;
   writeFileSync(path.join(DIR, "index.html"), page);
