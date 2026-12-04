@@ -1,26 +1,35 @@
 import { randomBytes } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { stockBuild } from "../../shared/bots/index";
 import { cloneBuild, normalizeBuild, validateBuild, type BotBuild } from "../../shared/build";
 import { ENGINE_VERSION, type Caller, type MatchDeps } from "../ports";
 import { trainedNet } from "./brains";
 import { MatchSession } from "./engine";
 import { replayOf } from "./replay";
-import { MatchError, bad, type Controller, type MatchResult, type ObservationConfig, type Replay, type SeatSpec, type Sense, type TickedEvent, type WorldState } from "./types";
+import { MatchError, TICK_RATE, bad, type Accepted, type ClockConfig, type Controller, type MatchResult, type ObservationConfig, type Replay, type SeatInput, type SeatSpec, type Sense, type TickedEvent, type WorldState } from "./types";
 import type { MatchRequest, Observe, SeatRequest, StepRequest } from "./validate";
 
 /**
- * The matches the server is holding, and the lockstep clock that advances them. This is everything about a
- * match that is not the simulation: who made it, who holds which seat, when it was last touched, and the
- * limits. Nothing is persisted; a restart forgets every match.
+ * The matches the server is holding, and the two clocks that advance them. This is everything about a match
+ * that is not the simulation: who made it, who holds which seat, who is connected and ready, when it was last
+ * touched, and the limits. Nothing is persisted; a restart forgets every match.
  *
- * LOCKSTEP   A match steps when every user holding a remote seat has asked it to. With one such user (the
- *            usual harness) a step runs inside the request. With several, each request waits for the others;
- *            the inputs are then applied in seat order and the match advances by the smallest `ticks` asked
- *            for, so the outcome does not depend on whose request arrived first.
- * LIMITS     Per user: a few matches in progress, and a budget of simulated ticks per wall-clock second.
- *            Forks do not count as matches in progress, but a match may only have so many live forks. A
- *            match nobody has stepped for ten minutes, or whose seats nobody claimed in two, is aborted.
- *            Finished matches are kept until newer ones push them out.
+ * LOCKSTEP   A match steps when every remote seat has committed: a POST /step commits all the seats its
+ *            caller holds, a `commit` on a seat socket commits that seat. With one holder over HTTP (the
+ *            usual harness) a step runs inside the request. Otherwise the inputs are applied in seat order
+ *            once everyone is in, and the match advances by the smallest `ticks` asked for, so the outcome
+ *            does not depend on whose request arrived first.
+ * REALTIME   One 60 Hz beat serves every running realtime match. On each beat a match is owed
+ *            `elapsed × 60 × speed` ticks since it started and is stepped up to that. After a stall it
+ *            catches up at most `catchUpMs` of play and forgets the rest, so a suspended process resumes
+ *            where the players left it instead of fast-forwarding. A match starts when every remote seat is
+ *            held and ready (a socket's `ready`, or a first input over HTTP); one with no remote seat starts
+ *            at once. Inputs are delivered as they arrive, after the seat's `net` delay in real milliseconds.
+ * LIMITS     Per user: a few matches in progress, and a budget of simulated ticks per wall-clock second for
+ *            lockstep. Per seat of a realtime match: so many input messages a second. Forks do not count as
+ *            matches in progress, but a match may only have so many live forks. A lockstep match nobody has
+ *            stepped for ten minutes, or any match still in its lobby after two, is aborted. Finished matches
+ *            are kept until newer ones push them out.
  */
 
 export interface MatchLimits {
@@ -35,8 +44,12 @@ export interface MatchLimits {
   /** Simulated ticks per wall-clock second per user, and how many may be spent at once. */
   ticksPerSecond: number;
   burstTicks: number;
+  /** Input messages per second per seat of a realtime match. */
+  inputsPerSecond: number;
+  /** How much play a realtime match makes up after a stall, in wall-clock milliseconds. */
+  catchUpMs: number;
 }
-export const DEFAULT_LIMITS: MatchLimits = { maxConcurrent: 4, maxForks: 64, idleMs: 600_000, lobbyMs: 120_000, keepFinished: 200, ticksPerSecond: 20_000, burstTicks: 60_000 };
+export const DEFAULT_LIMITS: MatchLimits = { maxConcurrent: 4, maxForks: 64, idleMs: 600_000, lobbyMs: 120_000, keepFinished: 200, ticksPerSecond: 20_000, burstTicks: 60_000, inputsPerSecond: 120, catchUpMs: 250 };
 
 export interface MatchOptions {
   limits?: Partial<MatchLimits>;
@@ -46,16 +59,42 @@ export interface MatchOptions {
   now?: () => number;
 }
 
-type Phase = "lobby" | "countdown" | "fighting" | "ended" | "aborted";
+export type Phase = "lobby" | "countdown" | "fighting" | "ended" | "aborted";
+/** What the sockets need to hear from the store. */
+export interface MatchListener {
+  /** Ticks were simulated; `from` is where their events start in the session's log. */
+  advanced?(rec: MatchRecord, from: number): void;
+  /** Something about the match other than its tick changed: created, a seat readied, started, aborted. */
+  changed?(rec: MatchRecord): void;
+}
 interface Holder {
   id: string;
   handle: string;
 }
+interface Slot {
+  holder: Holder | null;
+  invite: string | null;
+  observation: ObservationConfig;
+  /** Realtime: a seat socket is open, and the seat has said it is ready. */
+  connected: boolean;
+  ready: boolean;
+  /** The seat's input allowance: messages left, and when that was last topped up. */
+  allowance: number;
+  allowanceAt: number;
+}
 interface Waiter {
+  userId: string;
   req: StepRequest;
   from: number;
-  resolve(out: StepResult): void;
-  reject(err: MatchError): void;
+  done?: StepResult;
+  resolve?(out: StepResult): void;
+  reject?(err: MatchError): void;
+}
+interface Held {
+  at: number;
+  seat: number;
+  input: SeatInput;
+  sent: number;
 }
 export interface MatchRecord {
   id: string;
@@ -66,16 +105,28 @@ export interface MatchRecord {
   forkOf: string | null;
   /** The match this one descends from by forking (itself, if it is not a fork). */
   root: string;
-  clock: { mode: "lockstep" | "realtime"; stepTicks: number; stepTimeoutMs: number };
-  seats: { holder: Holder | null; invite: string | null; observation: ObservationConfig }[];
+  clock: ClockConfig;
+  seats: Slot[];
   session: MatchSession;
   aborted: boolean;
+  /** Who aborted it: its creator, or a timeout (which closes its sockets with 4408). */
+  abortedBy: "creator" | "timeout" | null;
   /** When it was last created, stepped or sent an input, and when it ended or was aborted. */
   touchedAt: number;
   endedAt: number | null;
-  /** Step requests waiting for the other seats' holders, by user id. */
-  waiting: Map<string, Waiter>;
+  /** Lockstep: the remote seats that have committed this step, and the HTTP requests waiting on it. */
+  committed: Set<number>;
+  waiting: Waiter[];
+  /** A seat socket has committed this step, which asks for `stepTicks`. */
+  socketStep: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Realtime: the wall clock is running (or has run) for this match. */
+  started: boolean;
+  /** Realtime: when it started on the beat's clock and at which tick, and inputs still on their way up. */
+  epoch: number;
+  base: number;
+  held: Held[];
+  lastHeldAt: number[];
 }
 export interface StepResult {
   tick: number;
@@ -88,6 +139,9 @@ export interface StepResult {
 
 const CALLSIGN = /^[A-Z0-9][A-Z0-9 -]{1,14}[A-Z0-9]$/;
 const NUMERALS = ["", " II", " III", " IV"];
+const BEAT_MS = 1000 / TICK_RATE;
+/** The beat's clock: monotonic, so a change to the system time cannot move a match. */
+const mono = (): number => performance.now();
 
 /** An inline build, normalised and checked the way the house checks an entry. */
 function inlineBuild(raw: unknown, what: string): BotBuild {
@@ -108,7 +162,12 @@ export class Matches {
   private readonly now: () => number;
   private readonly byId = new Map<string, MatchRecord>();
   private readonly budgets = new Map<string, { ticks: number; at: number }>();
+  private readonly listeners: MatchListener[] = [];
   private sweptAt = 0;
+  /** Realtime matches whose clock is running, and the one timer that beats for all of them. */
+  private readonly running = new Set<MatchRecord>();
+  private beat: ReturnType<typeof setTimeout> | null = null;
+  private beatAt = 0;
 
   constructor(
     private readonly deps: MatchDeps,
@@ -117,6 +176,29 @@ export class Matches {
     this.limits = { ...DEFAULT_LIMITS, ...opts.limits };
     this.rulesVersion = opts.rulesVersion ?? `engine-${ENGINE_VERSION}`;
     this.now = opts.now ?? Date.now;
+  }
+
+  listen(l: MatchListener): void {
+    this.listeners.push(l);
+  }
+  /** Tell the listeners. One that throws is logged and does not stop the match or the others. */
+  private advanced(rec: MatchRecord, from: number): void {
+    for (const l of this.listeners) {
+      try {
+        l.advanced?.(rec, from);
+      } catch (err) {
+        console.error("[matches] listener failed:", err);
+      }
+    }
+  }
+  private changed(rec: MatchRecord): void {
+    for (const l of this.listeners) {
+      try {
+        l.changed?.(rec);
+      } catch (err) {
+        console.error("[matches] listener failed:", err);
+      }
+    }
   }
 
   /* ---------------------------------------------------------------------------------------------- */
@@ -129,19 +211,36 @@ export class Matches {
     if (!rec) throw new MatchError(404, "not_found", "no such match");
     return rec;
   }
+  /** The same without sweeping or throwing, for a socket's upgrade. */
+  find(id: string): MatchRecord | undefined {
+    return this.byId.get(id);
+  }
+
+  private remote(rec: MatchRecord, seat: number): boolean {
+    return rec.session.config.seats[seat].controller.type === "remote";
+  }
 
   phaseOf(rec: MatchRecord): Phase {
     if (rec.aborted) return "aborted";
     if (rec.session.done) return "ended";
-    if (rec.seats.some((s, i) => rec.session.config.seats[i].controller.type === "remote" && !s.holder)) return "lobby";
+    if (rec.clock.mode === "realtime" ? !rec.started : rec.seats.some((s, i) => this.remote(rec, i) && !s.holder)) return "lobby";
     return rec.session.phase;
+  }
+
+  /** The remote seats a match in its lobby is still waiting for: unclaimed, or (realtime) not yet ready. */
+  waitingFor(rec: MatchRecord): number[] {
+    const out: number[] = [];
+    rec.seats.forEach((s, i) => {
+      if (this.remote(rec, i) && (!s.holder || (rec.clock.mode === "realtime" && !s.ready))) out.push(i);
+    });
+    return out;
   }
 
   /** The remote seats `userId` holds. */
   seatsOf(rec: MatchRecord, userId: string): number[] {
     const out: number[] = [];
     rec.seats.forEach((s, i) => {
-      if (s.holder?.id === userId && rec.session.config.seats[i].controller.type === "remote") out.push(i);
+      if (s.holder?.id === userId && this.remote(rec, i)) out.push(i);
     });
     return out;
   }
@@ -161,6 +260,7 @@ export class Matches {
     const s = rec.session;
     const phase = this.phaseOf(rec);
     const owner = viewer?.id === rec.createdBy.id;
+    const realtime = rec.clock.mode === "realtime";
     return {
       id: rec.id,
       kind: rec.kind,
@@ -179,9 +279,9 @@ export class Matches {
           ...(x.net ? { net: x.net } : {}),
           holder: seat.holder?.handle ?? null,
           ...(owner && seat.invite ? { invite: seat.invite } : {}),
-          // There is no connection in lockstep: a remote seat is ready as soon as somebody holds it.
-          connected: !remote || !!seat.holder,
-          ready: !remote || !!seat.holder,
+          // Lockstep has no connection to speak of: a remote seat is ready as soon as somebody holds it.
+          connected: !remote || (realtime ? seat.connected : !!seat.holder),
+          ready: !remote || (realtime ? seat.ready : !!seat.holder),
         };
       }),
       createdAt: rec.createdAt,
@@ -261,8 +361,10 @@ export class Matches {
     const usesTrained = (c: Controller) => (c.type === "builtin" ? c.brain : c.type === "idle" ? null : c.fallback) === "trained";
     if (seats.some((s) => usesTrained(s.controller))) trainedNet();
     const driven = seats.some((s) => s.controller.type === "remote");
+    const realtime = req.clock.mode === "realtime";
     const holder = { id: caller.id, handle: caller.handle };
-    if (driven && this.inProgress(caller.id) >= this.limits.maxConcurrent) {
+    // A lockstep match of built-in brains is over before the request returns; anything else stays in progress.
+    if ((driven || realtime) && this.inProgress(caller.id) >= this.limits.maxConcurrent) {
       throw new MatchError(429, "rate_limited", `you have ${this.limits.maxConcurrent} matches in progress; finish one or DELETE it`, 1);
     }
     this.budget(caller.id);
@@ -277,20 +379,38 @@ export class Matches {
       forkOf: null,
       root: id,
       clock: req.clock,
-      seats: req.seats.map((s) => {
+      seats: req.seats.map((s): Slot => {
         const c = s.controller;
-        return { holder: c.type === "remote" && c.claim === "owner" ? holder : null, invite: c.type === "remote" && c.claim === "invite" ? randomBytes(8).toString("hex") : null, observation: s.observation };
+        return {
+          holder: c.type === "remote" && c.claim === "owner" ? holder : null,
+          invite: c.type === "remote" && c.claim === "invite" ? randomBytes(8).toString("hex") : null,
+          observation: s.observation,
+          connected: false,
+          ready: false,
+          allowance: this.limits.inputsPerSecond,
+          allowanceAt: mono(),
+        };
       }),
-      session: new MatchSession({ seed: req.seed ?? randomBytes(4).readUInt32BE(0), seats }),
+      session: new MatchSession({ seed: req.seed ?? randomBytes(4).readUInt32BE(0), seats, ...(realtime ? { wallClock: true } : {}) }),
       aborted: false,
+      abortedBy: null,
       touchedAt: now,
       endedAt: null,
-      waiting: new Map(),
+      committed: new Set(),
+      waiting: [],
+      socketStep: false,
       timer: null,
+      started: false,
+      epoch: 0,
+      base: 0,
+      held: [],
+      lastHeldAt: [],
     };
-    // Nobody to wait for: the match is decided already, so play it out.
-    if (!driven) this.run(rec, Infinity, [caller.id]);
     this.byId.set(id, rec);
+    // Nobody to wait for: a lockstep match is decided already, so play it out; a realtime one starts its clock.
+    if (realtime) this.maybeStart(rec);
+    else if (!driven) this.run(rec, Infinity, [caller.id]);
+    this.changed(rec);
     return rec;
   }
 
@@ -314,7 +434,7 @@ export class Matches {
     for (const x of this.byId.values()) if (x.root === rec.root && x.forkOf && !x.aborted && !x.session.done) forks++;
     if (forks >= this.limits.maxForks) throw new MatchError(429, "rate_limited", `this match has ${forks} live forks; DELETE the ones you are done with`, 1);
     const now = this.now();
-    const fork: MatchRecord = { ...rec, id: this.newId(), createdAt: now, forkOf: rec.id, seats: rec.seats.map((s) => ({ ...s })), session: rec.session.fork(), touchedAt: now, waiting: new Map(), timer: null };
+    const fork: MatchRecord = { ...rec, id: this.newId(), createdAt: now, forkOf: rec.id, seats: rec.seats.map((s) => ({ ...s, connected: false })), session: rec.session.fork(), touchedAt: now, committed: new Set(), waiting: [], socketStep: false, timer: null };
     this.byId.set(fork.id, fork);
     return fork;
   }
@@ -333,6 +453,65 @@ export class Matches {
     if (c.claim === "invite" && (typeof invite !== "string" || invite !== s.invite)) throw new MatchError(403, "forbidden", "that is not this seat's invite code");
     s.holder = { id: caller.id, handle: caller.handle };
     rec.touchedAt = this.now();
+    this.changed(rec);
+  }
+
+  /* ---------------------------------------------------------------------------------------------- */
+  /* Seats: connection, readiness, inputs                                                             */
+  /* ---------------------------------------------------------------------------------------------- */
+
+  /** A seat's socket opened or closed. A seat that drops out of a lobby is no longer ready. */
+  connected(rec: MatchRecord, seat: number, on: boolean): void {
+    const s = rec.seats[seat];
+    s.connected = on;
+    if (!on && !rec.started) s.ready = false;
+    this.changed(rec);
+  }
+
+  /** A seat says it is ready. When every remote seat of a realtime match has, its clock starts. */
+  ready(rec: MatchRecord, seat: number): void {
+    if (rec.seats[seat].ready) return;
+    rec.seats[seat].ready = true;
+    if (!this.maybeStart(rec)) this.changed(rec);
+  }
+
+  /**
+   * An input for a seat, from HTTP or a socket. Lockstep: queued for the next step. Realtime: delivered on
+   * arrival, or after the seat's uplink delay; in a lobby it also stands for the seat's `ready`.
+   */
+  input(rec: MatchRecord, seat: number, input: SeatInput): Accepted {
+    this.live(rec);
+    const s = rec.session;
+    if (rec.clock.mode !== "realtime") {
+      this.playable(rec);
+      const accepted = input.intent ? s.submitIntent(seat, input.intent) : s.submitControl(seat, input.control!);
+      rec.touchedAt = this.now();
+      return accepted;
+    }
+    const problem = s.vet(seat, input);
+    if (problem) throw bad(problem.message, problem.code);
+    const slot = rec.seats[seat];
+    const now = mono();
+    const rate = this.limits.inputsPerSecond;
+    slot.allowance = Math.min(rate, slot.allowance + ((now - slot.allowanceAt) / 1000) * rate);
+    slot.allowanceAt = now;
+    if (slot.allowance < 1) {
+      s.noteDropped(seat);
+      throw new MatchError(429, "rate_limited", `a seat takes at most ${rate} input messages a second`, 1);
+    }
+    slot.allowance--;
+    if (!rec.started) this.ready(rec, seat);
+    const fate = s.uplink(seat);
+    const at = Math.max(now + fate.delayMs, rec.lastHeldAt[seat] ?? 0);
+    const estimate = { tick: s.tick, effectiveTick: s.tick + 1 + Math.ceil(((at - now) * TICK_RATE * (rec.clock.speed ?? 1)) / 1000), late: false };
+    if (fate.lost) return estimate;
+    if (at <= now) return s.deliver(seat, input, s.tick) ?? estimate;
+    // Messages on one seat's link are never reordered; the queue is kept in order of arrival.
+    rec.lastHeldAt[seat] = at;
+    let i = rec.held.length;
+    while (i > 0 && rec.held[i - 1].at > at) i--;
+    rec.held.splice(i, 0, { at, seat, input, sent: s.tick });
+    return estimate;
   }
 
   /* ---------------------------------------------------------------------------------------------- */
@@ -347,22 +526,20 @@ export class Matches {
   /** Refuse unless inputs and steps are being taken. */
   playable(rec: MatchRecord): void {
     this.live(rec);
-    if (this.phaseOf(rec) === "lobby") throw new MatchError(409, "wrong_phase", "the match is waiting for its seats to be claimed");
+    if (this.phaseOf(rec) === "lobby") throw new MatchError(409, "wrong_phase", rec.clock.mode === "realtime" ? "the match is waiting for its seats to be ready" : "the match is waiting for its seats to be claimed");
   }
 
   /** Simulate up to `ticks` ticks and charge them to `payers`. */
   private run(rec: MatchRecord, ticks: number, payers: string[]): void {
     const s = rec.session;
     const from = s.tick;
+    const events = s.events.length;
     while (!s.done && s.tick - from < ticks) s.advance();
     const now = this.now();
     rec.touchedAt = now;
     if (s.done) rec.endedAt = now;
     for (const id of payers) this.spend(id, s.tick - from);
-  }
-
-  touch(rec: MatchRecord): void {
-    rec.touchedAt = this.now();
+    this.advanced(rec, events);
   }
 
   /** What one user gets back from a step: the events of the step, and the state and senses of the seats they hold. */
@@ -380,65 +557,169 @@ export class Matches {
     return out;
   }
 
-  /** One lockstep step for `caller`: their inputs, then the ticks, once every other holder has stepped too. */
-  step(rec: MatchRecord, caller: Caller, req: StepRequest): Promise<StepResult> | StepResult {
-    this.playable(rec);
+  private lockstep(rec: MatchRecord): void {
     if (rec.clock.mode !== "lockstep") throw new MatchError(409, "not_lockstep", "this match runs on the wall clock; it cannot be stepped");
+    this.playable(rec);
+  }
+
+  /** One lockstep step for `caller`: their inputs, then the ticks, once every other remote seat has committed too. */
+  step(rec: MatchRecord, caller: Caller, req: StepRequest): Promise<StepResult> | StepResult {
+    this.lockstep(rec);
     const mine = this.seatsOf(rec, caller.id);
     if (!mine.length) throw new MatchError(403, "not_your_seat", "you hold no seat in this match");
     for (const { seat, input } of req.inputs) {
       if (!mine.includes(seat)) throw new MatchError(403, "not_your_seat", `you do not hold seat ${seat}`);
       const problem = rec.session.vet(seat, input);
-      if (problem) throw bad(problem);
+      if (problem) throw bad(problem.message, problem.code);
     }
     this.budget(caller.id);
-    const holders = new Set<string>();
-    for (const s of rec.seats) if (s.holder) holders.add(s.holder.id);
-    if (holders.size === 1) {
-      const from = rec.session.events.length;
-      this.apply(rec, req);
-      this.run(rec, req.ticks ?? rec.clock.stepTicks, [caller.id]);
-      return this.observed(rec, caller.id, req.observe, from);
-    }
-    if (rec.waiting.has(caller.id)) throw new MatchError(409, "wrong_phase", "you have already stepped; the match advances when the other seats have");
-    const waited = new Promise<StepResult>((resolve, reject) => rec.waiting.set(caller.id, { req, from: rec.session.events.length, resolve, reject }));
-    if (rec.waiting.size === holders.size) this.release(rec);
-    else if (rec.clock.stepTimeoutMs > 0 && !rec.timer) {
+    if (rec.waiting.some((w) => w.userId === caller.id)) throw new MatchError(409, "wrong_phase", "you have already stepped; the match advances when the other seats have");
+    const w: Waiter = { userId: caller.id, req, from: rec.session.events.length };
+    rec.waiting.push(w);
+    for (const seat of mine) rec.committed.add(seat);
+    this.maybeRelease(rec);
+    // The usual harness holds every remote seat, so its step has already run.
+    return (
+      w.done ??
+      new Promise<StepResult>((resolve, reject) => {
+        w.resolve = resolve;
+        w.reject = reject;
+      })
+    );
+  }
+
+  /** A seat socket's `commit`: this seat has sent what it will send for the step that starts at `tick`. */
+  commit(rec: MatchRecord, seat: number, tick: number): void {
+    this.lockstep(rec);
+    if (tick !== rec.session.tick) throw bad(`the match is at tick ${rec.session.tick}; commit that tick`, "wrong_tick");
+    const holder = rec.seats[seat].holder;
+    if (holder) this.budget(holder.id);
+    rec.committed.add(seat);
+    rec.socketStep = true;
+    this.maybeRelease(rec);
+  }
+
+  private maybeRelease(rec: MatchRecord): void {
+    if (rec.seats.every((_, i) => !this.remote(rec, i) || rec.committed.has(i))) return this.release(rec);
+    if ((rec.clock.stepTimeoutMs ?? 0) > 0 && !rec.timer) {
       rec.timer = setTimeout(() => this.release(rec), rec.clock.stepTimeoutMs);
       rec.timer.unref();
     }
-    return waited;
   }
 
-  private apply(rec: MatchRecord, req: StepRequest): void {
-    for (const { seat, input } of req.inputs) {
-      if (input.intent) rec.session.submitIntent(seat, input.intent);
-      if (input.control) rec.session.submitControl(seat, input.control);
-    }
-  }
-
-  /** Run the step everyone (or, after `stepTimeoutMs`, everyone who made it) has asked for. */
+  /** Run the step every seat (or, after `stepTimeoutMs`, every seat that made it) has committed. */
   private release(rec: MatchRecord): void {
     if (rec.timer) clearTimeout(rec.timer);
     rec.timer = null;
-    const waiters = [...rec.waiting].sort((a, b) => a[0].localeCompare(b[0]));
-    rec.waiting.clear();
+    const waiters = rec.waiting.sort((a, b) => a.userId.localeCompare(b.userId));
+    const stepTicks = rec.clock.stepTicks ?? 1;
+    // A request over HTTP may ask for its own number of ticks; a socket's commit asks for the match's.
+    const asked = waiters.map((w) => w.req.ticks ?? stepTicks);
+    if (rec.socketStep || !asked.length) asked.push(stepTicks);
+    rec.waiting = [];
+    rec.committed.clear();
+    rec.socketStep = false;
     if (rec.aborted || rec.session.done) return;
     // Seats are disjoint between users, so applying user by user is applying in a fixed order per seat.
-    for (const [, w] of waiters) this.apply(rec, w.req);
-    this.run(rec, Math.min(...waiters.map(([, w]) => w.req.ticks ?? rec.clock.stepTicks)), waiters.map(([id]) => id));
-    for (const [id, w] of waiters) w.resolve(this.observed(rec, id, w.req.observe, w.from));
+    for (const w of waiters) {
+      for (const { seat, input } of w.req.inputs) {
+        if (input.intent) rec.session.submitIntent(seat, input.intent);
+        if (input.control) rec.session.submitControl(seat, input.control);
+      }
+    }
+    const payers = new Set<string>();
+    rec.seats.forEach((s, i) => {
+      if (s.holder && this.remote(rec, i)) payers.add(s.holder.id);
+    });
+    this.run(rec, Math.min(...asked), [...payers]);
+    for (const w of waiters) {
+      w.done = this.observed(rec, w.userId, w.req.observe, w.from);
+      w.resolve?.(w.done);
+    }
   }
 
-  abort(rec: MatchRecord): void {
+  /** Start a realtime match's clock if nothing holds it back. Says whether it did. */
+  private maybeStart(rec: MatchRecord): boolean {
+    if (rec.clock.mode !== "realtime" || rec.started || rec.aborted || this.waitingFor(rec).length) return false;
+    rec.started = true;
+    rec.epoch = mono();
+    rec.base = rec.session.tick;
+    this.running.add(rec);
+    if (!this.beat) {
+      this.beatAt = rec.epoch;
+      this.arm();
+    }
+    this.changed(rec);
+    return true;
+  }
+
+  private arm(): void {
+    this.beatAt += BEAT_MS;
+    const now = mono();
+    // Far behind (the process was suspended): start a fresh rhythm rather than firing a burst of beats.
+    if (this.beatAt < now - this.limits.catchUpMs) this.beatAt = now;
+    this.beat = setTimeout(() => this.pulse(), Math.max(0, this.beatAt - now));
+    this.beat.unref();
+  }
+
+  /** One beat: deliver the inputs that have arrived, and step every running match up to the wall clock. */
+  private pulse(): void {
+    const now = mono();
+    for (const rec of this.running) {
+      try {
+        this.catchUp(rec, now);
+      } catch (err) {
+        // One match failing must not stop the beat for the rest.
+        console.error(`[matches] ${rec.id} failed and was aborted:`, err);
+        this.abort(rec, "timeout");
+      }
+    }
+    this.beat = null;
+    if (this.running.size) this.arm();
+  }
+
+  private catchUp(rec: MatchRecord, now: number): void {
+    const s = rec.session;
+    while (rec.held.length && rec.held[0].at <= now) {
+      const h = rec.held.shift()!;
+      s.deliver(h.seat, h.input, h.sent);
+    }
+    const perMs = (TICK_RATE * (rec.clock.speed ?? 1)) / 1000;
+    let owed = Math.floor((now - rec.epoch) * perMs) - (s.tick - rec.base);
+    const most = Math.max(1, Math.ceil(this.limits.catchUpMs * perMs));
+    if (owed > most) {
+      // Forgive what cannot be made up: move the start forward so the match is owed only `most`.
+      rec.epoch += (owed - most) / perMs;
+      owed = most;
+    }
+    if (owed <= 0) return;
+    const from = s.events.length;
+    for (let i = 0; i < owed && !s.done; i++) s.advance();
+    if (s.done) {
+      rec.endedAt = this.now();
+      this.running.delete(rec);
+    }
+    this.advanced(rec, from);
+  }
+
+  /** How many realtime matches are on the beat right now. */
+  runningCount(): number {
+    return this.running.size;
+  }
+
+  abort(rec: MatchRecord, by: "creator" | "timeout" = "creator"): void {
     if (rec.session.done) throw new MatchError(409, "wrong_phase", "the match has already ended");
     if (rec.aborted) return;
     rec.aborted = true;
+    rec.abortedBy = by;
     rec.endedAt = this.now();
+    this.running.delete(rec);
+    rec.held = [];
     if (rec.timer) clearTimeout(rec.timer);
     rec.timer = null;
-    for (const w of rec.waiting.values()) w.reject(new MatchError(409, "wrong_phase", "the match was aborted"));
-    rec.waiting.clear();
+    for (const w of rec.waiting) w.reject?.(new MatchError(409, "wrong_phase", "the match was aborted"));
+    rec.waiting = [];
+    this.changed(rec);
   }
 
   /** `sweep`, at most once a second: it walks every match, and a harness may step thousands of times a second. */
@@ -452,8 +733,9 @@ export class Matches {
     const finished: MatchRecord[] = [];
     for (const rec of this.byId.values()) {
       if (!rec.aborted && !rec.session.done) {
-        const lobby = this.phaseOf(rec) === "lobby";
-        if (lobby ? now - rec.createdAt >= this.limits.lobbyMs : now - rec.touchedAt >= this.limits.idleMs) this.abort(rec);
+        // A realtime match that has started cannot idle: its clock ends it.
+        const stale = this.phaseOf(rec) === "lobby" ? now - rec.createdAt >= this.limits.lobbyMs : rec.clock.mode === "lockstep" && now - rec.touchedAt >= this.limits.idleMs;
+        if (stale) this.abort(rec, "timeout");
       }
       if (rec.aborted || rec.session.done) finished.push(rec);
     }

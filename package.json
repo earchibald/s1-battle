@@ -23,7 +23,8 @@
     "v1:check": "tsx scripts/api-check.ts",
     "match:check": "tsx scripts/match-check.ts",
     "discord:check": "tsx scripts/discord-check.ts",
-    "discord:register": "tsx scripts/discord-register.ts"
+    "discord:register": "tsx scripts/discord-register.ts",
+    "realtime:check": "tsx scripts/realtime-check.ts"
   },
   "dependencies": {
     "@typesafe-ai/sdk": "^0.7.0",

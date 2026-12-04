@@ -1,5 +1,5 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
-import { fail, need, ok, type Caller, type MatchDeps } from "../ports";
+import { fail, need, ok, type AuthPort, type Caller, type MatchDeps } from "../ports";
 import { Matches, type MatchOptions, type MatchRecord } from "./store";
 import { MatchError, bad } from "./types";
 import { controlFrame, intentInput, matchRequest, stepRequest } from "./validate";
@@ -7,7 +7,7 @@ import { controlFrame, intentInput, matchRequest, stepRequest } from "./validate
 /**
  * The Matches part of the public API (docs/api/openapi.yaml, `/matches...`), as a router to mount at /api/v1.
  * It only translates: requests into calls on the match store and engine, their refusals into
- * `{ ok: false, code, error }`. Lockstep only for now; a realtime match is refused with `not_implemented`.
+ * `{ ok: false, code, error }`. The sockets that drive and watch the same matches are server/sockets.ts.
  *
  *   POST   /matches                               create (a match with no remote seat is played out at once)
  *   GET    /matches                               the caller's matches, or public exhibitions
@@ -26,7 +26,15 @@ import { controlFrame, intentInput, matchRequest, stepRequest } from "./validate
  *
  * WHO MAY READ  A sandbox match is private: every read needs its creator's credential. An exhibition's match,
  *               state, events and replay are public. Driving, sensing and timing always need the `drive` scope.
+ * REALTIME      A realtime match takes PUT intent and PUT control as they arrive (a first one in the lobby
+ *               counts as the seat's `ready`); it refuses /step and /fork with `not_lockstep`. A state or
+ *               sense read as a seat is answered after that seat's downlink delay.
  */
+
+/** The store behind each router, by the auth layer it was built on, so the sockets can find the same matches. */
+const stores = new WeakMap<AuthPort, Matches>();
+export const matchesFor = (auth: AuthPort): Matches | undefined => stores.get(auth);
+const sleep = (ms: number) => new Promise((go) => setTimeout(go, ms));
 
 const PHASES = ["lobby", "countdown", "fighting", "ended", "aborted"] as const;
 
@@ -41,6 +49,7 @@ function queryInt(v: unknown, what: string, lo: number, hi: number, dflt: number
 export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { router: Router; matches: Matches } {
   const r = Router();
   const matches = new Matches(deps, opts);
+  stores.set(deps.auth, matches);
   // Idle matches are also swept when anyone asks for a match; this covers a server nobody is talking to.
   setInterval(() => matches.sweep(), 30_000).unref();
 
@@ -146,7 +155,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
 
   r.get(
     "/matches/:matchId/state",
-    route((req, res) => {
+    route(async (req, res) => {
       const { rec, caller } = readable(req);
       let seat: number | null = null;
       if (req.query.seat !== undefined) {
@@ -157,19 +166,22 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
       // The simulation does not know about lobbies or aborts; the snapshot should not contradict the match.
       const phase = matches.phaseOf(rec);
       const state = rec.session.stateFor(seat);
+      if (seat !== null && rec.clock.mode === "realtime") await sleep(rec.session.downlink(seat).delayMs);
       ok(res, { state: phase === "lobby" || phase === "aborted" ? { ...state, phase } : state });
     }),
   );
 
   r.get(
     "/matches/:matchId/seats/:seat/sense",
-    route((req, res) => {
+    route(async (req, res) => {
       const caller = need(deps.auth, req, res, "drive");
       if (!caller) return;
       const rec = matches.get(String(req.params.matchId));
       const seat = held(req, rec, caller);
       matches.live(rec);
-      ok(res, { sense: rec.session.senseFor(seat, "requested") });
+      const sense = rec.session.senseFor(seat, "requested");
+      if (rec.clock.mode === "realtime") await sleep(rec.session.downlink(seat).delayMs);
+      ok(res, { sense });
     }),
   );
 
@@ -180,10 +192,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
       if (!caller) return;
       const rec = matches.get(String(req.params.matchId));
       const seat = held(req, rec, caller);
-      matches.playable(rec);
-      const accepted = rec.session.submitIntent(seat, intentInput(req.body));
-      matches.touch(rec);
-      ok(res, { ...accepted });
+      ok(res, { ...matches.input(rec, seat, { intent: intentInput(req.body) }) });
     }),
   );
 
@@ -194,10 +203,7 @@ export function createMatches(deps: MatchDeps, opts: MatchOptions = {}): { route
       if (!caller) return;
       const rec = matches.get(String(req.params.matchId));
       const seat = held(req, rec, caller);
-      matches.playable(rec);
-      const accepted = rec.session.submitControl(seat, controlFrame(req.body));
-      matches.touch(rec);
-      ok(res, { ...accepted });
+      ok(res, { ...matches.input(rec, seat, { control: controlFrame(req.body) }) });
     }),
   );
 

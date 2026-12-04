@@ -102,6 +102,25 @@ export interface SeatSpec {
 export interface SessionConfig {
   seed: number;
   seats: SeatSpec[];
+  /**
+   * The match runs on the wall clock. Its `net` blocks are then delays in real milliseconds, which only the
+   * clock can apply: the session takes inputs as they are delivered and shows every seat the present.
+   */
+  wallClock?: boolean;
+}
+
+/** How simulated time relates to wall-clock time, as a match echoes it. */
+export interface ClockConfig {
+  mode: "lockstep" | "realtime";
+  speed?: number;
+  stepTicks?: number;
+  stepTimeoutMs?: number;
+}
+
+/** Why an input cannot be taken, in the seat socket's vocabulary (`rejected.code`) and as a sentence. */
+export interface Problem {
+  code: "wrong_level" | "not_installed" | "not_available" | "unknown_target" | "out_of_range" | "wrong_tick" | "not_fighting";
+  message: string;
 }
 
 export interface Accepted {
@@ -219,6 +238,8 @@ export interface Replay {
 
 /** A refusal with the status and code the API answers with. The engine throws these; the router sends them. */
 export class MatchError extends Error {
+  /** For a refused input: the reason as a seat socket names it. */
+  rejected?: Problem["code"];
   constructor(
     readonly status: number,
     readonly code: string,
@@ -228,4 +249,8 @@ export class MatchError extends Error {
     super(message);
   }
 }
-export const bad = (message: string) => new MatchError(400, "bad_request", message);
+export function bad(message: string, rejected?: Problem["code"]): MatchError {
+  const e = new MatchError(400, "bad_request", message);
+  e.rejected = rejected;
+  return e;
+}

@@ -24,6 +24,7 @@ import {
   type LoggedInput,
   type MatchResult,
   type NetConfig,
+  type Problem,
   type SeatInput,
   type SeatSpec,
   type SeatStatus,
@@ -68,6 +69,10 @@ import { bump, distribution, resultHash, snapshot, type Tally } from "./view";
  *            `net.seed`. Downlink conditioning is a pure function of (seed, seat, tick): the server is
  *            taken to send a state every tick, each delayed and lost on its own draw, and a seat sees the
  *            newest one that has reached it. So reading a state never changes anything.
+ * WALL CLOCK A realtime match (`wallClock`) is the same session stepped by a timer. Its delays are real
+ *            milliseconds, so the clock applies them: it asks `uplink` or `downlink` for a message's fate,
+ *            waits, and then calls `deliver` or sends. Wall time decides only when ticks run and when inputs
+ *            arrive; the log still records the tick each input took effect, so the replay is exact.
  */
 
 /** control() slows a grabber that is dragging a victim; a hand on the throttle gets the same handicap. */
@@ -128,6 +133,10 @@ interface Drive {
   fallbackTicks: number;
   staleness: Tally;
   delay: Tally;
+  /** Round trips measured by ping on the seat's socket, in milliseconds. */
+  rtt: Tally;
+  /** Observations sent to the seat on the wall clock so far: the index of its next downlink draw. */
+  obs: number;
 }
 
 interface SeatRuntime {
@@ -191,6 +200,8 @@ function driveOf(spec: SeatSpec, seat: number): Drive | null {
     fallbackTicks: 0,
     staleness: new Map(),
     delay: new Map(),
+    rtt: new Map(),
+    obs: 0,
   };
 }
 
@@ -228,6 +239,7 @@ function copyRuntime(r: SeatRuntime): SeatRuntime {
       controls: { ...d.controls },
       staleness: new Map(d.staleness),
       delay: new Map(d.delay),
+      rtt: new Map(d.rtt),
     },
   };
 }
@@ -289,7 +301,7 @@ export class MatchSession {
     config.seats.forEach((s, i) => this.seatOf.set(s.build.name, i));
     this.policies = config.seats.map((_, i) => (bot: Bot, world: World) => this.decide(this.rt[i], bot, world));
     const policyFor = (b: Bot) => this.policies[this.seatOf.get(b.id)!];
-    this.span = Math.max(0, ...config.seats.map((s) => (driven(s) && conditionsDownlink(s.net) ? msToTicks(s.net.downlinkMs + s.net.jitterMs) + (s.net.lossPct > 0 ? LOSS_SLACK : 0) : 0)));
+    this.span = config.wallClock ? 0 : Math.max(0, ...config.seats.map((s) => (driven(s) && conditionsDownlink(s.net) ? msToTicks(s.net.downlinkMs + s.net.jitterMs) + (s.net.lossPct > 0 ? LOSS_SLACK : 0) : 0)));
     this.kills = new KillLog();
     if (from) {
       this.driver = from.driver.fork(policyFor);
@@ -334,19 +346,19 @@ export class MatchSession {
   /* Inputs                                                                                           */
   /* ---------------------------------------------------------------------------------------------- */
 
-  /** What is wrong with sending `input` to `seat` right now, as a sentence, or null. Changes nothing. */
-  vet(seat: number, input: SeatInput): string | null {
+  /** What is wrong with sending `input` to `seat` right now, or null. Changes nothing. */
+  vet(seat: number, input: SeatInput): Problem | null {
     const spec = this.config.seats[seat];
-    if (!spec) return `there is no seat ${seat}`;
+    if (!spec) return { code: "wrong_level", message: `there is no seat ${seat}` };
     const c = spec.controller;
-    if (c.type !== "remote") return `seat ${seat} is not a remote seat`;
-    if (input.control && c.level === "intent") return `seat ${seat} is an intent seat: it takes intents, not control frames`;
-    if (input.intent && c.level === "direct") return `seat ${seat} is a direct seat: it takes control frames, not intents`;
+    if (c.type !== "remote") return { code: "wrong_level", message: `seat ${seat} is not a remote seat` };
+    if (input.control && c.level === "intent") return { code: "wrong_level", message: `seat ${seat} is an intent seat: it takes intents, not control frames` };
+    if (input.intent && c.level === "direct") return { code: "wrong_level", message: `seat ${seat} is a direct seat: it takes control frames, not intents` };
     for (const m of [input.control, input.intent]) {
-      if (m?.basedOnTick !== undefined && m.basedOnTick > this.tick) return `basedOnTick ${m.basedOnTick} is ahead of the match, which is at tick ${this.tick}`;
+      if (m?.basedOnTick !== undefined && m.basedOnTick > this.tick) return { code: "out_of_range", message: `basedOnTick ${m.basedOnTick} is ahead of the match, which is at tick ${this.tick}` };
     }
     const target = input.intent?.target;
-    if (target != null && (target === spec.build.name || !this.seatOf.has(target))) return target === spec.build.name ? "a bot cannot target itself" : `no bot called ${target.slice(0, 24)} in this match`;
+    if (target != null && (target === spec.build.name || !this.seatOf.has(target))) return { code: "unknown_target", message: target === spec.build.name ? "a bot cannot target itself" : `no bot called ${target.slice(0, 24)} in this match` };
     return null;
   }
 
@@ -361,8 +373,49 @@ export class MatchSession {
   private submit(seat: number, input: SeatInput, forTick: number | undefined): Accepted {
     if (this.result) throw new MatchError(409, "wrong_phase", "the match has ended");
     const problem = this.vet(seat, input);
-    if (problem) throw bad(problem);
+    if (problem) throw bad(problem.message, problem.code);
     return this.enqueue(this.rt[seat].drive!, input, forTick);
+  }
+
+  /**
+   * Wall clock: the fate of the next message up a seat's link. A lost one is counted here and goes no
+   * further; any other is to be handed to `deliver` once `delayMs` of real time has passed.
+   */
+  uplink(seat: number): { lost: boolean; delayMs: number } {
+    const d = this.rt[seat].drive!;
+    if (!d.net || !d.netRng) return { lost: false, delayMs: 0 };
+    const u = d.netRng.next();
+    const j = d.netRng.next();
+    const lost = u * 100 < d.net.lossPct;
+    if (lost) d.dropped++;
+    return { lost, delayMs: Math.max(0, d.net.uplinkMs + (j * 2 - 1) * d.net.jitterMs) };
+  }
+  /** Wall clock: the fate of the next observation down a seat's link. */
+  downlink(seat: number): { lost: boolean; delayMs: number } {
+    const d = this.rt[seat].drive;
+    const net = d?.net;
+    if (!d || !conditionsDownlink(net ?? null) || !net) return { lost: false, delayMs: 0 };
+    const [u, j] = downlinkDraws(net, seat, d.obs++);
+    return { lost: u * 100 < net.lossPct, delayMs: Math.max(0, net.downlinkMs + (j * 2 - 1) * net.jitterMs) };
+  }
+  /** Wall clock: an input that was sent when the match stood at `sentTick` reaches the simulation now. */
+  deliver(seat: number, input: SeatInput, sentTick: number): Accepted | null {
+    if (this.result) return null;
+    return this.enqueue(this.rt[seat].drive!, input, input.control?.forTick, sentTick, false);
+  }
+  /** An input the clock threw away before it got here (over the seat's rate limit). */
+  noteDropped(seat: number): void {
+    const d = this.rt[seat].drive;
+    if (d) d.dropped++;
+  }
+  /** A round trip measured on the seat's socket. */
+  recordRtt(seat: number, ms: number): void {
+    const d = this.rt[seat].drive;
+    if (d) bump(d.rtt, Math.round(ms * 10) / 10);
+  }
+  /** The `seq` of the newest input to have reached the simulation on a seat, or null. */
+  lastSeq(seat: number): number | null {
+    return this.rt[seat].drive?.lastSeq ?? null;
   }
 
   /**
@@ -371,10 +424,10 @@ export class MatchSession {
    * the message arrives in (a longer lead is shortened to that); a `forTick` already past is late and takes
    * effect at once.
    */
-  private enqueue(d: Drive, input: SeatInput, forTick: number | undefined): Accepted {
+  private enqueue(d: Drive, input: SeatInput, forTick: number | undefined, sent = this.tick, conditioned = !this.config.wallClock): Accepted {
     let arrive = this.tick;
     let lost = false;
-    if (d.net && d.netRng) {
+    if (conditioned && d.net && d.netRng) {
       // Two draws per message whatever becomes of it, so one message's fate never shifts the next one's.
       const u = d.netRng.next();
       const j = d.netRng.next();
@@ -396,7 +449,7 @@ export class MatchSession {
     // Kept in order of effect; inputs due on the same tick stay in the order they were sent.
     let i = d.queue.length;
     while (i > 0 && d.queue[i - 1].due > due) i--;
-    d.queue.splice(i, 0, { due, sent: this.tick, late, ...input });
+    d.queue.splice(i, 0, { due, sent, late, ...input });
     return accepted;
   }
 
@@ -581,7 +634,9 @@ export class MatchSession {
         if (availableManeuvers(bot.def.build, s).includes(inp.maneuver)) intent = toIntent(inp, bot, s);
         else if (d.fresh) {
           d.rejected++;
-          this.late.push({ tick: this.now, type: "input_rejected", seat: rt.seat, bot: rt.id, reason: `${inp.maneuver} is not available to ${rt.id} at this decision point` });
+          const installed = bot.def.build.techniques.includes(inp.maneuver);
+          const reason = installed ? `${inp.maneuver} is not available to ${rt.id} at this decision point` : `${inp.maneuver} is not installed on ${rt.id}`;
+          this.late.push({ tick: this.now, type: "input_rejected", seat: rt.seat, bot: rt.id, code: installed ? "not_available" : "not_installed", reason });
         }
       }
       d.fresh = false;
@@ -633,15 +688,20 @@ export class MatchSession {
       timer -= DT;
       k++;
     } while (timer > 0);
-    if (w.phase === "fighting") return this.tick + k;
     // Timers start running on the tick of the bell.
-    let c = w.countdown;
+    return w.phase === "fighting" ? this.tick + k : this.bellAt() + k - 1;
+  }
+
+  /** The tick the fight starts on: known once it has, counted out of the countdown until then. */
+  bellAt(): number {
+    if (this.bellTick !== null) return this.bellTick;
+    let c = this.driver.world.countdown;
     let n = 0;
     do {
       c -= DT;
       n++;
     } while (c > 0);
-    return this.tick + n + k - 1;
+    return this.tick + n;
   }
 
   private status(seat: number): SeatStatus | null {
@@ -752,8 +812,8 @@ export class MatchSession {
         holdTicks: d.holdTicks,
         lapsedTicks: d.lapsedTicks,
         fallbackTicks: d.fallbackTicks,
-        // Round trips are measured by ping on a socket; there is none in lockstep.
-        rttMs: distribution(null),
+        // Round trips are measured by ping on the seat's socket; a seat driven over HTTP has none.
+        rttMs: distribution(d.rtt),
         stalenessTicks: distribution(d.staleness),
         inputDelayTicks: distribution(d.delay),
       });

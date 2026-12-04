@@ -586,6 +586,17 @@ await group("net conditioning: delay, jitter, loss, the timing report", () => {
   const inFlight = 500 - ta.inputs - ta.dropped;
   ok(inFlight >= 0 && inFlight <= msToTicks(80) + 1 && ta.inputDelayTicks.n === ta.inputs && ta.late === 0 && ta.rejected === 0, `timing adds up: 500 sent = ${ta.inputs} applied + ${ta.dropped} dropped + ${inFlight} still in flight`);
 
+  // A session on the wall clock leaves its net block to the clock: it conditions nothing itself.
+  const wall = new MatchSession({ seed: 4, wallClock: true, seats: [{ build: build("saw", 0), controller: remote("direct"), net: net({ uplinkMs: 75, downlinkMs: 75, lossPct: 50 }) }, { build: build("hammer", 1), controller: idle, net: null }] });
+  to(wall, 20);
+  let straight = true;
+  for (let k = 0; k < 20; k++) straight &&= wall.submitControl(0, { throttle: 1, seq: k }).effectiveTick === wall.tick + 1;
+  wall.advance();
+  ok(straight && wall.stateFor(0).tick === 21 && wall.stateFor(0).you!.lastSeq === 19 && timingOf(wall, 0).dropped === 0, "a wall-clock session applies no delay or loss of its own, and shows a seat the present");
+  const fate = Array.from({ length: 200 }, () => wall.uplink(0));
+  const lostUp = fate.filter((x) => x.lost).length;
+  ok(fate.every((x) => x.delayMs === 75) && lostUp > 70 && lostUp < 130 && timingOf(wall, 0).dropped === lostUp && wall.downlink(0).delayMs === 75, `it tells the clock each message's fate instead: 75 ms, and ${lostUp} of 200 lost at 50%`);
+
   // A lost observation repeats the last one that got through.
   const o = session(4, [["saw", remote("direct"), net({ downlinkMs: 30, lossPct: 40, seed: 5 })], ["hammer", idle]]);
   const seen: number[] = [];
@@ -798,7 +809,11 @@ await group("HTTP: credentials and scopes", async () => {
 });
 
 await group("HTTP: the spec's example requests", async () => {
-  ok(errored(await post("/matches", EXAMPLES.pilot, "ann"), 501, "not_implemented"), "pilot as written (realtime) is refused with not_implemented");
+  // As written the pilot's match is realtime: it waits in its lobby for the seat's socket (scripts/realtime-check.ts).
+  const live = await post("/matches", EXAMPLES.pilot, "ann");
+  const lm0 = live.body.match as Json;
+  ok(live.status === 200 && lm0.phase === "lobby" && lm0.clock.mode === "realtime" && lm0.clock.speed === 1 && lm0.seats[0].ready === false && lm0.seats[1].ready === true, "pilot as written: a realtime exhibition, in its lobby until the pilot is ready");
+  ok(errored(await post(`/matches/${lm0.id}/step`, {}, "ann"), 409, "not_lockstep") && (await del(`/matches/${lm0.id}`, "ann")).body.ok === true, "a realtime match cannot be stepped: not_lockstep");
   const pilotReq = await post("/matches", { ...EXAMPLES.pilot, clock: { mode: "lockstep", stepTicks: 4 } }, "ann");
   const pm = pilotReq.body.match as Json;
   ok(pilotReq.status === 200 && pm.kind === "exhibition" && pm.phase === "countdown" && pm.tick === 0 && pm.seed === null && pm.bettable === false && pm.result === null && pm.createdBy === "ann" && pm.forkOf === null, "pilot, on a lockstep clock: an exhibition in its countdown, seed hidden, not bettable");
@@ -1095,7 +1110,11 @@ await group("HTTP: what is refused, and how", async () => {
     ok(errored(r, 400, "bad_request") && sentence.test(r.body.error), `${name}: 400 bad_request, "${String(r.body.error).slice(0, 80)}"`);
   }
   ok(errored(await post("/matches", "{ not json", "ann"), 400, "bad_request"), "a body that is not JSON: 400 bad_request, in the envelope");
-  ok(errored(await post("/matches", { kind: "exhibition", ...seats({ type: "idle" }) }, "ann"), 501, "not_implemented"), "an exhibition with no clock is realtime, so not_implemented for now");
+  const noClock = await post("/matches", { kind: "exhibition", ...seats({ type: "remote", level: "direct" }) }, "ann");
+  ok(noClock.status === 200 && noClock.body.match.clock.mode === "realtime" && noClock.body.match.phase === "lobby" && (await del(`/matches/${noClock.body.match.id}`, "ann")).body.ok === true, "an exhibition with no clock is realtime");
+  const fast = await post("/matches", { kind: "exhibition", clock: { mode: "realtime", speed: 2 }, ...seats({ type: "idle" }) }, "ann");
+  const mixed = await post("/matches", { clock: { mode: "realtime", stepTicks: 2 }, ...seats({ type: "idle" }) }, "ann");
+  ok(errored(fast, 400, "bad_request") && /exhibition always runs at speed 1/.test(fast.body.error) && errored(mixed, 400, "bad_request") && /apply to lockstep matches only/.test(mixed.body.error), "an exhibition's speed is 1; stepTicks is not for realtime clocks");
 
   ok(errored(await get("/matches/m-000000000000", "ann"), 404, "not_found") && errored(await post("/matches/m-000000000000/step", {}, "ann"), 404, "not_found") && errored(await get("/matches/nonsense/replay"), 404, "not_found"), "an unknown match: 404 not_found");
   const m = (await post("/matches", { seed: 3, seats: [{ bot: { stock: "saw" }, controller: { type: "remote", level: "direct" } }, { bot: { stock: "grabber" }, controller: { type: "remote", level: "intent", takeoverMs: 0 } }, { bot: { stock: "ram" }, controller: { type: "builtin" } }] }, "ann")).body.match as Json;

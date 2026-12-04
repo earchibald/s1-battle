@@ -1,12 +1,12 @@
 import { TECHNIQUE_BY_M } from "../../shared/build";
 import { BOT_KINDS, type BotKind, type Maneuver } from "../../shared/types";
 import {
-  MatchError,
   bad,
   type Assists,
   type Brain,
   type BuiltinController,
   type Claim,
+  type ClockConfig,
   type ControlFrame,
   type IdleController,
   type IntentInput,
@@ -74,7 +74,7 @@ export interface SeatRequest {
 export interface MatchRequest {
   kind: "sandbox" | "exhibition";
   seed: number | null;
-  clock: { mode: "lockstep"; stepTicks: number; stepTimeoutMs: number };
+  clock: ClockConfig;
   seats: SeatRequest[];
   public: boolean;
 }
@@ -156,8 +156,16 @@ export function matchRequest(body: unknown): MatchRequest {
   // With no clock given, a sandbox steps on request and an exhibition runs on the wall clock, as the guide describes them.
   const c: Obj = o.clock === undefined ? { mode: kind === "sandbox" ? "lockstep" : "realtime" } : obj(o.clock, "clock", ["mode", "speed", "stepTicks", "stepTimeoutMs"]);
   const mode = pick(c.mode, "clock.mode", ["realtime", "lockstep"] as const);
-  if (mode === "realtime") throw new MatchError(501, "not_implemented", "realtime matches are not built yet; create the match with clock: { mode: \"lockstep\" } and advance it with POST /matches/{id}/step");
-  if (c.speed !== undefined) throw bad("clock.speed applies to realtime matches only");
+  let clock: ClockConfig;
+  if (mode === "realtime") {
+    if (c.stepTicks !== undefined || c.stepTimeoutMs !== undefined) throw bad("clock.stepTicks and clock.stepTimeoutMs apply to lockstep matches only");
+    const speed = num(c.speed, "clock.speed", 0.1, 8, 1);
+    if (kind === "exhibition" && speed !== 1) throw bad("clock.speed: an exhibition always runs at speed 1; a sandbox match may run slow or fast");
+    clock = { mode, speed };
+  } else {
+    if (c.speed !== undefined) throw bad("clock.speed applies to realtime matches only");
+    clock = { mode, stepTicks: int(c.stepTicks, "clock.stepTicks", 1, 60, 1), stepTimeoutMs: int(c.stepTimeoutMs, "clock.stepTimeoutMs", 0, 600_000, 0) };
+  }
   const pub = bool(o.public, "public", false);
   if (pub && kind !== "exhibition") throw bad("public applies to exhibitions only; a sandbox match is private to its creator");
   if (o.seed !== undefined && kind !== "sandbox") throw bad("seed may be chosen in sandbox matches only");
@@ -174,7 +182,7 @@ export function matchRequest(body: unknown): MatchRequest {
   return {
     kind,
     seed: o.seed === undefined ? null : int(o.seed, "seed", 0, MAX_SEED),
-    clock: { mode, stepTicks: int(c.stepTicks, "clock.stepTicks", 1, 60, 1), stepTimeoutMs: int(c.stepTimeoutMs, "clock.stepTimeoutMs", 0, 600_000, 0) },
+    clock,
     seats,
     public: pub,
   };
