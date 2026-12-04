@@ -433,8 +433,9 @@ export function v1Router(auth: Auth, house: () => House = openHouse): Router {
 
   r.post("/bets", (req, res) => {
     const c = auth.caller(req);
-    // Rejections on this route keep the book's shape (`message`), including the two auth ones.
-    if (!c) return void res.status(401).json({ ok: false, code: "unauthorized", error: "send Authorization: Bearer <token or API key>" });
+    // A missing credential or scope is answered like anywhere else (`error`). Rejections by the book, and the
+    // rate limit that stands in front of it, keep the book's shape (`message`).
+    if (!c) return fail(res, 401, "unauthorized", "send Authorization: Bearer <token or API key>");
     if (c.scopes !== "all" && !c.scopes.has("bets")) return fail(res, 403, "forbidden", "this key lacks the bets scope");
     if (!betLimit(c.id)) {
       res.set("Retry-After", "1");

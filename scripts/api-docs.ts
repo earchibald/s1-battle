@@ -320,7 +320,11 @@ function operations(): Op[] {
       if (seen.has(op.operationId)) bad(`${where}: duplicate operationId ${op.operationId}`);
       seen.add(op.operationId);
       if (!["live", "partial", "proposed"].includes(op["x-status"])) bad(`${where}: x-status must be live, partial or proposed`);
-      if (op["x-status"] !== "proposed" && !op["x-today"]) bad(`${where}: ${op["x-status"]} needs x-today`);
+      // `partial` must say what is missing, and only `partial` may. `x-today` (an older route that still serves
+      // the same thing) is optional, and makes no sense on an operation that is not served.
+      if (op["x-status"] === "partial" && !op["x-missing"]) bad(`${where}: partial needs x-missing`);
+      if (op["x-status"] !== "partial" && op["x-missing"]) bad(`${where}: x-missing is for partial operations`);
+      if (op["x-status"] === "proposed" && op["x-today"]) bad(`${where}: a proposed operation is not served, so it has no x-today`);
       if (!op.tags?.length || !tags.has(op.tags[0])) bad(`${where}: unknown tag`);
       const declared = new Set(((op.parameters ?? []) as Node[]).map((x) => deref(x, "http").node).filter((x) => x.in === "path").map((x) => x.name));
       for (const m of p.matchAll(/\{(\w+)\}/g)) if (!declared.has(m[1])) bad(`${where}: path parameter ${m[1]} is not declared`);
@@ -374,7 +378,8 @@ function renderOp(o: Op): string {
     .join("");
   const meta = [
     `<div><dt>Auth</dt><dd>${authLine(op)}</dd></div>`,
-    op["x-today"] ? `<div><dt>Today</dt><dd>${md(String(op["x-today"]), true).replace(/^((?:GET|POST|PUT|DELETE) \/[^\s<(]*)/, "<code>$1</code>")}</dd></div>` : "",
+    op["x-missing"] ? `<div><dt>Missing</dt><dd>${md(String(op["x-missing"]), true)}</dd></div>` : "",
+    op["x-today"] ? `<div><dt>Also at</dt><dd>${md(String(op["x-today"]), true).replace(/^((?:GET|POST|PUT|DELETE) \/[^\s<(]*)/, "<code>$1</code>")}</dd></div>` : "",
     op["x-rate-limit"] ? `<div><dt>Rate limit</dt><dd>${esc(op["x-rate-limit"])}</dd></div>` : "",
   ].join("");
   return `<article class="op" id="op-${esc(o.id)}" data-status="${status}" data-text="${esc(`${o.method} ${o.path} ${op.summary} ${o.id}`.toLowerCase())}">
@@ -519,7 +524,7 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
   <p class="sum">${esc(info.summary)}</p>
   <ul class="tally">
     <li><b>${ops.length}</b> HTTP operations</li><li><b>${msgNames.size}</b> message types on ${channels.length} sockets</li>
-    <li><span class="st st-live">live</span> <b>${counts.live}</b></li><li><span class="st st-partial">partial</span> <b>${counts.partial}</b></li><li><span class="st st-proposed">proposed</span> <b>${counts.proposed}</b> + all sockets</li>
+    <li><span class="st st-live">live</span> <b>${counts.live}</b></li><li><span class="st st-partial">partial</span> <b>${counts.partial}</b></li><li><span class="st st-proposed">proposed</span> <b>${counts.proposed}</b> HTTP + all ${msgNames.size} socket messages</li>
   </ul>
 </div></div>
 <div class="shell">
@@ -529,8 +534,8 @@ ${params ? `<h5>Parameters</h5><div class="props">${params}</div>` : ""}
     <input id="q" type="search" placeholder="Filter: bets, intent, WorldState…" autocomplete="off">
     <div class="chips" role="group" aria-label="Show by status">
       <button type="button" id="f-all" data-f="all" aria-pressed="true">All</button>
-      <button type="button" id="f-live" data-f="live" aria-pressed="false">Live today</button>
-      <button type="button" id="f-proposed" data-f="proposed" aria-pressed="false">Proposed</button>
+      <button type="button" id="f-live" data-f="live" aria-pressed="false">Served today</button>
+      <button type="button" id="f-proposed" data-f="proposed" aria-pressed="false">Not served yet</button>
     </div>
     <button type="button" class="navtoggle" id="navtoggle" aria-expanded="false" aria-controls="nav">Contents</button>
   </div>
