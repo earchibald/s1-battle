@@ -21,6 +21,8 @@ import { scriptedVisit } from "../works/places/offices/policy";
 let failures = 0;
 function ok(cond: unknown, what: string): void { if (!cond) { failures++; console.error("FAILED: " + what); } }
 const visits = Number(process.argv[2]) || 200;
+/** `--people 6`: the town's size for the parts played in a town (3, 6, 12 or 24 occupied houses). */
+const people = process.argv.includes("--people") ? Number(process.argv[process.argv.indexOf("--people") + 1]) || 24 : 24;
 
 function fresh(seed: number, tenders: string[], opts: E.NightOpts = {}): E.Visit {
   const names = ["a", "b", "c"];
@@ -209,7 +211,7 @@ for (const tender of Object.keys(PAPER)) {
 
 // ---- 5. the place in the town
 {
-  const world = new World(newWorld(1961));
+  const world = new World(newWorld(1961, "you", people));
   world.use([offices]);
   const ctx = world.ctx, st = world.state, S = N.sl(ctx);
   const seen: string[] = [];
@@ -226,6 +228,7 @@ for (const tender of Object.keys(PAPER)) {
       ok(d.ok, "clocking in: " + d.text.join(" "));
       const s = S.night!.visit, p = N.me(ctx)!;
       ok(st.player.charge === charge - E.CH_IN, "clocking in takes 6 charge");
+      ok(ctx.posting("you", ctx.boxes()[0]!)?.kind === "offices", "a visit to the Offices takes the next box on the sheet");
       ok(N.badge(ctx) === "12 boxes" && N.docket(ctx)[0]!.text.includes("clocked in"), "badge and docket while inside");
       if (shift === 4) {
         // Left inside at the whistle: shown out, the tube kept.
@@ -250,7 +253,7 @@ for (const tender of Object.keys(PAPER)) {
     ok(JSON.stringify(JSON.parse(JSON.stringify(st))) === JSON.stringify(st), "state does not survive JSON at shift " + shift);
   }
   const callers = st.notices.filter((x) => x.place === "offices" && x.cause !== st.player.name && x.cause !== "The Company");
-  ok(callers.length > 5, "the other callers post notices");
+  ok(callers.length > (people >= 12 ? 5 : 0), `the other callers post notices (${callers.length})`);
   ok(callers.every((x) => !!x.cause), "every caller's notice names its cause");
   ok(seen.some((x) => x.startsWith("visit:r")) && seen.some((x) => x === "visit:you"), "visits are announced for the player and for residents");
   // The floors: one department a floor a week. Ground alternates; the second floor opens in week 3; the first needs the town's flag.
@@ -333,7 +336,8 @@ for (const seed of [7, 8, 9, 10, 11, 12]) {
   ok(!S.inside && S.debrief !== null, `seed ${seed}: the visit ended with a debrief`);
   ok(charge0 - pl.charge === p.charge, `seed ${seed}: charge taken (${charge0 - pl.charge}) is the charge the rules count (${p.charge})`);
   ok(S.night!.card.length === p.turns + p.walks, `seed ${seed}: the card on the screen has a box for every turn and walk`);
-  ok(pl.credits - credits0 === S.debrief!.credits && S.debrief!.pay === E.pay(p), `seed ${seed}: credits and pay agree with the rules`);
+  // The hatch pays a tenth of the directory's valuation, item by item, so the sum is the tenth of the whole within rounding.
+  ok(pl.credits - credits0 === S.debrief!.credits && Math.abs(S.debrief!.pay - N.paidOf(E.pay(p))) <= S.debrief!.items.length + 1, `seed ${seed}: credits and pay agree with the rules, at the hatch's tenth (${S.debrief!.pay} paid, ${E.pay(p)} valued)`);
   ok(S.log.length > 5 && S.log.every((l) => !/undefined|NaN|[·—]/.test(l)), `seed ${seed}: the night book reads cleanly`);
 }
 
@@ -437,26 +441,58 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   ok(S.debrief!.files.some((l) => /resolutions in draft/.test(l)), "the docket says what the Secretary's strongroom did for the resident's turn");
 }
 
-// The clerks: over an unattended era they close some pending files, bring out some of the Minutes and stamp some memos, all by name.
+// The callers: over an unattended era they close some pending files, bring out some of the Minutes and stamp some memos,
+// all by name. A name is a person: every caller is a resident of an occupied house, and calls only at a whistle it looks in.
 {
-  let memos = 0, closed = 0, folios = 0, visits = 0;
+  let memos = 0, closed = 0, folios = 0, visits = 0, absent = 0, strangers = 0, frames = 0, boxless = 0;
   const TOWNS = 6;
   for (let seed = 1; seed <= TOWNS; seed++) {
-    const world = new World(newWorld(seed * 13));
+    const world = new World(newWorld(seed * 13, "you", people));
     world.use([offices]);
     const ctx = world.ctx, st = world.state, S = N.sl(ctx);
-    ctx.on(EV.memo, (q) => { memos++; ok(String(q.who).length > 0 && q.who !== "you" && !!q.kind && !!q.target, "a clerk's memo names its clerk, kind and target"); });
-    ctx.on(EV.visit, () => { visits++; });
+    const ids = new Set(st.residents.map((r) => r.id)), names = new Set(st.residents.map((r) => r.name));
+    const acted = (who: unknown) => { const w = String(who); if (!ids.has(w)) strangers++; else if (w !== "you" && !ctx.present(w)) absent++; };
+    const posted = new Map<string, number>();
+    ctx.on(EV.memo, (q) => {
+      memos++; acted(q.who);
+      ok(String(q.who).length > 0 && q.who !== "you" && !!q.kind && !!q.target, "a caller's memo names its caller, kind and target");
+      const key = `${q.crewId}:${st.clock.shift}`;
+      posted.set(key, (posted.get(key) ?? 0) + 1);
+      if (posted.get(key)! > 1) frames++;
+    });
+    ctx.on(EV.visit, (q) => {
+      visits++; acted(q.who);
+      if (q.who !== "you" && ctx.posting(String(q.who), ctx.boxes()[0]!)?.kind !== "offices") boxless++;
+    });
+    ctx.on(EV.strongroom, (q) => acted(q.who));
     for (let sh = 0; sh < 21 * 8 - 1; sh++) world.soundWhistle();
     closed += S.filesClosed.length; folios += Object.keys(S.minutes).length;
-    ok(Object.values(S.minutes).every((w) => st.residents.some((r) => r.name === w)), "every folio the clerks brought out has a resident's name on it");
-    ok(Object.values(S.fileBy).every((w) => st.residents.some((r) => r.name === w)), "everything the clerks put on a file has a resident's name on it");
-    ok(st.notices.filter((x) => x.place === "offices" && /^MEMO/.test(x.text)).every((x) => / by .+ and posted by /.test(x.text)), "a clerk's memo on the board names the clerk and the crew");
+    ok(Object.values(S.minutes).every((w) => names.has(w)), "every folio the callers brought out has a resident's name on it");
+    ok(Object.values(S.fileBy).every((w) => names.has(w)), "everything the callers put on a file has a resident's name on it");
+    ok(S.callers.every((c) => names.has(c.who)), "every caller on the list is a resident of the town");
+    ok((st.counts ? Object.values(st.counts).flat() : []).every((w) => ids.has(w)), "every strongroom counted is counted to a resident of the town");
+    ok(st.notices.filter((x) => x.place === "offices" && /^MEMO/.test(x.text)).every((x) => / by .+ and posted by /.test(x.text)), "a caller's memo on the board names the caller and the crew");
   }
-  console.log(`\nClerks alone, ${TOWNS} unattended eras (ground floor every week, second floor from week 3, basement from week 6): ${(visits / TOWNS).toFixed(0)} visits, ${(memos / TOWNS).toFixed(1)} memos stamped, ${(closed / TOWNS).toFixed(1)} of ${N.FILES.length} pending files closed, ${(folios / TOWNS).toFixed(1)} of ${N.MINUTES.length} folios of the Minutes brought out, an era.`);
-  ok(memos / TOWNS >= 3 && memos / TOWNS <= 16, "clerks stamp a memo most weeks, not most nights");
-  ok(closed / TOWNS >= 0.5 && closed / TOWNS <= 3.5, "clerks close a pending file or two an era and leave the rest");
-  ok(folios / TOWNS >= 2 && folios / TOWNS <= 5.5, "clerks bring out some of the Minutes and leave some for a resident");
+  console.log(`\nCallers alone, ${TOWNS} unattended eras at ${people} people (ground floor every week, second floor from week 3, basement from week 6): ${(visits / TOWNS).toFixed(0)} visits, ${(memos / TOWNS).toFixed(1)} memos stamped, ${(closed / TOWNS).toFixed(1)} of ${N.FILES.length} pending files closed, ${(folios / TOWNS).toFixed(1)} of ${N.MINUTES.length} folios of the Minutes brought out, an era.`);
+  ok(strangers === 0, `no visit, memo or strongroom carries an id outside the town's residents (${strangers})`);
+  ok(absent === 0, `an understudy calls only at a whistle it looks in (${absent} calls by one who was away)`);
+  ok(frames === 0, `a Branch posts one memo a whistle, as the person's does (${frames} over)`);
+  ok(boxless === 0, `every caller's visit takes their next box, as the person's does (${boxless} without)`);
+  {
+    // A machine entered at a hearing at the next whistle stays in the yard: no visit that evening, for anyone.
+    const world = new World(newWorld(5, "you", people));
+    world.use([offices]);
+    const ctx = world.ctx, at = ctx.boxes()[0]!;
+    ctx.post("you", at, { kind: "hearing", by: "lines", label: "HEARING, Line 7-A", ref: "check" }, { force: true });
+    const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+    ok(!d.ok && /hearing/.test(d.text[0] ?? "") && ctx.posting("you", at)?.kind === "hearing", `no visit to the Offices with a hearing in the next box (${d.text[0]})`);
+  }
+  if (people === 24) {
+    // Since a mains order for a main the town has not opened is refused (round 3), callers stamp about two an era.
+    ok(memos / TOWNS >= 2 && memos / TOWNS <= 16, "callers stamp a memo now and then in an era, not most nights");
+    ok(closed / TOWNS >= 0.5 && closed / TOWNS <= 3.5, "callers close a pending file or two an era and leave the rest");
+    ok(folios / TOWNS >= 2 && folios / TOWNS <= 5.5, "callers bring out some of the Minutes and leave some for a resident");
+  }
 }
 
 // What each floor pays a careful caller and a greedy one, alone with the fixer. Careful keeps a box for the walk out and two for the watchman; greedy keeps none.
@@ -478,8 +514,8 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     };
     const c = row(false), g = row(true), pc = (x: number) => `${Math.round(x * 100)}%`.padStart(4);
     console.log(`  ${dept.name.padEnd(24)} ${dept.floor.padEnd(13)} ${N.FLOOR[dept.floor]!.ask.label.padEnd(23)} careful ${c.per.toFixed(1).padStart(4)} cr a charge (${Math.round(c.pay)} cr), strongroom ${pc(c.sr)}, shown out ${pc(c.shown)}   greedy ${g.per.toFixed(1).padStart(4)} (${Math.round(g.pay)} cr), strongroom ${pc(g.sr)}, shown out ${pc(g.shown)}`);
-    if (dept.floor === "Ground floor") ok(c.per >= 28 && c.per <= 35.5, `${dept.name}: the ground floor pays a careful caller inside the band (${c.per.toFixed(1)})`);
-    else ok(c.per >= 30, `${dept.name}: a deeper floor pays a careful caller no less than hauling and more (${c.per.toFixed(1)})`);
+    // Every department, every floor: the band of 28 to 35 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
+    ok(c.per >= 28 && c.per <= 35, `${dept.name}: a careful caller is paid inside the band of 28 to 35 cr a charge (${c.per.toFixed(1)})`);
     ok(c.shown <= 0.12, `${dept.name}: a careful caller is seldom shown out (${Math.round(c.shown * 100)}%)`);
     if (dept.id === "registry") ok(c.sr === 0, "Registry's press takes no saw, and a lone fixer with one stamp to hand does not open it");
   }

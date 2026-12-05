@@ -7,11 +7,11 @@ import type { Ctx } from "../../core/types";
 import { button, facts, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
 import { auditPanel, picturePanel } from "../audit/view";
 import {
-  COLUMN_LABEL, FIRSTS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, PLACE_LABEL, lower,
+  COLUMN_LABEL, FIRSTS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, ON_THE_CARD, PLACE_LABEL, lower,
   type Column, type PlaceId, type SettingDef,
 } from "./model";
 import {
-  S, available, canTurn, countRows, crewLabel, digest, effective, firstsTaken, giveTurn, leadingCrew, liveRows, mainStanding,
+  S, available, canTurn, countRows, crewLabel, digest, effective, firstsTaken, giveTurn, inductionEra, leadingCrew, liveRows, mainStanding,
   markText, setupDemo, shares, strayRows, tally, waiting,
 } from "./rules";
 
@@ -222,8 +222,9 @@ function cardPanel(ctx: Ctx): HTMLElement {
     h("h4.ko-where", { style: { margin: "12px 0 4px" } }, "Your own firsts this era"),
     note("The first time you do each of these you are paid on the spot. Being the first in the whole town pays 200 cr on top."),
     table(["Your first time", "Pays", "Taken", ""], FIRSTS.map((f) => {
-      const n = firstsTaken(s, f.id);
-      return [f.label, `${cap(f.pays)}${f.per === "once" ? "" : `, ${f.per}`}`, n ? tag(f.per === "once" ? "paid" : `${n} paid`, "good") : tag("open", "dim"), link(ctx, f.place)];
+      const n = firstsTaken(s, f.id), card = f.card && inductionEra(ctx);
+      return [f.label, card ? cap(`${ON_THE_CARD} ${f.pays}`) : `${cap(f.pays)}${f.per === "once" ? "" : `, ${f.per}`}`,
+        n ? tag(card ? "on the card" : f.per === "once" ? "paid" : `${n} paid`, "good") : tag("open", "dim"), link(ctx, f.place)];
     }))));
 }
 function cap(t: string): string { return t ? t[0]!.toUpperCase() + t.slice(1) : t; }

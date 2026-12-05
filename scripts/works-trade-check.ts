@@ -174,6 +174,51 @@ function conditions(): string {
   return `Conditions: held at ${unit + 1} cr a crate, went at ${unit} (${went.q?.net ?? 0} cr net)`;
 }
 
+/**
+ * Form A-9, the stocktake, as the Offices post it: {who, kind: "stocktake", target: lineId, crewId}. It goes on the board
+ * with the line's dock and bin, is posted again at each whistle while it stands, comes down after three shifts, and while
+ * it stands every hauler reads that line's bin at once: a want posted there is taken up in its first shift.
+ */
+function stocktake(): string {
+  const play = (stock: boolean) => {
+    const world = new World(newWorld(seed));
+    world.use([trade]);
+    const ctx = world.ctx, st = ctx.state;
+    let fresh = 0, posts = 0, first = "", stood = 0;
+    for (let i = 0; i < 3 * SHIFTS_PER_WEEK; i++) {
+      if (st.clock.shift === 3) holdOut(st);
+      if (stock && st.clock.shift >= 3 && !R.stocktakeOn(R.slice(ctx), "12-A", st.clock.shift)) {
+        const n0 = st.notices.length;
+        ctx.emit(EV.memo, { who: "you", kind: "stocktake", target: "12-A", label: "Line 12-A", crewId: st.player.crewId });
+        first ||= st.notices.slice(n0).find((n) => /^STOCKTAKE/.test(n.text) && n.kind === "board")?.text ?? "";
+      }
+      const n1 = st.notices.length;
+      world.soundWhistle();
+      posts += st.notices.slice(n1).filter((n) => /^STOCKTAKE/.test(n.text)).length;
+      if (R.stocktakeOn(R.slice(ctx), "12-A", st.clock.shift)) stood++;
+      for (const w of R.slice(ctx).wants) if (w.lineId === "12-A" && w.posted === st.clock.shift) fresh += w.got;
+    }
+    return { fresh, posts, first, stood };
+  };
+  const without = play(false), withIt = play(true);
+  check(/12-A/.test(withIt.first) && /dock/.test(withIt.first) && /bin/.test(withIt.first), `a stocktake was not posted to the board with the line's dock and bin: "${withIt.first}"`);
+  check(withIt.posts > 0 && withIt.stood > 0 && withIt.stood < 3 * SHIFTS_PER_WEEK, `a stocktake was not posted again at the whistle, or never came down (${withIt.posts} posts, standing ${withIt.stood} whistles)`);
+  check(without.fresh === 0, `without a stocktake ${without.fresh} crates went into wants in their first shift`);
+  check(withIt.fresh > 0, "with a stocktake on the board no want at that line was taken up in its first shift");
+  {
+    const world = new World(newWorld(seed));
+    world.use([trade]);
+    const ctx = world.ctx, st = ctx.state;
+    ctx.emit(EV.memo, { who: "you", kind: "stocktake", target: "7-A", crewId: st.player.crewId });
+    for (let i = 0; i < 3; i++) { check(!!R.stocktakeOn(R.slice(ctx), "7-A", st.clock.shift), `the stocktake came down after ${i} whistles, not three`); world.soundWhistle(); }
+    check(!R.stocktakeOn(R.slice(ctx), "7-A", st.clock.shift), "the stocktake stood more than three shifts");
+    ctx.emit(EV.memo, { who: "you", kind: "stocktake", target: "nowhere", crewId: st.player.crewId });
+    check(!(R.slice(ctx).stocktakes ?? []).some((t) => t.lineId === "nowhere"), "a stocktake on a line that does not exist was put up");
+  }
+  return `Stocktake on 12-A, re-posted as it came down for three weeks: ${withIt.fresh} crates into its wants in their first shift, against ${without.fresh} without`;
+}
+
+const stockLine = stocktake();
 const condLine = conditions();
 const planner = play("planner");
 const gate = play("gate");
@@ -189,7 +234,8 @@ line("Same run pressed, sure road", standing);
 line("Same run pressed blind", blind);
 line("hauls for the Company (buys)", company);
 console.log(`Same run, pressed at every whistle: "${standingLabel.standing}" sent ${standing.standingSent}; "${standingLabel.blind}" sent ${blind.standingSent}. ${condLine}`);
-console.log(`wants posted ${planner.wantsSeen}, filled ${planner.wantsFilled} (by you ${planner.youFilled}); rate moves posted ${planner.rateMoves}; favours in ledger ${planner.favours}, paid ${planner.favoursPaid}; stray hoard ${planner.hoard}`);
+console.log(`wants posted ${planner.wantsSeen}, filled ${planner.wantsFilled} (by you ${planner.youFilled}); rate moves posted ${planner.rateMoves}; favours in ledger ${planner.favours}, paid ${planner.favoursPaid}; stray hoard ${planner.hoard} (holds no more than a dock, ${R.DOCK_CAP})`);
+console.log(stockLine);
 
 if (verbose) for (const [k, b] of Object.entries(breakdown).sort()) console.log(`  ${k.padEnd(36)} ${String(b.n).padStart(4)} runs ${String(b.cr).padStart(7)} cr ${(b.cr / b.ch).toFixed(1).padStart(6)} a charge`);
 check(pc(planner) >= 1.25 * pc(gate), `planner ${pc(planner).toFixed(1)} a charge is not clearly above gate seller ${pc(gate).toFixed(1)}`);
@@ -201,5 +247,7 @@ check(standing.standingSent >= 60, `Same run sent only ${standing.standingSent} 
 // Hauling your crew's own crates sits in the band the other places pay, not twice it.
 check(pc(planner) <= 40, `own crates planned by the schedule pay ${pc(planner).toFixed(1)} cr a charge, over 40`);
 check(planner.hoard > 0, "the stray at 7-B took nothing");
+// A stray's hoard holds what a dock holds; what it eats past that is lost, and the ledger says so (conservation above).
+check(planner.hoard <= R.DOCK_CAP, `the stray at 7-B holds ${planner.hoard} crates, more than a dock's ${R.DOCK_CAP}`);
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

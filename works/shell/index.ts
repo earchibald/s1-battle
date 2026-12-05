@@ -69,19 +69,22 @@ export function startShell(root: HTMLElement): World {
   let shellNote = "";
   let saveRefused = false;
 
+  // ?people=3|6|12|24 sets how many houses are occupied in a new town (the rest are TO LET).
+  const people = Number(params.get("people")) || undefined;
   const load = (): WorldState => {
-    if (fresh) return newWorld(Number(params.get("seed")) || 1961);
+    if (fresh) return newWorld(Number(params.get("seed")) || 1961, "you", people);
     let raw: string | null = null;
     try { raw = localStorage.getItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
-    if (!raw) return newWorld();
+    if (!raw) return newWorld(1961, "you", people);
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (looksLikeSave(parsed)) return parsed;
+      if (looksLikeSave(parsed) && Array.isArray((parsed as { houses?: unknown }).houses)) return parsed;
+      if (looksLikeSave(parsed)) throw new Error("it was made before the houses were let (round three)");
       throw new Error("the clock, your record or the residents are missing");
     } catch (e) {
       try { localStorage.setItem(`${SAVE_KEY}.unreadable`, raw); } catch { /* nothing more to do */ }
       shellNote = `The saved town would not load: ${(e as Error).message}. A new town has been started. The old save is kept in this browser under ${SAVE_KEY}.unreadable.`;
-      return newWorld();
+      return newWorld(1961, "you", people);
     }
   };
   const save = () => {
@@ -194,14 +197,8 @@ export function startShell(root: HTMLElement): World {
         h("span.dayletter", DAY_LETTERS[di]))));
 
     const pct = Math.max(0, Math.min(100, (100 * p.charge) / Math.max(1, p.chargeMax)));
-    const spill = Math.max(0, p.charge + p.chargePerShift - p.chargeMax);
-    const unspent = p.charge > p.chargeMax / 2;
-    // The note has a long form and a phone's short one; the stylesheet shows one, and only that one is read out.
-    const whistleNote = unspent
-      ? h("span.whistle-note", { id: "whistle-note" },
-        h("span.long", `${p.charge} charge unspent${spill ? `; ${spill} of the next ${p.chargePerShift} would spill over the bank` : ""}.`),
-        h("span.short", `${p.charge} unspent${spill ? `; ${spill} would spill over the bank` : ""}.`))
-      : h("span.whistle-note.quiet", { id: "whistle-note" }, `${p.chargePerShift} charge arrives at the whistle.`);
+    // No warning of charge about to spill: it was a prompt to press something (visit.md). Charge is spent in person.
+    const whistleNote = h("span.whistle-note.quiet", { id: "whistle-note" }, `${p.chargePerShift} charge arrives at the whistle.`);
     const whistleBtn = button("Sound the whistle", () => sound(), { tone: "go", title: "Advance one shift (W)" });
     whistleBtn.classList.add("whistle");
     whistleBtn.setAttribute("aria-keyshortcuts", "W");
@@ -307,6 +304,8 @@ export function startShell(root: HTMLElement): World {
     document.title = `${title} | ${APP}`;
     if (kitMode) { drawKitSamples(place); return; }
     if (!sys?.mount) { place.append(faultPanel(sys, new Error(sys ? "this place has no screen" : `no place called "${current}"`))); return; }
+    // A visit to a place is the person being seen: their lamp is lit.
+    world.ctx.seen("you");
     try { cleanup = sys.mount(place, world.ctx, sub); }
     catch (e) { console.error(e); clear(place); place.append(faultPanel(sys, e)); }
   };

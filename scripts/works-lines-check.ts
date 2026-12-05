@@ -13,6 +13,8 @@ import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { CLASSES } from "../works/engine/api";
 import { SYSTEMS } from "../works/systems";
 import { lines } from "../works/places/lines/index";
+import { tote } from "../works/places/tote/index";
+import * as TM from "../works/places/tote/model";
 import * as R from "../works/places/lines/rules";
 import * as Bench from "../works/places/lines/bench";
 import * as EB from "../works/engine/bench";
@@ -264,6 +266,71 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   R.slice(ctx).claims = R.slice(ctx).claims.filter((c) => c.id !== "check.kl");
   delete ctx.state.flags["order.foreman.bench.2"]; delete ctx.state.flags["order.foreman.bench.2.shed"];
   check(JSON.stringify(JSON.parse(JSON.stringify(R.slice(ctx)))) === JSON.stringify(R.slice(ctx)), "the record and the shed's sheet are plain JSON");
+}
+
+// Entries by rule (the Foreman's third bench ticket): the order names the line and one press files it. The whistle
+// files nothing, because a standing order must not make the daily visit (progress.md).
+{
+  const world = new World(newWorld(42));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  ctx.state.player.charge = 81;
+  check(!R.fileByRule(ctx).ok && R.byRuleLine(ctx) === null, "without the order loaded the press files nothing");
+  ctx.state.flags[R.BY_RULE] = true;
+  ctx.state.flags[`${R.BY_RULE}.class`] = "B";
+  const mine = () => R.yourClaims(ctx).filter((c) => c.who === "you").length;
+  for (let i = 0; i < 6; i++) world.soundWhistle();
+  check(mine() === 0, `with the order loaded, six whistles file nothing for the resident (${mine()} claims)`);
+  const want = ctx.state.lines.find((l) => !l.holder && R.classIdx(R.postedClass(ctx, l)) <= R.classIdx("B") && R.canFile(ctx, l).ok);
+  check(!!want && R.byRuleLine(ctx)?.id === want.id, `the order names the first Company line at or under Class B with an open docket (${R.byRuleLine(ctx)?.id})`);
+  check(lines.docket!(ctx).some((l) => /^Entries by rule: Line /.test(l.text) && l.charge === R.CLAIM_CHARGE), "the docket names the claim and its charge");
+  ctx.state.player.charge = 81;
+  if (ctx.state.player.credits < 1000) ctx.addCredits(1000, "check: fees in hand");
+  const c0 = ctx.state.player.charge, cr0 = ctx.state.player.credits;
+  const r = R.fileByRule(ctx);
+  const claim = R.yourClaims(ctx).find((c) => c.lineId === r.lineId);
+  check(r.ok && r.lineId === want?.id && !!claim && claim.who === "you", `one press files the claim on Line ${r.lineId} (${r.why})`);
+  check(ctx.state.player.charge === c0 - R.CLAIM_CHARGE && ctx.state.player.credits === cr0 - R.CLAIM_FEE, "at the usual charge and transfer fee");
+  const next = R.byRuleLine(ctx);
+  check(!next || next.id !== r.lineId, "the next press names another line");
+  ctx.state.flags[`${R.BY_RULE}.class`] = "A";
+  const capA = R.byRuleLine(ctx);
+  check(!capA || R.classIdx(R.postedClass(ctx, capA)) === 0, "a lower class names only lines at or under it");
+  ctx.state.player.charge = 0;
+  check(!R.fileByRule(ctx).ok, "with no charge the press is refused");
+}
+
+// A hearing re-timed by a stamped form T-4 (EV.memo, kind "retiming", target a line): it slips a shift, its claims,
+// fixtures and the Tote's slips with it, and it is fought at the new hour.
+{
+  const world = new World(newWorld(1961));
+  world.use([lines, tote]);
+  const ctx: Ctx = world.ctx;
+  for (let i = 0; i < 4; i++) world.soundWhistle();
+  ctx.state.player.charge = 81;
+  const now = ctx.state.clock.shift;
+  const line = ctx.state.lines.find((l) => !l.holder && R.canFile(ctx, l).ok && R.canFile(ctx, l).hearing === R.hearingAfter(l, now) && R.hearingAfter(l, now) - now >= 4)!;
+  check(!!line && R.fileClaim(ctx, line.id).ok, `a claim filed on Line ${line?.id} for its next hearing`);
+  const c = R.yourClaims(ctx).find((x) => x.lineId === line.id)!;
+  const H = c.hearing, fx = ctx.state.fixtures.find((f) => f.id === c.fixtureId)!;
+  const slip = TM.placeSlip(ctx, { who: "you", legs: [{ fid: fx.id, side: "a", pool: true }], stake: 10 });
+  check(slip.ok, `a slip on the hearing (${slip.why ?? "struck"})`);
+  ctx.emit(EV.memo, { who: "you", kind: "stocktake", target: line.id });
+  check(fx.shift === H, "another form does not move the hearing");
+  ctx.emit(EV.memo, { who: "you", kind: "retiming", target: line.id });
+  check(fx.shift === H + 1 && c.hearing === H + 1, `form T-4 slips the hearing a shift (${H} to ${fx.shift})`);
+  check(slip.slip?.legs[0]?.at === H + 1 && !!TM.slice(ctx).markets[fx.id], "the Tote's slip carries the new time and its market stands");
+  check(R.fileableHearing(ctx, line) === H + 1, "a claim filed now is heard at the new hour");
+  check(ctx.state.notices.some((n) => /re-timed by form T-4/.test(n.text)), "the yard posts the re-timing");
+  ctx.emit(EV.memo, { who: "you", kind: "retiming", target: line.id });
+  check(fx.shift === H + 1, "a second form on the same hearing does nothing");
+  while (ctx.state.clock.shift < H) world.soundWhistle();
+  check(!fx.result, "nothing is fought at the old hour");
+  world.soundWhistle();
+  check(!!fx.result && ctx.state.clock.shift === H + 1 && slip.slip?.status !== "open", `the hearing is fought at the new hour and the slip settled (${slip.slip?.status})`);
+  check(!R.slice(ctx).claims.some((x) => x.id === c.id), "and the claim is cleared");
+  for (let i = 0; i < 24; i++) world.soundWhistle();
+  check(R.nextHearing(ctx, line, ctx.state.clock.shift) === R.hearingAfter(line, ctx.state.clock.shift), "the week after, the line is heard at its usual hour");
 }
 
 console.log(failures ? `FAILED: ${failures}` : "ok");

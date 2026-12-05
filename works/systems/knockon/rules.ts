@@ -60,9 +60,9 @@ export function hoardText(y: Stray): string {
   const parts = GOODS.filter((g) => (y.hoard?.[g] ?? 0) > 0).map((g) => `${y.hoard[g]} ${GOOD_LABEL[g]}`);
   return parts.length ? parts.join(", ") : "nothing yet";
 }
-/** The town's thresholds, as the core counts them. */
+/** The town's thresholds, as the core counts them: of the lamps lit, not of the houses. */
 export function shares(ctx: Ctx): { town: number; tenth: number; half: number } {
-  const town = ctx.state.residents.length;
+  const town = Math.max(1, ctx.lampsLit().length);
   return { town, tenth: Math.max(2, Math.ceil(town / 10)), half: Math.ceil(town / 2) };
 }
 function hooter(ctx: Ctx, text: string, cause: string, place: PlaceId = ID): void { ctx.notice(text, { kind: "hooter", cause, place }); }
@@ -189,18 +189,26 @@ function chooseTurn(s: KnockonState, r: Resident, rnd: () => number): { main: Ma
   return { main, setting };
 }
 
-/** The other residents give their turns across the week, from their habits, so the count moves shift by shift. */
+/**
+ * The chance an understudy who looks in at the pit top gives its turn on that visit. Most give it the first time they
+ * are in during the week; one who looks in once a week and is busy elsewhere may not give it at all, as a person may not.
+ */
+export const TURN_WHEN_PRESENT = 0.6;
+/**
+ * Turns on the mains are people's only: an understudy gives one only at a whistle it looks in, under the person's rule
+ * (one a week, on a main open to the town, and not after the count closes at Sunday 22.00). Nobody gives a turn for a
+ * neighbour who is away, and a turn not given is simply not in the count.
+ */
 export function simulateTurns(ctx: Ctx, s: KnockonState): void {
   const open = MAIN_IDS.filter((id) => s.mains[id].unlocked);
   if (!open.length) return;
-  const left = SHIFTS_PER_WEEK - (now(ctx) % SHIFTS_PER_WEEK);
   const rnd = ctx.rng("knockon.turns");
   const before = open.map((id) => ahead(s, id));
   for (const r of ctx.state.residents) {
-    if (r.isPlayer || s.turns[r.id]) continue;
-    if (rnd() >= 1 / left) continue;
-    const t = rnd() < 0.12 ? null : chooseTurn(s, r, rnd);
-    s.turns[r.id] = t ?? { main: "", setting: "" };
+    if (r.isPlayer || s.turns[r.id] || !ctx.present(r.id)) continue;
+    if (rnd() >= TURN_WHEN_PRESENT) continue;
+    const t = chooseTurn(s, r, rnd);
+    if (t) giveTurn(ctx, r.id, t.main, t.setting);
   }
   open.forEach((id, i) => {
     const lead = ahead(s, id);
@@ -289,15 +297,36 @@ function parseMainsTarget(target: unknown): { main: MainId; setting: string } | 
   if (!MAINS[main as MainId]) return null;
   return { main: main as MainId, setting };
 }
-/** A mains order stamped in the Offices holds one main at a setting for a week, whatever the vote says. */
+/**
+ * Why a mains order from this resident on this main would be returned unposted, or "" when it would stand. The Offices
+ * ask before they post one, so the form stays in the out-tray rather than being spent on nothing.
+ */
+export function orderRefused(ctx: Ctx, who: string, main: string): string {
+  const s = S(ctx), m = s.mains[main as MainId];
+  if (!m) return "The form names no main.";
+  if (!m.unlocked) return `${MAINS[main as MainId].name} ${verb(main as MainId)} not open to the town. An order holds only a main the town has opened, by the inset on Level ${MAINS[main as MainId].level}.`;
+  const can = canTurn(ctx, who);
+  if (!can.ok) return isYou(ctx, who) ? `${can.why} The order counts as your turn: post it from Monday.` : can.why;
+  return "";
+}
+/**
+ * A mains order stamped in the Offices: the main takes the order's setting at once for three shifts, as a throw by hand
+ * would, and the form counts as the stamper's one turn in the week's count. Only a main open to the town takes an order.
+ */
 export function mainsOrder(ctx: Ctx, p: { who?: string; target?: unknown; main?: string; setting?: string }): boolean {
   const s = S(ctx), t = parseMainsTarget(p.main ? { main: p.main, setting: p.setting } : p.target);
   if (!t) return false;
   const m = s.mains[t.main], who = String(p.who ?? ""), shift = now(ctx);
-  const setting = settingDef(t.main, t.setting) ? t.setting : effective(m);
-  m.order = { setting, by: who, at: shift, until: shift + SHIFTS_PER_WEEK };
+  const why = orderRefused(ctx, who, t.main);
+  if (why) {
+    ctx.notice(`A mains order on ${lower(MAINS[t.main].name)} from ${whoOf(ctx, who)} was returned by the boiler house. ${why}`, { cause: whoOf(ctx, who), place: "offices", kind: "board" });
+    return false;
+  }
+  const setting = available(s, t.main).some((x) => x.id === t.setting) ? t.setting : effective(m);
+  giveTurn(ctx, who, t.main, setting);
+  m.order = { setting, by: who, at: shift, until: shift + THREE_SHIFTS };
   applyMain(ctx, s, t.main);
-  hooter(ctx, `Mains order, form M-7. ${MAINS[t.main].name} ${verb(t.main)} held ${settingDef(t.main, setting)!.label} until ${whenShort(ctx, shift + SHIFTS_PER_WEEK)}, stamped by ${whoOf(ctx, who)} from the boiler house. The town's count runs on but cannot move ${verb(t.main) === "is" ? "it" : "them"} while the order stands.`, whoOf(ctx, who), "offices");
+  hooter(ctx, `Mains order, form M-7. ${MAINS[t.main].name} ${verb(t.main)} held ${settingDef(t.main, setting)!.label} until ${whenShort(ctx, shift + THREE_SHIFTS)}, stamped by ${whoOf(ctx, who)} from the boiler house. The form counts as ${isYou(ctx, who) ? "your" : `${whoOf(ctx, who)}'s`} turn in this week's count, and Monday's count decides as usual.`, whoOf(ctx, who), "offices");
   return true;
 }
 
@@ -438,6 +467,8 @@ function say(ctx: Ctx, text: string, place: PlaceId): void {
   ctx.notice(text, { cause: ctx.state.player.name, place, kind: "report" });
   if (!ctx.headless) hooks.say(text);
 }
+/** The resident's first era, when the Induction card pays for a first run and first crates on the wall. Everyone starts in Era 1. */
+export function inductionEra(ctx: Ctx): boolean { return ctx.state.clock.era <= 1; }
 /** Pay the player the small stated reward the first time this era. Returns false when it was already paid. */
 export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name = ""): boolean {
   const s = S(ctx), p = ctx.state.player, key = arg === "" ? id : `${id}.${arg}`;
@@ -461,6 +492,9 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
     ctx.state.flags[`knockon.files.${arg}`] = true;
     text = `Your first time into the ${arg} strongroom. 2 punch tape, and the department's files are yours to read for the era.`;
   } else if (id === "line") { ctx.addCredits(300, "First line taken"); text = "Your first line taken this era. The Company returns its transfer fee: 300 cr."; }
+  // A resident's first run and first crates on the wall are on the Induction card, which pays them once in a life. The
+  // era's allowance for them starts with the resident's second era, so the same deed is never paid twice.
+  else if ((id === "run" || id === "wall") && inductionEra(ctx)) text = "";
   else if (id === "run") { ctx.addCredits(100, "First run sold"); text = "Your first run sold this era. A carman's first-load allowance: 100 cr."; }
   else if (id === "wall") { ctx.addCredits(100, "First crates on the wall"); text = "Your first crates on the wall this era. 100 cr against the Clerk's receipt."; }
   if (text) say(ctx, text, def.place);
@@ -534,6 +568,8 @@ function gangerBelow(ctx: Ctx, s: KnockonState, line: WorksLine, crewId: string)
   ctx.notice(`${line.gang.name}, put off Line ${line.id} by ${crewLabel(ctx, crewId)}, has gone below to Level ${level}. It stays there unless the shutters on No. 4 Seam are opened.`, { cause: crewLabel(ctx, crewId), place: "deep", kind: "board" });
 }
 
+/** A hoard holds what a line's dock holds (trade's DOCK_CAP, 120 crates). Trade keeps the arithmetic; this is for the notice. */
+const HOARD_FULL = 120;
 /** Shifts a stray waits at the pit top for the crew it follows to hold a line. */
 export const TOP_WAIT = 3;
 /** How long a stray has stood at the pit top, in shifts. */
@@ -607,11 +643,14 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
       if (note.topAt === undefined) note.topAt = shift;
       den(ctx, s, y, note, false);
     } else {
-      if (!note.party) y.bounty = Math.min(400, y.bounty + 8);
       const line = st.lines.find((l) => l.id === y.lineId), ours = line?.holder === st.player.crewId;
+      // The Company raises a bounty on a stray that eats a neighbour's line. At the waker's own crew's line it does not:
+      // a crew that lets its own stray sit there is not owed a better price for clearing it later.
+      if (!note.party && !(y.wokenBy && line?.holder === y.wokenBy)) y.bounty = Math.min(400, y.bounty + 8);
       const eaten = hoardCount(y);
       if (eaten > 0 && ctx.whistle() === 0 && (ours || ctx.day() === 0)) {
-        ctx.notice(`${y.name} has eaten ${eaten} crates beside Line ${y.lineId}${ours ? ", your crew's" : ""}. Bounty ${y.bounty} cr. Whoever clears it takes both.`, { cause: note.who ? `woken by ${whoOf(ctx, note.who)}` : y.name, place: "lines", kind: ours ? "report" : "board" });
+        const full = eaten >= HOARD_FULL ? ` Its hoard holds no more than a dock: what it eats now is spoilt.` : "";
+        ctx.notice(`${y.name} has eaten ${eaten} crates beside Line ${y.lineId}${ours ? ", your crew's" : ""}. Bounty ${y.bounty} cr. Whoever clears it takes both.${full}`, { cause: note.who ? `woken by ${whoOf(ctx, note.who)}` : y.name, place: "lines", kind: ours ? "report" : "board" });
       }
     }
   }
@@ -630,7 +669,9 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
         const grade = classAt(3 + Math.floor(rnd() * 4)), kind = KINDS[Math.floor(rnd() * KINDS.length)]!;
         const crewId = by ? crewOf(ctx, by) : "";
         st.strays.push({ name, kind, grade, wokenBy: crewId, level: 12, hoard: {}, bounty: baseBounty(grade) });
-        s.strays[name] = { who: by, crewId, wokenAt: shift, dennedAt: -1, recallAt: -1, party: false, pending: null };
+        // Nobody woke it: it walked because the shutters stood open. It follows the crew whose hand opened them, and no
+        // resident's name goes on it as its waker.
+        s.strays[name] = { who: "", crewId, wokenAt: shift, dennedAt: -1, recallAt: -1, party: false, pending: null };
         hooter(ctx, `With the shutters open, ${name}, Class ${grade} stray, has left No. 4 Seam on Level 12 and walks up a level a shift${crewId ? ` toward ${crewLabel(ctx, crewId)}, whose hand opened them` : ", toward whichever line it finds"}. Bounty ${baseBounty(grade)} cr.`, mainCause(ctx, "shutters"), "deep");
       }
     }
@@ -679,8 +720,15 @@ function holderFighter(ctx: Ctx, crewId: string): Fighter {
     if (p.bot.build !== undefined && p.bot.build !== null) f.build = p.bot.build;
     return f;
   }
+  // The crew's keeper as the yard keeps it, read defensively; it stands as last fitted, which needs nobody's press. Its
+  // owner is a resident of the crew's street, never a house standing empty.
   const crew = ctx.crew(crewId), n = crew ? crew.branch : 0;
-  return ctx.engine.stock(KINDS[n % KINDS.length]!, { id: `keeper-${crewId}`, name: `${crewLabel(ctx, crewId).toUpperCase()} KEEPER`, owner: crew?.members[0] ?? crewId });
+  const yard = (ctx.state.places.lines as { keepers?: Record<string, { name?: unknown; kind?: unknown }> } | undefined)?.keepers?.[crewId];
+  const kind = typeof yard?.kind === "string" && (KINDS as string[]).includes(yard.kind) ? (yard.kind as Kind) : KINDS[n % KINDS.length]!;
+  const name = typeof yard?.name === "string" && yard.name ? yard.name : `${crewLabel(ctx, crewId).toUpperCase()} KEEPER`;
+  const members = (crew?.members ?? []).filter((id) => !!ctx.resident(id));
+  const owner = members.find((id) => ctx.resident(id)?.habit === "keeper") ?? members[0] ?? crewId;
+  return ctx.engine.stock(kind, { id: `keeper-${crewId}`, name, owner });
 }
 
 function announceMark(ctx: Ctx, s: KnockonState, i: number): void {

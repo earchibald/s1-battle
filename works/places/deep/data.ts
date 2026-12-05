@@ -203,17 +203,24 @@ export const TUNE = {
   refugeMend: 0.35,
   patcherMend: 0.35,
   hotPlate: 0.06,
-  salvageBase: 55, salvagePerLevel: 2,
-  // Salvage multiplied by horizon: what a face, an official, a post or a stray pays below the Old Stores. Set so that a
-  // descent that comes up earns credits and goods a charge rising from the Old Stores to about a good hauler's rate in
-  // the Hot End and the Old Workings (trade 22 to 29 cr a charge), and never double it. A machine sent alone is wrecked
-  // so often below Level 6 that depth pays it less than the Old Stores: depth pays whoever brings the machine home.
-  depthPay: [1, 1.4, 1.9, 2.2],
-  cacheScrap: 20,      // credits of scrap in a cache for each horizon below the first (a named cache holds double)
+  salvageBase: 235, salvagePerLevel: 10,
+  // The fixed sums (an official's desk 120, a post 200, a stray's plate 60) times this, at the level's depthPay: each
+  // stays above what an ordinary unit on its level pays.
+  sumScale: 2.5,
+  // Salvage multiplied by horizon: what a face, an official, a post or a stray pays below the Old Stores. Set against the
+  // face as the screen fights it (the Company's condition by class) with the rule-of-thumb operator, wrecks and all and
+  // brass at its worth: about the rest of the works' rate a charge from Level 2 (trade 22 to 32), a little less on
+  // Level 1, more with each horizon. A machine sent alone wins about a face in three and is mostly wrecked.
+  depthPay: [1, 1.15, 1.28, 1.3],
+  cacheScrap: 30,      // credits of scrap in a cache for each horizon down, the Old Stores' included (a named cache holds double)
   hotFace: 1.5,        // a face won on hot plate pays this much more salvage
   plantCell: 1,        // cells to work the sluice or turn the damper wheel
   namedHold: 1.5,      // a named cache holds this many times an ordinary one's crates, and double the scrap
   deskGrade: [1, 2, 2, 2], // the least grade of the piece in a pit official's desk, by horizon: Works-modified in the Old Stores, Pattern-shop below
   crateWorth: 12,      // credits a crate is reckoned at when the check script values a take
   brassWorth: 15,
+  // The visit (visit.md): what the Company pays out falls to a tenth, and brass stands. Salvage, a desk's or a post's
+  // sum, a stray's plate and bounty, and a cache's scrap are all taken at this share of the sums above.
+  companyPays: 0.1,
+  checkCr: 40,         // credits for the winder's check, on top of the charge for the ride; a free cage waives both
 };

@@ -271,7 +271,7 @@ function settle(ctx: Ctx): boolean {
     if (!d.pending) return true;
     if (!R.fitForFace(d)) { R.standOff(ctx); return false; }
     const cfg = R.faceConfig(ctx)!;
-    R.resolveFace(ctx, judge.op ? operatedFace(cfg) : R.autoFace(ctx.engine, cfg));
+    R.resolveFace(ctx, judge.op ? operatedFace(cfg) : R.operatedFace(cfg, "B", P.entered(P.slice(ctx), "fitter.1") < 0));
     P.poll(ctx);
   }
   if (R.slice(ctx).descent?.pending) R.standOff(ctx);

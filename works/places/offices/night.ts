@@ -24,6 +24,25 @@ export const FLOOR: Record<string, FloorDef> = {
 export const roughOn = (floor: string): number => Math.round(Math.min(0.9, E.ROUGH * (FLOOR[floor]?.rough ?? 1)) * 100);
 /** What the wages float in Accounts is worth against petty cash anywhere else. */
 export const CASH_X = 4;
+/**
+ * What the Company pays against the directory's valuation (visit.md: what the Company pays out falls to a tenth). The rooms,
+ * the directory and the night book keep their valuations; the hatch pays a tenth of what is carried out to it, and a wage
+ * packet is drawn at a tenth of the figure on its envelope. An article kept is entered at what the hatch would pay.
+ */
+export const HATCH = 0.1;
+export const paidOf = (valuation: number): number => Math.round(valuation * HATCH);
+/** Is this resident's next box free for a visit? A hearing at the next whistle keeps the machine in the yard. */
+export function nextBoxFree(ctx: Ctx, who: string): { ok: boolean; why: string } {
+  const at = ctx.boxes()[0];
+  const p = at === undefined ? null : ctx.posting(who, at);
+  if (p?.kind === "hearing") return { ok: false, why: `Your machine is entered at a hearing at the next whistle (${p.label}). It cannot come into the Offices tonight.` };
+  return { ok: true, why: "" };
+}
+/** A visit to the Offices takes the next box on the sheet: the machine goes in with its resident. */
+function takeBox(ctx: Ctx, who: string, dept: Dept): void {
+  const at = ctx.boxes()[0];
+  if (at !== undefined) ctx.post(who, at, { kind: "offices", by: "offices", label: `THE OFFICES, ${dept.name}`, ref: dept.id }, { force: true });
+}
 /** The one thing each department has that no other has: the first line of its briefing sheet. */
 export const KNOWN: Record<string, { label: string; text: string }> = {
   enquiries: { label: "LOST PROPERTY", text: "Lost Property is kept here: a stamp waits on the shelf by the lift every night, whatever the mains are doing. The place to learn a seal." },
@@ -34,8 +53,14 @@ export const KNOWN: Record<string, { label: string; text: string }> = {
   drawing: { label: "PLAN CHESTS", text: "A plan chest stands in room 2 and in room 5, a blueprint in each and no seal on either. The best-paid paper in the building, and all of it fits a tube." },
   registry: { label: "THE SEAL PRESS", text: "The strongroom is sealed with the Company press: no saw will open it. It wants the clock, a stamp and two signatures, or it stays shut." },
   secretary: { label: "THE RESOLUTIONS IN DRAFT", text: "The strongroom holds the town's resolutions in draft. Whoever opens it has read them, and their turn on the resolution counts double. A copy of every form the Company prints is filed here besides." },
-  boiler: { label: "THE MAINS' FILES", text: "Form M-7 is filed here and nowhere else: stamped at the Chief Engineer's desk and brought out, it holds one main at a setting for a week, whatever the town voted." },
+  boiler: { label: "THE MAINS' FILES", text: "Form M-7 is filed here and nowhere else: stamped at the Chief Engineer's desk and brought out, it holds one main the town has opened at a setting for three shifts, and counts as your turn in that week's count." },
 };
+/**
+ * A department, its papers, forms and prizes, and what its articles are valued at against the ground floor. The floor's
+ * figure is the default; a department whose own rule already pays (the plan chests, the wages float, the master clock)
+ * is set lower, so that a careful caller with the fixer brings out 28 to 35 cr a charge on every floor, measured over 150
+ * nights a department in scripts/works-offices-check.ts. A deeper floor asks more of the plan; it does not pay more a charge.
+ */
 const D = (id: string, name: string, floor: string, head: string, filed: string, docs: string[], forms: MemoKind[], prizes: string[], mult = FLOOR[floor]?.mult ?? 1): Dept =>
   ({ id, name, floor, head, filed, gen: { docs, forms, prizes, mult } });
 /** One department a week, so there is a new strongroom to open every Monday. */
@@ -43,33 +68,35 @@ export const ROTA: Dept[] = [
   D("enquiries", "Enquiries", "Ground floor", "the Head Commissionaire", "The visitors' book, Lost Property dockets and the out-tray for memos.",
     ["visitors' book page", "lost property docket", "routing slip", "sign table"], ["stocktake"], ["long-case clock", "bound visitors' book", "Company crest"], 0.93),
   D("post", "The Post Room", "Ground floor", "the Postmaster", "Routing slips for every hall, and the franking ledger.",
-    ["routing slip", "franking ledger page", "postal order stub", "sign table"], ["stocktake"], ["sorting-frame nameboard", "great post ledger", "letter scales"]),
+    ["routing slip", "franking ledger page", "postal order stub", "sign table"], ["stocktake"], ["sorting-frame nameboard", "great post ledger", "letter scales"], 0.95),
   D("timekeeper", "The Timekeeper's Office", "First floor", "the Timekeeper", "Timetables of the lines and of the tides.",
-    ["timetable fragment", "tide table", "shift roster", "clocking sheet"], ["retiming"], ["master clock", "great time book", "brass hooter"]),
+    ["timetable fragment", "tide table", "shift roster", "clocking sheet"], ["retiming"], ["master clock", "great time book", "brass hooter"], 1.15),
   D("accounts", "Accounts", "First floor", "the Chief Cashier", "Counter ledgers and the dock books.",
-    ["ledger page", "dock book page", "counter ledger page", "cost sheet"], ["stocktake"], ["great ledger", "adding machine", "Chief Cashier's chair"]),
+    ["ledger page", "dock book page", "counter ledger page", "cost sheet"], ["stocktake"], ["great ledger", "adding machine", "Chief Cashier's chair"], 1.15),
   D("personnel", "Personnel", "Second floor", "the Staff Officer", "Class plates and the records of Company units.",
-    ["class plate record", "unit record card", "service sheet", "sign table"], ["worksOrder"], ["long-service board", "Chairman's portrait", "roll of honour"]),
+    ["class plate record", "unit record card", "service sheet", "sign table"], ["worksOrder"], ["long-service board", "Chairman's portrait", "roll of honour"], 1.1),
   D("drawing", "The Drawing Office", "Second floor", "the Chief Draughtsman", "Floor plans and blueprints of every wing.",
-    ["floor plan", "tracing", "survey sheet", "sign table"], ["survey"], ["master plan of the works", "drawing-office model", "brass theodolite"]),
+    ["floor plan", "tracing", "survey sheet", "sign table"], ["survey"], ["master plan of the works", "drawing-office model", "brass theodolite"], 0.87),
   D("registry", "Registry", "Second floor", "the Registrar", "The Minutes, the works' files and the variation order.",
     ["page of the Minutes", "variation order", "works' file page", "deed copy"], ["worksOrder"], ["Minute book", "Company seal press", "deed box"]),
   D("secretary", "The Secretary's Office", "Board floor", "the Company Secretary", "The resolution, and a copy of every form the Company prints.",
-    ["draft resolution", "board paper", "share register page", "page of the Minutes"], ["retiming", "stocktake", "survey", "worksOrder"], ["Chairman's portrait", "boardroom clock", "Company seal"]),
+    ["draft resolution", "board paper", "share register page", "page of the Minutes"], ["retiming", "stocktake", "survey", "worksOrder"], ["Chairman's portrait", "boardroom clock", "Company seal"], 1.1),
 ];
 export const BASEMENT: Dept = {
   ...D("boiler", "The Boiler House", "Basement", "the Chief Engineer", "The mains' files and the train's order book.",
-    ["main's file page", "order book page", "boiler log", "pump chart"], ["mainsOrder"], ["vault ledger", "brass pressure gauge", "bound order book"]),
+    ["main's file page", "order book page", "boiler log", "pump chart"], ["mainsOrder"], ["vault ledger", "brass pressure gauge", "bound order book"], 1.2),
   basement: true,
 };
 export function deptById(id: string): Dept { return [...ROTA, BASEMENT].find((d) => d.id === id) ?? ROTA[0]!; }
+/** A department's articles against the ground floor's, for each 100: "120". */
+export function valuedAt(dept: Dept): number { return Math.round(dept.gen.mult * 100); }
 
 export const MEMO: Record<MemoKind, { title: string; does: string }> = {
   retiming: { title: "Re-timing", does: "One line's hearing slips one shift for the rest of the week." },
   stocktake: { title: "Stocktake", does: "What is on one line's dock and in its bin is posted to every board for three shifts." },
   survey: { title: "Survey", does: "Three uncharted halls beside a hall you choose go on your crew's chart." },
   worksOrder: { title: "Works order", does: "A sealed door stands open for six shifts, for every crew." },
-  mainsOrder: { title: "Mains order", does: "One main holds a setting for a week, whatever the town voted." },
+  mainsOrder: { title: "Mains order", does: "One main open to the town holds a setting for three shifts, and the form is your turn in the week's count." },
 };
 /** Where each memo lands, for the docket. */
 export const MEMO_WHERE: Record<MemoKind, string> = {
@@ -167,8 +194,8 @@ function fileIn(ctx: Ctx, deptId: string, got: { record: boolean; stamp: boolean
     ctx.state.flags[`offices.plaque.${f.id}`] = true;
     ctx.enter(`Closed pending file ${f.ref}: ${f.title}`, by, { place: "offices" });
     ctx.notice(`PENDING FILE CLOSED. ${f.ref}, ${f.title}, open since 19${f.ref.slice(3, 5)}, was closed by ${by}. A plaque has gone up in town: ${f.plaque}`, { place: "offices", cause: by, kind: "board" });
-    if (mine) pl.articles.push({ id: `ofc-pf-${ctx.state.clock.era}-${f.id}`, name: f.article, worth: f.worth, from: "The Offices, pending files",
-      docket: `${f.article}. Released to ${pl.name} on the closing of ${f.ref}, ${ctx.when()}. For the mantelpiece. Valued at ${f.worth} cr.` });
+    if (mine) pl.articles.push({ id: `ofc-pf-${ctx.state.clock.era}-${f.id}`, name: f.article, worth: paidOf(f.worth), from: "The Offices, pending files",
+      docket: `${f.article}. Released to ${pl.name} on the closing of ${f.ref}, ${ctx.when()}. For the mantelpiece. The hatch would pay ${paidOf(f.worth)} cr.` });
     out.push(`${f.ref} is CLOSED${names.length > 1 ? `, by ${by}` : ""}. A plaque goes up in town: ${f.plaque}${mine ? ` Released to you: ${f.article}.` : ""}`);
     if (mine && !who.you) ctx.notice(`Pending file ${f.ref} is closed, and your name is on it. Released to you for the mantelpiece: ${f.article}.`, { place: "offices", cause: by });
   }
@@ -197,6 +224,8 @@ export interface Slice {
   /** The Minutes: who brought out each department's folio this era, and the shift the last one came in (-1 until then). */
   minutes: Record<string, string>;
   minutesAt: number;
+  /** The shift each Branch last posted a memo (one frame a Branch on the board, one memo a whistle). */
+  frames?: Record<string, number>;
 }
 export function sl(ctx: Ctx): Slice {
   return ctx.place<Slice>("offices", () => ({ tender: "fixer", night: null, inside: false, log: [], debrief: null, outTray: [], posted: [], opened: [], history: [], callers: [], best: 0, era: ctx.state.clock.era,
@@ -401,7 +430,10 @@ export function clockIn(ctx: Ctx, deptId: string): Done {
   const S = sl(ctx), dept = deptById(deptId);
   if (S.inside) return { ok: false, text: ["You are clocked in already."] };
   if (!openTonight(ctx).some((d) => d.id === dept.id)) return { ok: false, text: [`${dept.name} is not open tonight.`] };
+  const free = nextBoxFree(ctx, "you");
+  if (!free.ok) return { ok: false, text: [free.why] };
   if (!ctx.spendCharge(E.CH_IN, "Offices: clocking in")) return { ok: false, text: [`Clocking in takes ${E.CH_IN} charge.`] };
+  takeBox(ctx, "you", dept);
   const opts = nightOpts(ctx, dept), you = E.newPerson("you", S.tender, true, opts.lampBonus);
   const audit = knockOns(ctx, dept).some((x) => x.id === "auditClerk");
   you.boxes = cardOf(dept);
@@ -536,23 +568,26 @@ export function settle(ctx: Ctx): void {
   const s = n.visit, p = s.people.find((q) => q.you)!, dept = deptById(n.dept), pl = ctx.state.player;
   const shownOut = p.out === "shown out";
   const items: DebriefItem[] = [], memos: MemoKind[] = [], register: string[] = [];
-  let credits = p.wages, tape = 0;
+  // The Company pays a tenth of the directory's valuation, item by item, and a tenth of each wage packet.
+  const wages = paidOf(p.wages);
+  let credits = wages, tape = 0;
   const each = (a: E.Art, via: "tube" | "carried") => {
     if (a.name === "door key") return;
-    if (a.memo && a.stamped) { S.outTray.push({ kind: a.memo, from: dept.name, shift: ctx.state.clock.shift }); memos.push(a.memo); items.push({ name: `${a.name}, stamped`, value: a.value, via, fate: "out-tray" }); return; }
+    const value = paidOf(a.value);
+    if (a.memo && a.stamped) { S.outTray.push({ kind: a.memo, from: dept.name, shift: ctx.state.clock.shift }); memos.push(a.memo); items.push({ name: `${a.name}, stamped`, value, via, fate: "out-tray" }); return; }
     if (a.name === "punch tape") tape += 1;
     if (keeper(a)) {
-      const art: Article = { id: `ofc-${ctx.state.clock.era}-${ctx.state.clock.shift}-${a.id}`, name: a.name, worth: a.value, from: `The Offices, ${dept.name}`,
-        docket: `${a.name}. Out of ${dept.name} by the lift, ${ctx.when()}. Valued at ${a.value} cr.` };
+      const art: Article = { id: `ofc-${ctx.state.clock.era}-${ctx.state.clock.shift}-${a.id}`, name: a.name, worth: value, from: `The Offices, ${dept.name}`,
+        docket: `${a.name}. Out of ${dept.name} by the lift, ${ctx.when()}. Valued at ${a.value} cr in the directory; the hatch pays ${value} cr.` };
       pl.articles.push(art);
-      items.push({ name: a.name, value: a.value, via, fate: "kept" });
-    } else { credits += a.value; items.push({ name: a.name, value: a.value, via, fate: "sold" }); }
+      items.push({ name: a.name, value, via, fate: "kept" });
+    } else { credits += value; items.push({ name: a.name, value, via, fate: "sold" }); }
   };
   for (const a of p.sent) each(a, "tube");
   if (!shownOut) for (const a of E.carried(p)) each(a, "carried");
   const strongroom = n.opened && !S.opened.includes(dept.id) && E.strongroomOf(s).open;
   if (strongroom) { S.opened.push(dept.id); tape += 2; register.push(`Opened the strongroom in ${dept.name}`); }
-  const pay = E.pay(p);
+  const pay = items.reduce((x, it) => x + it.value, 0) + wages;
   ctx.addCredits(credits, "Offices: a visit");
   pl.punchTape += tape;
   if (pay > S.best && !shownOut) {
@@ -571,7 +606,7 @@ export function settle(ctx: Ctx): void {
   if (out.some(isFolio) && !S.minutes[dept.id]) files.push(...folioIn(ctx, dept, pl.name, true));
   // The Secretary's strongroom: the Audit doubles the turn of whoever opened it. Say so on the docket.
   if (dept.id === "secretary" && n.opened) files.push(`You opened the Secretary's strongroom and read the resolutions in draft. ${resolutionLine(ctx)}`);
-  S.debrief = { shift: ctx.state.clock.shift, dept: dept.id, how: E.howLeft(p), shownOut, items, wages: p.wages, pay, credits, charge: p.charge, turns: p.turns, walks: p.walks,
+  S.debrief = { shift: ctx.state.clock.shift, dept: dept.id, how: E.howLeft(p), shownOut, items, wages, pay, credits, charge: p.charge, turns: p.turns, walks: p.walks,
     boxesLeft: p.boxes, fell: p.fell.map((a) => ({ name: a.name, value: a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept), files };
   S.history.push({ shift: ctx.state.clock.shift, dept: dept.id, pay, charge: p.charge, shownOut });
   if (S.history.length > 20) S.history.splice(0, S.history.length - 20);
@@ -608,21 +643,46 @@ export function sell(ctx: Ctx, id: string): boolean {
 // ---- memos
 
 export interface Target { id: string; label: string }
+/** The mains as knock-on keeps them, read defensively: which are open to the town, and who has given a turn this week. */
+function mainsBook(ctx: Ctx): { open: (m: string) => boolean; turned: (who: string) => boolean } | null {
+  const k = (ctx.state.places as Record<string, any>).knockon;
+  if (!k || typeof k !== "object" || !k.mains || typeof k.mains !== "object") return null;
+  return { open: (m) => !!k.mains[m]?.unlocked, turned: (who) => !!k.turns?.[who] };
+}
+/**
+ * Why a mains order on this target would be returned by the boiler house, or "". Knock-on holds the rule (an order only
+ * for a main open to the town, and it is the stamper's one turn of the week); the Offices ask first so a form is not spent.
+ */
+export function mainsOrderRefused(ctx: Ctx, who: string, targetId: string): string {
+  const book = mainsBook(ctx), main = targetId.split(":")[0] ?? "";
+  if (!book) return "";
+  if (!book.open(main)) return `That main is not open to the town. An order holds only a main the town has opened.`;
+  if (book.turned(who)) return who === "you" ? "Your turn on the mains this week is given, and the order counts as your turn. Post it from Monday." : "Their turn on the mains this week is given.";
+  if (ctx.state.clock.shift % 21 === 20) return "The count closed at Sunday 22.00, and the order counts as a turn. Post it from Monday.";
+  return "";
+}
 export function memoTargets(ctx: Ctx, kind: MemoKind): Target[] {
   const lines = ctx.state.lines ?? [];
   if (kind === "retiming" || kind === "stocktake") return lines.map((l) => ({ id: l.id, label: `Line ${l.id}` }));
   if (kind === "survey") return [...new Set(lines.map((l) => l.district))].map((d) => ({ id: d, label: `District ${d}` }));
   if (kind === "worksOrder") return [3, 6, 9, 12].map((l) => ({ id: `level${l}`, label: `The sealed door on Level ${l}` }));
+  const book = mainsBook(ctx);
   return [["conveyor", "lines", "Conveyor to the lines"], ["conveyor", "gate", "Conveyor to the gate"], ["pumps", "wells", "Pumps on the wells"], ["pumps", "levels", "Pumps on the levels"],
     ["dampers", "lines", "Dampers on the lines"], ["dampers", "town", "Dampers on the town"], ["shutters", "shut", "Shutters shut"], ["shutters", "open", "Shutters open"]]
+    .filter(([m]) => !book || book.open(m!))
     .map(([m, st, label]) => ({ id: `${m}:${st}`, label: label! }));
 }
 /** Post a stamped form from the out-tray. One memo a whistle: the board has one frame for your Branch. */
 export function postMemo(ctx: Ctx, index: number, target: Target): Done {
   const S = sl(ctx), form = S.outTray[index];
   if (!form) return { ok: false, text: ["No such form in the out-tray."] };
-  if (S.posted.some((m) => m.shift === ctx.state.clock.shift)) return { ok: false, text: ["Your Branch has a memo on the board this shift already. Post the next after the whistle."] };
+  if (S.posted.some((m) => m.shift === ctx.state.clock.shift) || frames(S)[ctx.state.player.crewId] === ctx.state.clock.shift) return { ok: false, text: ["Your Branch has a memo on the board this shift already. Post the next after the whistle."] };
+  if (form.kind === "mainsOrder") {
+    const why = !memoTargets(ctx, "mainsOrder").some((t) => t.id === target.id) ? "That main is not open to the town. An order holds only a main the town has opened." : mainsOrderRefused(ctx, "you", target.id);
+    if (why) return { ok: false, text: [why] };
+  }
   S.outTray.splice(index, 1);
+  frames(S)[ctx.state.player.crewId] = ctx.state.clock.shift;
   S.posted.push({ kind: form.kind, target: target.label, shift: ctx.state.clock.shift });
   if (S.posted.length > 12) S.posted.splice(0, S.posted.length - 12);
   const crew = ctx.crew(ctx.state.player.crewId)?.name ?? "your Branch";
@@ -636,7 +696,15 @@ export function postMemo(ctx: Ctx, index: number, target: Target): Done {
 
 /** How often a clerk's visit leaves something for the town: in a visit that was not cut short, the chance of each. Set against scripts/works-offices-check.ts. */
 export const CLERK = { record: 0.07, seal: 0.25, folio: 0.1, memo: 0.3 };
+/**
+ * Who calls at night. Only an understudy who looks in at this whistle (ctx.present) calls, and then as a person would: one
+ * visit at most, on the floors open to anyone tonight, for one whistle's charge or less. A clerk who looks in calls most
+ * times; anyone else now and then. Set so that a town of 24 sees about the callers it saw before presence was counted.
+ */
+export const CALLER = { clerk: 0.9, other: 0.2, chargeFrom: 17, chargeSpread: 6 };
 const FOUND = ["a ledger page", "two routing slips", "a blueprint", "a desk lamp", "a tin of tea and a timetable fragment", "a hat stand", "a brass inkstand", "three reels of punch tape", "a wall clock"];
+/** The shift a Branch last posted a memo: the board has one frame for each Branch, one memo a whistle. */
+function frames(S: Slice): Record<string, number> { return (S.frames ??= {}); }
 
 export function whistle(ctx: Ctx): void {
   const S = sl(ctx), st = ctx.state;
@@ -653,28 +721,32 @@ export function whistle(ctx: Ctx): void {
     S.inside = false;
   }
   S.night = null;
-  // The other callers. A clerk goes most nights; the die says how it went.
+  // The other callers: the neighbours who look in at this whistle and choose the Offices. The die says how it went.
   const rnd = ctx.rng("offices.callers"), open = openTonight(ctx);
-  const clerks = st.residents.filter((r) => r.habit === "clerk" && !r.isPlayer);
   let went = 0;
-  for (const r of clerks) {
-    if (went >= 3 || rnd() > 0.4) continue;
+  for (const r of st.residents) {
+    if (r.isPlayer || !ctx.present(r.id)) continue;
+    if (rnd() > (r.habit === "clerk" ? CALLER.clerk : CALLER.other)) continue;
+    // The visit takes the caller's next box, as the person's does, and not when their machine is at a hearing then.
+    if (!nextBoxFree(ctx, r.id).ok) continue;
     went += 1;
     // Two callers in three keep to the ground floor; the rest go wherever is open.
     const dept = rnd() < 0.67 ? open[0]! : open[Math.floor(rnd() * open.length)]!;
-    const die = 1 + Math.floor(rnd() * 6), charge = 17 + Math.floor(rnd() * 6);
+    takeBox(ctx, r.id, dept);
+    const die = 1 + Math.floor(rnd() * 6), charge = CALLER.chargeFrom + Math.floor(rnd() * CALLER.chargeSpread);
+    // What came out, valued as the directory values it; the Company pays a tenth of that, as it pays the person.
     let pay: number, text: string, shownOut = false;
     if (die === 1) {
-      shownOut = true; pay = 30 + Math.floor(rnd() * 90);
+      shownOut = true; pay = paidOf(30 + Math.floor(rnd() * 90));
       text = `${r.name} was shown out of ${dept.name} by the night watchman, with ${pay} cr of paper already up the tube.`;
     } else if (die <= 4) {
-      pay = 280 + Math.floor(rnd() * 260);
+      pay = paidOf(280 + Math.floor(rnd() * 260));
       text = `${r.name} brought ${FOUND[Math.floor(rnd() * FOUND.length)]} out of ${dept.name}: ${pay} cr for ${charge} charge.`;
     } else if (die === 5) {
-      pay = 460 + Math.floor(rnd() * 220);
+      pay = paidOf(460 + Math.floor(rnd() * 220));
       text = `${r.name} finished a seal in ${dept.name} and drew the wage packet: ${pay} cr in all for ${charge} charge.`;
     } else {
-      pay = 720 + Math.floor(rnd() * 280);
+      pay = paidOf(720 + Math.floor(rnd() * 280));
       const prize = dept.gen.prizes[Math.floor(rnd() * dept.gen.prizes.length)]!;
       text = `${r.name} opened the strongroom in ${dept.name} and walked the ${prize} out by the lift: ${pay} cr for ${charge} charge.`;
       const n = ctx.count(DEED.strongroom(dept.id), r.id);
@@ -691,12 +763,16 @@ export function whistle(ctx: Ctx): void {
       const lines = fileIn(ctx, dept.id, { record: aside[0]! < CLERK.record, stamp: die >= 5 && aside[0]! < CLERK.seal }, { name: r.name, you: false });
       if (lines.length) text += ` ${lines.filter((l) => !/CLOSED/.test(l)).join(" ")}`.trimEnd();
       if (MINUTES.includes(dept.id) && !S.minutes[dept.id] && aside[1]! < CLERK.folio) { folioIn(ctx, dept, r.name, false); text += ` With it, a folio of the Minutes.`; }
-      if (die === 5 && aside[2]! < CLERK.memo) {
-        const kind = dept.gen.forms[Math.floor(aside[3]! * dept.gen.forms.length)]!, targets = memoTargets(ctx, kind);
+      // A memo goes up in the caller's Branch's frame, which takes one a whistle, as the person's does.
+      if (die === 5 && aside[2]! < CLERK.memo && frames(S)[r.crewId] !== st.clock.shift) {
+        const kind = dept.gen.forms[Math.floor(aside[3]! * dept.gen.forms.length)]!, all = memoTargets(ctx, kind);
+        // A clerk posts a stocktake on a line their own crew holds, to have its bin read by every hauler; with none, none.
+        const targets = kind === "stocktake" ? all.filter((t) => ctx.state.lines.find((l) => l.id === t.id)?.holder === r.crewId) : all;
         const target = targets[Math.floor(aside[3]! * targets.length)];
-        if (target) {
+        if (target && !(kind === "mainsOrder" && mainsOrderRefused(ctx, r.id, target.id))) {
           const crew = ctx.crew(r.crewId)?.name ?? "their crew", [main, setting] = target.id.split(":");
           ctx.notice(`MEMO, ${MEMO[kind].title}: ${target.label}. Stamped in ${dept.name} by ${r.name} and posted by ${crew}. ${MEMO[kind].does}`, { place: "offices", cause: r.name, kind: "board" });
+          frames(S)[r.crewId] = st.clock.shift;
           ctx.emit(EV.memo, { who: r.id, kind, target: target.id, label: target.label, main: kind === "mainsOrder" ? main : undefined, setting: kind === "mainsOrder" ? setting : undefined, crewId: r.crewId });
           text += ` ${r.name} stamped ${E.FORMS[kind]} at the head's desk: ${MEMO[kind].title}, ${target.label}.`;
         }
@@ -713,32 +789,37 @@ export function whistle(ctx: Ctx): void {
 
 // ---- the docket
 
-/** What a careful caller alone brings out, from scripts/works-offices-check.ts. Printed on the briefing sheet and the docket. */
-export const TYPICAL = { pay: 500, charge: 21, perCharge: 30 };
+/**
+ * What a careful caller alone brings out, from scripts/works-offices-check.ts: about 500 cr valued, for 21 charge, which the
+ * Company pays at a tenth. Printed on the briefing sheet and the docket.
+ */
+export const TYPICAL = { valued: 500, pay: paidOf(500), most: paidOf(700), charge: 21, perCharge: 30 * HATCH };
+/** A strongroom's wage packet and prize, valued, for the docket. */
+const STRONGROOM_VALUED = { wage: 140, prize: 520 };
 
 export function docket(ctx: Ctx): DocketLine[] {
   const S = sl(ctx), out: DocketLine[] = [], dept = rotaDept(ctx), p = me(ctx);
   if (p && S.night) {
     const w = E.walksOut(S.night.visit, p.room);
-    out.push({ span: "tonight", text: `You are clocked in at ${deptById(S.night.dept).name}: ${E.num(p.boxes, "box")} left, ${E.num(w, "walk")} to a lift.`, pay: `${E.pay(p)} cr safe so far`, mark: p.boxes <= w + 1, go: { place: "offices" } });
+    out.push({ span: "tonight", text: `You are clocked in at ${deptById(S.night.dept).name}: ${E.num(p.boxes, "box")} left, ${E.num(w, "walk")} to a lift.`, pay: `${paidOf(E.pay(p))} cr safe so far at the hatch`, mark: p.boxes <= w + 1, go: { place: "offices" } });
   } else {
     // What the department holds tonight and what a visit has brought this caller, not a rate: a first visit brings out little of it.
     const listed = preview(ctx, dept).rooms.reduce((n, r) => n + r.listed, 0), last = S.history[S.history.length - 1];
     out.push({
       span: "tonight", go: { place: "offices" },
       text: `The Offices: ${dept.name} is open tonight. ${E.CH_IN} charge to clock in and ${E.CH_ROOM} for each room you have not been in: about ${TYPICAL.charge} charge to reach the back office and come out.`,
-      pay: `The directory lists about ${listed} cr. You keep what you carry out or send up a tube. ${last ? `Your last visit brought out ${last.pay} cr for ${last.charge} charge.` : "Expect little of it on a first visit."}`,
+      pay: `The directory lists about ${listed} cr, and the hatch pays a tenth of a valuation: about ${paidOf(listed)} cr for the lot. You keep what you carry out or send up a tube. ${last ? `Your last visit brought out ${last.pay} cr for ${last.charge} charge.` : "Expect little of it on a first visit."}`,
     });
   }
   if (!S.opened.includes(dept.id)) {
     const first = (ctx.state.counts[DEED.strongroom(dept.id)] ?? []).length === 0;
-    out.push({ span: "week", text: `Open the strongroom in ${dept.name} before Monday` + (first ? ": nobody has yet." : "."), pay: "its wage packet (about 140 cr), the prize (about 520 cr), 2 punch tape, the Register", go: { place: "offices" } });
+    out.push({ span: "week", text: `Open the strongroom in ${dept.name} before Monday` + (first ? ": nobody has yet." : "."), pay: `its wage packet (about ${paidOf(STRONGROOM_VALUED.wage)} cr), the prize (about ${paidOf(STRONGROOM_VALUED.prize)} cr at the hatch), 2 punch tape, the Register`, go: { place: "offices" } });
   }
-  if (basementOpen(ctx) && !p) out.push({ span: "tonight", text: "The basement is open: the Boiler House holds the mains' files.", pay: "articles valued four tenths dearer, by one lift only; form M-7 (mains order)", go: { place: "offices", sub: "boiler" } });
+  if (basementOpen(ctx) && !p) out.push({ span: "tonight", text: "The basement is open: the Boiler House holds the mains' files.", pay: `articles valued at ${valuedAt(BASEMENT)} for each 100 on the ground floor, by one lift only; form M-7 (mains order)`, go: { place: "offices", sub: "boiler" } });
   if (!p) {
     const mn = minutes(ctx), fl = floors(ctx), openIds = fl.filter((f) => f.open).map((f) => f.dept.id), w = mn.want.find((d) => openIds.includes(d.id));
     if (!fl[4]!.open && w) out.push({ span: "week", text: `The Minutes want the folio in ${w.name}, open tonight. The town has ${mn.have.length} of ${MINUTES.length}.`, pay: "With all six in, the Board floor opens ahead of the Audit", go: { place: "offices", sub: w.id } });
-    if (fl[4]!.open && !resolution(ctx).doubled) out.push({ span: "week", mark: true, text: "The Board floor is open. The Secretary's strongroom holds the resolutions in draft.", pay: "Your turn on the resolution counts double; articles valued half as much again", go: { place: "offices", sub: "secretary" } });
+    if (fl[4]!.open && !resolution(ctx).doubled) out.push({ span: "week", mark: true, text: "The Board floor is open. The Secretary's strongroom holds the resolutions in draft.", pay: `Your turn on the resolution counts double; articles valued at ${valuedAt(deptById("secretary"))} for each 100 on the ground floor`, go: { place: "offices", sub: "secretary" } });
   }
   if (!p) {
     const next = fileStatus(ctx).find((f) => !f.closed && f.needs.some((n) => !n.have && n.tonight));

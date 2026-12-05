@@ -164,9 +164,9 @@ export const skilled: Operator = {
 /** A beat as it stood before its order was given, kept so the fight can be gone over afterwards. */
 export interface SavedBeat { before: Face; order: Order }
 
-const DID: Record<string, string> = { pump: "threw the pump lever", wait: "said nothing", press: "called press", tome: "called to me", hold: "called hold", switch: "called switch", weld: "used the weld gun", fusee: "threw a fusee" };
+const DID: Record<string, string> = { draw: "showed the flag", pump: "threw the pump lever", wait: "said nothing", press: "called press", tome: "called to me", hold: "called hold", switch: "called switch", weld: "used the weld gun", fusee: "threw a fusee" };
 /** The same, after "had you": only the throws differ. */
-const HAD: Record<string, string> = { ...DID, pump: "thrown the pump lever", fusee: "thrown a fusee" };
+const HAD: Record<string, string> = { ...DID, draw: "shown the flag", pump: "thrown the pump lever", fusee: "thrown a fusee" };
 const didWords = (act: Order["act"], had = false) => (had ? HAD : DID)[act] ?? `worked the ${PLANT_NAME[act as PlantKey]}`;
 
 /**

@@ -6,9 +6,31 @@ import { engine } from "../engine/index";
 import { CLASSES, KINDS } from "../engine/api";
 import { EV } from "./keys";
 import {
-  GOODS, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK,
-  type Crew, type Ctx, type DocketLine, type Good, type Handler, type Resident, type System, type WorksLine, type WorldState,
+  GOODS, HOUSES_PER_STREET, LAMP_WHISTLES, PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, STARTING_PURSE,
+  type Crew, type Ctx, type DocketLine, type Good, type Handler, type House, type Posting, type Resident, type System, type Temper, type WorksLine, type WorldState,
 } from "./types";
+
+/** An absolute whistle count across eras, for the lamp. */
+export const absShift = (era: number, shift: number): number => (era - 1) * SHIFTS_PER_ERA + shift;
+/** A fraction in [0, 1) from a string, for schedules that must not use a stream. */
+const frac = (s: string): number => hashStr(s) / 4294967296;
+/** Chance an understudy is away for a whole week (its lamp goes out after three days of it). */
+export const AWAY_WEEK = 1 / 8;
+/**
+ * Does an understudy look in at this whistle? Keen: about two whistles a day. Steady: one whistle on about five days a
+ * week. Weekly: one whistle on two days a week. Any of them is away for a whole week now and then.
+ */
+export function looksIn(st: WorldState, r: Resident, era = st.clock.era, shift = st.clock.shift): boolean {
+  if (r.isPlayer || !r.temper) return false;
+  const week = Math.floor(shift / SHIFTS_PER_WEEK), day = Math.floor(shift / SHIFTS_PER_DAY), wh = shift % SHIFTS_PER_DAY;
+  const key = `${st.seed}:${r.id}:${era}`;
+  if (frac(`${key}:away:${week}`) < AWAY_WEEK && week > 0) return false;
+  if (r.temper === "keen") return frac(`${key}:w:${shift}`) < 0.67;
+  const which = Math.floor(frac(`${key}:d:${day}`) * SHIFTS_PER_DAY);
+  if (wh !== which) return false;
+  if (r.temper === "steady") return frac(`${key}:on:${day}`) < 5 / 7;
+  return frac(`${key}:on:${day}`) < 2 / 7;
+}
 
 export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const WHISTLES = ["06.00", "14.00", "22.00"];
@@ -30,20 +52,46 @@ export function hashStr(s: string): number {
   return h >>> 0;
 }
 
-const CREW_NAMES = ["Branch 07", "Branch 12", "Branch 19", "Branch 23", "Branch 31"];
-const STREETS = ["Gasworks Row", "Tally Street", "Weighbridge Lane", "Coke Yard", "Signal Terrace"];
+/** Six streets of four houses; a crew is one street. Branch 07 is the person's and Branch 19 across the way. */
+const CREW_NAMES = ["Branch 07", "Branch 19", "Branch 12", "Branch 23", "Branch 31", "Branch 36"];
+const STREETS = ["Gasworks Row", "Weighbridge Lane", "Tally Street", "Coke Yard", "Signal Terrace", "Slag Lane"];
 const NAMES = ["mara", "ox", "len", "dot", "pim", "greta", "sol", "wren", "tab", "ida", "bram", "nell", "fitch", "ada", "col", "june", "rook", "hal", "vi", "mott", "enid", "gus", "peg"];
+/** Who lives in each street, by index into NAMES; the person takes the first house of Gasworks Row. */
+const STREET_NAMES: number[][] = [[0, 1, 2], [4, 12, 8, 3], [5, 6, 7, 9], [10, 11, 13, 14], [15, 16, 17, 18], [19, 20, 21, 22]];
+/**
+ * The order houses are let in for `?people=`: two streets fill together first, so a town of 3 has two crews, of 6 has
+ * Branch 07 (the person, mara, ox) and Branch 19 (pim, fitch, tab), and of 12 has three crews of four.
+ */
+const LET_ORDER: [street: number, slot: number][] = [
+  [0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2], [0, 3], [1, 3],
+  [2, 0], [2, 1], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3], [4, 0], [4, 1], [4, 2], [4, 3], [5, 0], [5, 1], [5, 2], [5, 3],
+];
 const HABITS: Resident["habit"][] = ["hauler", "keeper", "builder", "delver", "clerk", "punter"];
+const TEMPERS: Temper[] = ["keen", "steady", "steady", "steady", "weekly", "weekly"];
 
-export function newWorld(seed = 1961, playerName = "you"): WorldState {
+export function newWorld(seed = 1961, playerName = "you", people: number = PEOPLE_DEFAULT): WorldState {
   const rnd = mulberry(seed);
-  const crews: Crew[] = CREW_NAMES.map((name, i) => ({ id: `crew${i}`, name, branch: Number(name.split(" ")[1]), members: [], isPlayers: i === 0 }));
-  const residents: Resident[] = [{ id: "you", name: playerName, crewId: "crew0", street: STREETS[0]!, habit: "keeper", isPlayer: true }];
-  NAMES.forEach((name, i) => {
-    // The player's crew gets three crew-mates; the rest are spread over the other four crews.
-    const crewIdx = i < 3 ? 0 : 1 + ((i - 3) % 4);
-    residents.push({ id: `r${i}`, name, crewId: `crew${crewIdx}`, street: STREETS[crewIdx]!, habit: HABITS[Math.floor(rnd() * HABITS.length)]! });
+  const n = PEOPLE_SIZES.includes(people as never) ? people : PEOPLE_DEFAULT;
+  const houses: House[] = [];
+  const residents: Resident[] = [];
+  STREETS.forEach((street, si) => {
+    for (let slot = 0; slot < HOUSES_PER_STREET; slot++) houses.push({ id: `h${si}.${slot}`, street, crewId: `crew${si}`, residentId: null });
   });
+  // Habits and tempers are drawn for every house in a fixed order, so a resident is the same at every town size.
+  const drawn = NAMES.map((_, k) => ({ habit: HABITS[Math.floor(rnd() * HABITS.length)]!, temper: TEMPERS[Math.floor(frac(`${seed}:temper:${k}`) * TEMPERS.length)]! }));
+  for (const [si, slot] of LET_ORDER.slice(0, n)) {
+    const house = houses[si * HOUSES_PER_STREET + slot]!;
+    if (si === 0 && slot === 0) {
+      residents.push({ id: "you", name: playerName, crewId: house.crewId, street: house.street, habit: "keeper", isPlayer: true });
+      house.residentId = "you";
+      continue;
+    }
+    const k = STREET_NAMES[si]![si === 0 ? slot - 1 : slot]!;
+    if (k === undefined) continue;
+    residents.push({ id: `r${k}`, name: NAMES[k]!, crewId: house.crewId, street: house.street, habit: drawn[k]!.habit, temper: drawn[k]!.temper });
+    house.residentId = `r${k}`;
+  }
+  const crews: Crew[] = CREW_NAMES.map((name, i) => ({ id: `crew${i}`, name, branch: Number(name.split(" ")[1]), members: [] as string[], isPlayers: i === 0 }));
   for (const r of residents) crews.find((c) => c.id === r.crewId)!.members.push(r.id);
   // Four districts of three lines. Every district lacks at least one made good, so hauling between them pays.
   const DISTRICTS = ["7", "12", "17", "23"];
@@ -65,10 +113,14 @@ export function newWorld(seed = 1961, playerName = "you"): WorldState {
   return {
     version: 1, seed, clock: { era: 1, shift: 0 },
     player: {
-      id: "you", name: playerName, crewId: "crew0", credits: 600, charge: 27, chargeMax: 81, chargePerShift: 27,
+      id: "you", name: playerName, crewId: "crew0", credits: STARTING_PURSE, charge: 27, chargeMax: 81, chargePerShift: 27,
       store, brass: 0, punchTape: 0, articles: [], kit: [], tickets: [], bot: { name: "TIN OPENER", kind: "saw" },
     },
-    residents, crews, town: { name: "Gatehouse", chest: 4000, streets: STREETS },
+    residents, crews: crews.filter((c) => c.members.length > 0), houses, people: n,
+    // Everyone who moves in is seen on the first morning.
+    lamps: Object.fromEntries(residents.map((r) => [r.id, 0])),
+    sheets: {},
+    town: { name: "Gatehouse", chest: 4000, streets: STREETS },
     mods: [], flags: {}, notices: [], register: [], counts: {}, lines, fixtures: [], strays: [], places: {}, tutorial: { step: 0, done: false },
   };
 }
@@ -108,6 +160,7 @@ export class World {
         if (!(n >= 0)) return false;
         if (self.state.player.charge < n) return false;
         self.state.player.charge -= n;
+        if (n > 0) self.ctx.seen("you");
         return true;
       },
       addCredits(n, _why) { if (n > 0) self.state.player.credits += Math.round(n); },
@@ -115,6 +168,7 @@ export class World {
         if (!(n >= 0)) return false;
         if (self.state.player.credits < n) return false;
         self.state.player.credits -= Math.round(n);
+        if (n > 0) self.ctx.seen("you");
         return true;
       },
       addGoods(g, n) { if (n > 0) self.state.player.store[g] = (self.state.player.store[g] ?? 0) + Math.floor(n); },
@@ -138,7 +192,8 @@ export class World {
         const list = (self.state.counts[deed] ??= []);
         if (!list.includes(residentId)) {
           list.push(residentId);
-          const n = list.length, town = self.state.residents.length;
+          // A count's tenth and half are of the lamps lit, not of the houses.
+          const n = list.length, town = Math.max(1, self.ctx.lampsLit().length);
           for (const [label, need] of [["first", 1], ["tenth", Math.max(2, Math.ceil(town / 10))], ["half", Math.ceil(town / 2)]] as const) {
             if (n === need) self.ctx.emit(EV.countCrossed, { deed, n, share: label, who: residentId });
           }
@@ -168,13 +223,50 @@ export class World {
       clearMod(key, cause) {
         self.state.mods = self.state.mods.filter((m) => !(m.key === key && (cause === undefined || m.cause === cause)));
       },
+      seen(who) {
+        if (!self.state.residents.some((r) => r.id === who)) return;
+        (self.state.lamps ??= {})[who] = absShift(self.state.clock.era, self.state.clock.shift);
+      },
+      lampLit(who) {
+        const at = self.state.lamps?.[who];
+        return at !== undefined && absShift(self.state.clock.era, self.state.clock.shift) - at < LAMP_WHISTLES;
+      },
+      lampsLit() { return self.state.residents.filter((r) => self.ctx.lampLit(r.id)).map((r) => r.id); },
+      lastSeen(who) {
+        const at = self.state.lamps?.[who];
+        if (at === undefined) return null;
+        return { era: Math.floor(at / SHIFTS_PER_ERA) + 1, shift: at % SHIFTS_PER_ERA };
+      },
+      present(who) {
+        const r = self.state.residents.find((x) => x.id === who);
+        return !!r && looksIn(self.state, r);
+      },
+      now() { return absShift(self.state.clock.era, self.state.clock.shift); },
+      boxes() { const n = self.ctx.now(); return Array.from({ length: SHEET_BOXES }, (_, i) => n + 1 + i); },
+      posting(who, at) { return self.state.sheets?.[who]?.[String(at)] ?? null; },
+      post(who, at, p, opts = {}) {
+        if (!self.state.residents.some((r) => r.id === who)) return { ok: false, why: "No such resident." };
+        if (!self.ctx.boxes().includes(at)) return { ok: false, why: "That whistle is not on the sheet." };
+        const sheet = ((self.state.sheets ??= {})[who] ??= {});
+        const had = sheet[String(at)];
+        if (had && !opts.force) return { ok: false, why: `The box is taken: ${had.label}. A machine does one job a shift.` };
+        sheet[String(at)] = p;
+        if (who === "you") self.ctx.seen("you");
+        return { ok: true, ...(had ? { displaced: had } : {}) };
+      },
+      unpost(who, at) { const sheet = self.state.sheets?.[who]; if (sheet) delete sheet[String(at)]; },
+      postingsAt(at, by) {
+        const out: { who: string; p: Posting }[] = [];
+        for (const r of self.state.residents) { const p = self.state.sheets?.[r.id]?.[String(at)]; if (p && (!by || p.by === by)) out.push({ who: r.id, p }); }
+        return out;
+      },
       resident(id) { return self.state.residents.find((r) => r.id === id); },
       crew(id) { return self.state.crews.find((c) => c.id === id); },
       when(s = self.state.clock.shift) { return `Era ${self.state.clock.era}, Week ${week(s)}, ${DAYS[day(s)]} ${WHISTLES[whistle(s)]}`; },
       week, day, whistle,
       docket() { return self.docket(); },
       systems() { return self.systems.map((x) => ({ id: x.id, title: x.title, blurb: x.blurb, nav: x.nav })); },
-      go(place, sub) { hooks.go?.(place, sub); },
+      go(place, sub) { self.ctx.seen("you"); hooks.go?.(place, sub); },
       redraw() { hooks.redraw?.(); },
       save() { hooks.save?.(); },
       headless: !hooks.redraw,
@@ -201,7 +293,7 @@ export class World {
       for (const a of st.player.articles) a.kept ??= st.clock.era;
       st.clock.era += 1;
       st.clock.shift = 0;
-      st.player.credits = 600;
+      st.player.credits = STARTING_PURSE;
       for (const g of GOODS) st.player.store[g] = 0;
       st.counts = {};
       // The Register keeps this era and the two before it.
@@ -209,11 +301,16 @@ export class World {
     }
     st.mods = st.mods.filter((m) => m.untilShift === undefined || m.untilShift > st.clock.shift);
     st.player.charge = Math.min(st.player.chargeMax, st.player.charge + st.player.chargePerShift);
+    // The understudies who look in at this whistle are seen before any place acts for them.
+    for (const r of st.residents) if (looksIn(st, r)) this.ctx.seen(r.id);
     if (st.clock.shift % SHIFTS_PER_WEEK === 0) this.ctx.emit(EV.monday, { week: this.ctx.week() });
     for (const s of this.systems) {
       try { s.onWhistle?.(this.ctx); } catch (e) { console.error(`onWhistle of ${s.id} failed`, e); }
     }
     this.ctx.emit(EV.whistle, { shift: st.clock.shift });
+    // Boxes whose whistle has been settled are cleared from the sheets.
+    const now = this.ctx.now();
+    for (const sheet of Object.values(st.sheets ?? {})) for (const k of Object.keys(sheet)) if (Number(k) <= now) delete sheet[k];
   }
 
   private inDocket = false;

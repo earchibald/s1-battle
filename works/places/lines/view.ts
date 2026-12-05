@@ -2,13 +2,15 @@
 import { GOOD_LABEL, type Ctx, type Fixture, type WorksLine } from "../../core/types";
 import { CLASSES, type Fighter, type Kind } from "../../engine/api";
 import { button, facts, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
+import { DAYS } from "../../core/world";
 import {
-  CLAIM_CHARGE, CLAIM_FEE, CLOSE, ID, KIND_NOTE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
-  boutSlip, burning, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chanceStep, claimsFor, classShift, clearStray, crewName,
+  CLAIM_CHARGE, CLAIM_FEE, CLOSE, ID, KIND_NOTE, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
+  boutSlip, burning, buyScout, buyShed, cachedChance, canFile, certText, chanceStep, claimsFor, classShift, clearStray, crewName,
   denned, fighterLabel, fileClaim, fireStation, fireStationCause, holderEntry, holderLabel, hoardText, hourLabel, lineHour, machineOf,
-  playerFighter, postedClass, renameEntry, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
+  playerFighter, postedClass, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
   whoName, yourClaims, type Bout, type Machine,
-  STAND_CHARGE, auditClaims, auditLine, canStand, march, refreshAudit, standFor,
+  STAND_CHARGE, auditClaims, auditLine, auditSealed, canStand, march, refreshAudit, standFor, byRuleClass, byRuleLine, fileByRule,
+  askStand, claimantFighter, freeToStand, keeperOf, matesOf, relieve, residentFighter, residentMachine, scoutedBy, standDown, unkept, strayPay,
 } from "./rules";
 import { drawWorkbench, whenIdle } from "./bench-view";
 
@@ -87,8 +89,6 @@ export function mountLines(el: HTMLElement, ctx: Ctx, sub?: string): () => void 
 
 function drawBoard(el: HTMLElement, ctx: Ctx): void {
   const st = ctx.state, sl = slice(ctx), crew = st.player.crewId, now = st.clock.shift;
-  const bench = machineOf(ctx, "bench");
-  const keeper = machineOf(ctx, sl.keeperIs);
 
   // Docket and machine, side by side.
   const mine = yourClaims(ctx);
@@ -97,36 +97,76 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
   for (const c of mine) {
     const line = st.lines.find((l) => l.id === c.lineId)!;
     const open = c.hearing - now >= CLOSE;
-    const f = playerFighter(ctx, c.machine ?? "bench");
+    const f = claimantFighter(ctx, c, line), e = c.entrant ?? c.who;
     const form = h("b", "");
     lazyChance(ctx, f, holderEntry(ctx, line), form);
+    const filedBy = c.who === "you" ? "" : `, filed for the crew by ${whoName(ctx, c.who)},`;
+    const entry = e === "you" ? `your ${f.name} (${f.kind})` : `${whoName(ctx, e)}'s ${f.name} (${f.kind})`;
+    const ask = c.ask;
+    const askText = !ask ? null
+      : ask.state === "done" ? `${ask.to === "you" ? "You" : whoName(ctx, ask.to)} pressed Stand.`
+        : ask.state === "open" ? `${ask.to === "you" ? "You are" : `${whoName(ctx, ask.to)} is`} asked to stand ${residentMachine(ctx, ask.to).name} in its place, open to ${hourLabel(ctx, c.hearing - CLOSE)}. If ${ask.to === "you" ? "you leave" : "they leave"} it, ${residentMachine(ctx, c.who).name} fights.`
+          : `${whoName(ctx, ask.to)} ${ask.state === "left" ? "left the ask" : "did not answer"}. ${residentMachine(ctx, c.who).name} fights.`;
     docketRows.push(h("div.claim",
-      para(h("b", `Claim, Line ${line.id}`), `${c.who === "you" ? "" : `, filed for the crew by ${whoName(ctx, c.who)},`} heard ${hourLabel(ctx, c.hearing)}. Entry: ${f.name} (${f.kind}) against ${holderLabel(ctx, line)}. Form `, form, "."),
+      para(h("b", `Claim, Line ${line.id}`), `${filedBy} heard ${hourLabel(ctx, c.hearing)}. Entry: ${entry} against ${holderLabel(ctx, line)}. Form `, form, ".",
+        askText ? h("span", " ", tag(ask!.state === "done" ? "stood" : ask!.state === "open" ? "asked" : "not stood", ask!.state === "done" ? "good" : "note"), " ", askText) : null),
       row(
         open ? tag(`docket open until ${hourLabel(ctx, c.hearing - CLOSE)}`, "note") : tag("docket closed, entries sealed", "dim"),
-        open && sl.shed ? button(`Enter ${c.machine === "shed" ? bench.name : sl.shed.name} instead`, () => { renameEntry(ctx, c.id, c.machine === "shed" ? "bench" : "shed"); ctx.redraw(); }) : null,
-        open ? button("Withdraw", () => { withdraw(ctx, c.id); toast(`Claim on Line ${line.id} withdrawn. Charge is not returned.`); ctx.redraw(); }, { title: "The charge is not returned" }) : null,
+        open && c.who === "you" && !ask && matesOf(ctx, "you").length ? button("Ask a crew-mate to stand", () => askForm(ctx, c.id)) : null,
+        open && c.who === "you" ? button("Withdraw", () => { withdraw(ctx, c.id); toast(`Claim on Line ${line.id} withdrawn. Charge is not returned.`); ctx.redraw(); }, { title: "The charge is not returned" }) : null,
       )));
   }
   for (const line of held) {
     const against = claimsFor(ctx, line.id).filter((c) => c.crewId !== crew);
     const co = against.find((c) => c.crewId === "company");
-    const scout = scoutReport(ctx, line);
+    const scout = scoutReport(ctx, line), scoutBy = scoutedBy(ctx, line);
+    const k = keeperOf(ctx, line);
+    const out = k && k !== "you" && !ctx.lampLit(k);
+    const lastSeen = k && out ? ctx.lastSeen(k) : null;
+    const keeps = !k ? "No machine keeps it: a claim on it walks over."
+      : k === "you" ? `Your ${residentMachine(ctx, "you").name} keeps it.`
+        : `${whoName(ctx, k)}'s ${residentMachine(ctx, k).name} keeps it, as last fitted.${out ? ` ${whoName(ctx, k)}'s lamp is out${lastSeen ? ` since ${DAYS[ctx.day(lastSeen.shift)]}` : ""}.` : ""}`;
     docketRows.push(h("div.claim",
-      para(h("b", `Line ${line.id} is yours`), ` (${GOOD_LABEL[line.good]}). Hearing ${lineHour(line)}. `,
-        against.length ? `${against.length} claim${against.length > 1 ? "s" : ""} filed against it${co ? `, one by the Company (Class ${co.grade} ${line.gang.kind})` : ""}. ${keeper.name} stands for it without you.` : "No claim filed yet.",
-        scout ? h("span", " ", tag("scouted", "note"), " ", scout) : null),
+      para(h("b", `Line ${line.id} is your crew's`), ` (${GOOD_LABEL[line.good]}). Hearing ${lineHour(line)}. ${keeps} `,
+        against.length ? `${against.length} claim${against.length > 1 ? "s" : ""} filed against it${co ? `, one by the Company (Class ${co.grade} ${line.gang.kind})` : ""}.` : "No claim filed yet.",
+        scout ? h("span", " ", tag("scouted", "note"), ` On the crew's board${scoutBy && scoutBy !== "you" ? `, from ${whoName(ctx, scoutBy)}` : ""}: ${scout}`) : null),
+      row(
+        k !== "you" ? button(`Put ${residentMachine(ctx, "you").name} in its place`, () => {
+          const r = relieve(ctx, line.id);
+          toast(r.ok ? `${residentMachine(ctx, "you").name} keeps Line ${line.id}.` : r.why, r.ok ? "good" : "bad");
+          ctx.redraw();
+        }, { title: "Your machine keeps the line from now, by your own press. Claims whose docket is open meet it." }) : null,
+        k === "you" ? button(`Stand ${residentMachine(ctx, "you").name} down`, () => {
+          const r = standDown(ctx, line.id);
+          toast(r.ok ? `${residentMachine(ctx, "you").name} stood down from Line ${line.id}.` : r.why, r.ok ? "good" : "bad");
+          ctx.redraw();
+        }, { tone: "warn", title: "Until a crew-mate puts a machine in, a claim on the line walks over." }) : null,
+      ),
     ));
   }
   if (!docketRows.length) docketRows.push(para("Nothing filed. Pick a line on the board below and file a claim: your machine fights its holder at the line's hearing."));
+  // Entries by rule: the order names the claim, and the resident files it with one press. Nothing is filed at the whistle.
+  const cap = byRuleClass(ctx);
+  if (cap) {
+    const rl = byRuleLine(ctx);
+    docketRows.unshift(h("div.claim",
+      para(h("b", "Entries by rule"), `, at or under Class ${cap}. `, rl
+        ? `First on the board: Line ${rl.id} (${GOOD_LABEL[rl.good]}), ${holderLabel(ctx, rl)}, heard ${hourLabel(ctx, canFile(ctx, rl).hearing!)}.`
+        : `No Company line at or under Class ${cap} has an open docket you can file on.`),
+      rl ? row(button(`File on Line ${rl.id} (${CLAIM_CHARGE} charge, ${CLAIM_FEE} cr)`, () => {
+        const r = fileByRule(ctx);
+        toast(r.ok ? `Claim on Line ${r.lineId} filed and sealed, by rule.` : r.why, r.ok ? "good" : "bad");
+        ctx.redraw();
+      }, { tone: "go", title: "The order names the line. The press files the claim with the bench machine." })) : null));
+  }
 
   const machinePanel = panel("Your machine",
     facts([
       ["On the bench", `${ctx.engine.brief(playerFighter(ctx, "bench"))}; ${certText(ctx, "bench")}`],
-      ["In the shed", sl.shed ? `${ctx.engine.brief(playerFighter(ctx, "shed"))}; ${certText(ctx, "shed")}` : "empty"],
-      ["Keeper", `${keeper.name} stands for your lines at their hearings`],
+      ["In the shed", sl.shed ? `${ctx.engine.brief(playerFighter(ctx, "shed"))}; works below and on the floors, never at a hearing` : "empty"],
+      ["Keeps", (() => { const k = held.filter((l) => keeperOf(ctx, l) === "you").map((l) => l.id); return k.length ? `Line${k.length > 1 ? "s" : ""} ${k.join(", ")} for your crew` : "no line"; })()],
+      ["Your crew", matesOf(ctx, "you").length ? matesOf(ctx, "you").map((m) => `${whoName(ctx, m)}'s ${residentMachine(ctx, m).name}${ctx.lampLit(m) ? "" : " (lamp out)"}`).join(", ") : "nobody else on your street"],
       ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; ${sl.stats.defended} Company claims beaten off`],
-      ["Re-entry slips", String(sl.reentry)],
     ]),
     row(button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: "go" })),
   );
@@ -148,7 +188,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     fireStation(ctx) ? note(`In force: ${fireStationCause(ctx)}. A fire at a line is out by the next whistle and does not spread.`)
       : st.lines.some((l) => burning(ctx, l.id)) ? note("A line alight makes half its output, and with no Fire Station on the wall a fire may spread to the next line in its district.") : null,
     table(["Line", "Makes", "Held by", "Gang's unit", "Hearing", "Claims", "Form", ""], rows),
-    note(`A claim costs ${CLAIM_CHARGE} charge and the Company's transfer fee of ${CLAIM_FEE} cr, and names your machine. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. A held line makes crates for its holder every shift. The Company files against held lines some weeks, a class stronger the longer they are held.`),
+    note(`A claim costs ${CLAIM_CHARGE} charge and the Company's transfer fee of ${CLAIM_FEE} cr, and is filed with your own machine. You may ask one crew-mate to stand theirs in its place. One claim a crew at a hearing, and none against a crew that holds fewer lines than yours, save a reply for a line your crew lost at its last hearing. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line, and the machine that took it keeps it. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. The Company's gangs file against anyone, a class stronger the longer a line is held.`),
   ));
 
   // Posted hearings.
@@ -170,7 +210,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     el.append(panel("Strays at the lines", table(["Stray", "Denned by", "Hoard", "Bounty", "Form", ""], strays.map((s) => {
       const form = h("span", "");
       lazyChance(ctx, playerFighter(ctx), strayFighter(ctx, s), form);
-      return [h("b", s.name), `Line ${s.lineId}, Class ${s.grade} ${s.kind}`, hoardText(s), `${s.bounty ?? 0} cr`, form,
+      return [h("b", s.name), `Line ${s.lineId}, Class ${s.grade} ${s.kind}`, hoardText(s), `${strayPay(s)} cr`, form,
         button(`Fight it (${STRAY_CHARGE} charge)`, () => {
           const r = clearStray(ctx, s.name);
           if (!r.ok) { toast(r.why, "bad"); return; }
@@ -184,24 +224,26 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
 function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
   const st = ctx.state, sl = slice(ctx), crew = st.player.crewId;
   const heldN = st.lines.filter((l) => l.holder).length;
-  const machines: Machine[] = sl.shed ? ["bench", "shed"] : ["bench"];
+  const machines: Machine[] = ["bench"];
   const rows = claims.map((fx) => {
     const line = auditLine(ctx, fx);
     const own = line?.holder === crew;
-    // Which of your machines stands for it now: one you stood, or your keeper on a line of your own.
-    const current: Machine | null = sl.stands?.[fx.id] ?? (own ? sl.keeperIs : null);
+    // Whether your machine stands for it now: stood for another crew, or keeping a line of your own.
+    const current: Machine | null = sl.stands?.[fx.id] ?? (own && line && keeperOf(ctx, line) === "you" ? "bench" : null);
     const theirs = h("b", "");
     lazyChance(ctx, fx.b, fx.a, theirs);
     const yours = machines.map((m) => {
       const f = playerFighter(ctx, m), form = h("b", "");
       lazyChance(ctx, f, fx.a, form);
       if (m === current) return h("div", tag(`${f.name} stands`, "good"), " form ", form);
-      const can = canStand(ctx, fx, m);
-      return h("div", button(`Stand ${f.name}${can.charge ? ` (${can.charge} charge)` : ""}`, () => {
+      const can = canStand(ctx, fx, m, true);
+      if (auditSealed(ctx, fx)) return h("div", h("span.dim", `${f.name}: entry sealed`), " form ", form);
+      return h("div", button(own ? `Put ${f.name} in its place` : `Stand ${f.name}${can.charge ? ` (${can.charge} charge)` : ""}`, () => {
         const r = standFor(ctx, fx.id, m);
         toast(r.ok ? `${f.name} stands for Line ${line?.id ?? ""} at ${hourLabel(ctx, fx.shift)}.` : r.why, r.ok ? "good" : "bad");
         ctx.redraw();
-      }, { tone: own ? "plain" : "go", disabled: !can.ok, title: can.ok ? "Your machine fights the Company's unit in place of the line's keeper" : can.why }), " form ", form);
+      }, { tone: own ? "plain" : "go", disabled: !can.ok, title: can.ok ? (own ? "Your machine keeps the line from now, in place of its keeper" : "Your machine fights the Company's unit in place of the line's keeper") : can.why }), " form ", form,
+        !can.ok && !own ? h("div.dim", can.why) : null);
     });
     return [
       hourLabel(ctx, fx.shift),
@@ -224,7 +266,7 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
     para("Company units are up from No. 1 Gate and file against held lines at every whistle. Each claim is heard a day on and is one fight: the unit against whatever stands for the line. Lose it and the line goes back to the Company. Until the gates no crew files against another, and the gangs' weekly claims stand down."),
     rows.length ? table(["Heard", "Line", "The Company's unit", "Stands for the line", "Your machines"], rows) : para("No claim stands on the calendar."),
     backRows.length ? [h("h4", `The Company's lines, to take back for the town (${backRows.length})`), table(["Line", "Makes", "The Company's since", "Next hearing", "Stands for it", ""], backRows)] : null,
-    note(`A resident's part. Your keeper stands for your own crew's lines at no charge, and you may change which machine stands until the whistle. On another crew's line, one of your machines may stand in place of their keeper for ${STAND_CHARGE} charge a claim: it is worth doing where your form is the better. A refit on the bench tells at the next claim. A second machine for the shed costs ${SHED_BRASS} brass. A re-entry slip (${REENTRY_BRASS} brass) files your crew's claim again, at no charge, on a line the Audit takes from it: you hold ${sl.reentry}. A line the Company has taken back can be claimed at its weekly hearing in the usual way.`),
+    note(`A resident's part. On your own crew's line the machine that keeps it stands, and you may put yours in its place at no charge until the whistle before the claim is heard, when the entry is sealed. On another crew's line your machine may stand in place of their keeper for ${STAND_CHARGE} charge a claim, and only where its form against the Audit's unit is the better. A refit on the bench tells at the next claim. The shed's machine does not stand. A line the Company has taken back can be claimed at its weekly hearing in the usual way.`),
   );
 }
 
@@ -249,7 +291,7 @@ function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
   if (line.holder === crew) {
     action = st.player.punchTape >= SCOUT_TAPE && !scoutReport(ctx, line)
       ? button(`Scout the gang (${SCOUT_TAPE} tape)`, () => { if (buyScout(ctx, line.id)) ctx.redraw(); }, { title: "Read the gang's standing orders for this line's next hearing" }) : "";
-  } else if (can.ok) action = button(`File a claim`, () => claimForm(ctx, line), { tone: "go" });
+  } else if (can.ok) action = button(can.reply ? "File a reply" : "File a claim", () => claimForm(ctx, line), { tone: "go", title: can.reply ? "Your crew lost this line at its last hearing, and may reply whatever the count" : "" });
   else action = h("span.dim", can.why);
   return [
     h("b", line.id), h("span", GOOD_LABEL[line.good], burning(ctx, line.id) ? h("span", " ", tag("alight, makes half", "bad")) : null), holder, gangCell,
@@ -261,9 +303,10 @@ function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
 function entryText(ctx: Ctx, f: Fighter, sealed: boolean): string {
   if (f.owner === "company") return fighterLabel(f);
   if (f.owner === "you") return `${f.name} (${f.kind}), yours`;
+  if (unkept(f)) return "no machine keeps the line";
   const who = ctx.resident(f.owner ?? "");
   const crew = who ? crewName(ctx, who.crewId) : "";
-  return sealed ? `${crew}, entry sealed` : `${f.name} (${f.kind}), ${crew}`;
+  return sealed ? `${crew}, entry sealed` : `${who ? `${who.name}'s ` : ""}${f.name} (${f.kind}), ${crew}`;
 }
 function fixtureRow(ctx: Ctx, f: Fixture): (Node | string)[] {
   const sealed = f.shift - ctx.state.clock.shift >= CLOSE;
@@ -313,38 +356,53 @@ function watch(ctx: Ctx, a: Fighter, b: Fighter, seed: number, title: string, sl
   }
 }
 
+/** The crew-mates who could be asked, each with their machine's form against the holder and whether it is free this week. */
+function mateRows(ctx: Ctx, holder: Fighter, H: number | null, pick: string | null, onPick: (who: string | null) => void): HTMLElement {
+  const mates = matesOf(ctx, "you");
+  if (!mates.length) return note("Nobody else lives on your street, so there is nobody to ask.");
+  return h("div",
+    para(h("b", "Ask a crew-mate to stand their machine in its place."), " The ask stays open until the docket closes. If they press Stand, their machine as then fitted is the entry, at no cost to them. If not, yours fights."),
+    row(button("Ask nobody", () => onPick(null), { tone: pick === null ? "go" : "plain" }),
+      ...mates.map((m) => {
+        const free = H === null || freeToStand(ctx, m, H);
+        const form = h("b", "");
+        lazyChance(ctx, residentFighter(ctx, m), holder, form);
+        return h("span", button(`Ask ${whoName(ctx, m)}: ${residentMachine(ctx, m).name}`, () => onPick(m), { tone: pick === m ? "go" : "plain", disabled: !free, title: free ? "" : "Their machine stands for a crew-mate's claim this week already" }),
+          " form ", form, ctx.lampLit(m) ? "" : h("span.dim", " lamp out"));
+      })),
+  );
+}
+
 function claimForm(ctx: Ctx, line: WorksLine): void {
-  const sl = slice(ctx);
-  let machine: Machine = "bench";
   const can = canFile(ctx, line);
   const holder = holderEntry(ctx, line);
   const body = h("div");
   let close: () => void = () => {};
+  let ask: string | null = null;
   const draw = () => {
     body.replaceChildren();
-    const f = playerFighter(ctx, machine);
+    const f = playerFighter(ctx, "bench");
     const form = h("b", "");
     body.append(
       screen([
         `CLAIM FORM               Line ${line.id}  (${GOOD_LABEL[line.good]})`,
         `Holder                   ${holderLabel(ctx, line)}`,
-        `Holder's entry           ${line.holder ? `last fielded ${holder.name} (${holder.kind}); sealed until the bell` : fighterLabel(holder)}`,
+        `Holder's entry           ${line.holder ? (unkept(holder) ? "no machine keeps it" : `last fielded ${holder.name} (${holder.kind}); sealed until the bell`) : fighterLabel(holder)}`,
         `Heard                    ${can.hearing !== null ? hourLabel(ctx, can.hearing) : "no hearing left"}`,
         `Docket closes            ${can.hearing !== null ? hourLabel(ctx, can.hearing - CLOSE) : ""}`,
-        `Entry                    ${f.name}, ${f.kind}, ${ctx.engine.describe(f).points} of 60 points`,
+        `Filed with               ${f.name}, ${f.kind}, ${ctx.engine.describe(f).points} of 60 points`,
+        `Asked to stand           ${ask ? `${whoName(ctx, ask)}, ${residentMachine(ctx, ask).name}` : "nobody"}`,
         `Charge                   ${CLAIM_CHARGE}`,
         `Transfer fee             ${CLAIM_FEE} cr`,
+        ...(can.reply ? ["Filed as                 a reply: your crew lost this line at its last hearing"] : []),
       ], { title: "THE COMPANY: CLAIM TO A LINE" }),
-      para("Form guide, from trial fights against the holder's present unit: ", form),
-      para(`Won, the line is your crew's. Its dock fills with ${GOOD_LABEL[line.good]} every shift, yours to carry from Trade with nothing to pay for the crates, and your machine stands for it at later hearings without you.`),
-      sl.shed ? row(
-        button(`${machineOf(ctx, "bench").name}`, () => { machine = "bench"; draw(); }, { tone: machine === "bench" ? "go" : "plain" }),
-        button(`${sl.shed.name}`, () => { machine = "shed"; draw(); }, { tone: machine === "shed" ? "go" : "plain" }),
-      ) : "",
+      para("Form guide for your machine, from trial fights against the holder's present unit: ", form),
+      mateRows(ctx, holder, can.hearing, ask, (who) => { ask = who; draw(); }),
+      para(`Won, the line is your crew's and the machine that won it keeps it. Its dock fills with ${GOOD_LABEL[line.good]} every shift.`),
       row(button(`Seal and file (${CLAIM_CHARGE} charge, ${CLAIM_FEE} cr)`, () => {
-        const r = fileClaim(ctx, line.id, machine);
+        const r = fileClaim(ctx, line.id, "bench", ask ? { ask } : {});
         if (!r.ok) { toast(r.why, "bad"); return; }
-        toast(`Claim on Line ${line.id} filed and sealed.`, "good");
+        toast(r.why || `Claim on Line ${line.id} filed and sealed.${ask ? ` ${whoName(ctx, ask)} is asked to stand.` : ""}`, r.why ? "bad" : "good");
         close();
         ctx.redraw();
       }, { tone: "go", disabled: !can.ok })),
@@ -353,6 +411,32 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
   };
   draw();
   close = modal(`Claim on Line ${line.id}`, body);
+}
+
+/** Ask a crew-mate to stand for a claim already filed. */
+function askForm(ctx: Ctx, claimId: string): void {
+  const c = slice(ctx).claims.find((x) => x.id === claimId);
+  const line = c && ctx.state.lines.find((l) => l.id === c.lineId);
+  if (!c || !line) return;
+  const holder = holderEntry(ctx, line);
+  const body = h("div");
+  let close: () => void = () => {};
+  let ask: string | null = null;
+  const draw = () => {
+    body.replaceChildren();
+    body.append(
+      mateRows(ctx, holder, c.hearing, ask, (who) => { ask = who; draw(); }),
+      row(button(ask ? `Send the ask to ${whoName(ctx, ask)}` : "Pick a crew-mate", () => {
+        if (!ask) return;
+        const r = askStand(ctx, c.id, ask);
+        toast(r.ok ? `${whoName(ctx, ask)} is asked to stand ${residentMachine(ctx, ask).name} for Line ${line.id}.` : r.why, r.ok ? "good" : "bad");
+        close();
+        ctx.redraw();
+      }, { tone: "go", disabled: !ask })),
+    );
+  };
+  draw();
+  close = modal(`Claim on Line ${line.id}: an ask to stand`, body);
 }
 
 // ---------------------------------------------------------------- the bench
@@ -368,10 +452,7 @@ function drawBench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
       facts([["Machine", `${bench.name}, ${bench.kind}`], ["Points", `${desc.points} of 60${desc.legal ? ", legal for a hearing" : ", NOT legal for a hearing"}`], ["Certificate", certText(ctx, "bench")]]),
       wrapped(screen(desc.lines, { title: "BUILD SHEET" })),
       row(h("label", "Name ", nameIn), button("Rename", () => { setBench(ctx, bench.kind as Kind, nameIn.value); ctx.redraw(); })),
-      sl.shed ? row(
-        para(`Keeper for your lines: ${machineOf(ctx, sl.keeperIs).name}.`),
-        button(`Stand ${machineOf(ctx, sl.keeperIs === "bench" ? "shed" : "bench").name} as keeper`, () => { sl.keeperIs = sl.keeperIs === "bench" ? "shed" : "bench"; ctx.redraw(); }),
-      ) : null,
+      st.flags?.["order.foreman.bench.2"] ? note("The Keeper list is loaded on a tape reader, and it has nothing to switch: the shed's machine cannot keep a line, so the yard sets the order aside.") : null,
     ),
     sl.shed ? shedPanel(ctx) : panel("The shed", para(`Empty. A second machine costs ${SHED_BRASS} brass (below).`)),
   ));
@@ -396,14 +477,12 @@ function drawBench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
   const shedKind = h("select", eng.kinds.map((k) => h("option", { value: k }, k))) as HTMLSelectElement;
   el.append(panel("Brass and punch tape",
     table(["", "Costs", "Does", ""], [
-      ["A second machine in the shed", `${SHED_BRASS} brass`, "A second 60-point machine. File with either, and choose which stands as keeper for your lines.",
+      ["A second machine in the shed", `${SHED_BRASS} brass`, "A second 60-point machine. It works below and on the floors: it may take your one posting or go below in place of the bench machine. It never files a claim, keeps a line or goes into a hearing.",
         sl.shed ? tag("held", "good") : h("span", shedName, " ", shedKind, " ", button("Buy", () => { if (buyShed(ctx, shedKind.value as Kind, shedName.value)) { toast("A second machine is in the shed.", "good"); ctx.redraw(); } }, { disabled: !canShed }))],
-      ["A re-entry slip", `${REENTRY_BRASS} brass`, "When a claim of yours loses, it is filed again for that line's next hearing at no charge. In the Audit a slip does the same for a line a Company unit takes from your crew. Hold up to three.",
-        button("Buy", () => { if (buyReentry(ctx)) ctx.redraw(); }, { disabled: st.player.brass < REENTRY_BRASS || sl.reentry >= 3 })],
-      ["A scouting report on a gang", `${SCOUT_TAPE} tape`, "For a line a crew holds: whether its gang files at the next hearing, and at what class. Bought from the line's row on the board.", h("span.dim", `${st.player.punchTape} tape held`)],
+      ["A scouting report on a gang", `${SCOUT_TAPE} tape`, "For a line your crew holds: whether its gang files at the next hearing, and at what class. Bought from the line's row on the board and posted to your crew's board, so the whole crew reads it.", h("span.dim", `${st.player.punchTape} tape held`)],
     ]),
-    note(`You hold ${st.player.brass} brass and ${st.player.punchTape} tape. Brass comes up from the Deep; tape from the Offices. None of these alters the 60 points or the rule tree of the machine that fights a hearing.`),
-    note("Not yet fitted in this prototype: the Foreman's bench tickets, choosing a line's hearing hour, one adjournment per line per era, and patterns taken from the gangs."),
+    note(`You hold ${st.player.brass} brass and ${st.player.punchTape} tape. Brass comes up from the Deep; tape from the Offices. Nothing bought with either goes into a hearing: a hearing between residents is two sealed 60-point entries and nothing else.`),
+    note("Not yet fitted in this prototype: choosing a line's hearing hour, one adjournment per line per era, and patterns taken from the gangs."),
   ));
   return stopBench;
 }

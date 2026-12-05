@@ -83,6 +83,19 @@ export const EV = {
   /** {era, id, name, votes, of} the town's resolution for the next era passed at the gates ("saturday" | "notice" | "train"). */
   resolved: "audit.resolved",
 
+  /**
+   * An ask slip to a named resident (neighbours.md, "Ask, by name"). Any system may post one; `goals` keeps the slips,
+   * shows them, enforces the limits (two sent at a time, one open to any one neighbour, shut doors) and lapses them.
+   * {id, from, to, kind, text, until, ref?} where kind is "stand" | "crates" | "signature" | "cage" | "card" | "bout",
+   * `until` is the absolute whistle it lapses at (six whistles by default; a stand ask lasts until the docket closes),
+   * and `ref` is what it is about (a fixture id for "stand").
+   */
+  ask: "goals.ask",
+  /** {id, from, to, kind, ref, answer} an ask was answered ("done"), left ("left") or lapsed ("lapsed"). Emitted by `goals`. */
+  answered: "goals.answered",
+  /** {id, who, kind, ref, from?} a resident pressed to answer a slip: the owning place does the thing (e.g. the yard puts the machine in for "stand"). Emitted by `goals`. */
+  answer: "goals.answer",
+
   /** {who, ticket, trade, rung, name, eased} a ticket was struck: its holder passed the practical. Emitted by `progress`. */
   ticket: "progress.ticket",
   /** {order, text, charge} a standing order ran at the whistle from one of the player's tape readers. Emitted by `progress`. */

@@ -521,8 +521,8 @@ function carryPanel(ctx: Ctx, s: Visit, p: Person, doFree: (what: N.FreeAct, id?
     slots("Hands", p.hands, E.HANDS, "hand"), slots("Pockets", p.pockets, E.POCKETS, "pocket"), slots(`Tender (${t.name})`, t.load, t.frame, "tender"),
     h("div.ofc-lab", "Tender"), h("div", `force ${t.motors}, lamp ${t.lamp}, tread ${t.silent}, plating ${t.plating - t.took} of ${t.plating}`), h("div", tool),
     h("div.ofc-lab", "Ring"), h("div", s.ring.length ? s.ring.map((k) => `far door of room ${k.door}`).join(", ") : "no keys", s.passkeys ? `; ${E.num(s.passkeys, "pass key")}` : ""),
-    h("div.ofc-lab", "Safe whatever happens"), h("div", `${safe + p.wages} cr: ${safe} cr up the tube (${p.sent.length} sent), ${p.wages} cr in wage packets`),
-    h("div.ofc-lab", "If you walk out now"), h("div", `${E.pay({ ...p, out: "walked out" })} cr for ${p.charge} charge`));
+    h("div.ofc-lab", "Safe whatever happens"), h("div", `${safe + p.wages} cr valued: ${safe} cr up the tube (${p.sent.length} sent), ${p.wages} cr in wage packets. The hatch pays ${N.paidOf(safe + p.wages)} cr.`),
+    h("div.ofc-lab", "If you walk out now"), h("div", `${E.pay({ ...p, out: "walked out" })} cr valued, ${N.paidOf(E.pay({ ...p, out: "walked out" }))} cr paid, for ${p.charge} charge`));
 }
 function logPanel(lines: string[]): HTMLElement {
   const box = h("div.ofc-log", lines.slice(-40).map((l) => {
@@ -711,7 +711,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("div.ofc-scroll", h("table", h("tbody", N.floors(ctx).map((f) => h("tr",
       h("td", f.open ? button(`${f.floor}: ${f.dept.name}`, () => { briefDept = f.dept.id; ctx.redraw(); }, { tone: f.dept.id === dept.id ? "go" : "plain" }) : `${f.floor}: ${f.dept.name}`),
       h("td", f.open ? tag("open", "good") : tag("shut", "bad")),
-      h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` Articles are valued at ${Math.round((N.FLOOR[f.floor]?.mult ?? 1) * 100)} for each 100 on the ground floor.`)),
+      h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` ${f.dept.name}'s articles are valued at ${N.valuedAt(f.dept)} for each 100 on the ground floor.`)),
       h("td", f.cause))))))));
   const again = S.night !== null && S.night.shift === ctx.state.clock.shift && S.night.dept === dept.id;
   const sheet = h("div.ofc-sheet");
@@ -758,7 +758,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   full.append(h("h4", "Your time card"), h("div", `${N.cardOf(dept)} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.clockAddsOf(s)}, once. Straight to the back office and out by the ${out9 === 9 ? "second landing" : "one lift"} is ${out9} walks, which leaves ${N.cardOf(dept) + E.clockAddsOf(s) - out9} turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
   full.append(h("h4", "What it costs, and what it pays"),
     h("div", `${E.CH_IN} charge to clock in, ${E.CH_ROOM} for each room you have not been in, ${E.CH_AGAIN} for each turn after the first in a room: about ${N.TYPICAL.charge} charge for a visit to the back office. Walking and hiding from the watchman cost no charge.`),
-    h("div", `Pay is the valuation of everything you bring out, in credits, and your wage packets. Hauling pays about ${E.HAUL} cr a charge; a careful visit alone brings out ${N.TYPICAL.pay} to 700 cr${firstVisit ? ", and a first visit a good deal less" : ""}. Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 punch tape and your name in the Register, once a department an era. Furniture and the prize are carried home, or sold at the hatch for their valuation.`));
+    h("div", `The directory values everything in the building; the Company's hatch pays a tenth of a valuation, and a wage packet is drawn at a tenth of the figure on it. A careful visit alone brings out ${N.TYPICAL.valued} to 700 cr valued, which is ${N.TYPICAL.pay} to ${N.TYPICAL.most} cr paid${firstVisit ? ", and a first visit a good deal less" : ""}. Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 punch tape and your name in the Register, once a department an era. Furniture and the prize are carried home, or sold at the hatch for a tenth of their valuation.`));
   const tRows = Object.entries(E.TENDERS).map(([name, t]) => {
     const on = S.tender === name;
     return h("tr", h("td", button(on ? `${name}: yours` : name, () => { S.tender = name; ctx.redraw(); }, { tone: on ? "go" : "plain" })), h("td", String(t.frame)), h("td", String(t.plating)), h("td", String(t.motors)), h("td", String(t.lamp)), h("td", String(t.tread)), h("td", t.tool ? `${t.tool}, ${t.fitting}` : "none"), h("td", N.TENDER_NOTE[name] ?? ""));
@@ -771,7 +771,8 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   if (S.outTray.length || S.posted.length) {
     side.push(panel("Out-tray", S.outTray.length ? S.outTray.map((f, i) => h("div", h("div.row", h("span", `${E.FORMS[f.kind]}, stamped in ${f.from}. `), tag(N.MEMO[f.kind].title), button(memoOpen === i ? "Not now" : "Post it", () => { memoOpen = memoOpen === i ? -1 : i; ctx.redraw(); })),
       note(N.MEMO[f.kind].does),
-      memoOpen === i ? h("div.ofc-acts", N.memoTargets(ctx, f.kind).map((t) => button(t.label, () => { const d = N.postMemo(ctx, i, t); toast(d.text[0]!, d.ok ? "good" : "bad"); memoOpen = -1; ctx.redraw(); }))) : null)) : note("Empty. A form stamped at a department head's desk and brought out lands here."),
+      memoOpen === i ? (N.memoTargets(ctx, f.kind).length ? h("div.ofc-acts", N.memoTargets(ctx, f.kind).map((t) => button(t.label, () => { const d = N.postMemo(ctx, i, t); toast(d.text[0]!, d.ok ? "good" : "bad"); memoOpen = -1; ctx.redraw(); })))
+        : note("No main is open to the town yet, so there is nothing for the order to hold. It keeps in the out-tray until a resident throws the inset on Level 3.")) : null)) : note("Empty. A form stamped at a department head's desk and brought out lands here."),
     S.posted.length ? [h("div.ofc-lab", "Posted"), S.posted.slice(-4).map((m) => h("div", { style: { font: "12.5px var(--mono)" } }, `${N.MEMO[m.kind].title}: ${m.target} (${ctx.when(m.shift)})`))] : null));
   }
   side.push(panel("Pending files", note("Unfinished business of clerks no longer with the Company. A record is any paper brought out of the department named; a seal finished there with your name on it serves as its stamp. A closed file puts up a plaque in town and releases one article for the mantelpiece."),
@@ -787,8 +788,8 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("div", { style: { font: "12.5px var(--mono)", marginTop: "6px" } }, bf.open ? `The Board floor is open. ${N.resolutionLine(ctx)}` : `${mn.have.length} of ${N.MINUTES.length} in. The Board floor is shut.`)));
   const mine = pl.articles.filter((a) => a.id.startsWith("ofc-"));
   if (mine.length) side.push(panel("Carried home from the Offices", mine.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, a.docket), a.kept ? h("span", { style: { font: "12.5px var(--mono)" } }, `Kept through the Audit of Era ${a.kept}. The hatch does not buy it.`) : button(`Sell at the hatch: ${a.worth} cr`, () => { N.sell(ctx, a.id); ctx.redraw(); })))));
-  side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. Clerks go most nights.")));
-  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Pay", "Charge", "A charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.pay} cr`, String(v.charge), (v.pay / Math.max(1, v.charge)).toFixed(0), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
+  side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. A neighbour who looks in at night may call, a clerk most times, and each visit is listed here.")));
+  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Pay", "Charge", "A charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.pay} cr`, String(v.charge), (v.pay / Math.max(1, v.charge)).toFixed(1), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
   el.append(h("div.grid", side));
 }
 
@@ -816,7 +817,7 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
     ...d.register.map((r) => h("div", `Entered in the Register: ${r}.`)),
     ...d.memos.map((k) => h("div", `${E.FORMS[k]} is in your out-tray. ${N.MEMO[k].title}: ${N.MEMO[k].does} ${N.MEMO_WHERE[k]} Post it from the out-tray on the briefing sheet: it goes on every board under your Branch, once.`)),
     h("h4", "What it cost"),
-    h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. ${per.toFixed(0)} cr a charge; hauling pays about ${E.HAUL} cr.`),
+    h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. ${per.toFixed(1)} cr a charge, paid at the hatch's tenth.`),
     h("div", `Time card: ${E.num(d.turns, "box")} on turns, ${d.walks} on walking, ${d.boxesLeft} unused.`));
   el.append(sheet, panel("The night book", logPanel(S.log)));
 }

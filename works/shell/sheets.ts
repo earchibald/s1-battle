@@ -5,7 +5,7 @@
  * to whatever opened it when it closes.
  */
 import { DAYS, SAVE_KEY, WHISTLES, newWorld, type World } from "../core/world";
-import { SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
+import { PEOPLE_DEFAULT, PEOPLE_SIZES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
 import { button, fmt, h, modal, row, toast } from "../ui/kit";
 
 /** A save is usable if it has the bones every system relies on. */
@@ -40,7 +40,7 @@ export function howThisWorks(world: World): void {
   modal("How this works", h("div.sheet-text",
     h("h4", "The clock"),
     h("p", `Nothing moves until you sound the whistle. Each press is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The lamps on the strip show the day's three shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built.`),
-    h("p", "After each whistle a ticket comes out under the strip with what changed for you: charge in and spilled, credits, brass, tape and crates, and how many notices were posted. It goes by itself."),
+    h("p", "After each whistle a ticket comes out under the strip with what changed for you: what your posting did, charge in, credits, brass, tape and crates, and how many notices were posted. It goes by itself."),
     h("h4", "Charge"),
     h("p", `Most work in a place costs charge, and each place posts its price. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. Whatever would go over the bank at the whistle is lost, so spend it before you sound. Nothing is taken while you are away. The clock stops and the bank keeps what is in it.`),
     h("h4", "The other residents"),
@@ -58,13 +58,15 @@ export function howThisWorks(world: World): void {
 
 export function newGameSheet(world: World): void {
   const seedInput = h("input", { type: "number", min: "1", step: "1", value: String(1000 + Math.floor(Math.random() * 9000)), style: { width: "9ch" } }) as HTMLInputElement;
+  const peopleSelect = h("select", ...PEOPLE_SIZES.map((n) => h("option", { value: String(n), ...(n === (world.state.people ?? PEOPLE_DEFAULT) ? { selected: "" } : {}) }, String(n)))) as HTMLSelectElement;
   const close = modal("Start a new town", h("div.sheet-text",
     h("p", `This clears the saved town in this browser: ${world.state.town.name}, ${world.ctx.when()}, ${fmt.credits(world.state.player.credits)}. There is no undo. Export the save first if you want to keep it.`),
     row(h("label", "Seed", seedInput), h("span.muted", `this town is seed ${world.state.seed}; the same seed makes the same town`)),
+    row(h("label", "Houses let", peopleSelect), h("span.muted", `of ${world.state.houses?.length ?? 24}; the rest stand empty, TO LET. This town has ${world.state.people ?? world.state.residents.length}.`)),
     row(
       button("Start a new town", () => {
         const seed = Math.max(1, Math.floor(Number(seedInput.value)) || 1961);
-        try { localStorage.setItem(SAVE_KEY, JSON.stringify(newWorld(seed))); } catch { toast("The new town could not be saved in this browser.", "bad"); return; }
+        try { localStorage.setItem(SAVE_KEY, JSON.stringify(newWorld(seed, "you", Number(peopleSelect.value)))); } catch { toast("The new town could not be saved in this browser.", "bad"); return; }
         close();
         reopen();
       }, { tone: "warn" }),

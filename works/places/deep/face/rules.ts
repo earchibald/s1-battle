@@ -46,7 +46,8 @@ export const FUSEE_REACH = 12;
 export type RefugeKey = "A" | "B";
 export type PlantKey = "burners" | "cutw" | "cute" | "pit" | "kick" | "plates";
 export type CallKey = "press" | "tome" | "hold" | "switch";
-export type ActKey = "wait" | "same" | CallKey | "weld" | "fusee" | "pump" | PlantKey;
+/** "draw": the Flagman's draw (ticket signalman.4b), every machine on the floor brought on to the refuge for a beat. */
+export type ActKey = "wait" | "same" | CallKey | "weld" | "fusee" | "pump" | "draw" | PlantKey;
 /**
  * The Wet Levels: from the third beat water comes over the floor from the south wall, two metres more a beat, to twelve.
  * A machine standing in it drives at a little over half speed. The pump lever, from either refuge, clears the floor and
@@ -100,7 +101,33 @@ export interface Order {
   /** Machine index the lamp is on this beat: 0 the player's, 1.. the units. */
   lamp: number;
   act: ActKey;
+  /**
+   * A second order in the same beat, where a ticket allows one: two items of plant (ticket shotfirer.2, Handling), or a
+   * call with one other order (ticket signalman.3, Calling on).
+   */
+  also?: ActKey;
+  /** The spent item a weld charge re-arms (ticket fitter.4a, Field fitter). Left out: the one spent last. */
+  plant?: PlantKey;
+  /** Once a fight, an item already worked is reset at the head of the beat (ticket shotfirer.4b, Delay firing). */
+  reset?: PlantKey;
 }
+/** The ticket office's flags read at the face, by key (FaceConfig.flags). */
+export const FACE_TICKETS = {
+  twoPlant: "ticket.shotfirer.2",
+  readPlant: "ticket.shotfirer.3",
+  heavy: "ticket.shotfirer.4a",
+  reset: "ticket.shotfirer.4b",
+  callOn: "ticket.signalman.3",
+  draw: "ticket.signalman.4b",
+  rearm: "ticket.fitter.4a",
+  sameRun: "order.foreman.deep.2",
+} as const;
+/** Metres the Chargeman's heavy charge (shotfirer.4a) widens a worked item's patch of floor by, on every side. */
+export const HEAVY_REACH = 1.5;
+/** Beats one Same again stands for on the Foreman's order (foreman.deep.2). */
+export const SAME_RUN = 3;
+export const isCall = (a: ActKey) => (CALL_KEYS as string[]).includes(a);
+export const isPlant = (a: ActKey) => (PLANT_KEYS as string[]).includes(a);
 
 export type Side = "front" | "rear" | "left" | "right";
 /** Whose doing a blow from the floor was: the chamber's own timer, the operator's lever, or the post's order. */
@@ -124,6 +151,8 @@ export interface Hit {
 export interface BeatReport {
   beat: number;
   act: ActKey;
+  /** The second order of the beat, on a ticket that allows one. */
+  also?: ActKey;
   lamp: number;
   /** What the operator's own action did, in words, and what the floor and the post gave notice of. */
   notes: string[];
@@ -164,6 +193,8 @@ export interface FaceSetup {
   edge?: number;
   /** The foreman's governor: at the head of each beat with the machine under this percent, a weld charge is spent. 0 or left out: none. */
   govern?: number;
+  /** The resident's flags, for the ticket office's privileges at the face (read by key: see FaceConfig.flags). */
+  flags?: Record<string, unknown>;
 }
 
 const HAZARD_WEAPONS: HitWeapon[] = ["saws", "vent", "shock"];
@@ -217,6 +248,15 @@ export function areaOf(k: PlantKey): { x: number; y: number; hx: number; hy: num
     case "plates":
       return ARENA.shock.plates.map((p) => ({ x: p.center.x, y: p.center.y, hx: ARENA.shock.half, hy: ARENA.shock.half }));
   }
+}
+
+/** The patch an item of plant acts on, widened on every side by `pad` metres (the heavy charge). */
+export function patchOf(k: PlantKey, pad = 0): { x: number; y: number; hx: number; hy: number }[] {
+  return areaOf(k).map((a) => ({ x: a.x, y: a.y, hx: a.hx + pad, hy: a.hy + pad }));
+}
+/** Is the machine's middle on the widened patch (the heavy charge reaching the adjoining floor)? */
+function onWide(b: Bot, rects: { x: number; y: number; hx: number; hy: number }[]): boolean {
+  return b.alive && rects.some((a) => Math.abs(b.p.x - a.x) < a.hx && Math.abs(b.p.y - a.y) < a.hy);
 }
 
 function permutations(n: number): number[][] {
@@ -317,6 +357,12 @@ export class Face {
   shockedAt = -1;
   /** The governor's threshold, a share of full condition: 0 for none. */
   govern = 0;
+  /** The resident's flags, for the tickets read at the face (FACE_TICKETS). */
+  flags: Record<string, unknown> = {};
+  /** The Flagman's draw and the Fuse-setter's reset, each once a fight; and the fight time the draw holds until. */
+  drawUsed = false;
+  resetUsed = false;
+  drawUntil = -1;
   tally = { ownToUnit: 0, unitToOwn: 0, plantToUnit: 0, plantToOwn: 0, cycleToUnit: 0, cycleToOwn: 0 };
 
   constructor(setup: FaceSetup) {
@@ -345,6 +391,7 @@ export class Face {
     this.reach = FUSEE_REACH + (setup.reachBonus ?? 0);
     this.welds = Math.max(0, Math.floor(setup.tools.weld));
     this.govern = Math.max(0, Math.min(100, setup.govern ?? 0)) / 100;
+    this.flags = setup.flags ?? {};
     this.fusees = Math.max(0, Math.floor(setup.tools.fusee));
     const perms = permutations(cast.length);
     const seats = perms[seed % perms.length]!;
@@ -376,6 +423,8 @@ export class Face {
     this.d.world.seam = (b, w) => {
       this.steer(b, w);
       this.postSteer(b, w);
+      // The Flagman's draw: for its beat every machine on the floor drives for the refuge's mark.
+      if (w.fightTime < this.drawUntil && b.controllable && b.alive) driveTo(b, this.spot);
       if (this.water > 0 && !b.airborne && this.inWater(b) && !(this.piece === "pumpman" && b.id === this.ids[1])) b.throttle *= WATER.slow;
     };
   }
@@ -672,11 +721,48 @@ export class Face {
     if (!this.lastCall) return "wait";
     return this.lastCall === "switch" ? "press" : this.lastCall;
   }
+  /** A ticket's flag, read from the resident's flags. */
+  flag(key: string): boolean {
+    return !!this.flags[key];
+  }
+  /** Beats one Same again stands for: three on the Foreman's order (foreman.deep.2), else one. */
+  sameRun(): number {
+    return this.flag(FACE_TICKETS.sameRun) ? SAME_RUN : 1;
+  }
+  /** May a second order go with this one in the same beat, on a ticket? Which ticket allows it, or null. */
+  pairs(a: ActKey, b: ActKey): "twoPlant" | "callOn" | null {
+    if (isPlant(a) && isPlant(b) && this.flag(FACE_TICKETS.twoPlant)) return "twoPlant";
+    const other = (x: ActKey) => x !== "wait" && x !== "same" && x !== "draw" && !isCall(x);
+    if (this.flag(FACE_TICKETS.callOn) && ((isCall(a) && other(b)) || (isCall(b) && other(a)))) return "callOn";
+    return null;
+  }
+  /** The spent item a weld charge re-arms on the Field fitter's ticket, or null. */
+  rearmable(want?: PlantKey): PlantKey | null {
+    if (!this.flag(FACE_TICKETS.rearm) || !this.spent.length) return null;
+    return want && this.spent.includes(want) ? want : this.spent[this.spent.length - 1]!;
+  }
   /** Why this order cannot be given now, or null. An order that cannot be carried out is refused and costs nothing. */
   illegal(o: Order): string | null {
     if (this.outcome) return "the fight is over";
     if (!(o.lamp >= 0 && o.lamp < this.ids.length)) return "no such machine to lamp";
+    if (o.reset) {
+      if (!this.flag(FACE_TICKETS.reset)) return "a reset wants the Fuse-setter's ticket";
+      if (this.resetUsed) return "the plant has been reset once this fight already";
+      if (!this.plant.includes(o.reset) || !this.used[o.reset]) return `the ${PLANT_NAME[o.reset]} has not been worked`;
+    }
     const act = this.resolve(o.act);
+    const why = this.illegalAct(act, o);
+    if (why || !o.also) return why;
+    const also = o.also;
+    if (also === "same" || also === act) return "the second order must be another order";
+    if (!this.pairs(act, also)) return "one order a beat";
+    return this.illegalAct(also, o);
+  }
+  private illegalAct(act: ActKey, o: Order): string | null {
+    if (act === "draw") {
+      if (!this.flag(FACE_TICKETS.draw)) return "the draw wants the Flagman's ticket";
+      if (this.drawUsed) return "the floor has been drawn on once this fight already";
+    }
     if (act === "switch" && this.unitsAlive().length < 2) return "there is no second unit to switch to";
     if ((act === "weld" || act === "fusee") && this.piece === "storekeeper" && this.phaseIn(this.beats) === 1 && this.bot(1).alive) return `${this.name(1)} issues nothing without a chit: the kit stays in the cab until he comes round the counter`;
     if (act === "weld" && this.welds <= 0) return "the weld gun is empty";
@@ -692,7 +778,7 @@ export class Face {
     if ((PLANT_KEYS as string[]).includes(act)) {
       const k = act as PlantKey;
       if (!this.plant.includes(k)) return `the ${PLANT_NAME[k]} cannot be worked from refuge ${this.refuge} on this floor`;
-      if (this.spent.includes(k)) return `the ${PLANT_NAME[k]} ${PLANT_PLURAL[k] ? "are" : "is"} spent`;
+      if (this.spent.includes(k) && o.reset !== k) return `the ${PLANT_NAME[k]} ${PLANT_PLURAL[k] ? "are" : "is"} spent`;
     }
     return null;
   }
@@ -762,46 +848,20 @@ export class Face {
       t0: w.fightTime,
       t1: w.fightTime,
     };
-    if (act === "wait") {
-      rep.notes.push(o.lamp !== this.lamp ? `You moved the lamp to ${this.name(o.lamp)} and said nothing.` : "You said nothing.");
-      this.lastCall = null;
-    } else if ((CALL_KEYS as string[]).includes(act)) {
-      this.call(act as CallKey, rep.notes);
-    } else if (act === "weld") {
-      const own = this.own;
-      const full = own.def.stats.hp;
-      const before = own.hp;
-      own.hp = Math.min(full, own.hp + this.horizon.weldFrac * full);
-      this.welds--;
-      this.lastCall = null;
-      rep.notes.push(own.hp - before < 0.5 ? "You used the weld gun: there was nothing to mend." : `You used the weld gun: about ${Math.round(own.hp - before)} mended.`);
-    } else if (act === "fusee") {
-      const t = this.bot(o.lamp);
-      t.stunFor(BEAT_SECONDS);
-      this.fusees--;
-      this.lastCall = null;
-      rep.notes.push(`You threw a fusee at ${this.name(o.lamp)}: stalled for about ${t.stun.toFixed(1)} seconds.`);
-    } else if (act === "pump") {
-      const beats = this.pumpBeats();
-      this.water = 0;
-      this.dryUntil = this.beats + beats;
-      this.lastCall = null;
-      rep.notes.push(`You threw the pump lever: the floor is dry for ${beats} beats.`);
-    } else {
-      const k = act as PlantKey;
-      this.used[k] = (this.used[k] ?? 0) + 1;
-      const left = this.chargesLeft(k);
-      if (left <= 0) this.spent.push(k);
-      this.live.push(k);
-      if (k === "kick") this.kickArmed = true;
-      if (k === "plates") this.plateArmed = [true, true];
-      this.lastCall = null;
-      rep.notes.push(left > 0 ? `You worked the ${PLANT_NAME[k]}: ${left} more in it.` : `You worked the ${PLANT_NAME[k]}.`);
-      // Plant Item 4/S answers the shutter bell through the beat that follows.
-      if (k === "pit" && this.piece === "item" && this.phaseIn(this.beats) === 2) this.bellFrom = this.beats + 1;
+    // The Fuse-setter's reset comes first, so that the item reset may be worked in the same beat.
+    if (o.reset) {
+      const k = o.reset;
+      this.used[k] = Math.max(0, (this.used[k] ?? 0) - 1);
+      this.spent = this.spent.filter((x) => x !== k);
+      this.resetUsed = true;
+      rep.notes.push(`You reset the ${PLANT_NAME[k]}: it may be worked again.`);
     }
+    // Two orders in a beat on a ticket: the call goes last, so that Same again repeats it.
+    const acts: ActKey[] = o.also ? [act, o.also].sort((a, b) => Number(isCall(a)) - Number(isCall(b))) : [act];
+    if (o.also) rep.also = o.also;
+    for (const a of acts) this.apply(a, o, rep);
     // The Wet Levels: the water for this beat.
-    if (this.wet && act !== "pump") {
+    if (this.wet && !acts.includes("pump")) {
       this.water = this.waterNext();
       if (this.water > 0) rep.notes.push(`Water over the south ${this.water} m of the floor.`);
     }
@@ -839,6 +899,60 @@ export class Face {
       rep.pos1.push({ ...this.bot(i).p });
     }
     return rep;
+  }
+
+  /** One order of a beat, carried out at its head. */
+  private apply(act: ActKey, o: Order, rep: BeatReport) {
+    if (act === "wait") {
+      rep.notes.push(o.lamp !== this.lamp ? `You moved the lamp to ${this.name(o.lamp)} and said nothing.` : "You said nothing.");
+      this.lastCall = null;
+    } else if ((CALL_KEYS as string[]).includes(act)) {
+      this.call(act as CallKey, rep.notes);
+    } else if (act === "draw") {
+      this.drawUsed = true;
+      this.drawUntil = this.world.fightTime + BEAT_SECONDS - 1e-6;
+      this.lastCall = null;
+      rep.notes.push(`You showed the flag: every machine on the floor is drawn on to refuge ${this.refuge} for the beat.`);
+    } else if (act === "weld") {
+      const own = this.own;
+      const full = own.def.stats.hp;
+      const before = own.hp;
+      own.hp = Math.min(full, own.hp + this.horizon.weldFrac * full);
+      this.welds--;
+      this.lastCall = null;
+      rep.notes.push(own.hp - before < 0.5 ? "You used the weld gun: there was nothing to mend." : `You used the weld gun: about ${Math.round(own.hp - before)} mended.`);
+      // The Field fitter's ticket: the same charge re-arms one spent item of plant.
+      const k = this.rearmable(o.plant);
+      if (k) {
+        this.spent = this.spent.filter((x) => x !== k);
+        this.used[k] = Math.max(0, (this.used[k] ?? 0) - 1);
+        rep.notes.push(`The same charge re-armed the ${PLANT_NAME[k]}.`);
+      }
+    } else if (act === "fusee") {
+      const t = this.bot(o.lamp);
+      t.stunFor(BEAT_SECONDS);
+      this.fusees--;
+      this.lastCall = null;
+      rep.notes.push(`You threw a fusee at ${this.name(o.lamp)}: stalled for about ${t.stun.toFixed(1)} seconds.`);
+    } else if (act === "pump") {
+      const beats = this.pumpBeats();
+      this.water = 0;
+      this.dryUntil = this.beats + beats;
+      this.lastCall = null;
+      rep.notes.push(`You threw the pump lever: the floor is dry for ${beats} beats.`);
+    } else {
+      const k = act as PlantKey;
+      this.used[k] = (this.used[k] ?? 0) + 1;
+      const left = this.chargesLeft(k);
+      if (left <= 0) this.spent.push(k);
+      this.live.push(k);
+      if (k === "kick") this.kickArmed = true;
+      if (k === "plates") this.plateArmed = [true, true];
+      this.lastCall = null;
+      rep.notes.push(left > 0 ? `You worked the ${PLANT_NAME[k]}: ${left} more in it.` : `You worked the ${PLANT_NAME[k]}.`);
+      // Plant Item 4/S answers the shutter bell through the beat that follows.
+      if (k === "pit" && this.piece === "item" && this.phaseIn(this.beats) === 2) this.bellFrom = this.beats + 1;
+    }
   }
 
   /**
@@ -923,13 +1037,16 @@ export class Face {
         tick.push(e);
       };
       const ctx: WeaponContext = { bots: w.bots, time: t, emit, rng: () => w.rng.next() };
+      // The Chargeman's heavy charge: plant the operator works acts on the adjoining patch of floor as well.
+      const wide = src === "plant" && this.flag(FACE_TICKETS.heavy) ? patchOf(k, HEAVY_REACH) : null;
+      const near = (b: Bot) => !!wide && onWide(b, wide);
       if (k === "cutw" || k === "cute") {
         const slot = k === "cutw" ? 0 : 1;
         if (F.holds) {
           // The bench: the cutter takes the first machine onto its slot, holds it for the beat, and touches nothing else.
           let held = this.cutHeld[slot]!;
           if (!held.length) {
-            held = w.bots.filter((b) => b.alive && !b.airborne && !b.heldBy && onSlot(b, slot)).map((b) => b.id);
+            held = w.bots.filter((b) => b.alive && !b.airborne && !b.heldBy && (onSlot(b, slot) || near(b))).map((b) => b.id);
             this.cutHeld[slot] = held;
             for (const id of held) rep.marks.push(`caught:${id}:${src}`);
           }
@@ -947,7 +1064,7 @@ export class Face {
         // When the slot is already up on the chamber's own cycle the world is doing the cutting itself.
         if (sawPhase(t) === "up") continue;
         for (const b of w.bots) {
-          if (!b.alive || b.airborne || !onSlot(b, slot)) continue;
+          if (!b.alive || b.airborne || !(onSlot(b, slot) || near(b))) continue;
           const by = credit(b, 2.5);
           applyDamage(ctx, b, by, ARENA.saws.dps * DT, "saws", b.p, 0);
           b.knock.x += w.rng.range(-1, 1) * 6 * DT;
@@ -964,7 +1081,9 @@ export class Face {
           if (!b.alive || b.airborne) continue;
           // The Furnace Master's own fire does not burn him.
           if (src === "post" && b.id === this.ids[1]) continue;
-          const i = onVent(b.p, b.radius);
+          let i = onVent(b.p, b.radius);
+          // Widened, the nearest burner reaches a machine beside the row.
+          if (i < 0 && near(b)) i = V.slots.reduce((best, s, j) => (Math.hypot(b.p.x - s.x, b.p.y - s.y) < Math.hypot(b.p.x - V.slots[best]!.x, b.p.y - V.slots[best]!.y) ? j : best), 0);
           if (i < 0 || ventPhase(i, t) === "erupting") continue;
           const by = credit(b, 3);
           b.ventedAt = t;
@@ -975,7 +1094,7 @@ export class Face {
       } else if (k === "pit") {
         if (pitPhase(t) === "open") continue;
         for (const b of w.bots) {
-          if (!b.alive || b.airborne || !insidePit(b.p, b.radius * 0.35)) continue;
+          if (!b.alive || b.airborne || !(insidePit(b.p, b.radius * 0.35) || near(b))) continue;
           const by = b.heldBy?.id ?? (t - b.lastHitAt < 3 ? b.lastHitBy : null);
           if (b.heldBy) releaseHold(ctx, b.heldBy, "chosen");
           if (b.holding) releaseHold(ctx, b, "stunned");
@@ -991,7 +1110,7 @@ export class Face {
       } else if (k === "kick") {
         if (!this.kickArmed) continue;
         const P = ARENA.pad;
-        const on = w.bots.filter((b) => b.alive && !b.airborne && onPad(b.p, b.radius * 0.3));
+        const on = w.bots.filter((b) => b.alive && !b.airborne && (onPad(b.p, b.radius * 0.3) || near(b)));
         if (!on.length) continue;
         this.kickArmed = false;
         for (const b of on) {
@@ -1011,7 +1130,8 @@ export class Face {
         const S = ARENA.shock;
         for (let plate = 0; plate < S.plates.length; plate++) {
           if (!this.plateArmed[plate]) continue;
-          const on = w.bots.filter((b) => b.alive && !b.airborne && onShockPlate(b.p, b.radius, plate));
+          const P = S.plates[plate]!;
+          const on = w.bots.filter((b) => b.alive && !b.airborne && (onShockPlate(b.p, b.radius, plate) || (!!wide && onWide(b, [{ x: P.center.x, y: P.center.y, hx: S.half + HEAVY_REACH, hy: S.half + HEAVY_REACH }]))));
           if (!on.length) continue;
           this.plateArmed[plate] = false;
           for (const b of on) {
@@ -1031,7 +1151,7 @@ export class Face {
   /** Everything that decides how the fight goes from here, as text. Two fights with equal hashes are the same fight. */
   hash(): string {
     const w = this.world;
-    return `${w.fightTime.toFixed(4)}|${w.rng.state()}|${w.bots.map((b) => `${b.hp.toFixed(4)},${b.p.x.toFixed(4)},${b.p.y.toFixed(4)},${b.heading.toFixed(4)}`).join("|")}|${this.welds}${this.fusees}${this.spent.join("")}|${this.floor}${this.refuge}${this.plant.map((k) => this.used[k] ?? 0).join("")}|${this.water},${this.dryUntil}|${this.piece ?? ""}${this.phase},${this.turnAt},${this.bellFrom}`;
+    return `${w.fightTime.toFixed(4)}|${w.rng.state()}|${w.bots.map((b) => `${b.hp.toFixed(4)},${b.p.x.toFixed(4)},${b.p.y.toFixed(4)},${b.heading.toFixed(4)}`).join("|")}|${this.welds}${this.fusees}${this.spent.join("")}|${this.floor}${this.refuge}${this.plant.map((k) => this.used[k] ?? 0).join("")}|${this.water},${this.dryUntil}|${this.piece ?? ""}${this.phase},${this.turnAt},${this.bellFrom}|${+this.drawUsed}${+this.resetUsed},${this.drawUntil.toFixed(3)}`;
   }
 
   /**

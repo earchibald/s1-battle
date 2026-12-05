@@ -6,7 +6,7 @@
 import { DEED } from "../../core/keys";
 import type { Ctx } from "../../core/types";
 import { bar, button, facts, grid, h, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
-import { BOSSES, BREAK_BRASS, HORIZONS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES, TUNE, bossOn, horizonOf, mainOn, officialOn } from "./data";
+import { BOSSES, HORIZONS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES, TUNE, bossOn, horizonOf, mainOn, officialOn } from "./data";
 import * as R from "./rules";
 
 let tab: "top" | "locker" = "top";
@@ -92,6 +92,9 @@ function injectStyle(): void {
 }
 const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
 const fail = (ctx: Ctx, why: string | null) => { if (why) toast(why, "bad"); ctx.redraw(); };
+/** Faces begun on this page, by descent, chamber and seed: these resume when drawn again; any other begun face is settled. */
+const begunHere = new Set<string>();
+const faceKey = (ctx: Ctx): string => { const d = R.slice(ctx).descent; return d?.pending ? `${d.id}:${d.pending.chamber}:${d.pending.seed}` : ""; };
 
 export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   injectStyle();
@@ -101,11 +104,22 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     if ((sub === "demo" || sub === "face-demo") && /[?&]fresh/.test(location.search)) { R.demo(ctx, sub === "demo" ? "demo" : "face"); const pd = R.slice(ctx).descent?.pending; if (pd && sub === "face-demo") pd.sent = true; }
     if (sub === "locker") tab = "locker";
   }
+  // A begun face that was begun on this page (the resident went to another screen and came back) carries on where the
+  // orders stopped. One begun before the page was loaded is settled from the saved orders: the machine fights the rest
+  // alone, so a reload never offers the same face again from the bell.
+  const pd = R.slice(ctx).descent?.pending;
+  const left = pd?.orders && !begunHere.has(faceKey(ctx)) ? R.settleLeft(ctx) : null;
+  if (left) {
+    ctx.save();
+    const st0 = R.slice(ctx);
+    const lead = left === "stood" ? "The face was over before the page was loaded again, and its result stands" : "The page was loaded again with a face begun, and the machine fought it out alone";
+    toast(st0.descent ? `${lead}: see the slate.` : st0.last?.how === "wrecked" ? `${lead}. It was wrecked.` : `${lead}. The cage brings you up.`, st0.descent ? "note" : "bad");
+  }
   const st = R.slice(ctx);
   el.append(h("h2", "The Deep"));
   const d = st.descent;
   if (d) {
-    // `sent` is saved with the descent: a page loaded again mid-fight comes back to the floor, and the fight starts over.
+    // `sent` is saved with the descent: a page loaded again before the bell comes back to the floor.
     if (d.pending && (d.pending.sent || d.pending.ambush)) drawFace(el, ctx);
     else drawDescent(el, ctx);
   } else {
@@ -118,7 +132,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
 // The section: twelve levels in four horizons, the shaft down one side
 
 function sectionSvg(ctx: Ctx, onPick?: (level: number) => void): SVGElement {
-  const st = R.slice(ctx); const d = st.descent; const stops = R.cageStops(ctx); const town = ctx.state.residents.length;
+  const st = R.slice(ctx); const d = st.descent; const stops = R.cageStops(ctx); const town = Math.max(1, ctx.lampsLit().length);
   const ROW = 27, HEAD = 20, GAP = 8, W = 268;
   const svg = s("svg", { class: "deep-svg", viewBox: `0 0 ${W} ${34 + 4 * (HEAD + 3 * ROW + GAP) + 18}`, role: "img", "aria-label": "Section through the twelve levels of the Deep" });
   svg.append(s("text", { class: "t-h", x: 10, y: 18 }, "SECTION, No. 2 SHAFT"));
@@ -269,8 +283,9 @@ function holdsLine(ctx: Ctx, level: number): string {
 /** The notice of who holds a level, read at the pit top before the ride: who, where, and what beating them does for the town. */
 function holdsNotice(ctx: Ctx, level: number): [string, string][] {
   const st = R.slice(ctx); const o = officialOn(level); const b = bossOn(level); const m = mainOn(level); const rows: [string, string][] = [];
-  const town = ctx.state.residents.length; const tenth = Math.max(2, Math.ceil(town / 10)); const half = Math.ceil(town / 2);
-  const tally = (n: number) => (n ? `${n} of ${town} residents have beaten him.` : "Nobody in the town has beaten him yet.");
+  // A count's tenth and half are of the lamps lit, as the core takes them.
+  const town = Math.max(1, ctx.lampsLit().length); const tenth = Math.max(2, Math.ceil(town / 10)); const half = Math.ceil(town / 2);
+  const tally = (n: number) => (n ? `${n} ${n === 1 ? "resident has" : "residents have"} beaten him, with ${town} ${town === 1 ? "lamp" : "lamps"} lit in the town.` : "Nobody in the town has beaten him yet.");
   if (o) {
     const n = (ctx.state.counts[DEED.official(level)] ?? []).length; const relief = R.reliefOn(ctx, level);
     rows.push(["Pit official", st.beaten.officials.includes(level)
@@ -308,7 +323,7 @@ function inForceLines(ctx: Ctx, level?: number): HTMLElement | null {
   return rows.length ? h("div.deep-force", rows.map((r) => h("div", tag("in force", "note"), ` ${r.text} `, h("span.cause", `(${r.cause})`)))) : null;
 }
 function statusBlock(ctx: Ctx): HTMLElement {
-  const d = R.slice(ctx).descent!; const bot = ctx.state.player.bot;
+  const d = R.slice(ctx).descent!; const bot = R.machineOf(ctx);
   const fit = R.fitForFace(d);
   const jobs = OLD_HANDS.filter((x) => d.job[x.id]).map((x) => x.load ?? (x.kind === "read" ? `the reading of ${x.store}` : "the board lit"));
   return h("div.deep-status",
@@ -355,12 +370,12 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
         ...(lineText ? [["Posted", lineText] as [string, string]] : []),
         ["Pays", R.facePays(ctx, face, d.level)],
         ["If it is lost", R.carryEmpty(d.carried) ? "The machine is winched home and the cage brings you up. You carry nothing to lose." : `The machine is winched home, the cage brings you up, and you lose what you carry: ${R.carryText(d.carried)}.`],
-        ["Your machine", `${ctx.state.player.bot.name}, condition ${R.pct(d.condition)}${fit ? "" : ". Not fit for a face."}`],
+        ["Your machine", `${R.machineName(ctx)}, condition ${R.pct(d.condition)}${fit ? "" : ". Not fit for a face."}`],
       ]),
       row(...btns),
       named ? note("You may withdraw from a named machine once the fight has begun. The machine keeps its wear.") : null,
       H4 && !named && !R.propsWhy(ctx) ? note("The Old Workings stand on props. Knocked out here, the roof comes down on this face: the cab goes past unfought and unpaid, and the road it came by is shut for the rest of the descent. Once a level.") : null,
-      R.firstFace(ctx) ? note(`Your first face. ${ctx.state.player.bot.name} fights by itself; you sit in a refuge at the edge of the floor and may give it one order every five seconds. The screen will say which to try.`) : null));
+      R.firstFace(ctx) ? note(`Your first face. ${R.machineName(ctx)} fights by itself; you sit in a refuge at the edge of the floor and may give it one order every five seconds. The screen will say which to try.`) : null));
   } else {
     const ways = here.ways.map((w) => plan.chambers[w]!).sort((a, b) => a.x - b.x || a.y - b.y);
     const wayRows = ways.map((c) => {
@@ -387,8 +402,11 @@ function drawFace(el: HTMLElement, ctx: Ctx): void {
   // A pending face with nothing standing at it cannot be fought or stood off from: clear it so the cab can move.
   if (!cfg) { d.pending = null; drawDescent(el, ctx); return; }
   const host = h("div.deep-face");
-  el.append(headLine(ctx), h("p.note", `At stake if ${ctx.state.player.bot.name} is wrecked here: ${R.carryText(d.carried)}. Banked and safe: ${R.carryText(d.banked)}. Machine at ${R.pct(d.condition)} for the descent.`), host);
+  el.append(headLine(ctx), h("p.note", `At stake if ${R.machineName(ctx)} is wrecked here: ${R.carryText(d.carried)}. Banked and safe: ${R.carryText(d.banked)}. Machine at ${R.pct(d.condition)} for the descent. Once the bell has gone the orders are kept as you give them: go to another screen and the fight waits here, but load the page again or let the whistle go and the machine fights the rest alone.`), host);
   const token = ++faceToken;
+  const key = faceKey(ctx);
+  if (d.pending?.orders && begunHere.has(key)) cfg.resume = { refuge: d.pending.refuge ?? "B", orders: [...d.pending.orders] };
+  cfg.onOrders = (refuge, orders) => { if (token !== faceToken) return; begunHere.add(key); R.keepOrders(ctx, refuge, orders); ctx.save(); };
   const settle = (o: Parameters<typeof R.resolveFace>[1]) => {
     if (token !== faceToken) return;
     const before = R.slice(ctx).descent;
@@ -436,6 +454,8 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
   if (!stops.includes(picked)) picked = stops[stops.length - 1] ?? 1;
   const issue = R.lampRoom(ctx);
   const H = horizonOf(picked); const cost = R.descentCost(ctx, picked); const why = R.canStart(ctx, picked);
+  const cr = R.checkCredits(ctx, picked); const shared = R.sharedRide(ctx); const box = R.belowPlan(ctx);
+  const boxAt = ctx.when(box.at - R.absWhistle(ctx, 0)).replace(/^Era \d+, Week \d+, /, "");
   const bonus = R.lampBonus(ctx);
 
   const cage = panel("The cage, No. 2 Shaft",
@@ -446,12 +466,13 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       [`The rule of ${H.name.replace(/^The /, "the ")}`, H.rule],
       ["Pays", paysRow(ctx, picked)],
       ...holdsNotice(ctx, picked),
-      ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level at no charge, by notice. The notice is good for one ride a shift." : `${cost} charge (the winder's check${picked > 1 ? `, and ${picked - 1} for the ride` : ""}).${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's ride at no charge." : ""} A shaft on foot is ${TUNE.shaft} charge more a level.`],
-      ["You have", `${p.charge} charge`],
+      ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level free, by notice. The notice is good for one ride a shift." : `${cr} cr for the winder's check${shared ? `, half of it: one check for you and ${shared.name}` : ""}, and ${cost} charge for the ride.${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's free ride." : ""} A shaft on foot is ${TUNE.shaft} charge more a level.`],
+      ["You have", `${p.charge} charge and ${p.credits} cr`],
+      ["Day sheet", box.shed ? `${p.bot.name} keeps its ${boxAt} posting (${box.held?.label ?? "posted"}). The shed's ${box.machine.name} goes below in its place.` : box.why ? box.why : box.held && box.held.kind !== "below" ? `A visit below takes your ${boxAt} box: ${box.held.label} would be given up.` : `A visit below takes your ${boxAt} box.`],
       ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "Low all week (the pumps are on the levels): the low galleries are open." : "Low this shift: the low galleries are open.") : `In this shift: the low galleries and the sump store are under water unless you work the sluice. Low water on Level ${picked} ${R.nextLowTide(ctx, picked) === 1 ? "next shift" : `in ${R.nextLowTide(ctx, picked)} shifts`}.`] as [string, string]] : []),
       ...(H.n === 4 && R.planKept(ctx) ? [["Plan", "The survey office is keeping a plan this week: what you chart stays charted."] as [string, string]] : []),
       // Until the first inset of the era is thrown, say what a descent is for and how it ends.
-      ...(st.insets.length ? [] : [["Below", `A face won pays salvage (credits) and brass; a cache pays crates. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
+      ...(st.insets.length ? [] : [["Below", `A face won pays brass and a little salvage; a cache pays crates and brass. An evening below turns your time into brass, not credits. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
     ]),
     row(button(`Go down to Level ${picked}`, () => { const w = R.startDescent(ctx, picked); if (w) toast(w, "bad"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }), why ? h("span.note", why) : null),
     inForceLines(ctx),
@@ -465,13 +486,21 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       ["Tools", `weld gun charges ${issue.weld}, fusees ${issue.fusee}`],
       ["Cab", `${issue.cells} cells: one for each chamber entered`],
       ["Fitted", fitted.length ? fitted.map((k) => k.name).join(", ") : "nothing"],
-      ["Machine", `${p.bot.name}, ${p.bot.kind}, on its own rule tree at the face`],
+      ["Machine", box.shed ? `The shed's ${box.machine.name}, ${box.machine.kind}, while ${p.bot.name} keeps its posting` : `${p.bot.name}, ${p.bot.kind}, on its own rule tree at the face`],
     ]),
     row(button(`Kit locker (${p.kit.length}/${LOCKER_HOLDS})`, () => { tab = "locker"; ctx.redraw(); }), h("span.note", `brass ${p.brass}`)));
 
   const strays = ctx.state.strays;
+  const booked = R.cageBooked(ctx);
+  const rodeNow = st.last && st.last.shift === ctx.state.clock.shift ? st.last : null;
   const below = panel("Below now",
-    st.belowNow.length ? table(["Resident", "Level", ""], st.belowNow.map((b) => { const r = ctx.resident(b.who); return [`${r?.name ?? b.who}${r && r.crewId === p.crewId ? " (your branch)" : ""}`, String(b.level), b.note]; })) : note("Nobody has signed the cage list this shift."),
+    st.belowNow.length || rodeNow ? table(["Resident", "Level", ""], [
+      ...(rodeNow ? [[`${p.name} (you)`, String(rodeNow.level), "came up"]] : []),
+      ...st.belowNow.map((b) => { const r = ctx.resident(b.who); return [`${r?.name ?? b.who}${r && r.crewId === p.crewId ? " (your branch)" : ""}`, String(b.level), b.note]; }),
+    ]) : note("Nobody has signed the cage list this shift."),
+    shared ? para(tag("booked", "good"), ` ${shared.name} has come to the cage for the place booked with you. Ride now and the winder takes one check for the two of you, half each.`) : null,
+    booked.filter((b) => b.at !== R.absWhistle(ctx)).slice(0, 2).map((b) => para(`A place in the cage booked with ${b.with}, ${ctx.when(b.at - R.absWhistle(ctx, 0)).replace(/^Era \d+, /, "")}. If they come, the check is shared.`)),
+    note("The cage list carries only those who came to the pit head this shift."),
     strays.length ? table(["Stray", "Class", "Where", "Woken by", "Bounty"], strays.map((x) => [x.name, `${x.grade} ${x.kind}`, x.level > 0 ? `Level ${x.level}, walking up` : x.lineId ? `Line ${x.lineId}` : "at the pit top, waiting", ctx.crew(x.wokenBy)?.name ?? x.wokenBy, `${x.bounty} cr`])) : note("No stray is abroad."),
     R.straysWalk(ctx) ? para(tag("shutters open", "bad"), " Every stray walks. A named stray is twice as likely at a face.") : null);
 
@@ -489,12 +518,12 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
     note(R.openHatches(ctx).every((x) => horizonOf(x.level).n === 1) ? "Both hatches of the Old Stores stand open until the Wet Levels are unsealed." : "One hatch stands open in each horizon that is unsealed, taken in turn by the week. The others are shut."),
     st.named ? para(`Level 1's road is painted ${st.named}.`) : null);
 
-  const town = ctx.state.residents.length;
+  const town = Math.max(1, ctx.lampsLit().length);
   const cast = panel("Pit officials and posts",
     table(["Name", "Level", "Class", "Standing", "Posted"], [...OFFICIALS.map((o) => ({ o, boss: false })), ...BOSSES.map((o) => ({ o, boss: true }))].sort((a, b) => a.o.level - b.o.level || Number(a.boss) - Number(b.boss)).map(({ o, boss }) => {
       const n = (ctx.state.counts[boss ? DEED.boss(o.horizon) : DEED.official(o.level)] ?? []).length;
       const mine = boss ? st.beaten.bosses.includes(o.horizon) : st.beaten.officials.includes(o.level);
-      return [o.name, String(o.level), `${R.classOf(ctx, o.level, boss ? 3 : 2)} ${o.kind}`, mine ? tag("beaten by you", "good") : n ? tag(`beaten by ${n} of ${town}`, "note") : tag(boss ? `holds ${mainOn(o.level)?.house ?? "the post"}` : "at his desk", "dim"), o.line];
+      return [o.name, String(o.level), `${R.classOf(ctx, o.level, boss ? 3 : 2)} ${o.kind}`, mine ? tag("beaten by you", "good") : n ? tag(`beaten by ${n}, ${town} lamps lit`, "note") : tag(boss ? `holds ${mainOn(o.level)?.house ?? "the post"}` : "at his desk", "dim"), o.line];
     })));
 
   const slip = st.last;
@@ -532,14 +561,15 @@ function drawLocker(el: HTMLElement, ctx: Ctx): void {
         h("span", tag(k.grade, gradeTone(k.grade)), k.registered ? tag("Registered", "bad") : null),
         k.rule,
         row(on ? button("Take off", () => fail(ctx, R.unfit(ctx, k.id))) : button("Fit", () => fail(ctx, R.fit(ctx, k.id)), { tone: "go" }),
-          k.registered ? null : button(`Break: ${BREAK_BRASS[k.grade]} brass`, () => fail(ctx, R.breakForBrass(ctx, k.id)), { tone: "warn" })),
+          k.registered ? null : R.breakValue(k) ? button(`Break: ${R.breakValue(k)} brass`, () => fail(ctx, R.breakForBrass(ctx, k.id)), { tone: "warn" })
+            : button("Return to stores", () => fail(ctx, R.breakForBrass(ctx, k.id)), { title: "Issued or bought, not found below: it goes back for nothing." })),
       ];
     })];
   });
   el.append(
     row(button("Back to the pit top", () => { tab = "top"; ctx.redraw(); }), h("span.note", `Locker ${p.kit.length}/${LOCKER_HOLDS}  |  brass ${p.brass}`)),
     panel("Kit locker", table(["Piece", "Grade", "What it does", ""], rows),
-      note("One lamp, one line, three tools, two pocket pieces. Kit works only where you are present with it. It cannot be sold for credits: break it for brass or keep it. Registered pieces go back to the Company at the Audit.")),
+      note("One lamp, one line, three tools, two pocket pieces. Kit works only where you are present with it. It cannot be sold for credits: break it for brass or keep it. Stores issue breaks for brass only when it was found below; issued or bought, it goes back to the stores for nothing. Registered pieces go back to the Company at the Audit.")),
     panel("What the lamp room will issue", facts([
       ["Lamp", cap(issue.lampName)], ["Lamp on the plan", `${issue.reach + R.lampBonus(ctx)} chambers ahead`], ["Weld gun charges", String(issue.weld)], ["Fusees", String(issue.fusee)], ["Cells", String(issue.cells)],
       ["Winder's check", `${R.descentCost(ctx, 1)} charge`],

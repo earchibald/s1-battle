@@ -27,8 +27,57 @@ export interface Resident {
   /** What this resident mostly does: hauler, keeper (fights), builder (the wall), delver, clerk (Offices), punter. */
   habit: "hauler" | "keeper" | "builder" | "delver" | "clerk" | "punter";
   isPlayer?: boolean;
+  /** An understudy's temperament: how often it looks in (see Ctx.present). Absent for the person. */
+  temper?: Temper;
 }
 export interface Crew { id: string; name: string; branch: number; members: string[]; isPlayers?: boolean }
+
+/**
+ * The town's houses: six streets of four (a crew is the residents of one street, four at most). An empty house is TO
+ * LET and has no card. `?people=3|6|12|24` sets how many are occupied; the person's is one of them and the others are
+ * understudies, who act under exactly the rules a person does. See docs/works-book/src/neighbours.md.
+ */
+export interface House { id: string; street: string; crewId: string; residentId: string | null }
+export const HOUSES_PER_STREET = 4;
+export const PEOPLE_SIZES = [3, 6, 12, 24] as const;
+export const PEOPLE_DEFAULT = 24;
+/** A house's lamp is lit while its resident has been seen in the last 21 whistles. */
+export const LAMP_WHISTLES = 21;
+/** How often an understudy looks in: a keen one most whistles, a steady one once most days, a weekly one twice a week. */
+export type Temper = "keen" | "steady" | "weekly";
+
+/**
+ * The day sheet (docs/works-book/src/visit.md): a machine does one job a shift. Each resident has a box for each of the
+ * next three whistles, and a box holds one posting. Every posting in the town is settled at its whistle by the system
+ * that owns its kind (`by`), in that system's onWhistle. A posting costs no charge.
+ */
+export type PostingKind =
+  | "company"   // carry a hold on a Company ticket
+  | "crew"      // feed a crew line, or carry off its dock
+  | "want"      // carry on a neighbour's want
+  | "town"      // carry home for the wall or the train
+  | "guard"     // stand guard at a line a stray is near
+  | "hearing"   // the machine is entered at a hearing at that whistle
+  | "below"     // a visit below: the machine goes with you
+  | "offices";  // a visit to the Offices
+export interface Posting {
+  kind: PostingKind;
+  /** The system that settles it at the whistle. */
+  by: string;
+  /** What the sheet shows in the box ("Company, 7-C", "HEARING, Line 7-B"). */
+  label: string;
+  /** What it is about (a ticket id, a line id, a want id, a fixture id). */
+  ref?: string;
+  data?: Record<string, number | string | boolean>;
+}
+/** The boxes a sheet shows: the next three whistles. */
+export const SHEET_BOXES = 3;
+/** What the Company pays for one shift of a machine, about; every price is reckoned against it. */
+export const SHIFT_WAGE = 45;
+/** A hold is two crates. */
+export const HOLD = 2;
+/** A newcomer's purse, and what the Audit leaves in every purse for the next era. */
+export const STARTING_PURSE = 100;
 
 /** A thing carried home: from the Offices, the Deep or a sale. `docket` is the line the game wrote when it left the factory. */
 export interface Article {
@@ -127,8 +176,18 @@ export interface WorldState {
   seed: number;
   clock: Clock;
   player: Player;
+  /** The occupied houses' residents only (the person and the understudies). Empty houses are in `houses`, not here. */
   residents: Resident[];
+  /** Crews with at least one occupied house. */
   crews: Crew[];
+  /** Every house in town, occupied or TO LET. */
+  houses: House[];
+  /** How many houses are occupied (`?people=`). */
+  people: number;
+  /** Absolute whistle (era * SHIFTS_PER_ERA + shift) each resident was last seen. Read through ctx.lampLit and ctx.lastSeen. */
+  lamps: Record<string, number>;
+  /** The day sheets: resident id to absolute whistle to that whistle's posting. Read and write through ctx.post and friends. */
+  sheets: Record<string, Record<string, Posting>>;
   town: { name: string; chest: number; streets: string[] };
   /** World modifiers set mostly by knock-on effects and read by places. See core/keys.ts. */
   mods: Modifier[];
@@ -195,6 +254,39 @@ export interface Ctx {
   setMod(key: string, value: number, cause: string, untilShift?: number): void;
   clearMod(key: string, cause?: string): void;
 
+  /**
+   * The lamp. `seen(who)` marks a resident seen now. The core marks the person on any spend of charge or credits and on
+   * every visit to a place, and marks each understudy at the whistles it looks in. A place need not call it.
+   */
+  seen(who: string): void;
+  /** True while a resident has been seen in the last LAMP_WHISTLES whistles. */
+  lampLit(who: string): boolean;
+  /** Ids of the residents whose lamps are lit, the person included when theirs is. */
+  lampsLit(): string[];
+  /** When a resident was last seen, as {era, shift}, or null if never. "Lamp out since Tuesday" reads this. */
+  lastSeen(who: string): { era: number; shift: number } | null;
+  /**
+   * Does this understudy look in at this whistle? Places act for an understudy only when it is present, and then under
+   * exactly the rules a person does. Always false for the person ("you"), who is present when they act.
+   */
+  present(who: string): boolean;
+
+  /** Absolute whistle number now: (era - 1) * SHIFTS_PER_ERA + shift. The whistle being settled in onWhistle is `now()`. */
+  now(): number;
+  /** The absolute whistles of a resident's open boxes: the next SHEET_BOXES whistles after now. */
+  boxes(): number[];
+  /** The posting in a resident's box at an absolute whistle, or null. */
+  posting(who: string, at: number): Posting | null;
+  /**
+   * Fill a box. Refused (ok false) when the box already holds a posting (a machine does one job a shift), when `at` is
+   * not one of the open boxes, or when `who` is not a resident. A place that posts "hearing", "below" or "offices"
+   * takes the box whatever was in it with `force`, and says so in its own words.
+   */
+  post(who: string, at: number, p: Posting, opts?: { force?: boolean }): { ok: boolean; why?: string; displaced?: Posting };
+  /** Empty a box before its whistle (a resident changes their mind). */
+  unpost(who: string, at: number): void;
+  /** Every resident's posting at an absolute whistle, optionally of one system: what a system settles in onWhistle. */
+  postingsAt(at: number, by?: string): { who: string; p: Posting }[];
   resident(id: string): Resident | undefined;
   crew(id: string): Crew | undefined;
   /** Human label for the clock: "Era 1, Week 3, Tuesday 14.00". */

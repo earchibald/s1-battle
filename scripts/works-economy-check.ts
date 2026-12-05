@@ -13,9 +13,13 @@
  * The script fails when a place marked "band" pays under 20 or over 60 cr a charge (the target is 25 to 50), when the
  * skilled player who spends holds more than 8,000 cr after three weeks, or when a first week of always taking the
  * best-paying run on the board takes more than 22,680 cr (40 cr a charge).
+ *
+ * One row is not in the first three weeks: "skilled, Era 2" lets the town play Era 1 by itself, then measures the skilled
+ * hauler's first fortnight of Era 2 against an idle resident in the same town. What the town built in Era 1 stands and pays
+ * every hauler, so this is the row that shows trade's pay drifting up era on era; it is held to the same band.
  */
 import { World, newWorld } from "../works/core/world";
-import { GOODS, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
+import { GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
 import * as TR from "../works/places/trade/rules";
 import * as N from "../works/places/offices/night";
@@ -60,8 +64,8 @@ function worth(ctx: Ctx): Worth {
 type Policy = (w: World) => void;
 interface Row { place: string; who: string; charge: number; credits: number; goods: number; crates: number; brass: number; tape: number; articles: number; total: number; note: string; sources?: string; end?: Worth; band?: boolean }
 
-function play(place: string, who: string, policy: Policy, note = "", band = false, shifts = SHIFTS): Row {
-  const w = mk(); const ctx = w.ctx;
+function play(place: string, who: string, policy: Policy, note = "", band = false, shifts = SHIFTS, start: () => World = mk): Row {
+  const w = start(); const ctx = w.ctx;
   const why: Record<string, number> = {};
   const add = ctx.addCredits.bind(ctx);
   ctx.addCredits = (n, reason) => { const k = reason.replace(/ on .*| \(.*/, ""); why[k] = (why[k] ?? 0) + Math.round(n); add(n, reason); };
@@ -159,7 +163,8 @@ function settleFace(ctx: Ctx): boolean {
       if (R.slipPast(ctx, "fusee") === null) return true;
       R.standOff(ctx); return false;
     }
-    R.resolveFace(ctx, R.autoFace(ctx.engine, R.faceConfig(ctx)!));
+    // A resident at a face gives orders: the rule-of-thumb operator on the face the screen fights.
+    R.resolveFace(ctx, R.operatedFace(R.faceConfig(ctx)!));
   }
   const d = R.slice(ctx).descent;
   if (d?.pending) R.standOff(ctx);
@@ -353,7 +358,7 @@ function trainHauler(w: World): void {
 
 // ---------------------------------------------------------------- run the table
 const t0 = Date.now();
-const BAND_LO = 20, BAND_HI = 60, BALANCE_MAX = 8000;
+const BAND_LO = 20, BAND_LO_UNSKILLED = 15, BAND_HI = 60, BALANCE_MAX = 8000;
 /**
  * A first week of nothing but the best-paying run on the board, every charge spent: 567 charge. It may take no more than
  * 46 cr a charge, so 26,082 cr. (The cap was 40, what a good Offices visit pays; round 3 set the skilled hauler's
@@ -448,6 +453,16 @@ const shallow: Row[] = [
   deepShallow("skilled", true, "machine alone, every face and cache beside the road"),
 ];
 const greedyWeek = play("trade", "greedy, week 1", tradeGreedy, "always the best-paying run on the board", true, WEEK);
+/**
+ * Era 2. The town plays Era 1 by itself (the resident does nothing), and what it built stands: the Tram Shed's cheaper
+ * set-off, the mains as the town left them, the schemes on the wall. Then a fortnight of the skilled hauler, against an
+ * idle resident in the same Era 2 town. This is trade's pay a charge as the town's buildings stack, which the first three
+ * weeks of Era 1 cannot show.
+ */
+const ERA2_SHIFTS = 2 * SHIFTS_PER_WEEK;
+const era2World = (): World => { const w = mk(); for (let i = 0; i < SHIFTS_PER_ERA; i++) w.soundWhistle(); return w; };
+const idleEra2 = play("(idle)", "Era 2", () => {}, "", false, ERA2_SHIFTS, era2World);
+const tradeEra2 = play("trade", "skilled, Era 2", tradeSkilled, "best run a charge, the first fortnight of Era 2 (the town built Era 1 alone)", true, ERA2_SHIFTS, era2World);
 const spender = play("trade+sinks", "skilled, spends", spending(tradeSkilled), `as skilled; everything over ${FLOAT} cr goes on the charter's list`);
 const sub = (r: Row, base: Row = idle): Row => ({ ...r, credits: r.credits - base.credits, goods: r.goods - base.goods, crates: r.crates - base.crates, brass: r.brass - base.brass, tape: r.tape - base.tape, articles: r.articles - base.articles, total: r.total - base.total });
 const pad = (x: unknown, n: number) => String(x).padStart(n);
@@ -461,19 +476,25 @@ const line = (r: Row) => {
 for (const raw of rows) line(sub(raw));
 for (const r of shallow) line(r);
 line(sub(greedyWeek, idleWeek));
+line(sub(tradeEra2, idleEra2));
 line(sub(spender));
 console.log(`(${((Date.now() - t0) / 1000).toFixed(1)} s)\n`);
 
 console.log(`Bands: every place pays ${BAND_LO} to ${BAND_HI} cr a charge; the skilled player who spends ends on no more than ${BALANCE_MAX} cr.`);
-for (const [raw, base] of [...rows.map((r) => [r, idle] as const), ...shallow.map((r) => [r, zero] as const), [greedyWeek, idleWeek] as const]) {
+for (const [raw, base] of [...rows.map((r) => [r, idle] as const), ...shallow.map((r) => [r, zero] as const), [greedyWeek, idleWeek] as const, [tradeEra2, idleEra2] as const]) {
   if (!raw.band) continue;
   const r = sub(raw, base), per = r.charge ? r.total / r.charge : 0;
+  // A resident playing at random (the "unskilled" rows) is held to a lower floor: skill at a place should show in its
+  // pay, and a random profitable run paying three quarters of the band's floor is that gap, not a fault. (Keeper, round 3.)
+  const lo = r.who === "unskilled" ? BAND_LO_UNSKILLED : BAND_LO;
   if (!r.charge) fail(`${r.place} ${r.who} spent no charge`);
-  else if (per < BAND_LO || per > BAND_HI) fail(`${r.place} ${r.who} pays ${per.toFixed(1)} cr a charge (wants ${BAND_LO} to ${BAND_HI})`);
+  else if (per < lo || per > BAND_HI) fail(`${r.place} ${r.who} pays ${per.toFixed(1)} cr a charge (wants ${lo} to ${BAND_HI})`);
 }
 {
   const g = sub(greedyWeek, idleWeek);
   console.log(`  The greedy first week: ${g.credits} cr and ${g.crates} crates for ${g.charge} charge, ${(g.total / Math.max(1, g.charge)).toFixed(1)} cr a charge.`);
+  const e2 = sub(tradeEra2, idleEra2), e1 = sub(rows[1]!);
+  console.log(`  Trade in Era 2: the skilled hauler's first fortnight pays ${(e2.total / Math.max(1, e2.charge)).toFixed(1)} cr a charge, against ${(e1.total / Math.max(1, e1.charge)).toFixed(1)} over Era 1's first three weeks.`);
   if (g.credits > GREEDY_WEEK_MAX) fail(`the greedy first week took ${g.credits} cr (wants ${GREEDY_WEEK_MAX} or less)`);
   const e = spender.end!;
   console.log(`  The skilled player who spends ends week ${WEEKS} on ${e.credits} cr with ${e.crates} crates in store; the skilled player who buys nothing ends on ${rows[1]!.end!.credits} cr.`);

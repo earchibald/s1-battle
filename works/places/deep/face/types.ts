@@ -40,6 +40,17 @@ export interface FaceConfig {
   flags?: Record<string, unknown>;
   /** Optional. Force the floor type (the demo page). Left out, it is fixed by the level and the seed. */
   faceFloor?: "aisle" | "trap" | "switch" | "bench";
+  /**
+   * Optional. Called when the bell goes (the refuge is taken) and after every order, with the refuge and every order so
+   * far in the save's code ("lamp:act", "q" for a withdrawal). The descent keeps them in the save, so that a face the
+   * screen stops showing is settled from where the orders stopped (./settle.ts) and is never fought again from the bell.
+   */
+  onOrders?: (refuge: "A" | "B", orders: string[]) => void;
+  /**
+   * Optional. A face begun earlier on this page and left for another screen: the refuge and orders so far. The screen
+   * gives them again (the fight replays exactly) and the operator carries on from there.
+   */
+  resume?: { refuge: "A" | "B"; orders: string[] };
 }
 export interface FaceOutcome {
   won: boolean;

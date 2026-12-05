@@ -89,6 +89,8 @@ export interface Overlay {
   pathOf: number;
   /** Plant in reach with its key and whether it is spent. */
   plant: { key: PlantKey; hot: string; spent: boolean }[];
+  /** The patch of floor an item of plant acts on, when the lamp is reading it (ticket shotfirer.3). */
+  patch?: { x: number; y: number; hx: number; hy: number }[];
   caption: string;
   paused: boolean;
 }
@@ -241,6 +243,20 @@ export class Floor {
     g.stroke();
 
     this.plant(snap, ov);
+    // The lamp on an item of plant: the patch it acts on, hatched in the lamp's colour.
+    if (ov.patch) {
+      g.save();
+      g.setLineDash([5, 4]);
+      g.lineWidth = 2;
+      g.strokeStyle = rgba(C.lamp, 0.95);
+      g.fillStyle = rgba(C.lamp, 0.14);
+      for (const a of ov.patch) {
+        const x = this.sx(a.x - a.hx), y = this.sy(a.y + a.hy), w = a.hx * 2 * S, hgt = a.hy * 2 * S;
+        g.fillRect(x, y, w, hgt);
+        g.strokeRect(x, y, w, hgt);
+      }
+      g.restore();
+    }
     this.racking(snap, t);
 
     // Walls.

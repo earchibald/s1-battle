@@ -25,6 +25,9 @@ const wsDocket = (w: World) => w.docket().filter((l) => l.go?.place === "lines")
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
+/** `--people 6`: how many houses are occupied (3, 6, 12 or 24). Every part plays a town of that size. */
+const people = args.includes("--people") ? Number(args[args.indexOf("--people") + 1]) || 24 : 24;
+const town = (s: number) => newWorld(s, "you", people);
 
 let failures = 0, checks = 0;
 const origError = console.error;
@@ -57,7 +60,7 @@ function mainsInvariant(ctx: Ctx, at: string): void {
 /* ================================================================ Part A: the real systems list */
 {
   console.log(`Part A: real systems${only ? ` (${only.join(",")})` : ""}, seed ${seed}`);
-  const world = new World(newWorld(seed));
+  const world = new World(town(seed));
   world.use(only ? SYSTEMS.filter((x) => only.includes(x.id)) : SYSTEMS);
   const ctx = world.ctx, st = world.state, s = slice(st);
   const mainSets: { main: string; setting: string; shift: number }[] = [];
@@ -65,8 +68,12 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   ctx.on(EV.mainSet, (p) => mainSets.push({ main: p.main, setting: p.setting, shift: st.clock.shift }));
   ctx.on(EV_TURN, (p) => turns.push(p));
   const others = st.residents.filter((r) => !r.isPlayer);
-  const A = others[5]!, B = others[8]!, C = others[11]!;
-  const mate = others.find((r) => r.crewId === A.crewId && r.id !== A.id)!;
+  // A has a crew-mate where the town has one; B, C and D are the next residents round, whatever the town's size.
+  const A = others.find((r) => others.some((m) => m.crewId === r.crewId && m.id !== r.id)) ?? others[0]!;
+  const round = [...others.slice(others.indexOf(A) + 1), ...others.slice(0, others.indexOf(A))];
+  const pick = (i: number) => round[i % Math.max(1, round.length)] ?? A;
+  const B = pick(0), C = pick(1);
+  const mate = others.find((r) => r.crewId === A.crewId && r.id !== A.id);
 
   // --- era start: the card and the Company's settings
   ok(s.card.length >= 2, "the era card has its lines");
@@ -114,14 +121,15 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   ctx.emit(EV.strongroom, { who: "you", dept: "Wages" });
   eq(p.punchTape, tape + 2, "first strongroom pays 2 punch tape");
   ok(mods(st, "offices.shelves.Wages").length === 1, "a strongroom opened puts the department's files on the shelves");
-  credits = p.credits;
+  // A first run and first crates on the wall: in the resident's first era the Induction card pays them, once, and
+  // knock-on records the firsts without paying them again. From Era 2 knock-on pays them (checked after the Audit below).
+  const paidByKnockon = () => st.notices.filter((n) => /first-load allowance|against the Clerk's receipt/.test(n.text)).length;
   ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 0, road: "test" });
   ctx.emit(EV.placed, { who: "you", crates: 2, schemeId: "test" });
-  ok(p.credits >= credits + 20, "first run sold and first crates on the wall pay 10 cr each");
-  credits = p.credits;
+  ok(s.firsts.includes("run") && s.firsts.includes("wall"), "the first run and first crates on the wall are taken");
+  eq(paidByKnockon(), 0, "in the first era knock-on does not pay what the Induction card pays");
   ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 0, road: "test" });
-  ok(s.firsts.filter((k) => k === "run").length === 1, "the first run is paid once");
-  ok(st.notices.some((n) => /first-load allowance/.test(n.text)), "each payoff is said in the Shift Report");
+  ok(s.firsts.filter((k) => k === "run").length === 1, "the first run is taken once");
 
   // --- three shifts on: the at-once effects lapse
   for (let i = 0; i < 3; i++) world.soundWhistle();
@@ -165,18 +173,29 @@ function mainsInvariant(ctx: Ctx, at: string): void {
     ok(lastHooter(st, /thrown/)?.text.includes(A.name), "the hooter names the thrower");
     mainsInvariant(ctx, "thrown");
     const held = effective(s.mains.conveyor);
-    ctx.emit(EV.mainThrown, { who: mate.id, main: "conveyor" });
-    eq(effective(s.mains.conveyor), held, "a crew has one throw a week");
+    if (mate) {
+      ctx.emit(EV.mainThrown, { who: mate.id, main: "conveyor" });
+      eq(effective(s.mains.conveyor), held, "a crew has one throw a week");
+    }
     for (let i = 0; i < 3; i++) world.soundWhistle();
     ok(!s.mains.conveyor.thrown || s.mains.conveyor.thrown.by !== A.id, "the throw lapses after three shifts");
     mainsInvariant(ctx, "after the throw");
   } else ok(false, "the throw was taken");
 
-  // --- a mains order from the Offices holds a main for a week whatever the vote says
-  const tOrder = st.clock.shift;
+  // --- a mains order from the Offices: only for a main open to the town, and it is the stamper's one turn of the week
+  const tOrder = st.clock.shift, D = pick(2) === C ? pick(3) : pick(2);
+  ok(!s.mains.shutters.unlocked, "the shutters are still with the Company");
+  ctx.emit(EV.memo, { who: C.id, kind: "mainsOrder", target: "shutters:open" });
+  ok(!s.mains.shutters.order && ctx.mod(MOD.straysWalk, 0) === 0, "an order for a main the town has not opened is returned, and moves nothing");
+  ok(st.notices.some((n) => /returned by the boiler house/.test(n.text) && n.text.includes(C.name)), "the board says it was returned, and why");
+  ctx.emit(EV.inset, { who: D.id, level: 6 });
+  ok(s.mains.pumps.unlocked, "the Level 6 inset opens the pumps to the town");
+  delete s.turns[C.id];
   ctx.emit(EV.memo, { who: C.id, kind: "mainsOrder", target: "pumps:levels" });
   eq(s.mains.pumps.order?.setting, "levels", "the order names the pumps and the levels");
-  eq(s.mains.pumps.order?.until, tOrder + SHIFTS_PER_WEEK, "it holds for a week");
+  eq(s.mains.pumps.order?.until, tOrder + 3, "it holds for three shifts, as a throw by hand does");
+  eq(s.turns[C.id]?.main, "pumps", "the order is the stamper's turn in the week's count");
+  eq(tally(s, "pumps").levels, Object.values(s.turns).filter((t) => t.main === "pumps" && t.setting === "levels").length, "and weighs one turn in the tally, no more");
   if (!s.mains.pumps.thrown) {
     eq(ctx.mod(MOD.wellsOutput), 0.5, "on the levels: the wells make half");
     ok(ctx.mod(MOD.basementDry, 0) >= 1, "on the levels: the basement is dry");
@@ -184,23 +203,36 @@ function mainsInvariant(ctx: Ctx, at: string): void {
     ok(ctx.mod(MOD.secondExport, 0) >= 1, "on the levels: a second export order");
   }
   ok(lastHooter(st, /Mains order/)?.text.includes(C.name), "the order is posted with who stamped it");
-  ctx.emit(EV.memo, { who: C.id, kind: "mainsOrder", target: { main: "dampers", setting: "town" } });
-  eq(s.mains.dampers.order?.setting, "town", "an order may name its main as an object");
+  ctx.emit(EV.memo, { who: C.id, kind: "mainsOrder", target: "conveyor:lines" });
+  ok(s.mains.conveyor.order?.by !== C.id, "a second order from the same resident in the week is returned: one turn a week");
+  delete s.turns[D.id];
+  ctx.emit(EV.memo, { who: D.id, kind: "mainsOrder", target: { main: "conveyor", setting: "lines" } });
+  eq(s.mains.conveyor.order?.setting, "lines", "an order may name its main as an object");
   mainsInvariant(ctx, "orders");
 
-  // --- the count: a tenth of the town, then half
+  // --- the count: a tenth of the town, then half, both of the lamps lit (the core counts them so, and so does the board)
+  const classBefore = ctx.mod("deep.class.L5", 0);
+  const lit = Math.max(1, ctx.lampsLit().length);
+  const tenth = Math.max(2, Math.ceil(lit / 10)), half = Math.ceil(lit / 2);
+  const row5 = () => countRows(ctx).find((c) => c.deed === "inset.5");
   ctx.emit(EV.inset, { who: A.id, level: 5 });
+  eq(row5()?.tenth, tenth, `the board's tenth is of the ${lit} lamps lit`);
+  eq(row5()?.half, half, `the board's half is of the ${lit} lamps lit`);
   ctx.emit(EV.inset, { who: B.id, level: 5 });
   const done5 = () => st.counts["inset.5"]?.length ?? 0;
-  const tenth = Math.max(2, Math.ceil(st.residents.length / 10)), half = Math.ceil(st.residents.length / 2);
+  // Whoever is next to throw it: the understudies first, then the person, each counted once.
+  const throwers = [...others.map((r) => r.id), "you"];
   let i = 0;
-  while (done5() < tenth) ctx.emit(EV.inset, { who: others[i++]!.id, level: 5 });
+  const another = () => { while (i < throwers.length && st.counts["inset.5"]?.includes(throwers[i]!)) i++; if (i < throwers.length) ctx.emit(EV.inset, { who: throwers[i++]!, level: 5 }); };
+  while (done5() < tenth && i < throwers.length) another();
   eq(ctx.mod("deep.express.L5", 0), 1, "a tenth of the town: the cage runs express to the level");
-  while (done5() < half - 2) ctx.emit(EV.inset, { who: others[i++]!.id, level: 5 });
-  const near = docket(ctx).find((l) => /Level 5 inset thrown/.test(l.text));
-  ok(near?.pay && /Two more residents/.test(near.text), "the docket carries a count the town is two short of");
-  const classBefore = ctx.mod("deep.class.L5", 0);
-  while (done5() < half) ctx.emit(EV.inset, { who: others[i++]!.id, level: 5 });
+  while (done5() < half - 2 && i < throwers.length) another();
+  const short = half - done5();
+  if (short === 1 || short === 2) {
+    const near = docket(ctx).find((l) => /Level 5 inset thrown/.test(l.text));
+    ok(near?.pay && (short === 2 ? /Two more residents/ : /One more resident/).test(near.text), `the docket carries a count the town is ${short} short of`);
+  }
+  while (done5() < half && i < throwers.length) another();
   eq(ctx.mod("deep.class.L5", 0), classBefore - 1, "half the town: the level is given up, a class lower");
   const halfNotice = lastHooter(st, /half the town/);
   ok(halfNotice && halfNotice.text.includes(nameOfFirst(st, "inset.5")), "the notice names the first beside whoever made the number");
@@ -210,20 +242,51 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   // --- the rest of the era and a week of the next, with the invariants at every whistle
   const total = SHIFTS_PER_ERA - st.clock.shift + SHIFTS_PER_WEEK;
   let unlockedAtEnd = 0;
+  // A name is a person: every turn on the mains is a resident's of an occupied house, and an understudy gives one only
+  // at a whistle it looks in. Turns given in a whistle are the ones in the count after it that were not there before.
+  const ids = new Set(st.residents.map((r) => r.id));
+  let strangers = 0, absent = 0, given = 0, weeksTurned = 0, weeksCounted = 0;
+  const strayNames = () => Object.values(slice(st).strays).map((x) => x.who).filter(Boolean);
   for (let n = 0; n < total; n++) {
     if (st.clock.shift === SHIFTS_PER_ERA - 1) unlockedAtEnd = MAIN_IDS.filter((id) => slice(st).mains[id].unlocked).length;
+    const before = new Set(Object.keys(slice(st).turns));
+    if (st.clock.shift % SHIFTS_PER_WEEK === SHIFTS_PER_WEEK - 1 && MAIN_IDS.some((id) => slice(st).mains[id].unlocked)) {
+      weeksCounted++; weeksTurned += Object.keys(slice(st).turns).filter((k) => k !== "you" && slice(st).turns[k]!.main).length;
+    }
     world.soundWhistle();
+    const monday = st.clock.shift % SHIFTS_PER_WEEK === 0;
+    for (const who of Object.keys(slice(st).turns)) {
+      if (!ids.has(who)) strangers++;
+      if (who === "you" || (!monday && before.has(who))) continue;
+      given++;
+      if (!ctx.present(who)) absent++;
+    }
+    for (const who of strayNames()) if (!ids.has(who)) strangers++;
+    for (const e of slice(st).effects) if (e.by && !ids.has(e.by)) strangers++;
     mainsInvariant(ctx, `shift ${st.clock.shift}`);
     docket(ctx); digest(ctx); liveRows(ctx); strayRows(ctx); countRows(ctx);
     if (n % SHIFTS_PER_WEEK === 0) eq(JSON.stringify(JSON.parse(JSON.stringify(slice(st)))), JSON.stringify(slice(st)), "the slice survives JSON");
   }
   const s2 = slice(st);
+  console.log(`  turns on the mains at ${people} people: ${given} given by understudies who looked in, about ${weeksCounted ? (weeksTurned / weeksCounted).toFixed(1) : "0"} of ${others.length} a week once a main was open`);
+  ok(strangers === 0, `no turn, stray's waker or effect carries an id outside the town's residents (${strangers})`);
+  ok(absent === 0, `an understudy gives a turn only at a whistle it looks in (${absent} by one who was away)`);
+  ok(given > 0, "understudies who look in give turns of their own");
   ok(unlockedAtEnd >= 1, "mains were open at the end of the era");
   eq(s2.era, 2, "the Audit starts a new era's slice");
   ok(MAIN_IDS.every((id) => !s2.mains[id].unlocked || s2.mains[id].unlockedAt >= 0), "mains start again with the Company");
   ok(s2.card.length >= 2, "a new era card is drawn");
   ok(!st.mods.some((m) => /Level 5 inset/.test(m.cause)), "last era's lasting effects are cleared at the Audit");
   ok(JSON.stringify(slice(st)).length < 40_000, `the slice stays small (${JSON.stringify(slice(st)).length} bytes)`);
+  {
+    // Era 2: the Induction card is long signed off, and the era's first run is knock-on's to pay.
+    const c2 = st.player.credits, paid0 = paidByKnockon();
+    if (!s2.firsts.includes("run")) {
+      ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 0, road: "test" });
+      eq(st.player.credits - c2, 100, "from Era 2 the era's first run pays its 100 cr allowance");
+      eq(paidByKnockon(), paid0 + 1, "and the Shift Report says so");
+    }
+  }
   console.log(`  ran to ${ctx.when()}; ${slice(st).effects.length} effects in force, ${st.strays.length} strays abroad, file ${slice(st).head.file}`);
 }
 function nameOfFirst(st: WorldState, deed: string): string { return st.residents.find((r) => r.id === st.counts[deed]?.[0])?.name ?? "?"; }
@@ -231,7 +294,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
 /* ================================================================ A woken stray whose waker's crew holds no line */
 {
   const fresh = () => {
-    const world = new World(newWorld(seed));
+    const world = new World(town(seed));
     world.use(SYSTEMS.filter((x) => x.id === "knockon"));
     for (const l of world.state.lines) l.holder = null;
     return world;
@@ -260,7 +323,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   // Its waker's crew holds nothing but another crew does: three shifts, then the nearest held line.
   {
     const world = fresh(), st = world.state;
-    st.lines[4]!.holder = "crew3"; st.lines[4]!.heldSince = 0;
+    st.lines[4]!.holder = st.crews.find((c) => !c.isPlayers)!.id; st.lines[4]!.heldSince = 0;
     const z = wakeAt(world, st.player.crewId);
     ok(z.level === 0 && !z.lineId, "it waits for its waker's crew while another crew holds a line");
     world.soundWhistle(); world.soundWhistle();
@@ -282,19 +345,22 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
 /* ================================================================ Part B: knock-on alone, exact timetables */
 {
   console.log("Part B: knock-on alone");
-  const world = new World(newWorld(seed));
+  const world = new World(town(seed));
   world.use(SYSTEMS.filter((x) => x.id === "knockon"));
   const ctx = world.ctx, st = world.state, s = slice(st);
   const others = st.residents.filter((r) => !r.isPlayer);
-  const A = others.find((r) => r.crewId === "crew2")!, mine = st.player.crewId;
-  // Two crews hold lines: crew2 holds two (the leader), the player's crew one.
-  st.lines[0]!.holder = "crew2"; st.lines[0]!.heldSince = 0;
-  st.lines[1]!.holder = "crew2"; st.lines[1]!.heldSince = 0;
+  // Another crew than the player's (the leader below), and a third where the town has one.
+  const lead = st.crews.filter((c) => !c.isPlayers)[st.crews.length > 2 ? 1 : 0]!.id;
+  const third = st.crews.find((c) => !c.isPlayers && c.id !== lead)?.id ?? lead;
+  const A = others.find((r) => r.crewId === lead)!, mine = st.player.crewId;
+  // Two crews hold lines: the leader holds two, the player's crew one.
+  st.lines[0]!.holder = lead; st.lines[0]!.heldSince = 0;
+  st.lines[1]!.holder = lead; st.lines[1]!.heldSince = 0;
   st.lines[2]!.holder = mine; st.lines[2]!.heldSince = 0;
 
   // --- a stray: woken, a level a whistle, dens beside the waker's crew's line, pays whoever clears it
-  st.strays.push({ name: "LAST ORDERS", kind: "hammer", grade: "F", wokenBy: "crew2", level: 3, hoard: {}, bounty: 0 });
-  ctx.emit(EV.strayWoken, { who: A.id, name: "LAST ORDERS", classLetter: "F", crewId: "crew2" });
+  st.strays.push({ name: "LAST ORDERS", kind: "hammer", grade: "F", wokenBy: lead, level: 3, hoard: {}, bounty: 0 });
+  ctx.emit(EV.strayWoken, { who: A.id, name: "LAST ORDERS", classLetter: "F", crewId: lead });
   const y = st.strays[0]!;
   ok(y.bounty > 0, "the Company posts a bounty");
   ok(st.notices.find((n) => /Bounty posted/.test(n.text))?.text.includes(A.name), "the bounty notice names who woke it");
@@ -305,8 +371,14 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ok(y.lineId === st.lines[0]!.id || y.lineId === st.lines[1]!.id, "it dens beside a line of the crew that woke it");
   ok(lastHooter(st, /denned beside Line/), "a hooter says where it has denned");
   ok(liveRows(ctx).some((r) => r.place === "lines" && /takes half/.test(r.what) && r.cause.includes(A.name)), "the screen shows its effect on the line, and who woke it");
+  const bDen = y.bounty;
   world.soundWhistle();
   ok(y.bounty > b0, "the bounty rises while it is abroad");
+  eq(y.bounty, bDen, "denned at its waker's own crew's line, its bounty stands still");
+  st.strays.push({ name: "TEA LEAF", kind: "saw", grade: "C", wokenBy: lead, level: 0, lineId: st.lines[2]!.id, hoard: {}, bounty: 60 });
+  world.soundWhistle(); world.soundWhistle();
+  ok((st.strays.find((x) => x.name === "TEA LEAF")?.bounty ?? 0) > 60, "denned at another crew's line, its bounty rises");
+  st.strays = st.strays.filter((x) => x.name !== "TEA LEAF");
   // A second stray woken by the player's crew dens on the player's crew's line and reaches the docket.
   st.strays.push({ name: "SHORT WEIGHT", kind: "saw", grade: "C", wokenBy: mine, level: 1, hoard: {}, bounty: 0 });
   ctx.emit(EV.strayWoken, { who: "you", name: "SHORT WEIGHT", classLetter: "C", crewId: mine });
@@ -322,12 +394,12 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(st.player.credits, cr + bounty, "the bounty is paid");
   eq(st.player.store.plate, plate + 6, "with everything it had eaten");
   // A stray announced by event alone is put on the list at the next whistle.
-  ctx.emit(EV.strayWoken, { who: A.id, name: "KNOCK OFF", classLetter: "E", crewId: "crew2", level: 5 });
+  ctx.emit(EV.strayWoken, { who: A.id, name: "KNOCK OFF", classLetter: "E", crewId: lead, level: 5 });
   world.soundWhistle();
   ok(st.strays.some((x) => x.name === "KNOCK OFF" && x.level === 4), "a stray known only from its event still walks");
 
   // --- the shutters open: every stray walks, a ganger put off its line first
-  ctx.emit(EV.lineTaken, { lineId: st.lines[3]!.id, crewId: "crew3", fromCrewId: null, who: others.find((r) => r.crewId === "crew3")!.id });
+  ctx.emit(EV.lineTaken, { lineId: st.lines[3]!.id, crewId: third, fromCrewId: null, who: others.find((r) => r.crewId === third)!.id });
   eq(s.gangers.length, 1, "a line taken sends its ganger below");
   eq(ctx.mod(MOD.straysWalk, 0), 0, "shut shutters: no stray walks by itself");
   ctx.emit(EV.mainThrown, { who: "you", main: "shutters", setting: "open" });
@@ -336,7 +408,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(ctx.mod(MOD.deepClass, 0), 1, "open shutters: inhabitants a class higher");
   eq(ctx.mod(MOD.machinesRough), 2, "open shutters: machines leave their rounds twice as often");
   world.soundWhistle();
-  ok(st.strays.some((x) => x.name === st.lines[3]!.gang.name && x.wokenBy === "crew3"), "the ganger walks toward the crew that put it off");
+  ok(st.strays.some((x) => x.name === st.lines[3]!.gang.name && x.wokenBy === third), "the ganger walks toward the crew that put it off");
   for (let n = 0; n < 3; n++) world.soundWhistle();
   eq(ctx.mod(MOD.straysWalk, 0), 0, "the throw lapses and the shutters are shut again");
   eq(ctx.mod(MOD.lineOutput), 1, "and the lines are back to their output");
@@ -350,14 +422,14 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   while (m1.state === "pending" && st.clock.shift < MARK_FROM[0]! + 2) world.soundWhistle();
   eq(m1.state, "announced", "first mark: announced when the file reaches it");
   eq(m1.announcedAt, Math.max(MARK_FROM[0]!, m1.announcedAt), "not before week 2");
-  eq(m1.crewId, "crew2", "aimed at the crew that holds the most lines");
+  eq(m1.crewId, lead, "aimed at the crew that holds the most lines");
   eq(m1.landsAt, m1.announcedAt + 3, "three shifts ahead");
   ok(lastHooter(st, /first mark/)?.text.includes("Branch"), "the hooter names the crew");
   ok(docket(ctx).every((l) => !/Head Office/.test(l.text)), "a mark aimed at another crew stays off your docket");
   while (st.clock.shift < m1.landsAt) world.soundWhistle();
   eq(m1.state, "live", "it lands on time");
   const party = st.strays.find((x) => x.name === PARTY_NAME)!;
-  ok(party && party.level === 12 && party.wokenBy === "crew2", "the Inspector's party enters at No. 1 Gate bound for the leading crew");
+  ok(party && party.level === 12 && party.wokenBy === lead, "the Inspector's party enters at No. 1 Gate bound for the leading crew");
   ok(Object.values(party.hoard).some((n) => (n ?? 0) > 0), "it carries sealed crates");
   s.head.file = MARK_AT[1]!;
   world.soundWhistle();
@@ -374,7 +446,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(m2.state, "live", "the reward is posted");
   ok(st.fixtures.some((f) => f.id === m2.fixtureId && f.by === "knockon"), "the Company's own claim is on the calendar");
   const cr2 = st.player.credits;
-  ctx.emit(EV.lineTaken, { lineId: st.lines[1]!.id, crewId: mine, fromCrewId: "crew2", who: "you" });
+  ctx.emit(EV.lineTaken, { lineId: st.lines[1]!.id, crewId: mine, fromCrewId: lead, who: "you" });
   ok(st.player.credits >= cr2 + 80, "a line taken from the leading crew pays the reward");
   for (let n = 0; n < 4; n++) world.soundWhistle();
   ok(st.fixtures.find((f) => f.id === m2.fixtureId)?.result, "the claim is heard and its result filed");
@@ -391,7 +463,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ok(mods(st, MOD.gangClass).some((m) => /third mark/.test(m.cause) && m.value === 1), "gangs a class higher for a week");
 
   // --- the third mark needs the shutters: a fresh era with them shut never reaches it
-  const w2 = new World(newWorld(seed + 1));
+  const w2 = new World(town(seed + 1));
   w2.use(SYSTEMS.filter((x) => x.id === "knockon"));
   w2.state.lines[0]!.holder = "crew1";
   const k2 = slice(w2.state);
@@ -400,7 +472,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(k2.head.marks[2]!.state, "pending", "shut shutters: the file cannot reach its third mark");
 
   // --- the demo state for a screenshot
-  const w3 = new World(newWorld(seed));
+  const w3 = new World(town(seed));
   w3.use(SYSTEMS.filter((x) => x.id === "knockon"));
   for (let n = 0; n < 30; n++) w3.soundWhistle();
   setupDemo(w3.ctx);
@@ -416,11 +488,11 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
 
 // --- the Audit: a whole era with every system, then the first week of the next
 if (!only) {
-  const wa = new World(newWorld(seed));
+  const wa = new World(town(seed));
   wa.use(SYSTEMS);
   const sa = wa.state, au = () => sa.places.audit as AuditState;
   const ids = sa.lines.map((l) => l.id).join(",");
-  let weeks7 = 0, weeks8 = 0, toldDaily = 0, yardDocket = 0, standCards = 0;
+  let weeks7 = 0, weeks8 = 0, toldDaily = 0, yardDocket = 0, standCards = 0, ownClaimShifts = 0;
   while (sa.clock.shift < SHIFTS_PER_ERA - 1) {
     wa.soundWhistle();
     const n = sa.clock.shift;
@@ -446,6 +518,8 @@ if (!only) {
       ok(sa.fixtures.every((f) => f.by !== "lines" || f.result || !sa.lines.find((l) => l.id === f.id.split(".")[1])?.holder), `shift ${n}: no hearing is posted against a held line`);
       // the yard writes these and signs them as the Audit's, which is where the docket looks for its first card in weeks 7 and 8
       const yardLines = wa.docket().filter((l) => l.from === "audit" && l.go?.place === "lines");
+      const ownClaim = sa.fixtures.some((f) => f.by === "audit" && !f.result && sa.lines.find((l) => l.id === f.id.split(".")[1])?.holder === sa.player.crewId);
+      if (ownClaim) ownClaimShifts++;
       if (yardLines.some((l) => /^(The Audit claims your crew's Line|Stand .+ for Branch \d+ at Line)/.test(l.text))) yardDocket++;
       if (yardLines.some((l) => l.span === "tonight" && l.mark && (l.charge ?? 0) > 0 && /^Stand /.test(l.text))) standCards++;
     }
@@ -453,7 +527,8 @@ if (!only) {
   }
   ok(weeks7 >= 10, `Company claims are filed in week 7 (${weeks7})`);
   ok(weeks8 >= 10, `Company claims are filed in week 8 (${weeks8})`);
-  ok(yardDocket >= 10, `the yard's docket carries the Audit's claims (${yardDocket} shifts of 42)`);
+  // Every shift with an Audit claim open on the crew's own line carries its card (how many there are depends on what the crew still holds).
+  ok(yardDocket >= ownClaimShifts, `the yard's docket carries the Audit's claims on the crew's lines (${yardDocket} shifts with a card, ${ownClaimShifts} with a claim open, of 42)`);
   console.log(`  | the yard offered a stand for a neighbour's line, with its charge, on ${standCards} of 42 shifts`);
   const yardBoard = (sa.places.lines as YardSlice).board.filter((b) => b.id.startsWith("au"));
   ok(yardBoard.length >= 5, `the yard's results carry the Audit's slips, to be watched (${yardBoard.length} on the board)`);
@@ -461,7 +536,10 @@ if (!only) {
   eq(toldDaily, 14, "the town's crews are told together every morning of the two weeks");
   const heldAtEnd = sa.lines.filter((l) => l.holder).map((l) => l.id);
   ok(heldAtEnd.length >= 1 && heldAtEnd.length <= 8, `an unattended town holds some lines at the last whistle, not all (${heldAtEnd.length} of 12)`);
-  eq(Object.keys(au().votes).length, sa.residents.length - 1, "every simulated resident has given one turn on the resolution");
+  // The resolution's turns are people's: one a resident at most, and never a name from an empty house. (Whether each
+  // understudy gives one depends on its looking in, which the Audit decides.)
+  const voters = Object.keys(au().votes), townIds = new Set(sa.residents.map((r) => r.id));
+  ok(voters.length >= 1 && voters.length <= sa.residents.length - 1 && voters.every((v) => townIds.has(v) && v !== "you"), `the turns on the resolution are the town's residents', one each (${voters.length} of ${sa.residents.length - 1})`);
   eq(Object.values(resolutionTally(au())).reduce((a, b) => a + b, 0), turnsGiven(au()), "the turns on the three resolutions add up to the turns given");
   // the Board floor: whoever opens the Secretary's strongroom has read the drafts, and their turn counts double
   const trainBefore = resolutionTally(au()).train!;
@@ -478,7 +556,7 @@ if (!only) {
   ok(pic && pic.era === era1, "the town's picture exists after the rollover");
   eq(pic?.held.map((l) => l.lineId).join(","), heldAtEnd.join(","), "the picture shows the lines as they stood at the gates");
   eq(pic?.residents.length, sa.residents.length, "every resident is in the picture by name");
-  ok((pic?.residents.filter((r) => !/No deed entered/.test(r.deed)).length ?? 0) >= 6, "residents have a best deed entered");
+  ok((pic?.residents.filter((r) => !/No deed entered/.test(r.deed)).length ?? 0) >= Math.min(6, Math.ceil(sa.residents.length / 4)), "residents have a best deed entered");
   ok(sa.register.some((e) => e.era === era1 && e.record && e.what === `Lines held at the gates, Era ${era1}` && e.who === `${heldAtEnd.length} of 12`), "the Register keeps the lines held at the gates");
   eq(sa.register.filter((e) => e.era === era1 && /^Held Line .* at the gates/.test(e.what)).length, heldAtEnd.length, "each line held is entered with its crew");
   eq(au().inForce?.id, lead.def.id, "the leading resolution is in force in the new era");
@@ -496,7 +574,7 @@ if (!only) {
 
   // each resolution, forced, does what it says in era 2
   for (const id of ["train", "notice", "saturday"] as const) {
-    const wr = new World(newWorld(seed));
+    const wr = new World(town(seed));
     wr.use(SYSTEMS.filter((x) => x.id === "audit"));
     const ar = wr.state.places.audit as AuditState;
     wr.state.clock.era = 2;
@@ -518,11 +596,12 @@ if (!only) {
   }
 
   // a resident stands a machine for a neighbour's line: charge is spent once, the entry is theirs, and the yard files the slip
-  const ws = new World(newWorld(seed));
+  const ws = new World(town(seed));
   ws.use(SYSTEMS);
   while (ws.state.clock.shift < MARCH_FROM + 2) ws.soundWhistle();
   const cs = ws.ctx, ss = ws.state, as = ss.places.audit as AuditState;
-  const target = auditClaims(cs).find((f) => { const l = auditLine(cs, f); return !!l?.holder && l.holder !== ss.player.crewId; });
+  // A claim whose entry is not yet sealed (the yard seals an Audit entry a whistle before it is heard).
+  const target = auditClaims(cs).find((f) => { const l = auditLine(cs, f); return !!l?.holder && l.holder !== ss.player.crewId && f.shift - ss.clock.shift >= 2; });
   ok(target, "a Company claim stands against another crew's line");
   if (target) {
     const line = auditLine(cs, target)!, crewId = line.holder!, bId = target.b.id;

@@ -509,7 +509,8 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   html body.tote-strip-on { padding-bottom: calc(var(--navbar-h) + var(--foot-safe) + 34px); }
   html body #toasts { bottom: calc(var(--navbar-h) + var(--foot-safe) + 12px); }
   html body.tote-strip-on #toasts { bottom: calc(var(--navbar-h) + var(--foot-safe) + 46px); }
-  #shift-ticket { top: auto; left: 12px; right: 12px; width: auto; bottom: calc(var(--navbar-h) + var(--foot-safe) + 10px); border-radius: 3px; }
+  /* On a phone the ticket keeps to about a third of the screen and scrolls, so the place stays in view under it. */
+  #shift-ticket { top: auto; left: 12px; right: 12px; width: auto; bottom: calc(var(--navbar-h) + var(--foot-safe) + 10px); border-radius: 3px; max-height: 34vh; overflow-y: auto; }
   body.tote-strip-on #shift-ticket { bottom: calc(var(--navbar-h) + var(--foot-safe) + 44px); }
   #shift-ticket .st-rows { gap: 2px 10px; padding: 7px 10px 9px; }
   #shift-ticket dd { font-size: 13px; }

@@ -1,0 +1,583 @@
+/**
+ * Neighbours (docs/works-book/src/neighbours.md): the ask slips, shut doors, door plates, the peg board at the pit head,
+ * the carriage clock from Lost Property, bouts, the deeds done for a resident (what OBLIGED may go on), the lamp as
+ * crew-mates see it, and the return report. DOM-free; runs under Node.
+ *
+ * Understudies act here only at a whistle they look in (ctx.present), and then under the rules a person does.
+ */
+import { EV } from "../../core/keys";
+import { GOODS, GOOD_LABEL, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type WorldState } from "../../core/types";
+import type { Kind } from "../../engine/api";
+import { slice, type GoalsSlice } from "./rules";
+
+// ---------------------------------------------------------------------------------------------------------------
+// Figures. Every number the rules use is here, by name.
+
+/** An ask lapses this many whistles after it is sent (a stand ask lasts until the docket closes, as the yard says). */
+export const ASK_WHISTLES = 6;
+/** A resident has at most this many slips open that they sent. */
+export const ASKS_OPEN_MAX = 2;
+/** A peg goes against one of the next this-many whistles. */
+export const PEG_WHISTLES = 6;
+/** A hold of crates, the size of a crates-wanted slip. */
+export const CRATES_ASKED = 20;
+/** Commended stamps a resident may put in a week. */
+export const COMMENDED_A_WEEK = 3;
+/** A handing-on of the clock stands open this many whistles, then it stays where it was. */
+export const CLOCK_OFFER_WHISTLES = 6;
+/** Punch tape it costs the person to cut a pattern of their card for a neighbour who asked for it. */
+export const PATTERN_TAPE = 1;
+/** How much each list in the slice keeps. */
+const KEEP = { slips: 60, bouts: 40, done: 80, news: 12, patterns: 24 };
+
+/** How an understudy answers a slip at a whistle it looks in: the chance it does the thing, and the chance it leaves it. */
+const ANSWER_CHANCE: Record<AskKind, number> = { stand: 0.7, crates: 0.3, signature: 0.5, cage: 0.5, card: 0.4, bout: 0.6 };
+const LEAVE_CHANCE = 0.15;
+/** At a whistle it looks in: the chance an understudy sends a slip, hangs a peg, offers on the clock, takes an offered clock. */
+const SEND_CHANCE = 0.05;
+const PEG_CHANCE = 0.08;
+const CLOCK_HAND_ON = 0.3;
+const CLOCK_HOLD_MIN = 6;
+const CLOCK_TAKE = 0.75;
+/** At a whistle it looks in: the chance an understudy puts OBLIGED on a deed done for it, and COMMENDED on one of yours. */
+const OBLIGE_CHANCE = 0.5;
+const COMMEND_CHANCE = 0.08;
+/** The person is the one the town is for: an understudy picks them this many times as often as another neighbour. */
+const PERSON_WEIGHT = 2;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Types kept in the goals slice
+
+export const ASK_KINDS = ["stand", "crates", "signature", "cage", "card", "bout"] as const;
+export type AskKind = (typeof ASK_KINDS)[number];
+/** The six printed asks, as the slip book numbers them. */
+export const PRINTED: { kind: AskKind; line: string; note?: string }[] = [
+  { kind: "stand", line: "Stand your machine for this claim.", note: "Crew-mates only. The yard writes it when a claim is filed." },
+  { kind: "crates", line: `Crates wanted: ${CRATES_ASKED} of a good, by a day, for a favour or nothing.` },
+  { kind: "signature", line: "A second signature wanted at the Offices tonight." },
+  { kind: "cage", line: "A place in the cage at an hour." },
+  { kind: "card", line: "Cut me your card." },
+  { kind: "bout", line: "A bout on the town ground. Nothing on it." },
+];
+/** What the answering press says on each kind of slip. */
+export const PRESS: Record<AskKind, string> = { stand: "STAND", crates: "SEND THE CRATES", signature: "SIGN", cage: "TAKE THE PLACE", card: "CUT THE CARD", bout: "ACCEPT" };
+
+export interface Slip {
+  id: string; from: string; to: string; kind: AskKind;
+  /** The printed text, one line or more. */
+  text: string;
+  /** Absolute whistles: sent, and the whistle it lapses at. */
+  sent: number; until: number;
+  ref?: string;
+  /** The system that posted it ("goals" for a slip sent from a card). */
+  by: string;
+  status: "open" | "done" | "left" | "lapsed";
+  closed?: number;
+  /** Sent to a door shut against the sender: the receiver never sees it, and it lapses at its time. */
+  shut?: boolean;
+}
+export interface Bout { id: string; era: number; shift: number; a: string; b: string; am: string; bm: string; winner: "a" | "b" | null; seconds: number }
+export type PegUnder = "below" | "offices" | "mains" | "train";
+export const PEG_HEADS: Record<PegUnder, string> = { below: "GOING BELOW", offices: "THE OFFICES", mains: "THE MAINS", train: "THE TRAIN" };
+export const PEG_UNDERS: PegUnder[] = ["below", "offices", "mains", "train"];
+export interface Peg { who: string; at: number; under: PegUnder }
+/** One line in the clock's docket. `from` is "lost" for Lost Property. */
+export interface ClockHolder { who: string; from: string; era: number; shift: number }
+export interface CarriageClock {
+  /** Resident id, or "lost" while it is at Lost Property. */
+  holder: string;
+  since: number;
+  holders: ClockHolder[];
+  offer: { from: string; to: string; sent: number; until: number } | null;
+}
+/** A deed done for a resident or a crew: what OBLIGED may go on, and what the return report reads. */
+export interface DoneFor { key: string; by: string; for: string; text: string; abs: number }
+export interface Pattern { from: string; to: string; name: string; kind: string; build?: unknown; abs: number }
+/** What the person was told of their own slips: that one lapsed, that one was answered. */
+export interface News { abs: number; text: string; to?: string }
+export interface ReturnReport { from: number; to: number; lines: DoneFor[] }
+
+export interface NeighbourState {
+  slips: Slip[];
+  slipN: number;
+  /** Resident id -> the residents they have shut their door to. */
+  doors: Record<string, string[]>;
+  /** Resident id -> the door plate from the Company's stock. */
+  plates: Record<string, string>;
+  pegs: Peg[];
+  clock: CarriageClock;
+  bouts: Bout[];
+  done: DoneFor[];
+  patterns: Pattern[];
+  news: News[];
+  /** COMMENDED put this week, by resident: { week (absolute week number), n }. */
+  commended: { week: number; n: Record<string, number> };
+  /** The absolute whistle the person was last seen before their lamp went out, while it is out. */
+  away: number | null;
+  returned: ReturnReport | null;
+}
+export function newNeighbours(): NeighbourState {
+  return {
+    slips: [], slipN: 0, doors: {}, plates: {}, pegs: [],
+    clock: { holder: "lost", since: 0, holders: [], offer: null },
+    bouts: [], done: [], patterns: [], news: [], commended: { week: -1, n: {} }, away: null, returned: null,
+  };
+}
+/** The neighbours' part of the goals slice (made on first use, and mended if a field is missing). */
+export function nb(ctx: Ctx): NeighbourState {
+  const s = slice(ctx) as GoalsSlice & { nb?: NeighbourState };
+  const fresh = newNeighbours();
+  if (!s.nb || typeof s.nb !== "object") s.nb = fresh;
+  for (const k of Object.keys(fresh) as (keyof NeighbourState)[]) if (s.nb[k] === undefined) (s.nb as any)[k] = fresh[k];
+  return s.nb;
+}
+
+/** The Company's stock of door plates. */
+export const DOOR_PLATES = [
+  "NO HAWKERS", "KNOCK AND WAIT", "NO CIRCULARS", "PLEASE WIPE YOUR FEET", "SHIFT WORKER SLEEPING", "TRADESMEN TO THE SIDE DOOR",
+  "ALL ENQUIRIES TO THE BRANCH", "CALLERS WELCOME", "BELL OUT OF ORDER", "NO SLIPS UNDER THE DOOR",
+];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small helpers
+
+const abs = (st: WorldState) => (st.clock.era - 1) * SHIFTS_PER_ERA + st.clock.shift;
+export const nowAbs = abs;
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const HOURS = ["06.00", "14.00", "22.00"];
+/** "Friday 22.00" for a whistle in this week; "Monday 06.00, Week 3" for one in another; the era is said when it differs. */
+export function dayHour(st: WorldState, at: number): string {
+  const era = Math.floor(at / SHIFTS_PER_ERA) + 1, sh = ((at % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA;
+  const d = DAYS[Math.floor((sh % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!, h = HOURS[sh % SHIFTS_PER_DAY]!;
+  const wk = Math.floor(sh / SHIFTS_PER_WEEK);
+  if (era !== st.clock.era) return `${d} ${h}, Week ${wk + 1} of Era ${era}`;
+  return wk === Math.floor(st.clock.shift / SHIFTS_PER_WEEK) ? `${d} ${h}` : `${d} ${h}, Week ${wk + 1}`;
+}
+/** A day without its hour: "Tuesday", "Tuesday of Week 3", "Era 1". */
+export function dayOnly(st: WorldState, at: number): string {
+  const era = Math.floor(at / SHIFTS_PER_ERA) + 1, sh = ((at % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA;
+  if (era !== st.clock.era) return `Era ${era}`;
+  const d = DAYS[Math.floor((sh % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!, wk = Math.floor(sh / SHIFTS_PER_WEEK);
+  return wk === Math.floor(st.clock.shift / SHIFTS_PER_WEEK) ? d : `${d} of Week ${wk + 1}`;
+}
+export function nameOf(st: WorldState, id: string): string {
+  if (id === "you") return st.player.name;
+  if (id === "lost") return "Lost Property";
+  return st.residents.find((r) => r.id === id)?.name ?? id;
+}
+const isResident = (st: WorldState, id: unknown): id is string => typeof id === "string" && st.residents.some((r) => r.id === id);
+const crewOf = (st: WorldState, id: string) => st.residents.find((r) => r.id === id)?.crewId;
+export const mates = (st: WorldState, a: string, b: string) => a !== b && !!crewOf(st, a) && crewOf(st, a) === crewOf(st, b);
+const others = (st: WorldState, id: string) => st.residents.filter((r) => r.id !== id);
+function pick<T>(rnd: () => number, list: T[], weight: (x: T) => number = () => 1): T | undefined {
+  const total = list.reduce((a, x) => a + weight(x), 0);
+  if (total <= 0) return undefined;
+  let x = rnd() * total;
+  for (const it of list) { x -= weight(it); if (x < 0) return it; }
+  return list[list.length - 1];
+}
+const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const prune = <T>(list: T[], n: number) => { if (list.length > n) list.splice(0, list.length - n); };
+/** "the Tram Shed" from a scheme's key "tramShed". */
+const schemeName = (key: string) => `the ${key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase())}`;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Doors and plates
+
+export const doorShut = (n: NeighbourState, who: string, against: string) => (n.doors[who] ?? []).includes(against);
+/** Shut or open a resident's door to a named neighbour. Slips from them then lapse unseen, and they are not told. */
+export function setDoor(ctx: Ctx, who: string, against: string, shut: boolean): void {
+  const n = nb(ctx), list = (n.doors[who] ??= []);
+  const at = list.indexOf(against);
+  if (shut && at < 0) list.push(against);
+  if (!shut && at >= 0) list.splice(at, 1);
+  for (const sl of n.slips) if (sl.status === "open" && sl.to === who && sl.from === against) sl.shut = shut;
+}
+export function setPlate(ctx: Ctx, who: string, plate: string): boolean {
+  if (!DOOR_PLATES.includes(plate)) return false;
+  nb(ctx).plates[who] = plate;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The slips
+
+/** Open slips a resident has sent. */
+export const openFrom = (n: NeighbourState, who: string) => n.slips.filter((s) => s.status === "open" && s.from === who);
+/** Open slips addressed to a resident that they can see: none from behind a shut door. */
+export const openTo = (n: NeighbourState, who: string) => n.slips.filter((s) => s.status === "open" && s.to === who && !s.shut);
+
+/** Why a resident may not send this ask to that one, or null when they may. */
+export function cannotSend(ctx: Ctx, from: string, to: string, kind: AskKind): string | null {
+  const st = ctx.state, n = nb(ctx);
+  if (!isResident(st, from) || !isResident(st, to)) return "There is nobody on the books under that name.";
+  if (from === to) return "A slip goes to a neighbour.";
+  if (!ASK_KINDS.includes(kind)) return "That is not one of the printed asks.";
+  if (kind === "stand" && !mates(st, from, to)) return "A stand is asked of a crew-mate only.";
+  if (openFrom(n, from).some((s) => s.to === to)) return `A slip is open to ${nameOf(st, to)} already. One at a time to any one neighbour.`;
+  if (openFrom(n, from).length >= ASKS_OPEN_MAX) return `${ASKS_OPEN_MAX} slips are open. Two at a time: one must be answered or lapse first.`;
+  return null;
+}
+
+/** Text for an ask, by kind. `opt` carries the good and terms for crates, the whistle for the cage. */
+export function askText(ctx: Ctx, kind: AskKind, opt: { good?: Good; terms?: "favour" | "nothing"; at?: number } = {}): { text: string; ref?: string } {
+  const st = ctx.state, now = abs(st);
+  if (kind === "crates") {
+    const good = opt.good ?? "plate";
+    const open = openScheme(st);
+    const where = open ? schemeName(open) : "the sidings";
+    const by = DAYS[Math.floor(((now + ASK_WHISTLES) % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!;
+    return { text: `Crates wanted: ${CRATES_ASKED} ${GOOD_LABEL[good]} at ${where} by ${by}, for ${opt.terms === "favour" ? "a favour" : "nothing"}.`, ref: `crates:${good}:${CRATES_ASKED}:${open ?? "sidings"}` };
+  }
+  if (kind === "signature") return { text: "A second signature wanted at the Offices tonight.", ref: `sig:${nextTonight(now)}` };
+  if (kind === "cage") { const at = opt.at && opt.at > now && opt.at <= now + PEG_WHISTLES ? opt.at : now + 1; return { text: `A place in the cage at ${dayHour(st, at)}.`, ref: `cage:${at}` }; }
+  if (kind === "card") return { text: "Cut me your card." };
+  if (kind === "bout") return { text: "A bout on the town ground. Nothing on it." };
+  return { text: "Stand your machine for this claim." };
+}
+/** The next 22.00 whistle after this one. */
+const nextTonight = (now: number) => { let t = now + 1; while (t % SHIFTS_PER_DAY !== 2) t++; return t; };
+/** The scheme the town is building now, by key, when the town is in play. */
+function openScheme(st: WorldState): string | null {
+  const l = (st.places as Record<string, any>).town?.schemes;
+  if (!Array.isArray(l)) return null;
+  const open = l.find((x: any) => x && typeof x.key === "string" && x.toppedOut === undefined);
+  return open ? open.key : null;
+}
+
+/** Send an ask: from a card, from an understudy, or posted by a place (EV.ask). Returns the slip, or why it was refused. */
+export function sendAsk(ctx: Ctx, p: { id?: string; from: string; to: string; kind: AskKind; text?: string; until?: number; ref?: string; by?: string }): Slip | string {
+  const st = ctx.state, n = nb(ctx), now = abs(st);
+  const why = cannotSend(ctx, p.from, p.to, p.kind);
+  if (why) return why;
+  const id = p.id && !n.slips.some((s) => s.id === p.id) ? String(p.id) : `ask${st.clock.era}.${st.clock.shift}.${++n.slipN}`;
+  const made = p.text ? { text: p.text, ref: p.ref } : askText(ctx, p.kind);
+  const until = Number.isFinite(p.until) && (p.until as number) > now ? Math.floor(p.until as number) : now + ASK_WHISTLES;
+  const ref = made.ref ?? p.ref;
+  const sl: Slip = { id, from: p.from, to: p.to, kind: p.kind, text: made.text, sent: now, until, by: p.by ?? "goals", status: "open", ...(ref !== undefined && ref !== null ? { ref: String(ref) } : {}) };
+  if (doorShut(n, p.to, p.from)) sl.shut = true;
+  if (p.from === "you") ctx.seen("you");
+  n.slips.push(sl);
+  pruneSlips(n);
+  return sl;
+}
+function pruneSlips(n: NeighbourState): void {
+  const closed = n.slips.filter((s) => s.status !== "open");
+  if (closed.length <= KEEP.slips) return;
+  const drop = new Set(closed.slice(0, closed.length - KEEP.slips));
+  n.slips = n.slips.filter((s) => !drop.has(s));
+}
+function close(ctx: Ctx, sl: Slip, answer: "done" | "left" | "lapsed"): void {
+  const st = ctx.state, n = nb(ctx);
+  sl.status = answer; sl.closed = abs(st);
+  // The asker is told that it lapsed and nothing more: a slip left reads, to them, as one that lapsed.
+  if (sl.from === "you") {
+    const what = sl.text.split("\n")[0]!.replace(/\.$/, "");
+    n.news.push({ abs: abs(st), to: sl.to, text: answer === "done" ? `${nameOf(st, sl.to)} answered your slip: ${what}.` : `Your slip to ${nameOf(st, sl.to)} lapsed: ${what}.` });
+    prune(n.news, KEEP.news);
+  }
+  ctx.emit(EV.answered, { id: sl.id, from: sl.from, to: sl.to, kind: sl.kind, ref: sl.ref ?? null, answer });
+}
+/** At each whistle: slips whose time has come lapse; pegs whose whistle has passed come down; the clock's offer lapses. */
+export function lapse(ctx: Ctx): number {
+  const st = ctx.state, n = nb(ctx), now = abs(st);
+  let k = 0;
+  for (const sl of n.slips) if (sl.status === "open" && now >= sl.until) { close(ctx, sl, "lapsed"); k++; }
+  n.pegs = n.pegs.filter((p) => p.at >= now && isResident(st, p.who));
+  if (n.clock.offer && now >= n.clock.offer.until) n.clock.offer = null;
+  return k;
+}
+
+/** Why `who` cannot answer this slip, or null. */
+export function cannotAnswer(ctx: Ctx, sl: Slip | undefined, who: string): string | null {
+  const st = ctx.state;
+  if (!sl || sl.status !== "open") return "That slip is closed.";
+  if (sl.to !== who || sl.shut) return "That slip is not addressed to you.";
+  if (who === "you" && sl.kind === "crates") {
+    const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
+    if (m && (st.player.store[m[1] as Good] ?? 0) < Number(m[2])) return `You hold ${st.player.store[m[1] as Good] ?? 0} ${GOOD_LABEL[m[1] as Good] ?? m[1]}, short of ${m[2]}.`;
+  }
+  if (who === "you" && sl.kind === "card" && st.player.punchTape < PATTERN_TAPE) return `Cutting a pattern of your card takes ${PATTERN_TAPE} punch tape. You have none.`;
+  return null;
+}
+/**
+ * Answer a slip by doing the thing, with one press. The owning place does it on EV.answer (the yard stands the machine);
+ * a bout, the pegs for a cage or a signature, and the pattern for a card are done here. Then EV.answered.
+ */
+export function answerSlip(ctx: Ctx, id: string, who: string): string | null {
+  const st = ctx.state, n = nb(ctx);
+  const sl = n.slips.find((s) => s.id === id);
+  const why = cannotAnswer(ctx, sl, who);
+  if (why || !sl) return why ?? "That slip is closed.";
+  if (who === "you") ctx.seen("you");
+  const now = abs(st);
+  if (sl.kind === "bout") runBout(ctx, sl);
+  if (sl.kind === "cage" || sl.kind === "signature") {
+    const at = Number((sl.ref ?? "").split(":")[1]);
+    const when = Number.isFinite(at) && at > now ? at : now + 1;
+    for (const r of [sl.from, sl.to]) hang(n, r, when, sl.kind === "cage" ? "below" : "offices");
+  }
+  if (sl.kind === "card") {
+    if (who === "you") st.player.punchTape -= PATTERN_TAPE;
+    const m = machineFor(ctx, who);
+    n.patterns.push({ from: who, to: sl.from, name: m.name, kind: m.kind, ...(m.build !== undefined ? { build: m.build } : {}), abs: now });
+    prune(n.patterns, KEEP.patterns);
+  }
+  ctx.emit(EV.answer, { id: sl.id, who, kind: sl.kind, ref: sl.ref ?? null, from: sl.from });
+  recordDone(ctx, { key: `slip.${sl.id}`, by: who, for: sl.from, text: `${nameOf(st, who)} answered ${sl.from === "you" ? "your" : `${nameOf(st, sl.from)}'s`} slip: ${sl.text.split("\n")[0]}`, abs: now });
+  close(ctx, sl, "done");
+  return null;
+}
+/** Leave a slip: it closes, and the asker reads it as lapsed. */
+export function leaveSlip(ctx: Ctx, id: string, who: string): boolean {
+  const sl = nb(ctx).slips.find((s) => s.id === id);
+  if (!sl || sl.status !== "open" || sl.to !== who) return false;
+  if (who === "you") ctx.seen("you");
+  close(ctx, sl, "left");
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bouts: run with the engine, nothing on them, the result only on the two residents' cards
+
+const STOCK_NAMES = ["DOORSTOP", "BRADAWL", "FLATIRON", "SLOW COACH", "TIN TACK", "BOOTJACK", "COAL HOD", "MANGLE", "OLD FAITHFUL", "TOASTING FORK", "BUCKET", "SPOKESHAVE"];
+/** A resident's machine as it stands: the person's on the bench, a neighbour's as the yard or the calendar last showed it. */
+export function machineFor(ctx: Ctx, id: string): { name: string; kind: Kind; build?: unknown } {
+  const st = ctx.state, P = st.places as Record<string, any>;
+  if (id === "you") return { name: st.player.bot.name, kind: st.player.bot.kind as Kind, ...(st.player.bot.build !== undefined ? { build: st.player.bot.build } : {}) };
+  const own = P.lines?.machines?.[id];
+  if (own && typeof own.name === "string" && typeof own.kind === "string") return { name: own.name, kind: own.kind, ...(own.build !== undefined ? { build: own.build } : {}) };
+  const seen = P.goals?.people?.[id]?.machine;
+  if (seen && typeof seen.name === "string") return { name: seen.name, kind: seen.kind };
+  const h = hash(`${st.seed}:${id}`);
+  const kinds = ctx.engine.kinds;
+  return { name: STOCK_NAMES[h % STOCK_NAMES.length]!, kind: kinds[(h >>> 8) % kinds.length]! };
+}
+function runBout(ctx: Ctx, sl: Slip): Bout {
+  const st = ctx.state, n = nb(ctx);
+  const am = machineFor(ctx, sl.from), bm = machineFor(ctx, sl.to);
+  let winner: Bout["winner"] = null, seconds = 0;
+  try {
+    const fa = ctx.engine.stock(am.kind, { id: "a", name: am.name, owner: sl.from });
+    const fb = ctx.engine.stock(bm.kind, { id: "b", name: bm.name, owner: sl.to });
+    if (am.build !== undefined) fa.build = am.build;
+    if (bm.build !== undefined) fb.build = bm.build;
+    const r = ctx.engine.runFight([fa, fb], ctx.seedFor(`goals.bout.${sl.id}`));
+    winner = r.winner === "a" ? "a" : r.winner === "b" ? "b" : null;
+    seconds = Math.round(r.seconds);
+  } catch { /* an engine fault leaves it a draw */ }
+  const b: Bout = { id: sl.id, era: st.clock.era, shift: st.clock.shift, a: sl.from, b: sl.to, am: am.name, bm: bm.name, winner, seconds };
+  n.bouts.push(b);
+  prune(n.bouts, KEEP.bouts);
+  return b;
+}
+/** Bouts between two residents, oldest first. */
+export const boutsBetween = (n: NeighbourState, x: string, y: string) => n.bouts.filter((b) => (b.a === x && b.b === y) || (b.a === y && b.b === x));
+
+// ---------------------------------------------------------------------------------------------------------------
+// The peg board at the pit head
+
+function hang(n: NeighbourState, who: string, at: number, under: PegUnder): void {
+  n.pegs = n.pegs.filter((p) => p.who !== who);
+  n.pegs.push({ who, at, under });
+}
+/** Hang one peg against one of the next six whistles. A resident has one peg; a new one takes the old one down. */
+export function hangPeg(ctx: Ctx, who: string, at: number, under: PegUnder): string | null {
+  const now = abs(ctx.state);
+  if (!isResident(ctx.state, who)) return "There is nobody on the books under that name.";
+  if (!PEG_UNDERS.includes(under)) return "The board has four headings.";
+  if (!(at > now && at <= now + PEG_WHISTLES)) return `A peg goes against one of the next ${PEG_WHISTLES} whistles.`;
+  if (who === "you") ctx.seen("you");
+  hang(nb(ctx), who, Math.floor(at), under);
+  return null;
+}
+export function takeDownPeg(ctx: Ctx, who: string): void { const n = nb(ctx); n.pegs = n.pegs.filter((p) => p.who !== who); }
+/** The board: the next six whistles, and under each heading the residents pegged for it. */
+export function pegBoard(ctx: Ctx): { at: number; when: string; rows: Record<PegUnder, string[]> }[] {
+  const st = ctx.state, n = nb(ctx), now = abs(st);
+  const out: { at: number; when: string; rows: Record<PegUnder, string[]> }[] = [];
+  for (let at = now + 1; at <= now + PEG_WHISTLES; at++) {
+    const rows = { below: [], offices: [], mains: [], train: [] } as Record<PegUnder, string[]>;
+    for (const p of n.pegs) if (p.at === at) rows[p.under].push(p.who);
+    out.push({ at, when: dayHour(st, at), rows });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The carriage clock: one a town, from Lost Property. Never sold, never kept, only handed on; not to the same resident
+// twice an era; it may be refused.
+
+/** Residents who may be offered the clock now: not its holder, not anyone who has held it this era. */
+export function clockEligible(ctx: Ctx): Resident[] {
+  const st = ctx.state, c = nb(ctx).clock;
+  const had = new Set(c.holders.filter((h) => h.era === st.clock.era).map((h) => h.who));
+  return st.residents.filter((r) => r.id !== c.holder && !had.has(r.id));
+}
+export function offerClock(ctx: Ctx, from: string, to: string): string | null {
+  const st = ctx.state, n = nb(ctx), c = n.clock;
+  if (c.holder !== from) return "The clock is not yours to hand on.";
+  if (c.offer) return `The clock is offered to ${nameOf(st, c.offer.to)} already.`;
+  if (!clockEligible(ctx).some((r) => r.id === to)) return `${nameOf(st, to)} has had the clock this era. It cannot go to the same resident twice in an era.`;
+  if (from === "you") ctx.seen("you");
+  c.offer = { from, to, sent: abs(st), until: abs(st) + CLOCK_OFFER_WHISTLES };
+  return null;
+}
+export function takeClock(ctx: Ctx, who: string): boolean {
+  const st = ctx.state, c = nb(ctx).clock;
+  if (!c.offer || c.offer.to !== who) return false;
+  // Checked again at the taking: the rule holds whatever happened since the offer.
+  if (c.holders.some((h) => h.era === st.clock.era && h.who === who)) { c.offer = null; return false; }
+  if (who === "you") ctx.seen("you");
+  c.holders.push({ who, from: c.offer.from, era: st.clock.era, shift: st.clock.shift });
+  if (c.holders.length > 60) c.holders.splice(0, c.holders.length - 60);
+  c.holder = who; c.since = abs(st); c.offer = null;
+  return true;
+}
+export function refuseClock(ctx: Ctx, who: string): boolean {
+  const c = nb(ctx).clock;
+  if (!c.offer || c.offer.to !== who) return false;
+  if (who === "you") ctx.seen("you");
+  c.offer = null;
+  return true;
+}
+/** Lost Property sends it out: to the person first, then to whoever looks in. */
+function lostProperty(ctx: Ctx, rnd: () => number): void {
+  const st = ctx.state, c = nb(ctx).clock;
+  if (c.holder !== "lost" || c.offer) return;
+  const can = clockEligible(ctx);
+  const firstTime = !c.holders.length && can.some((r) => r.id === "you");
+  const to = firstTime ? "you" : pick(rnd, can.filter((r) => r.id !== "you" && ctx.present(r.id)))?.id;
+  if (to) c.offer = { from: "lost", to, sent: abs(st), until: abs(st) + CLOCK_OFFER_WHISTLES };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Deeds done for a resident: what OBLIGED may go on, and what the return report reads
+
+/** Verbs of a deed done for someone: fetching their share, standing for their line, paying their fee. */
+const HELP = /\b(fetched|stood|paid|relieved|filled|entered|carried|hauled|gave|handed|cast|covered|loaded|answered|signed|kept|placed|took up)\b/i;
+const AGAINST = /\b(filed (on|against)|against|beat|took Line|lost|claims?)\b/i;
+export function recordDone(ctx: Ctx, d: DoneFor): void {
+  const n = nb(ctx);
+  if (n.done.some((x) => x.key === d.key && x.for === d.for)) return;
+  n.done.push(d);
+  prune(n.done, KEEP.done);
+}
+/**
+ * Whom a posted deed was done for, read off its print: a deed by one resident that names another (or another's crew)
+ * with a helping verb, and nothing against them. Undefined when it was done for nobody in particular.
+ */
+export function doneForOf(st: WorldState, n: Notice, causeId: string | undefined): string | undefined {
+  if (!causeId || !HELP.test(n.text) || AGAINST.test(n.text)) return undefined;
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = n.text.replace(new RegExp(`^${esc(nameOf(st, causeId))} `), "");
+  const hit = st.residents.filter((r) => r.id !== causeId && (r.id !== "you" || st.player.name !== "you") && new RegExp(`(?<![A-Za-z0-9])${esc(r.name)}(?![A-Za-z0-9])`, "i").test(body));
+  if (hit.length === 1) return hit[0]!.id;
+  if (/\byour crew\b/i.test(n.text)) return st.player.crewId;
+  const crew = st.crews.find((c) => c.id !== crewOf(st, causeId) && new RegExp(`\\bfor ${esc(c.name)}\\b`).test(n.text));
+  return crew?.id;
+}
+/** May `who` put OBLIGED on this deed: they are the one it was done for, or one of their crew. */
+export function mayOblige(ctx: Ctx, key: string, who: string): boolean {
+  const st = ctx.state;
+  return nb(ctx).done.some((d) => d.key === key && d.by !== who && (d.for === who || d.for === crewOf(st, who) || mates(st, d.for, who)));
+}
+/** COMMENDED put this week by a resident. */
+export function commendedThisWeek(ctx: Ctx, who: string): number {
+  const c = nb(ctx).commended, wk = Math.floor(abs(ctx.state) / SHIFTS_PER_WEEK);
+  if (c.week !== wk) { c.week = wk; c.n = {}; }
+  return c.n[who] ?? 0;
+}
+export function countCommended(ctx: Ctx, who: string): void { commendedThisWeek(ctx, who); const c = nb(ctx).commended; c.n[who] = (c.n[who] ?? 0) + 1; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The lamp as crew-mates see it, and the return report
+
+/** The day a lamp went out ("Tuesday"), or null while it is lit. Only a day: a card never shows an hour last seen. */
+export function lampOutSince(ctx: Ctx, id: string): string | null {
+  if (ctx.lampLit(id)) return null;
+  const ls = ctx.lastSeen(id);
+  if (!ls) return "";
+  return dayOnly(ctx.state, (ls.era - 1) * SHIFTS_PER_ERA + ls.shift + LAMP_WHISTLES);
+}
+/** Is a deed one done for the person: for them, or for their crew. */
+const forYou = (st: WorldState, d: DoneFor) => d.by !== "you" && (d.for === "you" || d.for === st.player.crewId);
+/**
+ * Watch the person's lamp. When it goes out, note when they were last seen; when they are back, put together the return
+ * report: who did what for them or their crew while it was out.
+ */
+export function watchLamp(ctx: Ctx): ReturnReport | null {
+  const st = ctx.state, n = nb(ctx);
+  if (!ctx.lampLit("you")) {
+    if (n.away === null) n.away = st.lamps?.you ?? 0;
+    return null;
+  }
+  if (n.away === null) return null;
+  const from = n.away, to = abs(st);
+  n.away = null;
+  const lines = n.done.filter((d) => d.abs >= from && forYou(st, d)).slice(-10);
+  n.returned = { from, to, lines };
+  return n.returned;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Understudies, at a whistle they look in
+
+/** What an understudy asks for, by its habit. */
+const ASK_BY_HABIT: Record<Resident["habit"], AskKind[]> = {
+  hauler: ["crates", "bout"], keeper: ["bout", "card"], builder: ["crates", "signature"], delver: ["cage", "bout"], clerk: ["signature", "card"], punter: ["bout", "cage"],
+};
+const PEG_BY_HABIT: Record<Resident["habit"], PegUnder> = { hauler: "train", keeper: "mains", builder: "train", delver: "below", clerk: "offices", punter: "mains" };
+
+/** A stamp an understudy puts, through the goals stamp book. */
+export type StampFn = (to: string, from: string, kind: "OBLIGED" | "COMMENDED", key: string, text: string) => void;
+
+export function understudiesAct(ctx: Ctx, yourDeeds: { key: string; t: string }[], stamp: StampFn): void {
+  const st = ctx.state, n = nb(ctx), now = abs(st);
+  for (const r of st.residents) {
+    if (r.id === "you" || r.isPlayer || !ctx.present(r.id)) continue;
+    const rnd = ctx.rng(`goals.nb.${r.id}`);
+    // A door plate is picked from the stock on the first whistle they look in.
+    if (!n.plates[r.id]) n.plates[r.id] = DOOR_PLATES[Math.floor(rnd() * DOOR_PLATES.length)]!;
+    // Slips addressed to them: do the thing, leave it, or let it stand.
+    for (const sl of openTo(n, r.id)) {
+      const x = rnd();
+      if (x < ANSWER_CHANCE[sl.kind]) answerSlip(ctx, sl.id, r.id);
+      else if (x < ANSWER_CHANCE[sl.kind] + LEAVE_CHANCE) leaveSlip(ctx, sl.id, r.id);
+    }
+    // The clock: take it or refuse it if it is offered; hand it on now and then.
+    if (n.clock.offer?.to === r.id) { if (rnd() < CLOCK_TAKE) takeClock(ctx, r.id); else refuseClock(ctx, r.id); }
+    else if (n.clock.holder === r.id && !n.clock.offer && now - n.clock.since >= CLOCK_HOLD_MIN && rnd() < CLOCK_HAND_ON) {
+      const to = pick(rnd, clockEligible(ctx).filter((x) => ctx.lampLit(x.id)), (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
+      if (to) offerClock(ctx, r.id, to.id);
+    }
+    // A peg against an hour others have pegged, or one of their own trade.
+    if (rnd() < PEG_CHANCE) {
+      const near = n.pegs.filter((p) => p.who !== r.id && p.at > now && p.at <= now + PEG_WHISTLES);
+      const join = near.length && rnd() < 0.5 ? near[Math.floor(rnd() * near.length)]! : null;
+      hang(n, r.id, join ? join.at : now + 1 + Math.floor(rnd() * PEG_WHISTLES), join ? join.under : PEG_BY_HABIT[r.habit]);
+    }
+    // A slip to a neighbour, under the limits a person sends under.
+    if (rnd() < SEND_CHANCE) {
+      const kinds = ASK_BY_HABIT[r.habit];
+      const kind = kinds[Math.floor(rnd() * kinds.length)]!;
+      const to = pick(rnd, others(st, r.id).filter((x) => ctx.lampLit(x.id) && !cannotSend(ctx, r.id, x.id, kind)), (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
+      if (to) {
+        const good = GOODS[Math.floor(rnd() * GOODS.length)]!;
+        const made = askText(ctx, kind, { good, terms: rnd() < 0.5 ? "favour" : "nothing", at: now + 1 + Math.floor(rnd() * PEG_WHISTLES) });
+        sendAsk(ctx, { from: r.id, to: to.id, kind, text: made.text, ref: made.ref, by: "goals" });
+      }
+    }
+    // OBLIGED on a deed the person did for them or their crew; COMMENDED, three a week, on one of the person's deeds.
+    for (const d of n.done) {
+      if (d.by !== "you" || !(d.for === r.id || d.for === r.crewId || mates(st, d.for, r.id))) continue;
+      if (now - d.abs > SHIFTS_PER_WEEK || rnd() >= OBLIGE_CHANCE) continue;
+      stamp("you", r.id, "OBLIGED", d.key, d.text);
+    }
+    if (yourDeeds.length && commendedThisWeek(ctx, r.id) < COMMENDED_A_WEEK && rnd() < COMMEND_CHANCE) {
+      const d = yourDeeds[Math.floor(rnd() * yourDeeds.length)]!;
+      stamp("you", r.id, "COMMENDED", d.key, d.t);
+    }
+  }
+  lostProperty(ctx, ctx.rng("goals.nb.lost"));
+}

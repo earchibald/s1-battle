@@ -8,7 +8,7 @@ import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
 import {
-  RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isUpcoming, legName, logit, markOf, net, newTote,
+  RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isSealed, isUpcoming, legName, logit, markOf, net, newTote,
   offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
   type Desk, type How, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState, type Verdict,
 } from "./rules";
@@ -154,9 +154,9 @@ function digest(ctx: Ctx): string {
   return [st.clock.era, st.clock.shift, p.credits, p.charge, p.brass, p.punchTape, st.town?.chest ?? 0, (st.lines ?? []).map((l) => l.holder ?? "-").join(","),
     st.notices.length, st.register.length, (st.fixtures ?? []).filter((f) => f.result).length].join(":");
 }
-/** Give every fight not yet fought its seed from the tape as it stands. */
-export function stampAll(ctx: Ctx): void {
-  stamp(slice(ctx), ctx.state.fixtures ?? [], now(ctx));
+/** Give every fight not yet fought and not yet sealed its seed from the tape as it stands. `atWhistle` also gives the fights sealed at this whistle their last. */
+export function stampAll(ctx: Ctx, atWhistle = false): void {
+  stamp(slice(ctx), ctx.state.fixtures ?? [], now(ctx), atWhistle);
 }
 
 // ---------------------------------------------------------------- the town ground card
@@ -193,57 +193,82 @@ export function postCard(ctx: Ctx): Fixture[] {
     const dow = d % 7;
     const saturday = dow === 5;
     const rnd = ctx.rng(`tote.card.${d}`);
-    const others = ctx.state.residents.filter((r) => !r.isPlayer);
+    // A neighbour's machine goes on the card only when its owner looks in at the whistle the card is drawn, which is
+    // when they enter it. The Company fills every place nobody entered, under its own name.
+    const others = ctx.state.residents.filter((r) => !r.isPlayer && ctx.present(r.id));
     const keepers = others.filter((r) => r.habit === "keeper");
     // A machine fights once a day on the town ground.
     const used: string[] = [];
-    const pick = (avoid: string[]): string => {
-      const pool = (rnd() < 0.6 && keepers.length ? keepers : others).filter((r) => !avoid.includes(r.id) && !used.includes(r.id));
-      return (pool.length ? pool : others)[Math.floor(rnd() * (pool.length || others.length))]!.id;
+    const pick = (avoid: string[]): string | null => {
+      const free = (xs: typeof others) => xs.filter((r) => !avoid.includes(r.id) && !used.includes(r.id));
+      const pool = rnd() < 0.6 && free(keepers).length ? free(keepers) : free(others);
+      return pool.length ? pool[Math.floor(rnd() * pool.length)]!.id : null;
     };
-    // The matchmaker tries five opponents and takes the closest-matched by the catalogue, so the card is worth a look.
-    const closest = (a: Fighter, avoid: string[]): Fighter => {
-      let best = Infinity, b = machineFor(ctx, pick(avoid));
+    /** The Company's unit, of whichever of Classes C to F makes the closest bout against `a`. */
+    const unit = (a: Fighter, fid: string, avoidName = ""): Fighter => {
+      const kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
+      const names = UNIT_NAMES.filter((x) => x !== avoidName);
+      const unitName = names[Math.floor(rnd() * names.length)]!;
+      let grade: ClassLetter = "D", best = Infinity;
+      for (const g of ["C", "D", "E", "F"] as ClassLetter[]) {
+        const gap = gapOf(ctx, a, ctx.engine.company(kind, g, { id: fid, name: unitName }));
+        if (gap < best) { best = gap; grade = g; }
+      }
+      return ctx.engine.company(kind, grade, { id: fid, name: unitName });
+    };
+    // The matchmaker tries five opponents among the machines entered and takes the closest-matched by the catalogue, so
+    // the card is worth a look. With none entered, the Company sends a unit.
+    const closest = (a: Fighter, avoid: string[]): Fighter | null => {
+      let best = Infinity, b: Fighter | null = null;
       for (let k = 0; k < 5; k++) {
-        const cand = k === 0 ? b : machineFor(ctx, pick(avoid));
+        const who = pick(avoid);
+        if (!who) break;
+        const cand = machineFor(ctx, who);
         const gap = gapOf(ctx, a, cand);
         if (gap < best) { best = gap; b = cand; }
       }
-      if (b.owner) used.push(b.owner);
+      if (b?.owner) used.push(b.owner);
       return b;
     };
+    const COMPANY_STAKE = (g: string) => `No line rides on it. A Class ${g} unit sent down by the Company to try the keepers.`;
     const whistles = saturday ? [1, 1, 2] : [1, 2];
     whistles.forEach((w, i) => {
       const shift = d * SHIFTS_PER_DAY + w;
       if (shift <= n) return;
       const id = `tote-${era}-${shift}-${i}`;
       if (ctx.state.fixtures.some((f) => f.id === id)) return;
-      const aId = pick([]);
-      used.push(aId);
-      let a = machineFor(ctx, aId), b: Fighter;
+      let a: Fighter, b: Fighter;
       let title: string, stake: string;
       if (saturday && i === 2) {
-        // The open challenge: the player's own machine against a resident's, on Saturday night.
+        // The open challenge: the player's own machine against a neighbour's who entered, or the Company's unit.
         a = machineFor(ctx, "you");
-        b = closest(a, []);
+        const theirs = closest(a, []);
+        b = theirs ?? unit(a, `co-${id}`);
         title = "Saturday card, the open challenge";
-        stake = "The Marshal's ribbon and the form book. Your own machine: you may back it, never bet against it.";
-      } else if (!saturday && rnd() < 0.3) {
-        // The Company sends whichever of Classes C to F makes the closest bout of it.
-        const kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
-        const unitName = UNIT_NAMES[Math.floor(rnd() * UNIT_NAMES.length)]!;
-        let grade: ClassLetter = "D", best = Infinity;
-        for (const g of ["C", "D", "E", "F"] as ClassLetter[]) {
-          const gap = gapOf(ctx, a, ctx.engine.company(kind, g, { id: `co-${id}`, name: unitName }));
-          if (gap < best) { best = gap; grade = g; }
-        }
-        b = ctx.engine.company(kind, grade, { id: `co-${id}`, name: unitName });
-        title = "Company exhibition, the town ground";
-        stake = `No line rides on it. A Class ${grade} unit sent down by the Company to try the keepers.`;
+        stake = `The Marshal's ribbon and the form book. Your own machine: you may back it, never bet against it.${theirs ? "" : ` No neighbour entered, so the Company sends a Class ${b.grade} unit.`}`;
       } else {
-        b = closest(a, [aId]);
-        title = saturday ? `Saturday card, bout ${i + 1}` : "Exhibition, the town ground";
-        stake = saturday ? "No line rides on it. Fought before the Saturday crowd." : "No line rides on it.";
+        const aId = pick([]);
+        if (aId) used.push(aId);
+        if (!aId) {
+          // Nobody entered: two of the Company's units show the ground, under the Company's name.
+          const first = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!, name = UNIT_NAMES[Math.floor(rnd() * UNIT_NAMES.length)]!;
+          a = ctx.engine.company(first, (["D", "E"] as ClassLetter[])[Math.floor(rnd() * 2)]!, { id: `co-${id}`, name });
+          b = unit(a, `co2-${id}`, name);
+          title = "Company exhibition, the town ground";
+          stake = "No line rides on it. No neighbour entered a machine, so the Company shows two of its own units.";
+        } else {
+          a = machineFor(ctx, aId);
+          const theirs = !saturday && rnd() < 0.3 ? null : closest(a, [aId]);
+          if (theirs) {
+            b = theirs;
+            title = saturday ? `Saturday card, bout ${i + 1}` : "Exhibition, the town ground";
+            stake = saturday ? "No line rides on it. Fought before the Saturday crowd." : "No line rides on it.";
+          } else {
+            b = unit(a, `co-${id}`);
+            title = "Company exhibition, the town ground";
+            stake = COMPANY_STAKE(b.grade ?? "D");
+          }
+        }
       }
       // No seed: the bout's seed is drawn from the tape at its bell (fightCard), and not before.
       const fx: Fixture = { id, shift, title, by: ID, a, b, seed: 0, stake };
@@ -306,6 +331,8 @@ export function backers(ctx: Ctx, f: Fixture): Record<Side, [string, number, num
   return isClosed(f, now(ctx)) ? backersOf(slice(ctx), f.id) : null;
 }
 
+/** A return the board reports, and the least the Register's record takes: scaled with the limits (100 cr a fight). */
+export const BIG_RETURN = 150, BIG_GAIN = 100;
 function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
   const era = ctx.state.clock.era;
   for (const s of slips) {
@@ -320,10 +347,10 @@ function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
     } else if (s.who === t.follow) {
       const verdict = s.status === "won" ? `came in, ${s.paid} cr back on ${s.stake}` : s.status === "void" ? "came back void" : `lost, ${s.stake} cr staked`;
       ctx.notice(`${name}, whom you follow at the Tote, had a slip on ${what}: it ${verdict}.`, { place: ID, cause: name });
-    } else if (s.status === "won" && s.paid >= 400 && s.paid - s.stake >= 250) {
+    } else if (s.status === "won" && s.paid >= BIG_RETURN && s.paid - s.stake >= BIG_GAIN) {
       ctx.notice(`${name} drew ${s.paid} cr from the Tote on ${what}.`, { place: ID, cause: name, kind: "board" });
     }
-    if (s.status === "won" && s.paid >= 400 && (!t.best || t.best.era !== era || s.paid > t.best.amount)) {
+    if (s.status === "won" && s.paid >= BIG_RETURN && (!t.best || t.best.era !== era || s.paid > t.best.amount)) {
       t.best = { era, amount: s.paid, who: s.who, what };
       ctx.enter(`Biggest return at the Tote this era: ${s.paid} cr on ${what}`, name, { place: ID, record: true });
     }
@@ -400,7 +427,8 @@ export function onWhistle(ctx: Ctx): void {
   postCard(ctx);
   refreshEntries(ctx);
   openMarkets(ctx);
-  punterBets(t, desk(ctx), ctx.state.residents, ctx.rng("tote.punters"));
+  // Only the neighbours who look in at this whistle bet, each under the limits a person meets.
+  punterBets(t, desk(ctx), ctx.state.residents.filter((r) => !r.isPlayer && ctx.present(r.id)), ctx.rng("tote.punters"));
   prune(ctx);
 }
 
@@ -413,7 +441,22 @@ export function closeWhistle(ctx: Ctx): void {
   settleAll(ctx);
   openMarkets(ctx);
   advance(t, digest(ctx));
-  stampAll(ctx);
+  stampAll(ctx, true);
+}
+
+/**
+ * The yard re-timed a hearing ("lines.retimed" {lineId, from, to, fixtureIds}). The market stays open on the fixture,
+ * which now stands at its new shift, and every open slip on it carries the new time. Prices and seals follow the
+ * fixture's shift, so nothing else moves.
+ */
+export function onRetimed(ctx: Ctx, p: { to?: number; fixtureIds?: string[] } | undefined): void {
+  const ids = new Set(p?.fixtureIds ?? []);
+  if (!ids.size) return;
+  const byId = new Map((ctx.state.fixtures ?? []).map((f) => [f.id, f]));
+  for (const s of slice(ctx).slips) {
+    if (s.status !== "open") continue;
+    for (const l of s.legs) if (ids.has(l.fid)) l.at = byId.get(l.fid)?.shift ?? l.at;
+  }
 }
 
 export function rollWeek(ctx: Ctx): void {
@@ -480,12 +523,13 @@ export function fileRead(ctx: Ctx): number {
 // ---------------------------------------------------------------- the slip's rows and the strip
 
 export type Row = "open" | "closed" | "fought" | "paid";
-/** Which row a slip of the resident's is on: open, closed (its next fight is at the next whistle), fought (settled, not yet read), paid. */
+/** Which row a slip of the resident's is on: open, closed (its next fight is at the next whistle or its entries are sealed), fought (settled, not yet read), paid. */
 export function rowOf(ctx: Ctx, s: Slip): Row {
   if (s.status !== "open") return s.read ? "paid" : "fought";
   const t = slice(ctx), n = now(ctx);
-  const next = s.legs.filter((l) => !t.done[l.fid]).map((l) => l.at).sort((a, b) => a - b)[0];
-  return next !== undefined && next - n <= RULES.earlyCloses ? "closed" : "open";
+  const legs = s.legs.filter((l) => !t.done[l.fid]).sort((a, b) => a.at - b.at);
+  const next = legs[0], f = next ? (ctx.state.fixtures ?? []).find((x) => x.id === next.fid) : undefined;
+  return next && (next.at - n <= RULES.earlyCloses || (f && isSealed(f, n))) ? "closed" : "open";
 }
 export const mySlips = (ctx: Ctx) => slice(ctx).slips.filter((s) => s.who === "you");
 /** What an open slip returns if it comes in (indicative for the pool). */
@@ -516,7 +560,7 @@ export function stripLine(ctx: Ctx, placeId: string): StripLine | null {
   const leg = on[0]?.legs.find((l) => l.fid === f.id);
   const side: Side = leg ? leg.side : f.a.owner === "you" ? "a" : f.b.owner === "you" ? "b" : "a";
   const fr = leg ? leg.price : earlyOpen(f, n) ? offer(m, side) : null;
-  const price = fr ? fracText(fr) : leg ? "pool" : earlyOpen(f, n) ? "no early price" : "pool only";
+  const price = fr ? fracText(fr) : leg ? "pool" : isSealed(f, n) ? "entries sealed" : earlyOpen(f, n) ? "no early price" : "pool only";
   const staked = on.reduce((x, s) => x + s.stake, 0);
   const title = f.title.replace(/^Hearing, /, "").replace(/^The Audit, /, "Audit, ").replace(/, the town ground$/, "");
   return { text: `${when(f.shift)} ${title} | ${side === "a" ? f.a.name : f.b.name} ${price}, ${staked ? `${staked} on` : "nothing on"}  |  ${count}`, open: open.length, unread: unread.length, fid: f.id };
@@ -627,11 +671,13 @@ export function docket(ctx: Ctx): DocketLine[] {
   // The neighbour you follow, on a fight now closed.
   if (t.follow) {
     const theirs = neighbourSlips(ctx, t.follow).find((x) => x.closed);
-    if (theirs) out.push({ span: "tonight", text: `${whoName(ctx, t.follow)}, whom you follow, has ${theirs.text}, ${when(theirs.when)}`, pay: "the pool is open until the bell", go: { place: ID, sub: `fixture:${theirs.fid}` }, charge: 0 });
+    const tf = theirs ? (ctx.state.fixtures ?? []).find((f) => f.id === theirs.fid) : undefined;
+    if (theirs) out.push({ span: "tonight", text: `${whoName(ctx, t.follow)}, whom you follow, has ${theirs.text}, ${when(theirs.when)}`, pay: tf && isSealed(tf, n) ? "the entries are sealed: no more money is taken" : tf && tf.by !== ID ? "the pool is open until the entries are sealed" : "the pool is open until the bell", go: { place: ID, sub: `fixture:${theirs.fid}` }, charge: 0 });
   }
   // The closest-priced fight of the day.
   let best: { f: Fixture; gap: number } | null = null;
   for (const f of todayFixtures(ctx)) {
+    if (isSealed(f, n)) continue;
     const gap = Math.abs(t.markets[f.id]!.pA - 0.5);
     if (!best || gap < best.gap) best = { f, gap };
   }

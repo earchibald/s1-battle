@@ -77,6 +77,11 @@ export interface AuditState {
   stood: { held: number; lost: number };
   /** Hooter lines held back until the end of the whistle, so that the Audit's word is the newest on the strip. */
   say: { rank: number; text: string; cause: string; place: string }[];
+  /**
+   * Lines the Audit has taken back, by line id, with the gang's plate as it stood before: the Audit's unit stays on the
+   * line for the rest of the era, at its own class, and the plate goes back up at the gates.
+   */
+  plates: Record<string, { grade: ClassLetter; name: string }>;
 }
 /** Queue a hooter line. The higher the rank, the later it sounds, and the strip shows the latest first. */
 function hoot(s: AuditState, rank: number, text: string, cause: string, place = "knockon"): void { s.say.push({ rank, text, cause, place }); }
@@ -88,12 +93,12 @@ export function soundAudit(ctx: Ctx): void {
 function fresh(era: number): AuditState {
   return {
     era, posted: false, goingIn: {}, filed: 0, held: 0, lost: 0, voided: 0, cursor: 0, votes: {}, deeds: {}, wall: { crates: 0, topped: [] }, chairs: [],
-    inForce: null, pictures: [], told: -1, heard: [], drafts: [], stood: { held: 0, lost: 0 }, say: [],
+    inForce: null, pictures: [], told: -1, heard: [], drafts: [], stood: { held: 0, lost: 0 }, say: [], plates: {},
   };
 }
 export function A(ctx: Ctx): AuditState {
   const s = ctx.place<AuditState>(ID, () => fresh(ctx.state.clock.era));
-  s.heard ??= []; s.drafts ??= []; s.stood ??= { held: 0, lost: 0 }; s.say ??= [];
+  s.heard ??= []; s.drafts ??= []; s.stood ??= { held: 0, lost: 0 }; s.say ??= []; s.plates ??= {};
   return s;
 }
 
@@ -137,15 +142,23 @@ export function unitClass(ctx: Ctx, shift = now(ctx)): ClassLetter {
   return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, TUNE.classStart + steps + extra))]!;
 }
 
-/** Who stands for a held line: the player's machine, or the crew's keeper as the yard has it. */
-function keeperOf(ctx: Ctx, crewId: string): Fighter {
-  const st = ctx.state;
-  if (crewId === st.player.crewId) return ctx.engine.stock(st.player.bot.kind as Kind, { id: "you-keeper", name: st.player.bot.name, owner: "you" });
-  const k = (st.places.lines as { keepers?: Record<string, { name: string; kind: Kind }> } | undefined)?.keepers?.[crewId];
+/**
+ * Who stands for a held line: the machine that keeps it, as the yard has it (`places.lines.keptBy[lineId]`, a resident
+ * id, and `places.lines.machines[id]` for an understudy's machine). The yard refreshes the entry until the seal; this is
+ * only the first posting. Never the person's machine unless the yard says it keeps the line.
+ */
+function keeperOf(ctx: Ctx, line: WorksLine): Fighter {
+  const st = ctx.state, crewId = line.holder ?? "", id = `${crewId}-keeper`;
+  const yard = st.places.lines as { keptBy?: Record<string, string>; machines?: Record<string, { name: string; kind: Kind }> } | undefined;
   const members = st.residents.filter((r) => r.crewId === crewId);
-  const owner = (members.find((r) => r.habit === "keeper") ?? members[0])?.id ?? crewId;
-  return ctx.engine.stock(k?.kind ?? ("saw" as Kind), { id: `${crewId}-keeper`, name: k?.name ?? "STOCK NO. 1", owner });
+  const k = yard?.keptBy?.[line.id];
+  const who = k !== undefined && members.some((r) => r.id === k) ? k : members.find((r) => !r.isPlayer)?.id;
+  if (who === "you") return ctx.engine.stock(st.player.bot.kind as Kind, { id, name: st.player.bot.name, owner: "you" });
+  const m = who ? yard?.machines?.[who] : undefined;
+  return ctx.engine.stock(m?.kind ?? ("saw" as Kind), { id, name: m?.name ?? "STOCK NO. 1", owner: who ?? crewId });
 }
+/** The yard's entry for a line nobody keeps (a keeper stood down): the Audit's unit walks over. */
+const unkept = (f: Fighter) => f.name === "NO MACHINE STOOD" && !f.owner;
 const fxLine = (fx: Fixture) => fx.id.split(".")[1] ?? "";
 export const auditFixtures = (ctx: Ctx): Fixture[] => ctx.state.fixtures.filter((f) => f.by === ID);
 
@@ -176,9 +189,9 @@ function fightDue(ctx: Ctx, s: AuditState): void {
     const line = ctx.state.lines.find((l) => l.id === fxLine(fx));
     if (!line || !line.holder) { s.voided++; fx.result ={ winner: null, seconds: 0, summary: "Not heard. The line was already the Company's." }; continue; }
     // With the yard in play the entry is the one it last put up: the holder's keeper as fitted, or a machine a resident stood for the line.
-    const crewId = line.holder, keeper = ctx.state.places.lines ? fx.b : keeperOf(ctx, crewId);
+    const crewId = line.holder, keeper = ctx.state.places.lines ? fx.b : keeperOf(ctx, line);
     fx.b = keeper;
-    const res = ctx.engine.runFight([fx.a, fx.b], fx.seed);
+    const res = unkept(keeper) ? { winner: fx.a.id, seconds: 0, reason: "judges" } : ctx.engine.runFight([fx.a, fx.b], fx.seed);
     const lost = res.winner === fx.a.id, cls = fx.a.grade ?? "?";
     const me = ctx.state.player, mine = crewId === me.crewId, standIn = keeper.owner === "you" && !mine;
     const stoodBy = standIn ? `${me.name}'s ${keeper.name}, standing for ${crewName(ctx, crewId)},` : crewName(ctx, crewId);
@@ -191,6 +204,8 @@ function fightDue(ctx: Ctx, s: AuditState): void {
       s.lost++;
       line.holder = null;
       delete line.heldSince;
+      // The unit that took the line stays on it until the gates: the line is held at the Audit's class, not the plate's.
+      keepUnit(ctx, s, line, fx.a);
       // A line lost is the whole town's loss, and every crew hears it.
       hoot(s, mine || standIn ? 4 : 2, `The Audit, Line ${line.id}: ${fx.a.name} (Class ${cls}) took the line back from ${stoodBy.replace(/,$/, "")}. The town holds ${heldLines(ctx).length} of ${ctx.state.lines.length}.`, "The Company", "lines");
       ctx.emit(EV.lineTaken, { lineId: line.id, crewId: "company", fromCrewId: crewId, who: "company" });
@@ -206,6 +221,27 @@ function fightDue(ctx: Ctx, s: AuditState): void {
       ctx.enter("First to hold a line against the Audit", `${nameOf(ctx, keeper.owner ?? crewId)} (${crewName(ctx, crewId)})`, { place: "lines" });
     }
   }
+}
+
+/**
+ * A line the Audit takes back is held by the unit that took it, for the rest of the era. The gang's grade on the line is
+ * the unit's class less the class shift in force now (the yard adds the shift back when it posts the class), and its
+ * name is the unit's. The plate as it stood is kept the first time, and put back at the gates.
+ */
+function keepUnit(ctx: Ctx, s: AuditState, line: WorksLine, unit: Fighter): void {
+  if (!unit.grade) return;
+  s.plates[line.id] ??= { grade: line.gang.grade, name: line.gang.name };
+  const i = CLASSES.indexOf(unit.grade) - Math.round(ctx.mod(MOD.gangClass, 0));
+  line.gang.grade = CLASSES[Math.max(0, Math.min(CLASSES.length - 1, i))]!;
+  line.gang.name = unit.name;
+}
+/** The gates: every line the Audit held goes back to its gang's plate. */
+function restorePlates(ctx: Ctx, s: AuditState): void {
+  for (const [id, p] of Object.entries(s.plates)) {
+    const line = ctx.state.lines.find((l) => l.id === id);
+    if (line) { line.gang.grade = p.grade; line.gang.name = p.name; }
+  }
+  s.plates = {};
 }
 
 /** The held lines the Company files against next, in the order of march, passing over any with a claim standing. */
@@ -236,7 +272,7 @@ function file(ctx: Ctx, s: AuditState): void {
     const a = ctx.engine.company(line.gang.kind, grade, { id: `audit-${line.id}-${at}`, name: `AUDIT UNIT ${s.filed}` });
     ctx.emit(EV.auditClaim, { lineId: line.id, crewId: line.holder, shift: at, classLetter: grade, fixtureId: `au${ctx.state.clock.era}.${line.id}.${at}` });
     ctx.state.fixtures.push({
-      id: `au${ctx.state.clock.era}.${line.id}.${at}`, shift: at, title: `The Audit, Line ${line.id}`, by: ID, a, b: keeperOf(ctx, line.holder!),
+      id: `au${ctx.state.clock.era}.${line.id}.${at}`, shift: at, title: `The Audit, Line ${line.id}`, by: ID, a, b: keeperOf(ctx, line),
       seed: ctx.seedFor(`audit.fx.${line.id}.${at}`), stake: `Line ${line.id} (${GOOD_LABEL[line.good]}): the Company claims from ${crewName(ctx, line.holder)}`,
     });
     if (line.holder === ctx.state.player.crewId) hoot(s, 3, `The Company has filed against your crew's Line ${line.id}: a Class ${grade} unit, heard ${ctx.when(at).split(", ").slice(2).join(", ")}.`, "The Company", "lines");
@@ -265,12 +301,13 @@ export function giveVote(ctx: Ctx, who: string, id: string): boolean {
   ctx.emit(EV.townMeeting, { who });
   return true;
 }
+/** Chance an understudy who looks in during week 8 gives their turn at that whistle. Nobody's turn is given for them. */
+export const VOTE_WHEN_PRESENT = 0.6;
 function simulateVotes(ctx: Ctx, s: AuditState): void {
   const rnd = ctx.rng("audit.votes");
-  const waiting = ctx.state.residents.filter((r) => !r.isPlayer && !s.votes[r.id]);
-  const last = now(ctx) >= SHIFTS_PER_ERA - 1;
+  const waiting = ctx.state.residents.filter((r) => !r.isPlayer && !s.votes[r.id] && ctx.present(r.id));
   for (const r of waiting) {
-    if (!last && rnd() > 0.12) continue;
+    if (rnd() > VOTE_WHEN_PRESENT) continue;
     const pick = HABIT_VOTE[r.habit] ?? ["saturday"];
     s.votes[r.id] = pick[Math.floor(rnd() * pick.length)]!;
   }
@@ -335,6 +372,7 @@ function onAudit(ctx: Ctx): void {
   if (win) ctx.emit(EV.resolved, { era, id: win.def.id, name: win.def.name, votes: win.votes, of: win.of });
   ctx.clearMod(MOD.secondExport, `Resolution of Era ${s.inForce?.passedIn ?? 0}`);
   ctx.clearMod(MOD.auditMarch, "The Audit");
+  restorePlates(ctx, s);
   st.fixtures = st.fixtures.filter((f) => f.by !== ID);
   const pictures = [...s.pictures, pic].slice(-2);
   Object.assign(s, fresh(era + 1), { pictures, inForce: win ? { id: win.def.id, passedIn: era, votes: win.votes, of: win.of } : null });

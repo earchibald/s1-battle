@@ -4,7 +4,7 @@ import { bar, button, facts, grid, h, note, panel, table, tag, toast } from "../
 import {
   BIN_CAP, CHARGE_BASE, DOCK_CAP, FAVOURS_HELD_MAX, FAVOURS_OWED_PER_MEMBER, GUARD_CHARGE, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SERVICE_LABEL, STEP, TOLL, WELLS_CAP,
   HIST, OWN_LOAD, SHORT_PREMIUMS, STOCKED_CUT, FEED, READERS, WANT_OVER, backtest, conditionRate, roadKey, sameRun, setSameRun, standingVerdict, steered, binCratePay, binState, candidateSpecs, crateWays, guardable, payChance, serviceWorth, stampedNeighbours, wallGoods, wantAt, wantPrice,
-  FAVOUR_FOR_YOU, FAVOUR_PER_STAMP, STAMPS_COUNTED,
+  FAVOUR_FOR_YOU, FAVOUR_PER_STAMP, STAMPS_COUNTED, hoardOf, lineById, stocktakeOn, stockText,
   alight, boardWants, callIn, callText, crewName, districts, doJob, fareCauses, gateBuy, gatePay, heldBy, homeDistrict, jobText, junctions, owedBy, payOwed,
   postFavourWant, quoteRun, rate, ratesEarly, runWorth, sendRun, setOff, setupDemo, slice, specLabel, srcLabel, standingBy, storeBonus, storeCap, storeTotal, wellsDistrict, whoName,
   type RunSpec, type Service, type TradeSlice,
@@ -106,6 +106,7 @@ export function mountTrade(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("h2", "Trade"),
     note(`${ctx.when()}. A Company bin pays the district's rate and a premium of ${s.premium} cr (${s.premiumWhy}), more when it is short and less when it is stocked. Charge ${st.player.charge}/${st.player.chargeMax}; a run costs ${setOff(ctx)} charge to set off, 1 for each hall inside a district, and 3 for each district crossed.`),
     ...(fares.length && setOff(ctx) < CHARGE_BASE ? [note(`In force: ${fares.join(" and ")}. A run sets off from your yard for ${setOff(ctx)} charge, not ${CHARGE_BASE}.`)] : []),
+    ...(s.stocktakes ?? []).filter((t) => stocktakeOn(s, t.lineId, st.clock.shift) === t).map((t) => note(`STOCKTAKE posted by ${crewName(ctx, t.crew)} until ${ctx.when(t.until)}. ${stockText(ctx, t.lineId)}${lineById(st, t.lineId)?.holder ? " Every hauler in the town reads this line's wants the shift they are posted while it stands." : ""}`)),
     panel("Works plan", worksPlan(ctx, s, redo)),
     grid(panel("Send a run", runForm(ctx, s, redo)), panel("Board of wants", wantsBoard(ctx, redo))),
     grid(h("div", { id: "trade-rates" }, panel("Schedule of rates", ratesTable(ctx, s))), h("div", panel("Your store", storePanel(ctx, redo)), panel("Gate market", gatePanel(ctx, s, redo)))),
@@ -150,6 +151,7 @@ function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine, redo: () => void): HTML
   const canDraw = l.holder === null || mine;
   const stray = (st.strays ?? []).find((x) => x.lineId === l.id && x.level === 0);
   const guarded = (ls.guardUntil ?? -1) > st.clock.shift;
+  const stock = stocktakeOn(s, l.id, st.clock.shift);
   return h(`div.tr-line${mine ? ".mine" : l.holder ? ".theirs" : ""}`,
     h("div.hd", h("span", `${l.id} ${GOOD_LABEL[l.good]}`), mine ? tag("yours", "good") : l.holder ? tag(crewName(ctx, l.holder), "note") : tag("Company", "dim")),
     pick(form.from === `dock:${l.id}`, mini("dock", ls.dock, DOCK_CAP, h("button", { disabled: !canDraw || ls.dock <= 0, title: canDraw ? (l.holder ? "Your crew's dock" : `Buy at ${rate(s, l.district, l.good)} a crate`) : "Serves its crew alone", onclick: () => { form = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to: form.good === l.good && form.to !== `bin:${l.id}` ? form.to : "gate" }; redo(); } }, l.holder === null ? `buy ${rate(s, l.district, l.good)}` : `${ls.dock} draw`))),
@@ -164,7 +166,8 @@ function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine, redo: () => void): HTML
       if (form.to === `bin:${l.id}` && form.good === g) row.classList.add("tr-pick");
       return row;
     }),
-    stray ? h("div.tr-mini", h("span.tr-red", "stray"), h("span", `${stray.name} ${guarded ? "kept off by a guard" : "eats half"}`), h("span", "")) : guarded ? h("div.tr-mini", h("span", "guard"), h("span", `until ${ctx.when(ls.guardUntil)}`), h("span", "")) : null,
+    stray ? h("div.tr-mini", h("span.tr-red", "stray"), h("span", `${stray.name} ${guarded ? "kept off by a guard" : "eats half"}, holds ${hoardOf(stray)} of ${DOCK_CAP}`), h("span", "")) : guarded ? h("div.tr-mini", h("span", "guard"), h("span", `until ${ctx.when(ls.guardUntil)}`), h("span", "")) : null,
+    stock ? h("div.tr-mini", h("span", "A-9"), h("span", { title: `Stocktake posted by ${crewName(ctx, stock.crew)}, on every board until ${ctx.when(stock.until)}` }, `stocktake to ${ctx.when(stock.until).replace(/^Era \d+, Week \d+, /, "")}`), h("span", "")) : null,
     alight(st, l.id) ? h("div.tr-mini", h("span.tr-red", "fire"), h("span", "alight after a hearing: makes half"), h("span", "")) : null,
   );
 }

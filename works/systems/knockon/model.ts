@@ -161,19 +161,29 @@ export const WANTS: Record<Resident["habit"], Partial<Record<MainId, { setting: 
 export const THREE_SHIFTS = 3;
 
 /** First-time payoffs for the player. `per` says whether each level, horizon or department pays, or only the first of the era. */
-export interface FirstDef { id: string; label: string; pays: string; per: "each level" | "each horizon" | "each department" | "once"; place: PlaceId }
+export interface FirstDef { id: string; label: string; pays: string; per: "each level" | "each horizon" | "each department" | "once"; place: PlaceId; /** The Induction card pays this deed in the resident's first era. */ card?: boolean }
+/**
+ * What the Company pays out against what it paid before the visit (visit.md: what the Company or the chest pays out falls
+ * to a tenth, and what a resident pays stands). Every sum below that the Company pays is set from it.
+ */
+export const COMPANY_PAYS = 0.1;
+const tenth = (cr: number): number => Math.round(cr * COMPANY_PAYS);
+/** The Company's payments for the player's firsts, in credits, and the official's key as an article. */
+export const FIRST_PAY = { line: tenth(300), run: tenth(100), wall: tenth(100), key: tenth(20) };
 export const FIRSTS: FirstDef[] = [
   { id: "inset", label: "Throw the switch at a level's inset", pays: "1 brass from the banksman", per: "each level", place: "deep" },
   { id: "horizon", label: "Go below a horizon you have not been under", pays: "2 brass, and your pit check is stamped", per: "each horizon", place: "deep" },
-  { id: "official", label: "Beat a pit official", pays: "his key, to carry home (worth 20 cr)", per: "each level", place: "deep" },
+  { id: "official", label: "Beat a pit official", pays: `his key, to carry home (worth ${FIRST_PAY.key} cr)`, per: "each level", place: "deep" },
   { id: "boss", label: "Beat the post at the foot of a horizon", pays: "3 brass, and your name on the main's house", per: "each horizon", place: "deep" },
   { id: "strongroom", label: "Open a department's strongroom", pays: "2 punch tape, and the files are yours to read", per: "each department", place: "offices" },
-  { id: "line", label: "Take a line at a hearing", pays: "300 cr, the Company's transfer fee returned", per: "once", place: "lines" },
-  { id: "run", label: "Sell a run", pays: "100 cr, a carman's first-load allowance", per: "once", place: "trade" },
-  { id: "wall", label: "Place crates on the wall", pays: "100 cr against the Clerk's receipt", per: "once", place: "town" },
+  { id: "line", label: "Take a line at a hearing", pays: `${FIRST_PAY.line} cr, a tenth of the transfer fee returned by the Company`, per: "once", place: "lines" },
+  { id: "run", label: "Sell a run", pays: `${FIRST_PAY.run} cr, a carman's first-load allowance`, per: "once", place: "trade", card: true },
+  { id: "wall", label: "Place crates on the wall", pays: `${FIRST_PAY.wall} cr against the Clerk's receipt`, per: "once", place: "town", card: true },
 ];
+/** What a `card` first pays in the resident's first era: the Induction card has the row, and pays it once. */
+export const ON_THE_CARD = "on the Induction card in your first era; from Era 2,";
 /** Paid on top when the player is the first in the whole town at a counted deed. */
-export const FIRST_IN_TOWN_CREDITS = 200;
+export const FIRST_IN_TOWN_CREDITS = tenth(200);
 
 /** Head Office: points on the file for each deed, and the file's three marks. */
 export const FILE_POINTS = { lineFromCompany: 2, lineFromCrew: 1, official: 2, boss: 3, mainOpened: 3, strongroom: 2, mondayPerLine: 1 };
@@ -194,9 +204,14 @@ export const MARK_WIN = [
   "nothing. The mains alone decide what it brings.",
 ];
 export const PARTY_NAME = "INSPECTOR'S PARTY";
-export const PARTY_BOUNTY = 600;
-export const PARTY_CRATES = 12;
-export const MARK2_REWARD = 800;
+/** Head Office's payments, at the Company's tenth: the party's bounty and its sealed crates (a hold, where it was twelve), the second mark's reward. */
+export const PARTY_BOUNTY = tenth(600);
+export const PARTY_CRATES = 2;
+export const MARK2_REWARD = tenth(800);
+/** A stray's bounty, at the Company's tenth: a base by its class, what it rises by a shift abroad and beside a neighbour's line, and the most it reaches. */
+export const BOUNTY = { base: tenth(30), perClass: tenth(15), walking: tenth(4), denned: tenth(8), most: tenth(400) };
+/** The kill plate from a Head Office claim seen off, as an article. */
+export const KILL_PLATE_WORTH = tenth(60);
 
 /** Named strays that walk by themselves while the shutters stand open. */
 export const SEAM_STRAYS = ["LAST ORDERS", "SHORT WEIGHT", "DOUBLE SHIFT", "NIGHT SOIL", "KNOCK OFF", "SPARE LAD"];

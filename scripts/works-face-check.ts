@@ -11,8 +11,10 @@ import { advise, adviser, pickLesson } from "../works/places/deep/face/lesson";
 import { theNet } from "../works/places/deep/face/machines";
 import { LEVEL_CLASS } from "../works/places/deep/data";
 import { fightLesson, playOut, practised, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
-import { FLOORS, Face, MAX_BEATS, WATER, floorFor, type FaceSetup, type FloorKey, type RefugeKey } from "../works/places/deep/face/rules";
-import { forecast } from "../works/places/deep/face/words";
+import { FACE_TICKETS, FLOORS, Face, MAX_BEATS, WATER, areaOf, floorFor, type FaceSetup, type FloorKey, type Order, type RefugeKey } from "../works/places/deep/face/rules";
+import { orderCode, orderOf, replay, setupOf } from "../works/places/deep/face/settle";
+import type { FaceConfig } from "../works/places/deep/face/types";
+import { forecast, plantReading } from "../works/places/deep/face/words";
 
 const args = process.argv.slice(2);
 const opt = (k: string, d: string) => (args.includes(`--${k}`) ? args[args.indexOf(`--${k}`) + 1]! : d);
@@ -241,6 +243,65 @@ check(floorFor(1, 99) === "aisle" && floorFor(5, 12) === floorFor(5, 12), "the f
   check(plain.welds === 2, "a weld was spent with no governor and no order");
   const f = forecast(new Face(setupFor(m, 7004, REFUGE)), 1, "wait");
   check(!!f && f.target === "Cold Chisel", `the lamp does not name the unit's target (${f?.target})`);
+}
+// The ticket office's privileges at the face: each with its flag and without.
+{
+  const m = MATCHUPS[0]!;
+  const T = FACE_TICKETS;
+  const mk = (flags: Record<string, unknown> = {}, refuge: RefugeKey = "B") => new Face({ ...setupFor(m, 7004, refuge), flags });
+  const on = (k: string) => ({ [k]: true });
+  // Shot-firer II, Handling: two items of plant in one beat.
+  const two: Order = { lamp: 1, act: "kick", also: "plates" };
+  const f2 = mk(on(T.twoPlant));
+  check(mk().illegal(two) !== null && f2.illegal(two) === null, "ticket.shotfirer.2: two items of plant in one beat only with the ticket");
+  f2.runBeat(two);
+  check(f2.used.kick === 1 && f2.used.plates === 1, "ticket.shotfirer.2: both items are worked in the beat");
+  // Signalman III, Calling on: a call and one other order in the same beat, not two items of plant.
+  const callPlant: Order = { lamp: 1, act: "press", also: "pit" };
+  const f3 = mk(on(T.callOn));
+  check(mk().illegal(callPlant) !== null && f3.illegal(callPlant) === null && f3.illegal(two) !== null && f3.illegal({ lamp: 1, act: "press", also: "hold" }) !== null, "ticket.signalman.3: a call with plant or a tool in one beat only with the ticket, and never two calls");
+  f3.runBeat(callPlant);
+  check(f3.used.pit === 1 && f3.lastCall === "press" && f3.resolve("same") === "press", "ticket.signalman.3: the plant is worked and the call stands for Same again");
+  // Shot-firer III, Reading the roof: the lamp on an item of plant reads what it acts on.
+  const r0 = plantReading(mk(), "pit"), r1 = plantReading(mk(on(T.readPlant)), "pit");
+  check(r0 === null && !!r1 && /pit lever/.test(r1.text) && r1.patch.length === 1, `ticket.shotfirer.3: the lamp reads the plant only with the ticket ("${r1?.text}")`);
+  // Shot-firer IV, Heavy charge: worked plant acts on the adjoining floor. A unit stalled beside the trapdoor goes down.
+  const heavy = (flags: Record<string, unknown>) => {
+    const f = mk(flags); const pit = areaOf("pit")[0]!;
+    const u = f.bot(1), own = f.own;
+    u.p = { x: pit.x + pit.hx + 0.8, y: pit.y }; u.vel = { x: 0, y: 0 }; u.stunFor(30);
+    own.p = { x: 0, y: -8 }; own.vel = { x: 0, y: 0 }; own.stunFor(30);
+    f.runBeat({ lamp: 1, act: "pit" });
+    return f.bot(1).eliminated === "pitted";
+  };
+  const hNo = heavy({}), hYes = heavy(on(T.heavy));
+  check(!hNo && hYes, `ticket.shotfirer.4a: a unit a metre off the trapdoor goes down only on the heavy charge (without ${hNo}, with ${hYes})`);
+  // Shot-firer IV, Delay firing: once a fight an item worked is reset.
+  const f4 = mk(on(T.reset)); f4.runBeat({ lamp: 1, act: "kick" });
+  const again: Order = { lamp: 1, act: "kick", reset: "kick" };
+  const g4 = mk(); g4.runBeat({ lamp: 1, act: "kick" });
+  check(g4.illegal(again) !== null && f4.spent.includes("kick") && f4.illegal(again) === null, "ticket.shotfirer.4b: a spent item may be reset and worked again only with the ticket");
+  f4.runBeat(again);
+  check(f4.used.kick === 1 && f4.resetUsed && f4.illegal({ lamp: 1, act: "plates", reset: "kick" }) !== null, "ticket.shotfirer.4b: reset once a fight, and the item is worked again");
+  // Fitter IV, Field fitter: a weld charge also re-arms a spent item.
+  const rearm = (flags: Record<string, unknown>) => { const f = mk(flags); f.runBeat({ lamp: 1, act: "kick" }); if (!f.outcome) f.runBeat({ lamp: 1, act: "weld" }); return !f.spent.includes("kick") && f.welds === 1; };
+  check(!rearm({}) && rearm(on(T.rearm)), "ticket.fitter.4a: a weld charge re-arms the spent kick plate only with the ticket");
+  // Signalman IV, Flagman: once a fight every machine is drawn on to the refuge for a beat.
+  const spread = (f: Face) => f.ids.reduce((s, _, i) => s + (f.bot(i).alive ? Math.hypot(f.bot(i).p.x - f.spot.x, f.bot(i).p.y - f.spot.y) : 0), 0);
+  const fd = mk(on(T.draw)), fw = mk(on(T.draw));
+  check(mk().illegal({ lamp: 1, act: "draw" }) !== null && fd.illegal({ lamp: 1, act: "draw" }) === null, "ticket.signalman.4b: the draw only with the ticket");
+  fd.runBeat({ lamp: 1, act: "draw" }); fw.runBeat({ lamp: 1, act: "wait" });
+  check(spread(fd) < spread(fw) - 2 && fd.illegal({ lamp: 1, act: "draw" }) !== null, `ticket.signalman.4b: drawn, the machines end the beat nearer the refuge (${spread(fd).toFixed(1)} m in all against ${spread(fw).toFixed(1)}), and once a fight`);
+  // Foreman, Same again: up to three beats on the order.
+  check(mk().sameRun() === 1 && mk(on(T.sameRun)).sameRun() === 3, "order.foreman.deep.2: Same again stands for three beats only on the order");
+  // Every such order keeps in the save and replays exactly.
+  const all = { ...on(T.twoPlant), ...on(T.callOn), ...on(T.reset), ...on(T.rearm), ...on(T.draw), ...on(T.heavy) };
+  const cfg: FaceConfig = { seed: 7004, title: "Level 2, test", player: m.player, units: m.units, lamp: "stores", tools: { weld: 2, fusee: 2 }, level: 2, faceFloor: "aisle", flags: all };
+  const orders: Order[] = [{ lamp: 1, act: "draw" }, { lamp: 1, act: "kick", also: "plates" }, { lamp: 1, act: "weld", plant: "kick" }, { lamp: 1, act: "press", also: "kick" }, { lamp: 1, act: "plates", reset: "plates" }];
+  const live = new Face(setupOf(cfg, "B")); const codes: string[] = [];
+  for (const o of orders) { if (live.outcome || live.illegal(o)) continue; live.runBeat(o); codes.push(orderCode(o)); }
+  check(codes.every((c) => orderCode(orderOf(c) as Order) === c) && replay(cfg, "B", codes).hash() === live.hash(), `orders on the tickets keep in the save and replay exactly (${codes.join(" ")})`);
+  console.log(`\ntickets at the face, each tried with its flag and without: shotfirer.2, shotfirer.3, shotfirer.4a (a unit 0.8 m off the trapdoor: down ${hYes}, without ${hNo}), shotfirer.4b, signalman.3, signalman.4b (drawn ${spread(fd).toFixed(1)} m against ${spread(fw).toFixed(1)}), fitter.4a, foreman.deep.2; replayed from the save: ${codes.join(" ")}`);
 }
 // The after-fight line: worked out from the saved beats, the same twice, and it leaves the fight as it was.
 {

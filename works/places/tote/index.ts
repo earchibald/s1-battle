@@ -7,7 +7,7 @@
  */
 import { EV } from "../../core/keys";
 import type { System } from "../../core/types";
-import { ID, badge, closeWhistle, docket, onAudit, onWhistle, openMarkets, postCard, rollWeek, slice, stampAll } from "./model";
+import { ID, badge, closeWhistle, docket, onAudit, onRetimed, onWhistle, openMarkets, postCard, rollWeek, slice, stampAll } from "./model";
 import { scheduleStrip } from "./strip";
 import { mountTote } from "./view";
 
@@ -25,6 +25,8 @@ export const tote: System = {
     ctx.on(EV.monday, (_p, c) => rollWeek(c));
     // A hearing the yard posts as a claim is filed is priced at once and takes its seed from the tape.
     ctx.on("lines.filed", (_p, c) => { openMarkets(c); stampAll(c); });
+    // A hearing re-timed by a stamped form: the slips on it carry its new time.
+    ctx.on("lines.retimed", (p, c) => onRetimed(c, p));
     // After every system's turn: late results, late postings, the town into the tape, new seeds for every fight to come.
     ctx.on(EV.whistle, (_p, c) => closeWhistle(c));
     postCard(ctx);

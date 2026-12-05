@@ -23,6 +23,9 @@ import * as TW from "../works/places/town/rules";
 import * as TR from "../works/places/trade/rules";
 import { SYSTEMS } from "../works/systems";
 import * as G from "../works/systems/goals/rules";
+import * as PR from "../works/systems/progress/rules";
+import * as AU from "../works/systems/audit/rules";
+import * as OF from "../works/places/offices/night";
 
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -63,6 +66,12 @@ const JOINS: [id: string, label: string, was?: string][] = [
   ["early", "Town to trade: with the Reading Room the rates are posted on Sunday and kept on Monday", "trade ignored trade.ratesEarly"],
   ["fireHalf", "Yard to trade: a line alight makes half, and the fire spreads with no Fire Station", "new: nothing in the works could catch fire, so the Fire Station had nothing to do"],
   ["fireStation", "Town to yard: the Fire Station has a fire out before it spreads", "the yard ignored lines.fireStation"],
+  ["stampsTrade", "Docket to trade: stamps exchanged in the docket's book count with trade's favours", "new in round three"],
+  ["fittedBuild", "Bench to docket: the resident's card names the fitted machine in the engine's words", "new in round three"],
+  ["wallOrder", "Tickets to town: a loaded wall order puts spare crates on the wall at the whistle", "new in round three"],
+  ["marchTown", "Audit to town: in weeks 7 and 8 schemes stop and the monument course opens", "new in round three"],
+  ["marchYard", "Audit to yard and docket: the Audit's claims are fixtures and its job is on the docket", "new in round three"],
+  ["keptAudit", "Audit: tickets stand and articles are kept, but a kept article is not sold again", "articles carried an era's credits across the Audit"],
   ["errors", "No whistle or handler threw, and the state stays JSON"],
 ];
 const result: Record<string, { ok: boolean; note: string }> = {};
@@ -617,6 +626,72 @@ function build(w: World, key: string): boolean {
   w.soundWhistle();
   join("fireStation", built && w.state.flags["lines.fireStation"] === true && !!said && /Fire Station, topped out by /.test(said.text) && !L.burning(c, l2.id) && !L.burning(c, n2.id),
     said ? `"${said.text.slice(said.text.indexOf("The Fire Station"), said.text.indexOf("The Fire Station") + 74)}..."; out at the next whistle, Line ${n2.id} never caught` : "no notice of the fire");
+}
+
+// ---------------------------------------------------------------- round three: tickets, the docket's book, the Audit
+
+{
+  // Stamps: what the docket's book holds is what trade counts.
+  const w = fresh(), c = w.ctx;
+  const r = w.state.residents.find((x) => !x.isPlayer)!;
+  const before = TR.stampsWith(w.state, r.id);
+  G.stampBook(c, r.id).given.obliged += 1;
+  G.stampBook(c, r.id).got.commended += 1;
+  const after = TR.stampsWith(w.state, r.id);
+  join("stampsTrade", before === 0 && after === 2, `${r.name}: ${before} stamps counted by trade before, ${after} after one Obliged given and one Commended got`);
+
+  // The fitted machine on the resident's card.
+  const bot = w.state.player.bot;
+  const words = G.machineWords(c, "you", bot);
+  const engineSays = typeof c.engine.brief === "function" ? c.engine.brief(ctxFighter(c)) : "";
+  join("fittedBuild", !!words.text && words.text.includes(bot.name) && (!engineSays || words.text === engineSays), `"${words.text.slice(0, 90)}"`);
+
+  // A wall order loaded in a tape reader.
+  const id = "foreman.town.2";
+  w.state.player.tickets.push(id);
+  PR.sync(c);
+  const loaded = PR.loadOrder(c, id);
+  const sc = TW.current(TW.town(c));
+  const g = (sc?.rows.flatMap((row) => row.slots).find((x) => !x.by)?.g ?? "plate") as Good;
+  PR.setSetting(c, id, "good", g);
+  c.addGoods(g, 10);
+  const s0 = w.state.player.store[g] ?? 0;
+  w.soundWhistle();
+  const went = s0 - (w.state.player.store[g] ?? 0);
+  join("wallOrder", loaded === null && w.state.flags["order.foreman.town.2"] === true && went >= 1 && went <= 4,
+    loaded ?? `${went} ${g} from the store went on the wall at the whistle, four at most`);
+}
+
+/** The player's machine as a fighter, for the engine's one-line description. */
+function ctxFighter(c: typeof ctx) {
+  const b = c.state.player.bot, f = c.engine.stock(b.kind as never, { owner: "you", name: b.name });
+  if (b.build !== undefined && b.build !== null) f.build = b.build;
+  return f;
+}
+
+{
+  // The Audit's march, then the gates: one world played to the turn of the era.
+  const w = fresh(), c = w.ctx;
+  w.state.player.tickets.push("lampman.1");
+  w.state.player.articles.push({ id: "ofc-check-article", name: "brass inkstand", worth: 120, from: "The Offices", docket: "Carried home for the check." });
+  while (w.state.clock.shift < AU.MARCH_FROM + 1) w.soundWhistle();
+  const sc = TW.current(TW.town(c));
+  const g = (sc?.rows.flatMap((row) => row.slots).find((x) => !x.by)?.g ?? "plate") as Good;
+  c.addGoods(g, 2);
+  const tried = TW.playerPlace(c, g, 1);
+  const lines = w.docket();
+  const said = lines.find((l) => l.from === "town" && /Schemes are stopped/.test(l.text));
+  join("marchTown", c.mod(MOD.auditMarch, 0) === 1 && TW.march(c) && TW.monumentOpen(c) && (!sc || !tried.ok) && !!said,
+    `${c.when()}: placing on the scheme ${tried.ok ? "was taken" : `refused ("${(tried as { why?: string }).why ?? ""}")`}; the town's docket says "${said?.text.slice(0, 60) ?? "nothing"}..."`);
+  const fx = w.state.fixtures.filter((f) => f.by === "audit");
+  const job = lines.find((l) => l.from === "audit" && l.go?.place === "lines");
+  join("marchYard", fx.length > 0 && !!job, `${fx.length} Audit fixtures posted; docket: "${job?.text.slice(0, 70) ?? "no Audit line to the yard"}"`);
+  while (w.state.clock.era === 1) w.soundWhistle();
+  const art = w.state.player.articles.find((a) => a.id === "ofc-check-article");
+  const c0 = w.state.player.credits;
+  const sold = OF.sell(c, "ofc-check-article");
+  join("keptAudit", w.state.player.tickets.includes("lampman.1") && !!art && art.kept === 1 && !sold && w.state.player.credits === c0,
+    `Era ${w.state.clock.era}: ticket ${w.state.player.tickets.includes("lampman.1") ? "stands" : "lost"}, the article ${art ? `kept from Era ${art.kept}` : "gone"}, the hatch ${sold ? "bought it" : "refused it"}`);
 }
 
 join("errors", errors === 0, errors ? `${errors} errors on the console` : "");

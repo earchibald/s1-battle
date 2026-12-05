@@ -3,7 +3,7 @@
  * stamps, the Register and the letter of engagement. Rules live in rules.ts (DOM-free); the screen in view.ts.
  */
 import type { System } from "../../core/types";
-import { markedCount, ownLines, residentsStamp, slice, subscribe } from "./rules";
+import { markedCount, ownLines, slice, startOfWhistle, subscribe } from "./rules";
 import { mount } from "./view";
 
 export const goals: System = {
@@ -20,9 +20,9 @@ export const goals: System = {
     return mount(el, ctx, sub);
   },
   onWhistle(ctx) {
-    // Residents stamp the player's deeds from the last Shift Report. The new report is built on EV.whistle,
-    // after every system has had its turn.
-    residentsStamp(ctx);
+    // Slips whose time has come lapse before the places act (a stand ask lapses before the yard seals its entry).
+    // The report, and what the understudies who looked in do, follow on EV.whistle after every system has had its turn.
+    startOfWhistle(ctx);
   },
   docket(ctx) {
     return ownLines(ctx).map(({ span, text, pay, mark, go }) => ({ span, text, pay, mark, go }));

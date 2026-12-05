@@ -21,10 +21,10 @@
  *         The Tote never takes the other side of the pool: if either side is empty, or the fight is void, every
  *         pool stake comes back in full.
  *
- * LIMITS  Betting is a reason to watch other crews. It is not a way to get rich or to be ruined. Set after prices
- *         across the Works were multiplied by ten: one account may stake 500 cr on one fight and 5,000 cr in a week
- *         (about a quarter of a keen week's earnings), no slip returns more than 10,000 cr, and the book stands to
- *         lose at most 15,000 cr on one side of one fight.
+ * LIMITS  Betting is a reason to watch other crews. It is not a way to get rich or to be ruined. Set after the visit
+ *         (visit.md) cut what the Company pays to a tenth: one account may stake 100 cr on one fight and 300 cr in a
+ *         week (about a third of an ordinary week's pay), no slip returns more than 2,000 cr, and the book stands to
+ *         lose at most 3,000 cr on one side of one fight.
  *
  * OWN     A resident may back a machine of their own crew and may never bet against one. A slip on a machine of
  *         your own crew is a slip on the machine the public has seen: it is refused if the machine has been refitted
@@ -36,9 +36,16 @@
  *         that same whistle, and the seed is drawn from that. Nobody can read it beforehand, because it does not
  *         exist until the whistle has been sounded. Fights other places fight before the Tote's turn (hearings, the
  *         Audit's claims) need their seed on the fixture when the whistle starts, so those are given a new seed each
- *         time the tape moves, from the close of the whistle before. That leaves one whistle's window in which a
- *         resident reading the save could work one out (the early price is shut by then; only the pool is open). A
+ *         time the tape moves, until their entries are sealed: a hearing's when the yard's docket closes, three
+ *         shifts before its bell, and any other place's fight a whistle before its bell. The whistle that seals the
+ *         entries draws the seed for the last time, and from then nothing moves it: the early price and the pool on
+ *         that fight shut at the same whistle. A resident who reads the save can work the seed out, and can do nothing
+ *         to the fight with it (the red team's "hearing turned by a slip": a 1 cr slip elsewhere used to move it). A
  *         fight already fought keeps its seed for the replay.
+ *
+ * SINGLES Until there is a server the Tote takes singles only. A client that holds its own save cannot keep a result
+ *         from someone who copies the save, and a reloaded treble paid several times its stake (the red team's "Tote
+ *         by reload"). A reloaded single pays about its stake again, which the week's limit holds.
  */
 import type { Fixture, Resident } from "../../core/types";
 import type { Fighter } from "../../engine/api";
@@ -58,22 +65,26 @@ export const RULES = {
   /** No early price on a side the book makes less likely than this (or more likely than 1 - this). */
   offerFloor: 0.08,
   /** The most one account may stake on one fight, across all its slips (multiples count against every leg). */
-  fightLimit: 500,
+  fightLimit: 100,
   /** The most one account may stake in a week, across every slip. Stakes returned on a void do not count. */
-  weekLimit: 5000,
-  /** The most any slip at a fixed price may return, single or multiple. */
-  maxReturn: 10000,
-  /** The most the book stands to lose on one side of one fight at fixed odds. */
-  liabilityCap: 15000,
+  weekLimit: 300,
+  /** The most any slip at a fixed price may return: twenty times the fight's limit, as it was before the visit's reset. */
+  maxReturn: 2000,
+  /** The most the book stands to lose on one side of one fight at fixed odds: thirty times the fight's limit, as before. */
+  liabilityCap: 3000,
   /** At the liability cap a side's odds are cut by this share. */
   shade: 0.5,
   /** The pool's rake, in percent, and the share of the rake that goes to the town chest (1 / chestDiv). */
   rakePct: 5,
   chestDiv: 3,
-  /** Most legs on a multiple (a double or a treble). */
-  maxLegs: 3,
-  /** The early price closes this many shifts before the fight; the pool takes money until the bell. */
+  /** Selections on one slip. Doubles and trebles are off the slip until there is a server (see SINGLES above). */
+  maxLegs: 1,
+  /** The early price closes this many shifts before the fight; the pool takes money until the bell or the seal. */
   earlyCloses: 1,
+  /** A hearing's entries are sealed when the yard's docket closes, this many shifts before its bell (the yard's CLOSE). */
+  hearingSeal: 3,
+  /** Any other place's fight that is fought before the Tote's turn is sealed this many shifts before its bell. */
+  seal: 2,
 };
 
 /** The ladder, shortest to longest. Ordered by decimal value. */
@@ -271,12 +282,21 @@ export function advance(t: ToteState, what: string): void {
 export const seedOf = (t: ToteState, fid: string) => hash(`${t.tape}|seed|${fid}`) % 1_000_000;
 /** The Tote's own bouts, whose seed is drawn at their bell and not before. */
 export const drawnAtBell = (f: Fixture) => f.by === "tote";
+/** Shifts before its bell at which a fight's entries are sealed: a hearing's when the yard's docket closes, another place's a whistle before. The Tote's own bouts: none. */
+export const sealOf = (f: Fixture) => (drawnAtBell(f) ? 0 : f.by === "lines" ? RULES.hearingSeal : RULES.seal);
+/** The entries are sealed and the seed will not move again. The Tote takes no money on a sealed fight. */
+export const isSealed = (f: Fixture, now: number) => sealOf(f) > 0 && f.shift - now < sealOf(f);
 /**
  * Give every fight not yet fought a new seed from the tape. A fight with a result is never touched, and the Tote's own
- * bouts are left unseeded (0) until the whistle that fights them.
+ * bouts are left unseeded (0) until the whistle that fights them. A sealed fight keeps its seed, except at the whistle
+ * that seals it (`atWhistle`), when it takes its last: from then neither a slip nor a whistle moves it.
  */
-export function stamp(t: ToteState, fixtures: Fixture[], now: number): void {
-  for (const f of fixtures) if (!f.result && f.shift > now) f.seed = drawnAtBell(f) ? 0 : seedOf(t, f.id);
+export function stamp(t: ToteState, fixtures: Fixture[], now: number, atWhistle = false): void {
+  for (const f of fixtures) {
+    if (f.result || f.shift <= now) continue;
+    if (drawnAtBell(f)) { f.seed = 0; continue; }
+    if (f.shift - now >= sealOf(f) - (atWhistle ? 1 : 0)) f.seed = seedOf(t, f.id);
+  }
 }
 
 // ---------------------------------------------------------------- pricing
@@ -381,7 +401,10 @@ export interface SlipRequest { who: string; legs: { fid: string; side: Side; poo
 export function isUpcoming(t: ToteState, f: Fixture, now: number, eraEnd: number): boolean {
   return !f.result && f.shift > now && f.shift < eraEnd && !t.skip.includes(f.id) && !t.done[f.id];
 }
-export const earlyOpen = (f: Fixture, now: number) => f.shift - now > RULES.earlyCloses;
+/** The early price is open until a whistle before the fight, and on a hearing until its entries are sealed. */
+export const earlyOpen = (f: Fixture, now: number) => f.shift - now > Math.max(RULES.earlyCloses, sealOf(f) - 1);
+/** The pool takes money until the bell, or until the entries are sealed on a fight another place fights. */
+export const poolOpen = (f: Fixture, now: number) => f.shift > now && !isSealed(f, now);
 /** A fight is closed when its early price has shut: from then the board says who is on what. */
 export const isClosed = (f: Fixture, now: number) => !earlyOpen(f, now);
 /** Credits `who` already has on a fight across open slips. */
@@ -434,7 +457,7 @@ export function quote(t: ToteState, d: Desk, req: SlipRequest): Quote {
   const stake = req.stake;
   if (!req.legs.length) return bad("No selection on the slip.");
   if (!Number.isInteger(stake) || stake < 1) return bad("Stake must be a whole number of credits.");
-  if (req.legs.length > RULES.maxLegs) return bad(`A slip carries at most ${RULES.maxLegs} selections.`);
+  if (req.legs.length > RULES.maxLegs) return bad(RULES.maxLegs === 1 ? "The Tote takes singles only. Doubles and trebles are off the slip." : `A slip carries at most ${RULES.maxLegs} selections.`);
   if (new Set(req.legs.map((l) => l.fid)).size !== req.legs.length) return bad("One selection a fight on a multiple.");
   const pool = req.legs.some((l) => l.pool);
   if (pool && req.legs.length > 1) return bad("The pool takes singles only.");
@@ -445,6 +468,7 @@ export function quote(t: ToteState, d: Desk, req: SlipRequest): Quote {
     const f = d.fixtures.find((x) => x.id === leg.fid);
     const m = t.markets[leg.fid];
     if (!f || !m || !isUpcoming(t, f, d.now, d.eraEnd)) return bad("That fight is no longer taking money.");
+    if (!poolOpen(f, d.now)) return bad(`The entries for ${f.title} are sealed. The Tote takes no more money on it.`);
     const barred = barredSide(d, f, req.who);
     if (barred === "both") return bad("Both machines are your crew's. No bet.");
     if (barred === leg.side) return bad("You may back a machine of your own crew. You may not bet against one.");
@@ -603,12 +627,24 @@ export function residentMachine(r: Resident, index: number, kinds: readonly stri
 export const punterSkill = (id: string) => 0.2 + ((hash(`skill:${id}`) % 70) / 100);
 
 /**
- * The residents' bets for one shift, by name. Punters bet most shifts; keepers now and then back their own crew's
- * machine; anyone else has the odd small bet. Each forms a view from the form book and their own fancy, takes the
- * early price when it looks like value and the pool when it does not. They are held to the same limits as anyone.
+ * How the understudies bet when they look in. A punter puts on two to six slips most visits, a keeper backs
+ * their own machine when it is on the card, anyone else has the odd small slip. Set so that a town of 24, where an
+ * understudy looks in at about one whistle in four, strikes about the slips it struck when everyone bet every whistle.
+ */
+export const PUNTER = {
+  keen: 0.9, keenMin: 2, keenMore: 4, other: 0.55, keeper: 0.8,
+  /** Stakes, under the limits of 100 cr a fight and 300 cr a week: a keeper 20 to 60 cr, a punter 10 to 50, anyone else 5 to 25. */
+  keeperStake: 20, keenStake: 10, otherStake: 5, step: 5,
+};
+
+/**
+ * The residents' bets for one shift, by name. The caller passes only the understudies who look in at this whistle, and
+ * each bets as a person would: through `place`, so every limit a person meets (a fight, a week, a slip's return, never
+ * against their own crew) holds for them too. Each forms a view from the form book and their own fancy, takes the
+ * early price when it looks like value and the pool when it does not.
  */
 export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: () => number): Slip[] {
-  const open = d.fixtures.filter((f) => isUpcoming(t, f, d.now, d.eraEnd) && t.markets[f.id]);
+  const open = d.fixtures.filter((f) => isUpcoming(t, f, d.now, d.eraEnd) && poolOpen(f, d.now) && t.markets[f.id]);
   if (!open.length) return [];
   const out: Slip[] = [];
   const tryPlace = (req: SlipRequest) => { const res = place(t, d, req); if (res.slip) out.push(res.slip); return !!res.slip; };
@@ -616,15 +652,15 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
     if (r.isPlayer) continue;
     if (r.habit === "keeper") {
       const mine = open.find((f) => (f.a.owner === r.id || f.b.owner === r.id) && barredSide(d, f, r.id) !== "both");
-      if (mine && rnd() < 0.5 && stakedOn(t, r.id, mine.id) === 0) {
+      if (mine && rnd() < PUNTER.keeper && stakedOn(t, r.id, mine.id) === 0) {
         const side: Side = mine.a.owner === r.id ? "a" : "b";
-        const stake = 100 + 25 * Math.floor(rnd() * 9);
+        const stake = PUNTER.keeperStake + PUNTER.step * Math.floor(rnd() * 9);
         if (!(earlyOpen(mine, d.now) && tryPlace({ who: r.id, legs: [{ fid: mine.id, side }], stake }))) tryPlace({ who: r.id, legs: [{ fid: mine.id, side, pool: true }], stake });
       }
       continue;
     }
     const keen = r.habit === "punter";
-    const bets = keen ? (rnd() < 0.75 ? 1 + Math.floor(rnd() * 2) : 0) : rnd() < 0.1 ? 1 : 0;
+    const bets = keen ? (rnd() < PUNTER.keen ? PUNTER.keenMin + Math.floor(rnd() * (PUNTER.keenMore + 1)) : 0) : rnd() < PUNTER.other ? 1 : 0;
     for (let k = 0; k < bets; k++) {
       const f = open[Math.floor(rnd() * open.length)]!;
       const m = t.markets[f.id]!;
@@ -640,7 +676,7 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const fr = earlyOpen(f, d.now) ? offer(m, side) : null;
       const usePool = !fr || pv * decimal(fr) < 1.03 || rnd() < 0.3;
       const room = RULES.fightLimit - stakedOn(t, r.id, f.id);
-      const stake = Math.min(room, keen ? 50 + 25 * Math.floor(rnd() * 9) : 20 + 20 * Math.floor(rnd() * 5));
+      const stake = Math.min(room, keen ? PUNTER.keenStake + PUNTER.step * Math.floor(rnd() * 9) : PUNTER.otherStake + PUNTER.step * Math.floor(rnd() * 5));
       if (stake < 1) continue;
       tryPlace({ who: r.id, legs: [{ fid: f.id, side, pool: usePool }], stake });
     }

@@ -6,7 +6,7 @@
 import type { Ctx } from "../../core/types";
 import type { Fighter, Kind } from "../../engine/api";
 import { Series, benchOf, fit, stockBench, trial, validateBench, type BenchBuild, type SeriesReport, type TrialReport } from "../../engine/bench";
-import { PRACTICE_CHARGE, certify, crewFighter, crewName, fighterLabel, machineOf, playerFighter, refreshOpen, slice, type Bout, type Machine } from "./rules";
+import { PRACTICE_CHARGE, certify, crewName, fighterLabel, machineOf, playerFighter, refreshOpen, residentFighter, residentMachine, slice, type Bout, type Machine } from "./rules";
 
 /** Charge to fit a changed build: a decision, not a slider to fiddle with between bouts. */
 export const FIT_CHARGE = 6;
@@ -105,12 +105,14 @@ export function fitBuild(ctx: Ctx, draft: BenchBuild, m: Machine = "bench"): { o
   return { ok: true, why: [] };
 }
 
-/** The crews whose keepers can be asked to a trial. */
+/** The town's other machines, as fielded in public, that can be met in a trial: every understudy's own. */
 export function sparringCrews(ctx: Ctx): { id: string; label: string }[] {
-  const sl = slice(ctx);
-  return Object.keys(sl.keepers).filter((id) => id !== ctx.state.player.crewId).map((id) => ({ id, label: `${crewName(ctx, id)}: ${sl.keepers[id]!.name} (${sl.keepers[id]!.kind})` }));
+  return Object.keys(slice(ctx).machines).filter((id) => !!ctx.resident(id)).map((id) => {
+    const m = residentMachine(ctx, id), r = ctx.resident(id)!;
+    return { id, label: `${r.name}'s ${m.name} (${m.kind}), ${crewName(ctx, r.crewId)}` };
+  });
 }
-export function keeperOf(ctx: Ctx, crewId: string): Fighter { return crewFighter(ctx, crewId); }
+export function keeperOf(ctx: Ctx, who: string): Fighter { return residentFighter(ctx, who); }
 export function againstLabel(b: Fighter): string { return b.grade ? `Class ${b.grade} ${b.kind}` : `${b.name} (${b.kind})`; }
 
 /**

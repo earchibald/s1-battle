@@ -30,13 +30,18 @@ const CSS = `
 .pg-scroll { overflow-x: auto; }
 .pg-form { white-space: normal; }
 .pg-form-title { font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 8px; }
+.pg-opts .btn.pg-out { opacity: 0.6; }
+.pg-deeds { list-style: none; margin: 6px 0; padding: 0; }
+.pg-deeds li { padding: 4px 0; border-top: 1px dotted var(--line); }
+.pg-deeds li:first-child { border-top: 0; }
+.pg-card { margin: 6px 0; padding-left: 18px; font: 12.5px var(--mono); }
 `;
 function css(): void {
   if (document.getElementById("pg-css")) return;
   document.head.append(h("style", { id: "pg-css" }, CSS));
 }
 
-type Tab = "book" | "orders" | "town";
+type Tab = "book" | "orders" | "town" | "given";
 let tab: Tab = "book";
 let lastSub: string | undefined = "\u0000";
 
@@ -287,6 +292,95 @@ function townTab(ctx: Ctx): HTMLElement[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Plates, patterns and entries: what you bring up from below, given to a neighbour
+
+let chosen: string | null = null;
+function neighbourList(ctx: Ctx): { id: string; name: string; mate: boolean; lit: boolean }[] {
+  const st = ctx.state;
+  return st.residents.filter((r) => !r.isPlayer && r.id !== "you").map((r) => ({ id: r.id, name: r.name, mate: r.crewId === st.player.crewId, lit: ctx.lampLit(r.id) }))
+    .sort((a, b) => Number(b.mate) - Number(a.mate) || Number(b.lit) - Number(a.lit) || a.name.localeCompare(b.name));
+}
+function giftForms(ctx: Ctx, to: string): HTMLElement[] {
+  const st = ctx.state, p = st.player, name = nameOf(ctx, to);
+  const out: HTMLElement[] = [];
+  // A plate.
+  const plateWhy = R.canPlate(ctx, "you", to);
+  const ds = R.deeds(ctx, { who: to, limit: 6 });
+  const plateBody: (HTMLElement | null)[] = [
+    note(`${R.PLATE_BRASS} brass, one a week. Cast for a deed of ${name}'s in this era's log and fixed on ${name}'s mantelpiece with both names and the deed. A crew-mate has one from you once an era at most. It pays nothing and buys nothing.`),
+  ];
+  if (!ds.length) plateBody.push(h("p.pg-dim", `Nothing of ${name}'s is in this era's log yet.`));
+  else plateBody.push(h("ul.pg-deeds", ds.map((d) => h("li", h("span.pg-dim", `${when(ctx, st.clock.era, d.shift)}.  `), d.text, " ",
+    button("Cast a plate for this", () => act(ctx, () => R.castPlate(ctx, "you", to, d.key), `A brass plate is cast for ${name}.`), { disabled: !!plateWhy, title: plateWhy ?? `${R.PLATE_BRASS} brass` })))));
+  if (plateWhy && ds.length) plateBody.push(h("p.pg-dim", plateWhy));
+  out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A plate"), tag(`${R.PLATE_BRASS} brass`, "note")), ...plateBody));
+  // A pattern.
+  const patWhy = R.canPattern(ctx, "you", to);
+  const already = R.patternsHeld(ctx, to).find((x) => x.from === "you");
+  out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A pattern"), tag(`${R.PATTERN_TAPE} tape`, "note")),
+    note(`A copy of ${p.bot.name}'s build and rule card as they stand now. ${name} may read it and fight it in trials at the bench, and may never field it. Giving a rival your pattern gives them your measure.`),
+    already ? h("p.pg-dim", `${name} holds your pattern of ${already.machine.name}, cut ${when(ctx, already.era, already.shift)}. A new one replaces it.`) : null,
+    h("div.pg-btns", button(`Cut a pattern of ${p.bot.name} for ${name}`, () => act(ctx, () => R.givePattern(ctx, "you", to), `A pattern is cut for ${name}.`), { disabled: !!patWhy, title: patWhy ?? `${R.PATTERN_TAPE} tape` }),
+      patWhy ? h("span.pg-dim", patWhy) : null)));
+  // An entry.
+  const t = R.entryFor(ctx, to), entWhy = R.canEntry(ctx, "you", to), rb = R.resBook(ctx, to);
+  const entered = rb.entry ? R.ticket(rb.entry.ticket) : undefined;
+  out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "An entry"), tag(t ? R.feeText(t.fee) : "brass", "note")),
+    note(`The brass fee for ${name}'s first or second practical in a trade, one a week. The ticket records "entered by ${p.name}". Nothing else passes between you.`),
+    entered ? h("p.pg-dim", `${name} is entered for ${R.short(entered)}${rb.entry!.by === to ? ", on a fee of their own" : `, by ${nameOf(ctx, rb.entry!.by)}`}.`) : null,
+    t ? h("p", `${name} works toward ${R.title(t)}. ${t.practical.task}`) : null,
+    h("div.pg-btns", t ? button(`Enter ${name} for ${R.short(t)}, ${R.feeText(t.fee)}`, () => act(ctx, () => R.payEntry(ctx, "you", to), `${name} is entered for ${R.short(t)}.`), { tone: "go", disabled: !!entWhy, title: entWhy ?? R.feeText(t.fee) }) : null,
+      entWhy ? h("span.pg-dim", entWhy) : null)));
+  return out;
+}
+function patternCard(ctx: Ctx, pt: R.Pattern): HTMLElement {
+  return h("div.pg-t", h("div.pg-head", h("span.pg-name", `${pt.machine.name}, ${nameOf(ctx, pt.from)}'s pattern`), h("span.pg-dim", `cut ${when(ctx, pt.era, pt.shift)}`), tag("never fielded", "dim")),
+    h("ul.pg-card", pt.card.map((l) => h("li", l))),
+    h("div.pg-btns", button(`Run a trial against it, ${R.TRIAL_CHARGE} charge`, () => {
+      const r = R.trialPattern(ctx, pt.id);
+      if (typeof r === "string") { toast(r, "bad"); return; }
+      toast(r.text, "good"); ctx.redraw();
+    }, { title: "One bout at the bench. Nothing is posted and nothing rides on it." }), pt.trials ? h("span.pg-dim", `${pt.trials} ${pt.trials === 1 ? "trial" : "trials"} run`) : null));
+}
+function givenTab(ctx: Ctx): HTMLElement[] {
+  const st = ctx.state, s = R.slice(ctx), p = st.player;
+  R.seenGiven(ctx);
+  const list = neighbourList(ctx);
+  if (chosen && !list.some((x) => x.id === chosen)) chosen = null;
+  chosen ??= list.find((x) => x.lit)?.id ?? list[0]?.id ?? null;
+  const wk = st.clock.era * 100 + ctx.week();
+  const out: HTMLElement[] = [
+    grid(h("div.paper.pg-form", h("div.pg-form-title", "Given from below. Form T.4"), facts([
+      ["In hand", `${p.brass} brass, ${p.punchTape} tape`],
+      ["A plate this week", s.lastWeek["plate:you"] === wk ? "cast" : "not yet"],
+      ["An entry this week", s.lastWeek["entry:you"] === wk ? "paid" : "not yet"],
+      ["On your mantelpiece", String(R.mantelpiece(ctx, "you").length)],
+      ["Patterns you hold", String(R.patternsHeld(ctx, "you").length)],
+    ])), h("div",
+      note("What you bring up from below you may spend on the town or on a neighbour, never against one. A plate, a pattern or a neighbour's entry. Nothing bought with brass or tape goes into a hearing."),
+      note("Credits never pass from purse to purse."))),
+  ];
+  if (!list.length) { out.push(panel("A neighbour", h("p.pg-dim", "Every other house in the town is to let."))); return out; }
+  const pick = h("div.pg-opts", list.map((x) => {
+    const b = button(`${x.name}${x.mate ? ", your crew" : ""}`, () => { chosen = x.id; ctx.redraw(); }, { title: x.lit ? "Lamp lit." : "Lamp out." });
+    if (x.id === chosen) b.classList.add("on");
+    if (!x.lit) b.classList.add("pg-out");
+    return b;
+  }));
+  out.push(panel("A neighbour", pick));
+  if (chosen) out.push(panel(`For ${nameOf(ctx, chosen)}`, giftForms(ctx, chosen)));
+  const mine = R.mantelpiece(ctx, "you"), pats = R.patternsHeld(ctx, "you");
+  out.push(panel("Your mantelpiece",
+    mine.length ? h("ul", mine.map((pl) => h("li", h("b", "A brass plate. "), `Cast by ${nameOf(ctx, pl.from)}, ${when(ctx, pl.era, pl.shift)}. For: ${pl.deed}`)))
+      : h("p.pg-dim", "No plates yet. A neighbour casts one for a deed of yours in the log."),
+    note("A plate is an article on the mantelpiece. It is kept, and the Offices hatch does not buy it.")));
+  out.push(panel("Patterns you hold", pats.length ? h("div", pats.map((pt) => patternCard(ctx, pt))) : h("p.pg-dim", "None. A neighbour may cut you a pattern of their machine.")));
+  const mineLog = s.gifts.filter((g) => g.from === "you" || g.to === "you").slice(-10).reverse();
+  if (mineLog.length) out.push(panel("Given and received", h("ul", mineLog.map((g) => h("li", h("span.pg-dim", `${when(ctx, g.era, g.shift)}.  `), g.text)))));
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   css();
@@ -294,7 +388,9 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   const arrived = sub !== lastSub;
   if (arrived) {
     lastSub = sub;
-    tab = sub === "orders" ? "orders" : sub === "town" ? "town" : "book";
+    tab = sub === "orders" ? "orders" : sub === "town" ? "town" : sub === "given" ? "given" : "book";
+    // "#progress/given.<resident id>" opens the page with that neighbour chosen.
+    if (sub?.startsWith("given.")) { tab = "given"; chosen = sub.slice(6); }
   }
   R.poll(ctx);
   if (tab === "book") R.seen(ctx);
@@ -306,8 +402,9 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   el.append(
     h("h2", "The ticket office"),
     h("p.pg-lede", "Tickets are certificates of competency, kept through the Audit. Each is struck when you pass its practical in the place itself. Standing orders run from the tape readers in your yard."),
-    h("div.pg-tabs", tabBtn("book", "Your book"), tabBtn("orders", `Tape readers (${R.readersUsed(ctx)} of ${R.READERS})`), tabBtn("town", "The town's book")),
-    ...(tab === "book" ? bookTab(ctx) : tab === "orders" ? readersTab(ctx) : townTab(ctx)),
+    h("div.pg-tabs", tabBtn("book", "Your book"), tabBtn("orders", `Tape readers (${R.readersUsed(ctx)} of ${R.READERS})`), tabBtn("town", "The town's book"),
+      tabBtn("given", `Plates, patterns, entries${R.slice(ctx).news.length ? ` (${R.slice(ctx).news.length} new)` : ""}`)),
+    ...(tab === "book" ? bookTab(ctx) : tab === "orders" ? readersTab(ctx) : tab === "town" ? townTab(ctx) : givenTab(ctx)),
   );
   const target = arrived && tab === "book" && sub && (R.OPERATOR as string[]).concat("foreman").includes(sub) ? el.querySelector(`#pg-${sub}`) : null;
   if (!target) return;

@@ -120,7 +120,6 @@ export interface TicketDef {
 const F1 = { brass: 2 }, F2 = { brass: 5 }, F3 = { brass: 8, tape: 2 }, F4 = { brass: 12, tape: 4 };
 const P1 = { tape: 2 }, P2 = { tape: 5 }, P3 = { tape: 8, brass: 2 };
 const flag = (id: string) => `ctx.state.flags["${TICKET.flag(id)}"]`;
-const oflag = (id: string) => `ctx.state.flags["${TICKET.order(id)}"]`;
 const GOOD_OPTIONS = ["grit", "coolant", "plate", "windings", "cells", "lenses", "toolsteel"];
 
 export const TICKETS: TicketDef[] = [
@@ -157,7 +156,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 5 } },
   { id: "lampman.4b", trade: "lampman", rung: 4, fork: true, branch: "Spotter", name: "Spotter", kind: "a view", works: "The Deep, at a face", fee: F4,
     opens: "At a face the lamp shows the lamped machine's target as well as its next move.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/view.ts, where the lamp's forecast line is written: when ${flag("lampman.4b")} is set, add the lamped machine's target to the line.` },
+    fitted: "In force at a face: the lamp line names the lamped machine's target as well as its next move.",
     practical: { where: "Level 3, 6 or 9", task: "Beat a pit official in a descent in which no fusee is spent.", on: ["official"],
       conds: [{ say: "A pit official beaten", ok: () => true }, { say: "No fusee spent in the descent", ok: (f) => N(f, "fusee") === 0, got: (f) => `${N(f, "fusee")} spent` }] },
     sim: { deeds: ["official"] } },
@@ -173,7 +172,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 1 } },
   { id: "fitter.2", trade: "fitter", rung: 2, name: "Bench hand", kind: "an exception", works: "The Deep, at a refuge", fee: F2,
     opens: "A refuge's bench mends a machine once on a visit to a level. For you it mends twice.",
-    wants: { place: "the Deep", read: `works/places/deep/rules.ts, actions() and act("mend"): where a bench already in d.visit.mended is refused, allow one more mend at it when ${flag("fitter.2")} is set.` },
+    fitted: "In force below: a refuge's bench mends your machine twice on a visit to a level.",
     practical: { where: "Level 2 or 3", task: "In one descent on Levels 2 and 3, win three faces and signal the winder with the machine at 70% or better.", on: ["up"], eased: "60% will do.",
       conds: [onLevels(2, 3, "The whole descent on Levels 2 and 3"), facesWon(3),
         { say: "The machine at 70% or better at the signal", ok: (f, e) => N(f, "cond") >= (e ? 0.6 : 0.7) - 1e-9, got: (f) => pc(N(f, "cond")) }, rang] },
@@ -188,7 +187,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 4 } },
   { id: "fitter.4a", trade: "fitter", rung: 4, fork: true, branch: "Field fitter", name: "Field fitter", kind: "a verb", works: "The Deep, at a face", fee: F4,
     opens: "At a face a weld charge also re-arms one spent item of plant.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts, where a weld order is applied in a beat: when ${flag("fitter.4a")} is set, reset one item of plant that has been worked.` },
+    fitted: "In force at a face: a weld charge also re-arms one item of plant that has been worked.",
     practical: { where: "Level 3, 6 or 9", task: "Beat a pit official in a descent in which no refuge bench is used.", on: ["official"],
       conds: [{ say: "A pit official beaten", ok: () => true }, { say: "No refuge bench used in the descent", ok: (f) => N(f, "mended") === 0, got: (f) => `${many(N(f, "mended"), "bench", "benches")} used` }] },
     sim: { deeds: ["official"] } },
@@ -212,7 +211,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 1 } },
   { id: "shotfirer.2", trade: "shotfirer", rung: 2, name: "Handling", kind: "a verb", works: "The Deep, at a face", fee: F2,
     opens: "At a face you may work two items of plant in one beat, if both are within reach of your refuge.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts and view.ts, where a beat takes its one order: when ${flag("shotfirer.2")} is set, take a second order if both are plant in reach of the refuge.` },
+    fitted: "In force at a face: a beat takes a second order when both are plant within reach of your refuge.",
     practical: { where: "Level 2 or 3", task: "Win a face on Level 2 or 3 by the pit, in a descent in which no fusee is spent.", on: ["face"], eased: "One fusee may be spent.",
       conds: [{ say: "A face on Level 2 or 3", ok: (f) => N(f, "level") === 2 || N(f, "level") === 3, got: (f) => `Level ${N(f, "level")}` },
         { say: "Won by the pit", ok: (f) => B(f, "pit"), got: (f) => (B(f, "pit") ? "down the trap" : "beaten on the floor") },
@@ -220,7 +219,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 2 } },
   { id: "shotfirer.3", trade: "shotfirer", rung: 3, name: "Reading the roof", kind: "a view", works: "The Deep, at a face", fee: F3,
     opens: "Aiming the lamp at an item of plant shows what it will fall on, flood or burn.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/view.ts, where the lamp's aim is drawn: when ${flag("shotfirer.3")} is set and the aim is on plant, draw the patch of floor it acts on.` },
+    fitted: "In force at a face: with the lamp on an item of plant, the patch of floor it acts on is drawn.",
     practical: { where: "Level 4 or below", task: "Win a face of two units on Level 4 or below with one of them put down the pit.", on: ["face"],
       conds: [{ say: "A face on Level 4 or below", ok: (f) => N(f, "level") >= 4, got: (f) => `Level ${N(f, "level")}` },
         { say: "Two units at the face", ok: (f) => N(f, "units") >= 2, got: (f) => many(N(f, "units"), "unit") },
@@ -228,13 +227,13 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 4 } },
   { id: "shotfirer.4a", trade: "shotfirer", rung: 4, fork: true, branch: "Chargeman", name: "Heavy charge", kind: "an exception", works: "The Deep, at a face", fee: F4,
     opens: "Plant you work also acts on the adjoining patch of floor.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts, where a worked item of plant picks the machines it strikes: when ${flag("shotfirer.4a")} is set, widen its patch by one.` },
+    fitted: "In force at a face: plant you work strikes one patch wider than it would.",
     practical: { where: "Level 3, 6 or 9", task: "Beat a pit official by the pit.", on: ["official"],
       conds: [{ say: "A pit official beaten", ok: () => true }, { say: "He went down the trap", ok: (f) => B(f, "pit"), got: (f) => (B(f, "pit") ? "down the trap" : "beaten on the floor") }] },
     sim: { deeds: ["official"] } },
   { id: "shotfirer.4b", trade: "shotfirer", rung: 4, fork: true, branch: "Fuse-setter", name: "Delay firing", kind: "a verb", works: "The Deep, at a face", fee: F4,
     opens: "Once a fight, an item of plant you have worked is reset and may be worked again.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts, where an item of plant is marked as worked: when ${flag("shotfirer.4b")} is set, offer one reset a fight.` },
+    fitted: "In force at a face: once a fight, an item of plant you have worked may be reset and worked again.",
     practical: { where: "Level 7 or below", task: "In one descent on Level 7 or below, win three faces with the weld gun and the fusees unused, and signal the winder.", on: ["up"],
       conds: [{ say: "The whole descent on Level 7 or below", ok: (f) => N(f, "start") >= 7, got: (f) => `from Level ${N(f, "start")}` }, facesWon(3),
         { say: "No weld charge and no fusee spent", ok: (f) => N(f, "weld") === 0 && N(f, "fusee") === 0, got: (f) => `${N(f, "weld")} weld, ${N(f, "fusee")} fusee` }, rang] },
@@ -259,7 +258,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 3 } },
   { id: "signalman.3", trade: "signalman", rung: 3, name: "Calling on", kind: "a verb", works: "The Deep, at a face", fee: F3,
     opens: "At a face a call no longer takes the beat. You may call, and work plant or use a tool, in the same beat.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts and view.ts, where a beat takes its one order: when ${flag("signalman.3")} is set, take a call and one other order.` },
+    fitted: "In force at a face: a beat takes a call and one other order.",
     practical: { where: "A level with an old hand's cabin", task: "Close an old hand's job and signal the winder in the same descent.", on: ["up"],
       conds: [{ say: "An old hand's job closed in the descent", ok: (f) => N(f, "jobs") >= 1, got: (f) => many(N(f, "jobs"), "job") }, rang] },
     sim: { deeds: ["job", "below"], level: 5 } },
@@ -270,20 +269,19 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["main", "below"], level: 6 } },
   { id: "signalman.4b", trade: "signalman", rung: 4, fork: true, branch: "Flagman", name: "Flagman", kind: "a verb", works: "The Deep, at a face", fee: F4,
     opens: "Once a fight, every machine on the floor is drawn on to your refuge for one beat.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts, among the orders of a beat: when ${flag("signalman.4b")} is set, offer the draw once a fight.` },
+    fitted: "In force at a face: once a fight, every machine on the floor is drawn on to your refuge for a beat.",
     practical: { where: "Below, or at the lines", task: "Clear a woken stray with your own machine.", on: ["stray"], conds: [{ say: "A woken stray cleared", ok: () => true }] },
     sim: { deeds: ["stray"] } },
 
   // ---- Foreman: runs
   { id: "foreman.runs.1", trade: "foreman", rung: 1, branch: "runs", name: "Same run", kind: "an order", works: "Trade", fee: {}, given: true,
     opens: "A run saved in the run book is sent again with one press, at the charge it costs by hand.",
-    fitted: "In the run book in Trade. The saved run takes one of your three tape readers.",
-    wants: { place: "Trade", read: "works/places/trade/rules.ts, runStanding(): the run book sends the saved run at every whistle unasked, which the book withdrew (it was the third Runs ticket, Schedules). It should send only when the resident presses Same run in the run book, at the charge the run costs by hand. Everyone holds this ticket, so no flag is read." },
+    fitted: "In the run book in Trade: Same run sends the saved run when you press it, never at the whistle. The saved run takes one of your three tape readers.",
     order: { charge: "The run's own charge" },
     practical: { where: "Trade", task: "Issued with the letter of engagement.", on: [], conds: [] }, sim: { deeds: [] } },
   { id: "foreman.runs.2", trade: "foreman", rung: 2, branch: "runs", name: "Conditions", kind: "an order", works: "Trade", fee: P2,
     opens: "A saved run may carry one condition: sell only at or above a rate you set, or carry on to the next bin of that good when the first is full.",
-    wants: { place: "Trade", read: `works/places/trade/rules.ts, where the saved run is sent (runStanding() today, the Same run press once it is built): when ${oflag("foreman.runs.2")} is set, hold the run while it would pay under ${`ctx.state.flags["${TICKET.setting("foreman.runs.2", "rate")}"]`} cr a crate.` },
+    fitted: "In the run book in Trade: a press of Same run is held while the run would pay under the rate you set.",
     order: { charge: "The run's own charge", settings: [{ name: "rate", label: "Sell at or above", options: [30, 35, 40, 45, 50], unit: "cr a crate" }] },
     practical: { where: "The working floors", task: "By hand, sell a full hold of 20 crates in one run for 800 cr or more.", on: ["run"], eased: "700 cr will do.",
       conds: [{ say: "A full hold of 20 crates", ok: (f) => N(f, "crates") >= 20, got: (f) => many(N(f, "crates"), "crate") },
@@ -304,7 +302,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["hearing"] } },
   { id: "foreman.bench.2", trade: "foreman", rung: 2, branch: "bench", name: "Keeper list", kind: "an order", works: "The yard", fee: P2,
     opens: "The yard fields the bench machine or the shed machine by the kind of challenger, from a list you write.",
-    wants: { place: "the yard", read: `works/places/lines/rules.ts, holderEntry(): when ${oflag("foreman.bench.2")} is set, field the shed machine against the kinds named in ${`ctx.state.flags["${TICKET.setting("foreman.bench.2", "shed")}"]`}.` },
+    fitted: "In the yard: the shed machine stands as keeper when a pending claimant is a kind on your list, the bench machine otherwise.",
     order: { charge: "None: the keeper stands either way", settings: [{ name: "shed", label: "The shed machine stands against", options: ["saw", "hammer", "grabber", "flipper", "spinner", "torch", "ram"] }] },
     practical: { where: "The yard", task: "With a second machine in the shed, hold a line against a Company claim of Class C or better.", on: ["hearing"], auto: true,
       conds: [{ say: "A second machine in the shed", ok: (f) => B(f, "shed"), got: (f) => (B(f, "shed") ? "in the shed" : "the shed is empty") },
@@ -313,7 +311,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["hearing"] } },
   { id: "foreman.bench.3", trade: "foreman", rung: 3, branch: "bench", name: "Entries by rule", kind: "an order", works: "The yard", fee: P3,
     opens: "A claim is filed for you on any line whose posted class is at or under one you name, until the docket closes.",
-    wants: { place: "the yard", read: `works/places/lines/rules.ts, whistle(): when ${oflag("foreman.bench.3")} is set, call fileClaim() on the first line whose postedClass() is at or under ${`ctx.state.flags["${TICKET.setting("foreman.bench.3", "class")}"]`}, at the usual charge and fee.` },
+    fitted: "In the yard: one press files a claim for you on the first line at or under the class you set, at the usual charge and fee. It is a press, not an order at the whistle, so that it spends no charge unseen.",
     order: { charge: "12 charge and the transfer fee, as by hand", settings: [{ name: "class", label: "File at or under Class", options: ["A", "B", "C", "D", "E"] }] },
     practical: { where: "The yard", task: "File a claim by hand and take the line at its hearing from a gang or keeper of Class C or better.", on: ["taken"], auto: true,
       conds: [{ say: "The claim was filed by you", ok: (f) => B(f, "mine"), got: (f) => (B(f, "mine") ? "yours" : "a crew-mate's") },
@@ -323,7 +321,7 @@ export const TICKETS: TicketDef[] = [
   // ---- Foreman: the town
   { id: "foreman.town.1", trade: "foreman", rung: 1, branch: "town", name: "Standing bet", kind: "an order", works: "The Tote", fee: P1,
     opens: "A stake you set goes on your own keeper at every hearing it stands in, inside the Tote's limit. Every other bet stays in your hands.",
-    wants: { place: "the Tote", read: `works/places/tote/model.ts, openMarkets(): when ${oflag("foreman.town.1")} is set and a new fixture's keeper is the player's, call placeSlip() on it for ${`ctx.state.flags["${TICKET.setting("foreman.town.1", "stake")}"]`} cr.` },
+    fitted: "At the Tote: the stake you set goes on your own keeper at each hearing it stands in, inside the Tote's limit.",
     order: { charge: "None: a slip costs no charge", settings: [{ name: "stake", label: "Stake", options: [50, 100, 200], unit: "cr" }] },
     practical: { where: "The Tote", task: "Put a slip on by hand and be paid more than you staked.", on: ["bet"], auto: true, marks: ["slip"],
       conds: [{ say: "A slip put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "slip") },
@@ -331,14 +329,14 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["bet"] } },
   { id: "foreman.town.2", trade: "foreman", rung: 2, branch: "town", name: "Wall order", kind: "an order", works: "The town", fee: P2,
     opens: "Spare crates of a good you choose go on the wall at each whistle, four at most.",
-    wants: { place: "the town", read: `works/places/town/rules.ts, whistle(): when ${oflag("foreman.town.2")} is set, call playerPlace(ctx, good, 4) with the good in ${`ctx.state.flags["${TICKET.setting("foreman.town.2", "good")}"]`}.` },
+    fitted: "At each whistle up to four spare crates of the good you set go on the wall, or on the monument while schemes are stopped. The Shift Report says what went.",
     order: { charge: "None: placing costs no charge", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }] },
     practical: { where: "The wall", task: "By hand, place six crates on the wall at one visit.", on: ["placed"], eased: "Four crates will do.",
       conds: [{ say: "Six crates placed at one visit", ok: (f, e) => N(f, "crates") >= (e ? 4 : 6), got: (f) => many(N(f, "crates"), "crate") }] },
     sim: { deeds: ["placed"] } },
   { id: "foreman.town.3", trade: "foreman", rung: 3, branch: "town", name: "Train order", kind: "an order", works: "The town", fee: P3,
     opens: "Crates of a good above a number you set are loaded on the goods train at each whistle.",
-    wants: { place: "the town", read: `works/places/town/rules.ts, whistle(): when ${oflag("foreman.town.3")} is set, load the train with the player's crates of ${`ctx.state.flags["${TICKET.setting("foreman.town.3", "good")}"]`} above ${`ctx.state.flags["${TICKET.setting("foreman.town.3", "keep")}"]`}.` },
+    fitted: "At each whistle your crates of the good you set above the number kept back are loaded on the goods train. The Shift Report says what went.",
     order: { charge: "None: loading costs no charge", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }, { name: "keep", label: "Keep back", options: [0, 10, 20, 40], unit: "crates" }] },
     practical: { where: "The sidings", task: "Load the goods train by hand and be its largest loader when it leaves full.", on: ["train"], auto: true, marks: ["loaded"],
       conds: [{ say: "Crates loaded by hand since you entered", ok: (f) => N(f, "mark.loaded") >= 1, got: (f) => (N(f, "mark.loaded") >= 1 ? "loaded" : "none loaded") },
@@ -349,7 +347,7 @@ export const TICKETS: TicketDef[] = [
   // ---- Foreman: the Deep
   { id: "foreman.deep.1", trade: "foreman", rung: 1, branch: "deep", name: "Governor", kind: "an order", works: "The Deep, at a face", fee: P1,
     opens: "One tool fires by a rule you set: the weld gun when the machine falls under a mark you choose. The fight is still yours to run.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/rules.ts, at the head of a beat: when ${oflag("foreman.deep.1")} is set and the machine is under ${`ctx.state.flags["${TICKET.setting("foreman.deep.1", "below")}"]`}%, spend a weld charge before the order is taken.` },
+    fitted: "In force at a face: when the machine falls under your mark, a weld charge is spent at the head of the beat before your order.",
     order: { charge: "A weld charge, as by hand", settings: [{ name: "below", label: "Weld when under", options: [30, 40, 50], unit: "%" }] },
     practical: { where: "Any face", task: "Win a face having spent a weld charge in the fight, and bring the machine out of it at 40% or better.", on: ["face"],
       conds: [{ say: "A weld charge spent in the fight", ok: (f) => N(f, "weldIn") >= 1, got: (f) => `${N(f, "weldIn")} spent` },
@@ -357,7 +355,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 2 } },
   { id: "foreman.deep.2", trade: "foreman", rung: 2, branch: "deep", name: "Same again", kind: "an order", works: "The Deep, at a face", fee: P2,
     opens: "At a face, Same again may stand for up to three beats without a press.",
-    wants: { place: "the Deep, at a face", read: `works/places/deep/face/view.ts, the Same again button: when ${oflag("foreman.deep.2")} is set, let it commit up to three beats.` },
+    fitted: "In force at a face: Same again stands for up to three beats without a press.",
     order: { charge: "None: an order at a face costs no charge" },
     practical: { where: "Any level", task: "In one descent win three faces and signal the winder.", on: ["up"], conds: [facesWon(3), rang] },
     sim: { deeds: ["below"], level: 3 } },
@@ -393,13 +391,40 @@ export function otherBranch(t: TicketDef): TicketDef | undefined { return t.fork
 // State
 
 export interface Attempt { shift: number; era: number; ok: boolean[]; got: string[]; eased: boolean }
-export interface Entry { id: string; shift: number; era: number; tries: number; marks: Record<string, number>; best: Attempt | null }
+/** `by`: the resident id of a neighbour who paid the fee (neighbours.md, "An entry"), absent when you paid it yourself. */
+export interface Entry { id: string; shift: number; era: number; tries: number; marks: Record<string, number>; best: Attempt | null; by?: string }
 export interface DeepWatch {
   id: number; start: number; level: number; faces: number; dropped: number; weld: number; fusee: number; weld0: number; fusee0: number;
   cond: number; cells: number; seen: number; mended: number; mendBase: number; unbanked: boolean; banked: boolean; pit: number; shafts: number; jobs: number; done: string[];
 }
-/** `wk`: era and week of the resident's last ticket. The examiner passes a resident once a week at most. */
-export interface ResBook { held: string[]; toward: string | null; wk?: number }
+/**
+ * An understudy's book. `wk`: era and week of their last ticket (the examiner passes a resident once a week at most).
+ * `brass` and `tape`: what they have brought up from below and out of the Offices and not yet spent, as a person's purse
+ * of them would be. `entry`: the practical they are entered for, and who paid (their own id when they did). `by`: for
+ * each ticket struck on someone else's fee, that resident's name.
+ */
+export interface ResBook {
+  held: string[]; toward: string | null; wk?: number;
+  brass?: number; tape?: number;
+  entry?: { ticket: string; by: string; era: number; shift: number } | null;
+  by?: Record<string, string>;
+}
+
+/**
+ * What a resident brings up from below, given to a neighbour (neighbours.md, "Hours and fights"). Plain JSON that other
+ * systems may read from `state.places.progress`; only this one writes it.
+ */
+export type GiftKind = "plate" | "pattern" | "entry";
+export interface Gift { id: string; kind: GiftKind; from: string; to: string; era: number; shift: number; text: string; ticket?: string; deed?: string }
+/** A brass plate on a resident's mantelpiece: cast by `from` for a deed in the log that `to` did. */
+export interface Plate { id: string; from: string; to: string; deed: string; deedKey: string; era: number; shift: number }
+/**
+ * A pattern: a copy of the giver's machine, build and rule card, as they stood when it was cut. The holder may read it
+ * and fight it in trials at their bench. It is never fielded: no hearing, claim, stand or keeper may carry it.
+ * `machine.build` is the engine's build blob exactly as the giver's bench held it (absent for a stock machine).
+ * `card` is the engine's own description of the machine, a line a part and rule, for reading.
+ */
+export interface Pattern { id: string; from: string; to: string; era: number; shift: number; machine: { name: string; kind: string; build?: unknown }; card: string[]; trials: number }
 export interface Slice {
   v: 1; era: number;
   /** Era and shift of the last whistle this system finished: a deed that falls at any other moment is not by hand. */
@@ -408,7 +433,7 @@ export interface Slice {
   book: TradeId[];
   slots: (Entry | null)[];
   /** When and how each of the player's tickets was struck. */
-  passed: Record<string, { shift: number; era: number; eased?: string }>;
+  passed: Record<string, { shift: number; era: number; eased?: string; by?: string }>;
   /** Tickets struck since the book was last opened. */
   fresh: string[];
   /** Standing orders loaded in tape readers, in the order they were loaded. */
@@ -432,6 +457,20 @@ export interface Slice {
   taughtWeek: number;
   log: { shift: number; era: number; text: string }[];
   watch: { deep: DeepWatch | null; bouts?: number; loaded?: number; roads: string[]; roadsAt: number; cls: Record<string, number> };
+  /** Every plate, pattern and entry given, oldest first, the last GIFT_LOG kept. */
+  gifts: Gift[];
+  /** Every plate on every mantelpiece, oldest first. The person's are also articles in `state.player.articles`. */
+  plates: Plate[];
+  /** Resident id ("you" for the person) to the patterns they hold, one from each giver, the latest cut. */
+  patterns: Record<string, Pattern[]>;
+  /** "plate:<giver>", "entry:<giver>", "pattern:<giver>" to era*100+week of their last: a plate and an entry once a week. */
+  lastWeek: Record<string, number>;
+  /** "from>to" to the era of the last plate between two crew-mates: once an era. */
+  plateEra: Record<string, number>;
+  /** era*100+week the person was last entered by an understudy. */
+  gotEntry: number;
+  /** Gifts to the person not yet seen on the Tickets screen. */
+  news: string[];
   demo?: boolean;
 }
 function fresh(era: number): Slice {
@@ -439,11 +478,13 @@ function fresh(era: number): Slice {
     v: 1, era, at: -1, book: [], slots: Array.from({ length: SLOTS }, () => null), passed: {}, fresh: [], readers: [], settings: {}, orderLog: [], trialled: {},
     res: {}, deeds: {}, stand: null, stoodWeek: {}, asks: [], taught: [], taughtWeek: -1, log: [],
     watch: { deep: null, roads: [], roadsAt: -1, cls: {} },
+    gifts: [], plates: [], patterns: {}, lastWeek: {}, plateEra: {}, gotEntry: -1, news: [],
   };
 }
 export function slice(ctx: Ctx): Slice {
   const s = ctx.place<Slice>(ID, () => fresh(ctx.state.clock.era));
   if (s.v !== 1) Object.assign(s, fresh(ctx.state.clock.era));
+  s.gifts ??= []; s.plates ??= []; s.patterns ??= {}; s.lastWeek ??= {}; s.plateEra ??= {}; s.gotEntry ??= -1; s.news ??= [];
   return s;
 }
 const stamp = (st: WorldState): number => st.clock.era * 1000 + st.clock.shift;
@@ -595,8 +636,8 @@ function strike(ctx: Ctx, who: string, t: TicketDef, opts: { eased?: boolean; be
       ctx.notice(`${short(other)} is surrendered: a trade's fork carries one branch.`, { cause: name, place: ID });
     }
     const by = opts.eased ? standing(ctx) : null;
-    s.passed[t.id] = { shift: st.clock.shift, era: st.clock.era, ...(by ? { eased: nameOf(ctx, by.who) } : {}) };
-    const i = entered(s, t.id);
+    const i = entered(s, t.id), payer = i >= 0 ? s.slots[i]!.by : undefined;
+    s.passed[t.id] = { shift: st.clock.shift, era: st.clock.era, ...(by ? { eased: nameOf(ctx, by.who) } : {}), ...(payer ? { by: nameOf(ctx, payer) } : {}) };
     if (i >= 0) s.slots[i] = null;
     if (!s.fresh.includes(t.id)) s.fresh.push(t.id);
     let left = "";
@@ -604,7 +645,7 @@ function strike(ctx: Ctx, who: string, t: TicketDef, opts: { eased?: boolean; be
       if (s.book.length < BOOK_HOLDS) s.book.push(t.trade);
       else left = ` Your book carries ${BOOK_HOLDS} trades, so ${trade(t.trade).name} is left at home until you take one off.`;
     }
-    ctx.notice(`TICKET STRUCK. ${title(t)}. ${name} passed the practical${by ? `, with ${nameOf(ctx, by.who)} sitting beside` : ""}. It is kept through the Audit.${left}`, { cause: name, place: ID, kind: "hooter" });
+    ctx.notice(`TICKET STRUCK. ${title(t)}. ${name} passed the practical${by ? `, with ${nameOf(ctx, by.who)} sitting beside` : ""}.${payer ? ` Entered by ${nameOf(ctx, payer)}.` : ""} It is kept through the Audit.${left}`, { cause: name, place: ID, kind: "hooter" });
     say(ctx, s, `Passed: ${short(t)}. The ticket is struck.`);
   } else {
     const rb = (s.res[who] ??= { held: [], toward: null });
@@ -612,10 +653,13 @@ function strike(ctx: Ctx, who: string, t: TicketDef, opts: { eased?: boolean; be
     rb.held.push(t.id);
     const other = otherBranch(t);
     if (other) rb.held = rb.held.filter((x) => x !== other.id);
+    const payer = rb.entry?.ticket === t.id && rb.entry.by !== who ? nameOf(ctx, rb.entry.by) : undefined;
+    if (payer) (rb.by ??= {})[t.id] = payer;
+    if (rb.entry?.ticket === t.id) rb.entry = null;
     rb.toward = null;
     rb.wk = weekKey(ctx);
     const crew = ctx.crew(ctx.resident(who)?.crewId ?? "")?.name ?? "the town";
-    ctx.notice(`${name} of ${crew} passed the practical for ${short(t)}${opts.beside ? `, with ${opts.beside} sitting beside` : ""}. The ticket is struck.${firstThisEra ? " The first in the town this era." : ""}`,
+    ctx.notice(`${name} of ${crew} passed the practical for ${short(t)}${opts.beside ? `, with ${opts.beside} sitting beside` : ""}. The ticket is struck.${payer ? ` Entered by ${payer}.` : ""}${firstThisEra ? " The first in the town this era." : ""}`,
       { cause: name, place: ID, kind: firstThisEra || !!opts.beside ? "board" : "report" });
   }
   ctx.enter(`First ${short(t)}`, name, { place: ID });
@@ -741,9 +785,11 @@ export function subscribe(ctx: Ctx): void {
   const st = ctx.state;
   const you = (p: any): boolean => p?.who === "you";
   const deed = (who: unknown, what: string): void => {
-    if (typeof who !== "string" || who === "you" || !ctx.resident(who)) return;
-    const s = slice(ctx);
-    (s.deeds[who] ??= []).push(what);
+    // Only an understudy who looks in at this whistle does anything; a deed reported for one who does not is not theirs.
+    if (typeof who !== "string" || who === "you" || !ctx.resident(who) || !ctx.present(who)) return;
+    const s = slice(ctx), list = (s.deeds[who] ??= []);
+    list.push(what);
+    if (list.length > 24) list.splice(0, list.length - 24);
   };
   // The Deep.
   ctx.on(EV.official, (p) => { if (you(p)) { const b = below(ctx); observe(ctx, { k: "official", ...b, level: num(p?.level, num(b.level)) } as Feat); } else deed(p?.who, "official"); });
@@ -797,6 +843,8 @@ export function subscribe(ctx: Ctx): void {
   ctx.on(EV.bet, (p) => { if (you(p)) observe(ctx, { k: "bet", stake: num(p?.stake), returned: num(p?.returned) }); else if (num(p?.returned) > num(p?.stake)) deed(p?.who, "bet"); });
   // The Audit: tickets stand, tape readers are reissued empty.
   ctx.on(EV.audit, () => atAudit(ctx));
+  // A plate, a pattern or an entry asked for from another screen (the neighbour's card).
+  ctx.on(GIVE_EV, (p) => onGive(ctx, p));
   // Every system has had its whistle: from now until the next one, a deed is done by hand.
   ctx.on(EV.whistle, () => { slice(ctx).at = stamp(ctx.state); });
 }
@@ -898,22 +946,70 @@ function nextToward(st: WorldState, r: Resident, rb: ResBook): string | null {
   return best?.id ?? null;
 }
 /** Chance a simulated resident passes on one qualifying deed, by rung. A keen delver takes about three tickets an era. */
-const SIM_PASS = [0, 0.11, 0.07, 0.045, 0.03];
+/**
+ * Chance an understudy passes, by rung, at a whistle it looks in having done a deed the practical reads (times the
+ * deed's weight). Sized to the measured pace with every resident present at every whistle (19 to 24 tickets by week 4
+ * in a town of 24), now that only a present understudy is judged and it must be entered first.
+ */
+export const SIM_PASS = [0, 0.5, 0.34, 0.22, 0.15];
+const SIM_PASS_MAX = 0.8;
 const DEED_WEIGHT: Record<string, number> = { below: 1, visit: 0.8, run: 0.22, want: 0.5, placed: 0.3, hearing: 2.5, bet: 0.6, official: 6, stray: 6, main: 6, job: 3, train: 4 };
+/**
+ * What an understudy brings up, by deed, into its own purse of brass and tape: brass from below (more from deeper), tape
+ * from the Offices, and a little tape from the gangs on the working floors. A guess, sized so that a delver who goes
+ * below on most days can pay a first fee in its first week, as a person can.
+ */
+export const US_BRASS_BELOW = (level: number): number => 1 + Math.floor(level / 3);
+export const US_TAPE: Record<string, number> = { visit: 1.5, run: 0.4, want: 0.4, hearing: 0.75, placed: 0.25, bet: 0.25, train: 0.75 };
 
+function earn(rb: ResBook, deed: string): void {
+  const [kind, lv] = deed.split(":");
+  if (kind === "below") rb.brass = (rb.brass ?? 0) + US_BRASS_BELOW(Number(lv) || 1);
+  else if (kind === "official" || kind === "stray" || kind === "main" || kind === "job") rb.brass = (rb.brass ?? 0) + 2;
+  else if (US_TAPE[kind!]) rb.tape = (rb.tape ?? 0) + US_TAPE[kind!]!;
+}
+const affords = (have: { brass: number; tape: number }, fee: TicketDef["fee"], keep = 0): boolean =>
+  have.brass >= (fee.brass ?? 0) + keep && have.tape >= (fee.tape ?? 0);
+export function purseOf(ctx: Ctx, who: string): { brass: number; tape: number } {
+  if (who === "you") return { brass: ctx.state.player.brass, tape: ctx.state.player.punchTape };
+  const rb = resBook(ctx, who);
+  return { brass: Math.floor(rb.brass ?? 0), tape: Math.floor(rb.tape ?? 0) };
+}
+function pay(ctx: Ctx, who: string, fee: { brass?: number; tape?: number }): void {
+  if (who === "you") { ctx.state.player.brass -= fee.brass ?? 0; ctx.state.player.punchTape -= fee.tape ?? 0; return; }
+  const rb = resBook(ctx, who);
+  rb.brass = (rb.brass ?? 0) - (fee.brass ?? 0);
+  rb.tape = (rb.tape ?? 0) - (fee.tape ?? 0);
+}
+
+/**
+ * The understudies' tickets. Only one who looks in at this whistle acts, and then as a person would: it enters for the
+ * practical it works toward, paying the fee from what it has brought up, unless a neighbour has entered it; and the
+ * examiner judges the deeds it did while present. Deeds wait while it is away.
+ */
 function simResidents(ctx: Ctx): void {
   const st = ctx.state, s = slice(ctx), rnd = ctx.rng("progress.sim");
   // Who was below this whistle, and how deep, from the Deep's own list.
   for (const b of arr(obj(st.places.deep)?.belowNow)) {
     const o = obj(b), who = o?.who;
-    if (typeof who === "string" && ctx.resident(who)) (s.deeds[who] ??= []).push(`below:${num(o?.level, 1)}`);
+    if (typeof who === "string" && ctx.resident(who) && ctx.present(who)) (s.deeds[who] ??= []).push(`below:${num(o?.level, 1)}`);
   }
   for (const r of st.residents) {
-    if (r.isPlayer) continue;
-    const rb = (s.res[r.id] ??= { held: [], toward: null });
-    if (!rb.toward || rb.held.includes(rb.toward)) rb.toward = nextToward(st, r, rb);
-    const t = rb.toward ? ticket(rb.toward) : undefined, deeds = s.deeds[r.id];
-    if (!t || !deeds?.length || rb.wk === weekKey(ctx)) continue;
+    if (r.isPlayer || !ctx.present(r.id)) continue;
+    const rb = (s.res[r.id] ??= { held: [], toward: null }), deeds = s.deeds[r.id] ?? [];
+    for (const d of deeds) earn(rb, d);
+    if (rb.entry && rb.held.includes(rb.entry.ticket)) rb.entry = null;
+    if (rb.entry) rb.toward = rb.entry.ticket;
+    else if (!rb.toward || rb.held.includes(rb.toward)) rb.toward = nextToward(st, r, rb);
+    const t = rb.toward ? ticket(rb.toward) : undefined;
+    if (t && !rb.entry) {
+      const prev = before(t);
+      if ((!prev || rb.held.includes(prev.id)) && affords(purseOf(ctx, r.id), t.fee)) {
+        pay(ctx, r.id, t.fee);
+        rb.entry = { ticket: t.id, by: r.id, era: st.clock.era, shift: st.clock.shift };
+      }
+    }
+    if (!t || rb.entry?.ticket !== t.id || !deeds.length || rb.wk === weekKey(ctx)) { delete s.deeds[r.id]; continue; }
     let weight = 0;
     for (const d of deeds) {
       const [kind, lv] = d.split(":");
@@ -921,9 +1017,9 @@ function simResidents(ctx: Ctx): void {
       if (kind === "below" && Number(lv) < (t.sim.level ?? 1)) continue;
       weight = Math.max(weight, DEED_WEIGHT[kind!] ?? 1);
     }
-    if (weight > 0 && rnd() < Math.min(0.6, SIM_PASS[t.rung]! * weight)) strike(ctx, r.id, t);
+    if (weight > 0 && rnd() < Math.min(SIM_PASS_MAX, SIM_PASS[t.rung]! * weight)) strike(ctx, r.id, t);
+    delete s.deeds[r.id];
   }
-  s.deeds = {};
 }
 /** Monday, with a school in the town: one neighbour working toward a ticket the player holds asks them to sit beside. */
 function postAsks(ctx: Ctx): void {
@@ -931,11 +1027,322 @@ function postAsks(ctx: Ctx): void {
   s.asks = s.asks.filter((a) => a.era === st.clock.era && a.until > st.clock.shift && !s.res[a.who]?.held.includes(a.ticket));
   if (!schoolOpen(st) || ctx.day() !== 0 || ctx.whistle() !== 0 || s.asks.length) return;
   const rnd = ctx.rng("progress.asks");
-  const want = st.residents.filter((r) => !r.isPlayer && s.res[r.id]?.toward && holds(st, s.res[r.id]!.toward!) && (ticket(s.res[r.id]!.toward!)?.rung ?? 9) <= 2);
+  const want = st.residents.filter((r) => !r.isPlayer && ctx.present(r.id) && s.res[r.id]?.toward && holds(st, s.res[r.id]!.toward!) && (ticket(s.res[r.id]!.toward!)?.rung ?? 9) <= 2);
   if (!want.length) return;
   const r = want[Math.floor(rnd() * want.length)]!, t = ticket(s.res[r.id]!.toward!)!;
   s.asks.push({ who: r.id, ticket: t.id, era: st.clock.era, until: st.clock.shift + SHIFTS_PER_WEEK });
   ctx.notice(`${r.name} sits the practical for ${short(t)} this week and asks ${st.player.name}, who holds it, to sit beside. The school allows it once a week.`, { cause: r.name, place: ID, kind: "board" });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What you bring up from below you may spend on the town or on a neighbour, never against one (neighbours.md).
+//
+//  - A plate: 2 brass, one a week, cast for a named deed in the log that another resident did, fixed on their
+//    mantelpiece with both names and the deed. Never for the same crew-mate twice in an era.
+//  - A pattern: 1 tape, a copy of your machine's build and rule card as they stand, for one named resident. They may
+//    read it and fight it in trials at their bench. It is never fielded.
+//  - An entry: the brass fee for another resident's first or second practical in a trade, one a week. The ticket
+//    records who entered them.
+//
+// Any resident may give these, the person by a press and an understudy only while it looks in, under the same limits.
+// Another system may ask for one on the person's behalf with the event GIVE_EV (see onGive below).
+
+export const PLATE_BRASS = 2;
+export const PATTERN_TAPE = 1;
+/** An entry pays the fee for a trade's first or second practical: the brass rungs. */
+export const ENTRY_RUNGS = 2;
+/** Gifts kept in the log, plates kept on mantelpieces, patterns one resident holds. */
+const GIFT_LOG = 80, PLATE_LOG = 160, PATTERNS_HELD = 6;
+/** An understudy keeps this much brass back for its own fees before it gives any away. */
+export const US_KEEP_BRASS = 2;
+/** Chance a present understudy with the means gives each kind at a whistle. Guesses, sized to a few a week in a town of 24. */
+export const US_P_PLATE = 0.05, US_P_ENTRY = 0.05, US_P_PATTERN = 0.015;
+/** Events: another system asks for a gift on the person's behalf, and hears how it went. */
+export const GIVE_EV = "progress.give";
+export const GIVEN_EV = "progress.given";
+
+const crewOf = (ctx: Ctx, who: string): string | undefined => (who === "you" ? ctx.state.player.crewId : ctx.resident(who)?.crewId);
+export const crewMates = (ctx: Ctx, a: string, b: string): boolean => { const x = crewOf(ctx, a); return !!x && x === crewOf(ctx, b); };
+const isResident = (ctx: Ctx, who: string): boolean => who === "you" || !!ctx.resident(who);
+const hashKey = (s: string): string => hash(s).toString(36);
+
+/** A deed in the log: a notice this era whose cause names one resident. */
+export interface Deed { key: string; text: string; shift: number; who: string }
+/** Who a notice's cause names, as a resident id, or null. "mara", "mara of Branch 07", "mara, Branch 07" all name mara. */
+function causeWho(ctx: Ctx, cause: string | undefined): string | null {
+  const raw = (cause ?? "").trim();
+  if (!raw) return null;
+  const st = ctx.state, first = raw.split(/[\s,]+/)[0] ?? "";
+  if (raw === st.player.name || first === st.player.name) return "you";
+  const low = first.toLowerCase();
+  const r = st.residents.find((x) => !x.isPlayer && (x.id === raw || x.name.toLowerCase() === raw.toLowerCase() || x.name.toLowerCase() === low));
+  return r ? r.id : null;
+}
+/** The deeds in this era's log, newest first, optionally of one resident and since a shift. Gifts and stamps are not deeds. */
+export function deeds(ctx: Ctx, opts: { who?: string; since?: number; limit?: number } = {}): Deed[] {
+  const st = ctx.state, out: Deed[] = [];
+  let prev = Infinity;
+  for (let i = st.notices.length - 1; i >= 0 && out.length < (opts.limit ?? 8); i--) {
+    const n = st.notices[i]!;
+    if (n.shift > prev) break; // an earlier era
+    prev = n.shift;
+    if (opts.since !== undefined && n.shift < opts.since) break;
+    if (n.place === "goals" || (n.place === ID && !/passed the practical|TICKET STRUCK/.test(n.text))) continue;
+    const who = causeWho(ctx, n.cause);
+    if (!who || (opts.who && who !== opts.who)) continue;
+    const key = `${st.clock.era}.${n.shift}.${hashKey(n.text)}`;
+    if (out.some((d) => d.key === key)) continue;
+    out.push({ key, text: n.text.length > 140 ? `${n.text.slice(0, 137)}...` : n.text, shift: n.shift, who });
+  }
+  return out;
+}
+function record(ctx: Ctx, g: Omit<Gift, "id" | "era" | "shift">): Gift {
+  const st = ctx.state, s = slice(ctx);
+  const gift: Gift = { id: `${g.kind}-${st.clock.era}-${st.clock.shift}-${g.from}-${g.to}`, era: st.clock.era, shift: st.clock.shift, ...g };
+  s.gifts.push(gift);
+  if (s.gifts.length > GIFT_LOG) s.gifts.splice(0, s.gifts.length - GIFT_LOG);
+  if (g.to === "you") { s.news.push(gift.id); if (s.news.length > 6) s.news.splice(0, s.news.length - 6); }
+  ctx.emit(GIVEN_EV, { ok: true, ...gift });
+  return gift;
+}
+
+// ---- A plate
+
+/** Why `from` may not cast a plate for `to` now (for that deed, when one is named), or null. */
+export function canPlate(ctx: Ctx, from: string, to: string, deedKey?: string): string | null {
+  const st = ctx.state, s = slice(ctx);
+  if (!isResident(ctx, from) || !isResident(ctx, to)) return "No such resident.";
+  if (from === to) return "A plate is cast for another resident's deed.";
+  if (from === "you") { const why = busy(st); if (why) return why; }
+  if (s.lastWeek[`plate:${from}`] === weekKey(ctx)) return "A plate has been cast this week. One a week.";
+  if (crewMates(ctx, from, to) && s.plateEra[`${from}>${to}`] === st.clock.era) return `${nameOf(ctx, to)} is a crew-mate and has had a plate from ${from === "you" ? "you" : nameOf(ctx, from)} this era. Once an era.`;
+  if (purseOf(ctx, from).brass < PLATE_BRASS) return `A plate is ${PLATE_BRASS} brass. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).brass}.`;
+  if (deedKey !== undefined && !deeds(ctx, { who: to, limit: 60 }).some((d) => d.key === deedKey)) return "That deed is not in this era's log.";
+  if (deedKey === undefined && !deeds(ctx, { who: to, limit: 1 }).length) return `Nothing of ${nameOf(ctx, to)}'s is in this era's log yet.`;
+  return null;
+}
+/** Cast a plate. The brass goes to the pattern shop; the plate goes on the mantelpiece of the resident who did the deed. */
+export function castPlate(ctx: Ctx, from: string, to: string, deedKey: string): string | null {
+  const why = canPlate(ctx, from, to, deedKey);
+  if (why) return why;
+  const st = ctx.state, s = slice(ctx), deed = deeds(ctx, { who: to, limit: 60 }).find((d) => d.key === deedKey)!;
+  pay(ctx, from, { brass: PLATE_BRASS });
+  s.lastWeek[`plate:${from}`] = weekKey(ctx);
+  if (crewMates(ctx, from, to)) s.plateEra[`${from}>${to}`] = st.clock.era;
+  const plate: Plate = { id: `plate-${st.clock.era}-${st.clock.shift}-${from}-${to}`, from, to, deed: deed.text, deedKey, era: st.clock.era, shift: st.clock.shift };
+  s.plates.push(plate);
+  if (s.plates.length > PLATE_LOG) s.plates.splice(0, s.plates.length - PLATE_LOG);
+  const fn = nameOf(ctx, from), tn = nameOf(ctx, to), when = ctx.when(deed.shift).replace(/^Era \d+, /, "");
+  if (to === "you") {
+    // On the person's mantelpiece as an article. It is kept: the Offices hatch does not buy a kept article.
+    st.player.articles.push({ id: plate.id, name: "A brass plate", worth: 0, from: ID, kept: st.clock.era,
+      docket: `A brass plate, cast by ${fn} for ${tn}, ${ctx.when()}. For the deed of ${when}: ${deed.text}` });
+  }
+  record(ctx, { kind: "plate", from, to, deed: deed.text, text: `${fn} cast a brass plate for ${tn}, for the deed of ${when}.` });
+  ctx.notice(`${fn} cast a brass plate for ${tn}, for the deed of ${when}: ${deed.text.length > 90 ? `${deed.text.slice(0, 87)}...` : deed.text} It is fixed on ${tn}'s mantelpiece with both names.`,
+    { cause: fn, place: ID, kind: to === "you" ? "hooter" : "board" });
+  return null;
+}
+/** The plates on a resident's mantelpiece, newest first. */
+export function mantelpiece(ctx: Ctx, who: string): Plate[] { return slice(ctx).plates.filter((p) => p.to === who).reverse(); }
+
+// ---- A pattern
+
+/** A resident's machine as a pattern would copy it: the person's bench machine, or an understudy's as the yard holds it. */
+export function machineOfResident(ctx: Ctx, who: string): { name: string; kind: string; build?: unknown } | null {
+  const st = ctx.state;
+  if (who === "you") { const b = st.player.bot; return b ? { name: b.name, kind: b.kind, ...(b.build !== undefined ? { build: b.build } : {}) } : null; }
+  const ln = obj(st.places.lines);
+  // A machine of their own, if the yard holds one by resident; else their crew's keeper, if they are the one who keeps it.
+  const own = obj(obj(ln?.machines)?.[who]);
+  if (own && typeof own.kind === "string") return { name: String(own.name ?? "STOCK NO. 1"), kind: own.kind, ...(own.build !== undefined ? { build: own.build } : {}) };
+  const r = ctx.resident(who), crew = r && ctx.crew(r.crewId);
+  const keeperId = crew?.members.find((id) => ctx.resident(id)?.habit === "keeper") ?? crew?.members.find((id) => id !== "you");
+  const k = r && keeperId === who ? obj(obj(ln?.keepers)?.[r.crewId]) : undefined;
+  return k && typeof k.kind === "string" ? { name: String(k.name ?? "STOCK NO. 1"), kind: k.kind, ...(k.build !== undefined ? { build: k.build } : {}) } : null;
+}
+function fighterOf(ctx: Ctx, m: { name: string; kind: string; build?: unknown }, id: string, owner: string): import("../../engine/api").Fighter {
+  const kind = (ctx.engine.kinds as string[]).includes(m.kind) ? m.kind : "saw";
+  const f = ctx.engine.stock(kind as never, { id, name: m.name, owner });
+  if (m.build !== undefined && m.build !== null) f.build = JSON.parse(JSON.stringify(m.build));
+  return f;
+}
+export function canPattern(ctx: Ctx, from: string, to: string): string | null {
+  if (!isResident(ctx, from) || !isResident(ctx, to)) return "No such resident.";
+  if (from === to) return "A pattern is cut for another resident.";
+  if (from === "you") { const why = busy(ctx.state); if (why) return why; }
+  if (!machineOfResident(ctx, from)) return "There is no machine on the bench to copy.";
+  if (purseOf(ctx, from).tape < PATTERN_TAPE) return `A pattern is ${PATTERN_TAPE} tape. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).tape}.`;
+  return null;
+}
+/** Cut a pattern of `from`'s machine as it stands, for `to`. A later pattern from the same giver replaces the earlier. */
+export function givePattern(ctx: Ctx, from: string, to: string): string | null {
+  const why = canPattern(ctx, from, to);
+  if (why) return why;
+  const st = ctx.state, s = slice(ctx), m = machineOfResident(ctx, from)!;
+  pay(ctx, from, { tape: PATTERN_TAPE });
+  s.lastWeek[`pattern:${from}`] = weekKey(ctx);
+  const copy = { name: m.name, kind: m.kind, ...(m.build !== undefined ? { build: JSON.parse(JSON.stringify(m.build)) } : {}) };
+  let card: string[] = [];
+  try { card = ctx.engine.describe(fighterOf(ctx, copy, "pattern", from)).lines; } catch { card = [`${m.name}, a ${m.kind}.`]; }
+  const p: Pattern = { id: `pattern-${st.clock.era}-${st.clock.shift}-${from}-${to}`, from, to, era: st.clock.era, shift: st.clock.shift, machine: copy, card, trials: 0 };
+  const list = (s.patterns[to] ??= []).filter((x) => x.from !== from);
+  list.push(p);
+  if (list.length > PATTERNS_HELD) list.splice(0, list.length - PATTERNS_HELD);
+  s.patterns[to] = list;
+  const fn = nameOf(ctx, from), tn = nameOf(ctx, to);
+  record(ctx, { kind: "pattern", from, to, text: `${fn} cut a pattern of ${m.name} for ${tn}.` });
+  ctx.notice(`${fn} cut a pattern of ${m.name} for ${tn}: its build and rule card as they stand. ${tn} may read it and fight it in trials at the bench, and may not field it.`,
+    { cause: fn, place: ID, kind: to === "you" ? "hooter" : "report" });
+  return null;
+}
+export function patternsHeld(ctx: Ctx, who: string): Pattern[] { return slice(ctx).patterns[who] ?? []; }
+/** A trial at the bench against a pattern you hold: one bout, at the charge a bench bout costs. Nothing is posted. */
+export function trialPattern(ctx: Ctx, patternId: string): { text: string } | string {
+  const st = ctx.state, p = patternsHeld(ctx, "you").find((x) => x.id === patternId);
+  if (!p) return "You hold no such pattern.";
+  const why = busy(st);
+  if (why) return why;
+  if (!ctx.spendCharge(TRIAL_CHARGE, "a trial against a pattern")) return `A trial is ${TRIAL_CHARGE} charge.`;
+  const mine = fighterOf(ctx, machineOfResident(ctx, "you")!, "you-bench", "you");
+  const theirs = fighterOf(ctx, p.machine, `pattern-${p.from}`, `pattern:${p.from}`);
+  theirs.name = `${p.machine.name} (pattern)`;
+  let mineLegal = true;
+  try { mineLegal = ctx.engine.describe(mine).legal; } catch { /* the engine will fight it as it can */ }
+  if (!mineLegal) delete mine.build;
+  const res = ctx.engine.runFight([mine, theirs], ctx.seedFor(`progress.pattern.${p.id}.${p.trials}`));
+  p.trials += 1;
+  const won = res.winner === mine.id, left = Math.max(0, Math.min(1, res.condition?.[won ? mine.id : theirs.id] ?? 0));
+  const text = `Trial at the bench: ${mine.name} ${won ? `beat ${nameOf(ctx, p.from)}'s pattern of ${p.machine.name} in ${mmss(res.seconds)} with ${pc(left)} left` : res.winner === null ? `drew with ${nameOf(ctx, p.from)}'s pattern of ${p.machine.name}` : `lost to ${nameOf(ctx, p.from)}'s pattern of ${p.machine.name} in ${mmss(res.seconds)}, which had ${pc(left)} left`}. ${TRIAL_CHARGE} charge.`;
+  say(ctx, slice(ctx), text);
+  return { text };
+}
+
+// ---- An entry
+
+/** The practical an entry would pay for: a trade's first or second ticket, brass only, its prerequisite held. */
+export function entryFor(ctx: Ctx, who: string): TicketDef | undefined {
+  const st = ctx.state, s = slice(ctx);
+  const ok = (t: TicketDef | undefined, held: string[]): t is TicketDef => !!t && OPERATOR.includes(t.trade) && t.rung <= ENTRY_RUNGS && !held.includes(t.id) && (!before(t) || held.includes(before(t)!.id));
+  if (who === "you") {
+    if (s.slots.some(Boolean)) return undefined;
+    const held = st.player.tickets;
+    const order = [...s.book, ...OPERATOR.filter((x) => !s.book.includes(x))];
+    for (const tr of order) { const t = ladder(tr).find((x) => ok(x, held)); if (t) return t; }
+    return undefined;
+  }
+  const r = ctx.resident(who);
+  if (!r) return undefined;
+  const rb = resBook(ctx, who);
+  if (rb.entry) return undefined;
+  const cand = [rb.toward, ...tracksOf(st, r).map((tr) => tr.find((id) => !rb.held.includes(id)) ?? null)];
+  for (const id of cand) { const t = id ? ticket(id) : undefined; if (ok(t, rb.held)) return t; }
+  return undefined;
+}
+export function canEntry(ctx: Ctx, from: string, to: string): string | null {
+  const st = ctx.state, s = slice(ctx);
+  if (!isResident(ctx, from) || !isResident(ctx, to)) return "No such resident.";
+  if (from === to) return "An entry is paid for another resident.";
+  if (from === "you") { const why = busy(st); if (why) return why; }
+  if (s.lastWeek[`entry:${from}`] === weekKey(ctx)) return "An entry has been paid this week. One a week.";
+  const t = entryFor(ctx, to);
+  if (!t) return to === "you" ? "You are entered already, or hold every first and second ticket." : `${nameOf(ctx, to)} is entered already, or has no first or second practical to sit.`;
+  if (purseOf(ctx, from).brass < (t.fee.brass ?? 0)) return `The fee for ${short(t)} is ${feeText(t.fee)}. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).brass} brass.`;
+  return null;
+}
+/** Pay a neighbour's fee. They are entered for the practical, and the ticket, when struck, records who entered them. */
+export function payEntry(ctx: Ctx, from: string, to: string): string | null {
+  const why = canEntry(ctx, from, to);
+  if (why) return why;
+  const st = ctx.state, s = slice(ctx), t = entryFor(ctx, to)!;
+  pay(ctx, from, t.fee);
+  s.lastWeek[`entry:${from}`] = weekKey(ctx);
+  const fn = nameOf(ctx, from), tn = nameOf(ctx, to);
+  if (to === "you") {
+    const i = s.slots.findIndex((e) => !e);
+    s.slots[i] = { id: t.id, shift: st.clock.shift, era: st.clock.era, tries: 0, marks: {}, best: null, by: from };
+    s.gotEntry = weekKey(ctx);
+    say(ctx, s, `Entered for ${short(t)} by ${fn}, who paid the fee of ${feeText(t.fee)}. ${t.practical.task}`);
+  } else {
+    const rb = resBook(ctx, to);
+    rb.entry = { ticket: t.id, by: from, era: st.clock.era, shift: st.clock.shift };
+    rb.toward = t.id;
+  }
+  record(ctx, { kind: "entry", from, to, ticket: t.id, text: `${fn} entered ${tn} for ${short(t)}, paying ${feeText(t.fee)}.` });
+  ctx.notice(`${fn} paid ${feeText(t.fee)} and entered ${tn} for the practical for ${short(t)}. The ticket will record "entered by ${fn}".`,
+    { cause: fn, place: ID, kind: to === "you" ? "hooter" : "report" });
+  return null;
+}
+
+// ---- Asked for from another screen
+
+/**
+ * Another system (the neighbour's card) asks for a gift on the person's behalf:
+ *   ctx.emit("progress.give", { from: "you", to: "<resident id>", kind: "plate" | "pattern" | "entry", deed?: "<deed key>" })
+ * A plate with no deed named is cast for the newest deed of theirs in the log. The answer comes back at once as
+ * "progress.given": { ok: true, ...Gift } or { ok: false, kind, from, to, why }.
+ */
+function onGive(ctx: Ctx, p: unknown): void {
+  const o = obj(p);
+  const from = String(o?.from ?? "you"), to = String(o?.to ?? ""), kind = String(o?.kind ?? "");
+  if (from !== "you") return; // an understudy gives only at its own whistle
+  let why: string | null;
+  if (kind === "plate") {
+    const key = typeof o?.deed === "string" ? o.deed : deeds(ctx, { who: to, limit: 1 })[0]?.key;
+    why = key ? castPlate(ctx, from, to, key) : canPlate(ctx, from, to);
+  } else if (kind === "pattern") why = givePattern(ctx, from, to);
+  else if (kind === "entry") why = payEntry(ctx, from, to);
+  else why = "No such gift.";
+  if (why) ctx.emit(GIVEN_EV, { ok: false, kind, from, to, why });
+  else ctx.save();
+}
+
+// ---- The understudies' gifts
+
+/** How much a giver leans toward a neighbour: a crew-mate, and anyone who has given or stamped them before. */
+function leaning(ctx: Ctx, giver: string, to: string): number {
+  const s = slice(ctx);
+  const back = s.gifts.filter((g) => g.from === to && g.to === giver).length;
+  const stamps = arr(obj(ctx.state.places.goals)?.stampLog).filter((x) => obj(x)?.from === to && obj(x)?.to === giver).length;
+  return 1 + (crewMates(ctx, giver, to) ? 2 : 0) + 2 * Math.min(3, back + stamps);
+}
+function pickBy<T>(rnd: () => number, xs: T[], w: (x: T) => number): T | undefined {
+  const total = xs.reduce((a, x) => a + w(x), 0);
+  let r = rnd() * total;
+  for (const x of xs) if ((r -= w(x)) < 0) return x;
+  return xs[xs.length - 1];
+}
+/** Present understudies give as a person might: a plate for a deed this week, an entry for one short of a fee, now and then a pattern. */
+function simGifts(ctx: Ctx): void {
+  const st = ctx.state, s = slice(ctx), rnd = ctx.rng("progress.gifts"), wk = weekKey(ctx);
+  const weekStart = st.clock.shift - (st.clock.shift % SHIFTS_PER_WEEK);
+  const others = (giver: string) => ["you", ...st.residents.filter((r) => !r.isPlayer).map((r) => r.id)].filter((id) => id !== giver && ctx.lampLit(id));
+  for (const r of st.residents) {
+    if (r.isPlayer || !ctx.present(r.id)) continue;
+    const purse = purseOf(ctx, r.id);
+    if (s.lastWeek[`plate:${r.id}`] !== wk && purse.brass >= PLATE_BRASS + US_KEEP_BRASS && rnd() < US_P_PLATE) {
+      const list = deeds(ctx, { since: weekStart, limit: 40 }).filter((d) => d.who !== r.id && ctx.lampLit(d.who) && !canPlate(ctx, r.id, d.who, d.key));
+      const d = pickBy(rnd, list, (x) => leaning(ctx, r.id, x.who));
+      if (d) castPlate(ctx, r.id, d.who, d.key);
+    }
+    if (s.lastWeek[`entry:${r.id}`] !== wk && rnd() < US_P_ENTRY) {
+      const list = others(r.id).filter((id) => {
+        const t = entryFor(ctx, id);
+        if (!t || canEntry(ctx, r.id, id)) return false;
+        if (purseOf(ctx, r.id).brass < (t.fee.brass ?? 0) + US_KEEP_BRASS) return false;
+        // Paid for one who is short of the fee; the person at most once a week from the town.
+        if (id === "you" && s.gotEntry === wk) return false;
+        return !affords(purseOf(ctx, id), t.fee);
+      });
+      const to = pickBy(rnd, list, (id) => leaning(ctx, r.id, id));
+      if (to) payEntry(ctx, r.id, to);
+    }
+    if (s.lastWeek[`pattern:${r.id}`] !== wk && rnd() < US_P_PATTERN && machineOfResident(ctx, r.id)) {
+      const list = others(r.id).filter((id) => !canPattern(ctx, r.id, id) && !patternsHeld(ctx, id).some((p) => p.from === r.id && p.era === st.clock.era));
+      const to = pickBy(rnd, list, (id) => leaning(ctx, r.id, id));
+      if (to) givePattern(ctx, r.id, to);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1040,6 +1447,7 @@ export function onWhistle(ctx: Ctx): void {
   poll(ctx);
   if (s.stand && !(s.stand.era === st.clock.era && s.stand.shift === st.clock.shift)) s.stand = null;
   simResidents(ctx);
+  simGifts(ctx);
   postAsks(ctx);
   runOrders(ctx);
   sync(ctx);
@@ -1052,12 +1460,16 @@ export function docket(ctx: Ctx): DocketLine[] {
     const t = e && ticket(e.id);
     if (!e || !t) continue;
     const met = e.best ? e.best.ok.filter(Boolean).length : 0;
-    out.push({ span: "yours", text: `Entered for ${short(t)}. ${t.practical.task}${e.best ? ` Nearest so far: ${met} of ${t.practical.conds.length} conditions.` : ""}`,
+    out.push({ span: "yours", text: `Entered for ${short(t)}${e.by ? ` by ${nameOf(ctx, e.by)}, who paid the fee` : ""}. ${t.practical.task}${e.best ? ` Nearest so far: ${met} of ${t.practical.conds.length} conditions.` : ""}`,
       pay: `The ticket, kept through the Audit. ${firstSentence(t.opens)}`, go: { place: ID, sub: t.trade }, mark: !!e.best && met === t.practical.conds.length - 1 });
   }
   for (const id of s.fresh.slice(0, 1)) {
     const t = ticket(id);
     if (t) out.push({ span: "yours", text: `Ticket struck: ${title(t)}`, pay: firstSentence(t.fitted ?? t.opens), go: { place: ID, sub: t.trade }, mark: true });
+  }
+  for (const id of s.news.slice(-1)) {
+    const g = s.gifts.find((x) => x.id === id);
+    if (g && g.kind !== "entry") out.push({ span: "yours", text: g.text, pay: g.kind === "plate" ? "On your mantelpiece. It is not sold." : "Read it, and fight it in trials at the bench. It cannot be fielded.", go: { place: ID, sub: "given" }, mark: true });
   }
   for (const a of s.asks.slice(0, 1)) {
     const t = ticket(a.ticket);
@@ -1066,6 +1478,12 @@ export function docket(ctx: Ctx): DocketLine[] {
   if (!s.slots.some(Boolean) && !busy(st)) {
     const open = TICKETS.find((t) => canEnter(ctx, t.id).ok);
     if (open) out.push({ span: "week", text: `A practical is open to you: ${short(open)}, fee ${feeText(open.fee)}. ${open.practical.task}`, pay: `The ticket, kept through the Audit. ${firstSentence(open.opens)}`, go: { place: ID, sub: open.trade } });
+    else {
+      // Nothing can be entered yet, most often for want of the fee: say what the first practical costs and where it comes from.
+      const first = TICKETS.find((t) => t.rung === 1 && !t.given && !holds(st, t.id) && t.trade !== "foreman");
+      if (first) out.push({ span: "week", text: `The ticket office enters you for a practical before the deed is done. ${short(first)}: fee ${feeText(first.fee)}, and you hold ${st.player.brass} brass. Brass comes up from the Deep.`,
+        pay: `The ticket, kept through the Audit. ${firstSentence(first.opens)}`, go: { place: ID, sub: first.trade } });
+    }
   }
   return out.slice(0, 4);
 }
@@ -1073,6 +1491,7 @@ export function badge(ctx: Ctx): string | undefined {
   poll(ctx);
   const s = slice(ctx), st = ctx.state;
   if (s.fresh.length) return "struck";
+  if (s.news.length) return "given";
   const sitting = s.slots.filter(Boolean).length;
   if (sitting) return `${sitting} entered`;
   const n = st.player.tickets.filter((id) => !ticket(id)?.given).length;
@@ -1080,6 +1499,8 @@ export function badge(ctx: Ctx): string | undefined {
 }
 /** The book has been opened: nothing on it is new any more. */
 export function seen(ctx: Ctx): void { slice(ctx).fresh = []; }
+/** The gifts page has been opened. */
+export function seenGiven(ctx: Ctx): void { slice(ctx).news = []; }
 
 /** Everyone's tickets, most first, for the town's page. */
 export function townBook(ctx: Ctx): { r: Resident; held: TicketDef[]; toward: TicketDef | undefined }[] {

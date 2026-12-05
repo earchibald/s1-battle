@@ -75,8 +75,8 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
         ? row(h("span", "Work on "),
           ...(["bench", "shed"] as Machine[]).map((x) => button(`${machineOf(ctx, x).name} (${x === "bench" ? "bench machine" : "from the shed"}${sheetOf(x)})`,
             () => { takeInHand(ctx, x); editing = -1; paint(); }, { tone: x === m ? "go" : "plain" })),
-          h("span.dim", ` ${machineOf(ctx, sl.keeperIs).name} stands as keeper for your lines.`))
-        : note(`One machine. A second for the shed costs ${SHED_BRASS} brass (below); it is built here on the same 60 points and can be filed with or stood as keeper.`),
+          h("span.dim", ` Only ${machineOf(ctx, "bench").name} goes into a hearing.`))
+        : note(`One machine. A second for the shed costs ${SHED_BRASS} brass (below); it is built here on the same 60 points, works below and on the floors, and never goes into a hearing.`),
       recordPanel(ctx, m),
     ));
 
@@ -167,15 +167,15 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
         button("Put it back as fitted", () => { setDraft(ctx, fittedBuild(ctx, m), m); editing = -1; paint(); }, { disabled: !changed }),
       ),
       note(m === "bench"
-        ? `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The bench machine's fitted build is the one that fights: at every hearing whose docket is still open, at a face in the Deep, and as keeper of your lines unless the shed machine stands. An entry already sealed fights as it was sealed.`
-        : `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The shed machine fights only at the yard: on a claim filed with it, as keeper when you stand it, and where a keeper list sends it against a kind of challenger. An entry already sealed fights as it was sealed.`),
+        ? `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The bench machine's fitted build is the one that fights: at every hearing whose docket is still open, on every line it keeps, at a face in the Deep. An entry already sealed fights as it was sealed.`
+        : `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The shed's machine works below and on the floors: it may take your one posting or go below in place of the bench machine. It never files a claim, keeps a line or goes into a hearing.`),
     ));
 
     // ---------------------------------------------------------------- trials
     const crews = sparringCrews(ctx);
     const oppSel = h("select", { onchange: (e: Event) => { against = (e.target as HTMLSelectElement).value; } },
       CLASSES.map((c) => h("option", { value: c, selected: c === against }, `Company Class ${c}`)),
-      crews.map((c) => h("option", { value: c.id, selected: c.id === against }, `Keeper of ${c.label}`)));
+      crews.map((c) => h("option", { value: c.id, selected: c.id === against }, c.label)));
     const kindSel = h("select", { onchange: (e: Event) => { againstKind = (e.target as HTMLSelectElement).value as Kind; } },
       eng.kinds.map((k) => h("option", { value: k, selected: k === againstKind }, k)));
     const opponent = (): Fighter => (CLASSES as string[]).includes(against)

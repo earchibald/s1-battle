@@ -9,8 +9,16 @@ import {
 } from "../../core/types";
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
+import {
+  ASK_KINDS, COMMENDED_A_WEEK, boutsBetween, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
+  nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
+} from "./neighbours";
 
-export const STAMPS = ["NOTED", "OBLIGED", "COMMENDED"] as const;
+/**
+ * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
+ * COMMENDED, three a week, on any deed in the log. A stamp is thanks and buys nothing. NOTED is cut.
+ */
+export const STAMPS = ["OBLIGED", "COMMENDED"] as const;
 export type Stamp = (typeof STAMPS)[number];
 /** Where a line of the Shift Report goes. Hooters lead, then yours, your crew's, the town's, the Company's. */
 export type Group = "hooter" | "yours" | "crew" | "town" | "company";
@@ -24,11 +32,13 @@ export interface ReportItem {
   key: string;
   /** Resident id when a resident other than the player caused it (it can then be stamped). */
   who?: string;
+  /** Resident or crew id the deed was done for, when it was done for someone: who may put OBLIGED on it. */
+  for?: string;
 }
 export interface Snap { credits: number; brass: number; tape: number; crates: number; charge: number }
 export interface Report { era: number; shift: number; items: ReportItem[]; prev: Snap; now: Snap; stampedBack?: boolean; /** Monday 06.00 only: the week in the town. */ week?: { t: string; who?: string }[] }
 /** Stamps counted by kind. Lower case, so that another system reads `stamps[id].given.obliged` without this file's types. */
-export interface Exchanged { noted: number; obliged: number; commended: number }
+export interface Exchanged { obliged: number; commended: number }
 /** What has passed between you and one neighbour in stamps, since the town began. The Audit does not clear it. */
 export interface StampBook { given: Exchanged; got: Exchanged }
 /** One neighbour's era, counted from the events they cause. Reset when the era turns; `past` keeps a line of each. */
@@ -50,8 +60,9 @@ export interface Person {
   /** The machine last seen under their name on the calendar. */
   machine?: { name: string; kind: string; points?: number };
   /** Between you, since the town began: fights with your crew's machine on the other side, and your slips on their fights. */
-  met: { fights: number; won: number; slips: number; paid: number };
+  met: { fights: number; won: number; slips: number; paid: number; /** The last few hearings between you, for the card. */ list?: MetFight[] };
 }
+export interface MetFight { era: number; shift: number; title: string; ours: string; theirs: string; won: boolean; seconds: number; mine: boolean }
 
 export interface AmbState {
   era: number;
@@ -69,7 +80,7 @@ export interface AmbState {
 }
 export interface CameIn { era: number; shift: number; who: string; stamp: Stamp; text: string }
 /** One stamp put by one resident on another's line, as other systems read it. */
-export interface StampEntry { to: string; from: string; kind: Stamp; era: number; shift: number }
+export interface StampEntry { to: string; from: string; kind: Stamp; era: number; shift: number; /** The deed it went on. */ key?: string }
 export interface GoalsSlice {
   v: 2;
   marker: { len: number; shift: number; text: string } | null;
@@ -209,16 +220,16 @@ export function slice(ctx: Ctx): GoalsSlice {
   return s;
 }
 /** Enter a stamp in the log other systems read, keeping the last 120. */
-function logStamp(ctx: Ctx, to: string, from: string, kind: Stamp): void {
+function logStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key?: string): void {
   const s = slice(ctx), st = ctx.state;
-  s.stampLog.push({ to, from, kind, era: st.clock.era, shift: st.clock.shift });
+  s.stampLog.push({ to, from, kind, era: st.clock.era, shift: st.clock.shift, ...(key ? { key } : {}) });
   if (s.stampLog.length > 120) s.stampLog.splice(0, s.stampLog.length - 120);
 }
-const noStamps = (): Exchanged => ({ noted: 0, obliged: 0, commended: 0 });
+const noStamps = (): Exchanged => ({ obliged: 0, commended: 0 });
 const stampKey = (k: Stamp) => k.toLowerCase() as keyof Exchanged;
 /** The stamps exchanged with one resident (made on first use). */
 export function stampBook(ctx: Ctx, id: string): StampBook { return (slice(ctx).stamps[id] ??= { given: noStamps(), got: noStamps() }); }
-const sumOf = (e: Exchanged) => e.noted + e.obliged + e.commended;
+const sumOf = (e: Exchanged) => (e.obliged || 0) + (e.commended || 0);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Notices, dated by era (a Notice carries only its shift, which restarts at each Audit)
@@ -304,7 +315,12 @@ export function buildReport(ctx: Ctx): Report {
     const n = st.notices[i]!;
     const era = eraOf.get(i) ?? st.clock.era;
     const k = classify(st, n);
-    items.push({ t: n.text, c: k.c, p: n.place, k: n.kind, g: k.g, key: noticeKey(era, n), who: k.who });
+    const key = noticeKey(era, n);
+    // A deed done for someone is entered as such: they or their crew may put OBLIGED on it, and the return report reads it.
+    const by = k.who ?? (k.g === "yours" ? "you" : undefined);
+    const forId = n.place === "goals" ? undefined : doneForOf(st, n, by);
+    if (forId && by) recordDone(ctx, { key, by, for: forId, text: n.text, abs: absShift(st, era, n.shift) });
+    items.push({ t: n.text, c: k.c, p: n.place, k: n.kind, g: k.g, key, who: k.who, ...(forId ? { for: forId } : {}) });
   }
   items.sort((a, b) => GROUP_ORDER.indexOf(a.g) - GROUP_ORDER.indexOf(b.g));
   // A long report keeps every hooter and every line of yours and your crew's; the town and the Company are trimmed.
@@ -333,59 +349,56 @@ export function countByGroup(rep: Report): Record<Group, number> {
 // ---------------------------------------------------------------------------------------------------------------
 // Stamps
 
-/** The player stamps a notice about another resident's deed. Once per stamp per notice. */
+/**
+ * Why the person may not put this stamp on this deed, or null. OBLIGED only on a deed done for them or their crew;
+ * COMMENDED on any neighbour's deed in the log, three a week. Once per stamp per deed; never on their own.
+ */
+export function stampFault(ctx: Ctx, item: { key: string; who?: string }, stamp: Stamp): string | null {
+  const s = slice(ctx);
+  if (!STAMPS.includes(stamp)) return "The Company issues two stamps, OBLIGED and COMMENDED.";
+  if (!item.who || isYou(ctx.state, item.who)) return "A stamp goes on a neighbour's deed.";
+  if ((s.put[item.key] ?? []).includes(stamp)) return `It is stamped ${stamp} already.`;
+  if (stamp === "OBLIGED" && !mayOblige(ctx, item.key, "you")) return "OBLIGED goes on a deed done for you or your crew.";
+  if (stamp === "COMMENDED" && commendedThisWeek(ctx, "you") >= COMMENDED_A_WEEK) return `You have put ${COMMENDED_A_WEEK} COMMENDED this week. The next goes on Monday.`;
+  return null;
+}
+/** The person stamps a neighbour's deed. A stamp is thanks and buys nothing. */
 export function putStamp(ctx: Ctx, item: { key: string; who?: string }, stamp: Stamp): boolean {
   const s = slice(ctx);
-  if (!item.who || isYou(ctx.state, item.who)) return false;
-  const list = (s.put[item.key] ??= []);
-  if (list.includes(stamp)) return false;
-  list.push(stamp);
-  stampBook(ctx, item.who).given[stampKey(stamp)]++;
-  logStamp(ctx, item.who, "you", stamp);
-  if (stamp === "COMMENDED") person(ctx, item.who).t.commended++;
+  if (stampFault(ctx, item, stamp)) return false;
+  const who = item.who!;
+  (s.put[item.key] ??= []).push(stamp);
+  stampBook(ctx, who).given[stampKey(stamp)]++;
+  logStamp(ctx, who, "you", stamp, item.key);
+  if (stamp === "COMMENDED") { person(ctx, who).t.commended++; countCommended(ctx, "you"); }
+  ctx.seen("you");
   const keys = Object.keys(s.put);
   if (keys.length > 80) for (const k of keys.slice(0, keys.length - 80)) delete s.put[k];
   return true;
 }
 
 /**
- * Residents stamp the player's deeds from the last report, now and then. A stamp pays nothing; it comes in on the
- * docket with the resident's name, and as a small line in the Shift Report.
+ * An understudy, at a whistle it looks in, stamps a deed of the person's: OBLIGED on one done for it or its crew,
+ * COMMENDED (three a week) on one in the log. Under the rules the person stamps under. It comes in on the docket with
+ * the resident's name, and as a small line in the Shift Report.
  */
-export function residentsStamp(ctx: Ctx): number {
+function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: string, text: string): void {
   const st = ctx.state, s = slice(ctx);
-  const rep = s.reports[s.reports.length - 1];
-  if (!rep || rep.stampedBack) return 0;
-  rep.stampedBack = true;
-  const deeds = rep.items.filter((it) => it.g === "yours" && it.p !== "goals").slice(0, 6);
-  if (!deeds.length) return 0;
-  const rnd = ctx.rng("goals.stamps");
-  const others = st.residents.filter((r) => !r.isPlayer && r.id !== "you");
-  // By habit and history: a crew-mate notices more, a resident notices work of their own trade (a carman reads the
-  // run book, a keeper the hearings), and one you have stamped stamps you back.
-  const weight = (r: Resident, place?: string) => (r.crewId === st.player.crewId ? 2 : 1) + (place && HABIT_PLACE[r.habit] === place ? 2 : 0) + 2 * Math.min(3, s.stamps[r.id] ? sumOf(s.stamps[r.id]!.given) : 0);
-  let made = 0;
-  for (const d of deeds) {
-    if (made >= 2 || rnd() > 0.3) continue;
-    const total = others.reduce((a, r) => a + weight(r, d.p), 0);
-    let x = rnd() * total;
-    const r = others.find((o) => (x -= weight(o, d.p)) < 0) ?? others[0];
-    if (!r) break;
-    // What you have given them leans what comes back: a Commended is answered in kind more often, and so is an Obliged.
-    const lean = s.stamps[r.id]?.given;
-    const roll = rnd();
-    const noted = 0.5 - (lean ? Math.min(0.3, 0.1 * (lean.obliged + lean.commended)) : 0);
-    const commended = 0.2 + (lean ? Math.min(0.2, 0.1 * lean.commended) : 0);
-    const stamp: Stamp = roll < noted ? "NOTED" : roll < 1 - commended ? "OBLIGED" : "COMMENDED";
-    const short = d.t.length > 70 ? `${d.t.slice(0, 67)}...` : d.t;
-    ctx.notice(`${r.name} stamped it ${stamp}: ${short}`, { cause: r.name, place: "goals", kind: "report" });
-    s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: r.name, stamp, text: short });
-    stampBook(ctx, r.id).got[stampKey(stamp)]++;
-    logStamp(ctx, "you", r.id, stamp);
-    made++;
-  }
+  const r = st.residents.find((x) => x.id === from);
+  if (!r || to !== "you" || s.stampLog.some((e) => e.from === from && e.key === key && e.kind === kind)) return;
+  if (kind === "OBLIGED" && !mayOblige(ctx, key, from)) return;
+  if (kind === "COMMENDED") { if (commendedThisWeek(ctx, from) >= COMMENDED_A_WEEK) return; countCommended(ctx, from); }
+  const short = text.length > 70 ? `${text.slice(0, 67)}...` : text;
+  ctx.notice(`${r.name} stamped it ${kind}: ${short}`, { cause: r.name, place: "goals", kind: "report" });
+  s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: r.name, stamp: kind, text: short });
   if (s.cameIn.length > 30) s.cameIn.splice(0, s.cameIn.length - 30);
-  return made;
+  stampBook(ctx, from).got[stampKey(kind)]++;
+  logStamp(ctx, "you", from, kind, key);
+}
+/** The person's own deeds in the last three reports, for neighbours to commend. */
+function yourRecentDeeds(ctx: Ctx): { key: string; t: string }[] {
+  const s = slice(ctx);
+  return s.reports.slice(-3).flatMap((r) => r.items.filter((it) => it.g === "yours" && it.p !== "goals").map((it) => ({ key: it.key, t: it.t })));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -644,22 +657,30 @@ export function checkAmbition(ctx: Ctx): boolean {
 // The Induction card: first-time deeds across the places, each paying a small sum once
 
 export interface InductionRow { id: string; title: string; place: string; /** The view of the place where the deed is done. */ sub?: string; pay: number; about: string; events: string[] }
+/**
+ * The Induction card (visit.md, "A newcomer's week"): 40 cr for each of seven first deeds, and the fee of the first claim
+ * refunded whenever it is filed. With the purse of 100 cr that is about 680 cr, an ordinary week's pay. It runs from the
+ * resident's first visit, not from the calendar: nothing on it lapses.
+ */
+export const INDUCTION_ROW_PAY = 40;
+/** The claim fee the first claim's row refunds (the yard's fee, which a resident pays and which stands). */
+export const CLAIM_FEE_REFUND = 300;
 export const INDUCTION: InductionRow[] = [
-  { id: "claim", title: "File a claim on a line", place: "lines", pay: 300, events: ["lines.claim", "lines.filed", "lines.claimFiled"],
-    about: "The yard keeps your machine. Every line starts the era with a Company gang on it; a crew takes one by filing a claim and winning the hearing." },
-  { id: "run", title: "Sell a run", place: "trade", pay: 200, events: [EV.runSold],
-    about: "A run carries crates across the working floors and sells them at a bin, at the rate posted on Monday." },
-  { id: "crate", title: "Place a crate on the wall", place: "town", sub: "scheme", pay: 200, events: [EV.placed],
+  { id: "claim", title: "File a claim on a line", place: "lines", pay: CLAIM_FEE_REFUND, events: ["lines.claim", "lines.filed", "lines.claimFiled"],
+    about: "The yard keeps your machine. Every line starts the era with a Company gang on it; a crew takes one by filing a claim and winning the hearing. The fee of your first claim is refunded." },
+  { id: "want", title: "Carry on a neighbour's want", place: "trade", pay: INDUCTION_ROW_PAY, events: [EV.wantFilled],
+    about: "A crew that cannot carry what its line makes posts a want. Put a box of your day sheet to it and your machine carries a hold for them at the whistle." },
+  { id: "crate", title: "Place a crate on the wall", place: "town", sub: "scheme", pay: INDUCTION_ROW_PAY, events: [EV.placed],
     about: "The town builds one scheme at a time from its residents' crates. Each crate carries your name and earns a share." },
-  { id: "inset", title: "Ride to Level 1 and throw the inset", place: "deep", pay: 400, events: [EV.inset],
-    about: "The Deep is twelve levels under the works, reached by the cage. A thrown inset opens the level and is counted for the town." },
-  { id: "offices", title: "Clock in at the Offices", place: "offices", pay: 300, events: [EV.visit],
+  { id: "inset", title: "Ride to Level 1 and throw the inset", place: "deep", pay: INDUCTION_ROW_PAY, events: [EV.inset],
+    about: "The Deep is twelve levels under the works, reached by the cage. A thrown inset opens the level and is counted for the town. The machine goes with you and the box is spent." },
+  { id: "offices", title: "Clock in at the Offices", place: "offices", pay: INDUCTION_ROW_PAY, events: [EV.visit],
     about: "At night the Offices hold what the Company filed. A visit is a few turns past the night watchman. What you bring out is yours." },
-  { id: "slip", title: "Put on a slip", place: "tote", pay: 150, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
+  { id: "slip", title: "Put on a slip", place: "tote", pay: INDUCTION_ROW_PAY, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
     about: "The Tote in the Grandstand takes a stake on any fight on the calendar. It pays in credits only." },
-  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: 150, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
+  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: INDUCTION_ROW_PAY, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
     about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone. A main takes turns once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
-  { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: 150, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
+  { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: INDUCTION_ROW_PAY, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
     about: "The streets meet on the last Sunday of each fortnight to found chairs and public works by charter. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
@@ -671,10 +692,12 @@ export function tickInduction(ctx: Ctx, id: string): boolean {
   const row = INDUCTION.find((r) => r.id === id);
   if (!row || s.ind[id] !== undefined) return false;
   s.ind[id] = absShift(st);
+  s.firstVisit ??= absShift(st);
   ctx.addCredits(row.pay, `Induction: ${row.title}`);
-  ctx.notice(`Induction card: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}, done. ${row.pay} cr paid.`, { cause: st.player.name, place: "goals" });
+  const paid = id === "claim" ? `Its ${row.pay} cr fee refunded.` : `${row.pay} cr paid.`;
+  ctx.notice(`Induction card: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}, done. ${paid}`, { cause: st.player.name, place: "goals" });
   // Said at once, wherever the player is standing: the Shift Report repeats it at the whistle. (toast does nothing without a page.)
-  if (!ctx.headless) toast(`Induction card, row ${inductionDone(s)} of ${INDUCTION.length} signed off: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}. ${row.pay} cr paid.`, "good");
+  if (!ctx.headless) toast(`Induction card, row ${inductionDone(s)} of ${INDUCTION.length} signed off: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}. ${paid}`, "good");
   if (!s.inducted && inductionDone(s) === INDUCTION.length) {
     s.inducted = true;
     st.tutorial.done = true;
@@ -776,7 +799,24 @@ export function subscribe(ctx: Ctx): void {
     checkAmbition(ctx);
   });
   ctx.on(EV.audit, () => { /* the era turns after this event; rollAmbition runs at the next whistle */ });
-  // After every system's onWhistle: the Shift Report, ambition checks read off the lines, induction rows read off state.
+  // An ask posted by a place (the yard's stand when a claim is filed). One that breaks the limits is answered at once
+  // as lapsed, so that the place carries on as if nobody had answered.
+  ctx.on(EV.ask, (p) => {
+    const kind = String(p?.kind ?? "") as AskKind;
+    const made = ASK_KINDS.includes(kind)
+      ? sendAsk(ctx, { id: p?.id ? String(p.id) : undefined, from: String(p?.from ?? ""), to: String(p?.to ?? ""), kind, text: p?.text ? String(p.text) : undefined, until: Number(p?.until), ref: p?.ref ?? undefined, by: String(p?.by ?? "place") })
+      : "not a printed ask";
+    if (typeof made === "string") ctx.emit(EV.answered, { id: p?.id ?? null, from: p?.from ?? null, to: p?.to ?? null, kind: p?.kind ?? null, ref: p?.ref ?? null, answer: "lapsed" });
+  });
+  // A want filled is a deed done for the crew that posted it.
+  ctx.on(EV.wantFilled, (p) => {
+    const who = String(p?.who ?? ""), crewId = String(p?.crewId ?? "");
+    if (!who || !crewId || !ctx.state.crews.some((c) => c.id === crewId) || !ctx.state.residents.some((r) => r.id === who)) return;
+    const cname = ctx.state.crews.find((c) => c.id === crewId)?.name ?? crewId;
+    recordDone(ctx, { key: `want.${p?.wantId ?? `${crewId}.${nowAbs(ctx.state)}`}`, by: who, for: crewId, text: `${ctx.state.residents.find((r) => r.id === who)?.name ?? who} filled a want for ${cname}.`, abs: nowAbs(ctx.state) });
+  });
+  // After every system's onWhistle: the Shift Report, ambition checks read off the lines, induction rows read off state;
+  // then the understudies who looked in answer their slips, hand on the clock, peg, ask and stamp.
   subscribePeople(ctx);
   ctx.on(EV.whistle, () => {
     rollAmbition(ctx);
@@ -784,8 +824,12 @@ export function subscribe(ctx: Ctx): void {
     checkAmbition(ctx);
     recordMet(ctx);
     buildReport(ctx);
+    understudiesAct(ctx, yourRecentDeeds(ctx), (to, from, kind, key, text) => understudyStamp(ctx, to, from, kind, key, text));
+    watchLamp(ctx);
   });
 }
+/** At the start of each whistle, before the places: slips whose time has come lapse, old pegs come down. */
+export function startOfWhistle(ctx: Ctx): void { lapse(ctx); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The docket
@@ -1302,6 +1346,8 @@ export function recordMet(ctx: Ctx): void {
     const m = person(ctx, other.owner).met;
     m.fights++;
     if (f.result.winner === ours.id) m.won++;
+    (m.list ??= []).push({ era: st.clock.era, shift: f.shift, title: f.title, ours: ours.name, theirs: other.name, won: f.result.winner === ours.id, seconds: Math.round(f.result.seconds), mine: ours.owner === "you" });
+    if (m.list.length > 3) m.list.splice(0, m.list.length - 3);
   }
   s.seenFx = done;
   const slips: any[] = (st.places as Record<string, any>).tote?.slips;
@@ -1450,9 +1496,19 @@ export interface ResidentCard {
   known: string | null;
   /** Their era in sentences; Register entries (the first few, and how many more); their latest notices; eras gone by. */
   era: string[]; entries: string[]; moreEntries: number; deeds: { when: string; t: string }[]; past: string[];
-  holds: string[]; between: string[];
+  holds: string[];
+  /** BETWEEN YOU, as labelled rows: what stands between the reader and them. Seen by the two of you only. */
+  betweenRows: { k: string; t: string }[];
+  /** The same rows as sentences, for a check or a narrow screen. */
+  between: string[];
   /** Commended stamps you have entered on this card this era. */
   commended: number;
+  /** "Branch 19. Lamp lit." A crew-mate's lamp says the day it went out; nobody's card says an hour. */
+  lamp: string;
+  /** The door plate they picked from the Company's stock, or null before they have. */
+  plate: string | null;
+  /** Your door is shut to them. Only you see this, on your own side of the card. */
+  shutByYou: boolean;
 }
 /**
  * A machine in one line, as the bench describes the build fitted: "TIN OPENER, saw, own pattern, 58 of 60 points".
@@ -1489,7 +1545,8 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
     if (d.n.place === "goals" || d.n.kind === "hooter" || classify(st, d.n).who !== r.id) continue;
     // On their own card the name is left off: "fitch (Branch 19) carried 20 coolant" reads "Carried 20 coolant".
     const text = d.n.text.startsWith(`${r.name} `) ? cap(d.n.text.slice(r.name.length + 1).replace(/^(\(Branch \d+\)|of Branch \d+) /, "")) : d.n.text;
-    deeds.push({ when: weekWhen(d.n.shift), t: text });
+    // The day only: a card never shows the hour a resident was about.
+    deeds.push({ when: `Week ${Math.floor(d.n.shift / SHIFTS_PER_WEEK) + 1}, ${shortWhen(d.n.shift).split(" ")[0]}`, t: text });
   }
   const holds: string[] = [];
   const held = st.lines.filter((l) => l.holder === r.crewId);
@@ -1499,26 +1556,65 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   if (fHeld) holds.push(`${plural(fHeld, "favour")} in the ledger at the gate.`);
   if (all.length) holds.push(`${plural(all.length, "line")} in the Register this era.`);
 
-  const between: string[] = [];
-  if (r.crewId === st.player.crewId) between.push(`A crew-mate. Your machine stands for the claims ${r.name} files.`);
-  const owesYou = favours.filter((f) => f.heldBy === "you" && f.owedBy === r.crewId).length;
-  const youOwe = favours.filter((f) => f.heldBy === r.id && f.owedBy === st.player.crewId).length;
-  if (owesYou) between.push(`${crew?.name ?? "Their crew"} owes you ${plural(owesYou, "favour")}.`);
-  if (youOwe) between.push(`Your crew owes ${r.name} ${plural(youOwe, "favour")}.`);
-  const book = slice(ctx).stamps[r.id];
-  const say = (e: Exchanged) => STAMPS.filter((k) => e[stampKey(k)] > 0).map((k) => `${e[stampKey(k)]} ${cap(k.toLowerCase())}`).join(", ");
-  if (book && sumOf(book.given)) between.push(`Your stamps on ${r.name}'s lines: ${say(book.given)}.`);
-  if (book && sumOf(book.got)) between.push(`${cap(r.name)}'s stamps on yours: ${say(book.got)}.`);
+  // BETWEEN YOU: what stands between the reader and them, labelled as the part's card has it. Never an hour last seen,
+  // a slip let lapse or a door shut.
+  const rows: { k: string; t: string }[] = [];
+  const row = (k: string, t: string) => rows.push({ k, t });
+  const N = nb(ctx), them = `${r.name}'s`;
+  if (r.crewId === st.player.crewId) row("Crew", `A crew-mate, ${crew?.name ?? "your crew"}. A machine goes into a hearing on its owner's press and no other way.`);
+  const list = p.met.list ?? [];
   if (p.met.fights) {
     const n = p.met.fights, w = p.met.won;
-    between.push(n === 1 ? `1 fight with your crew's machine against ${r.name}'s: ${w ? "your side won it" : `${r.name}'s side won it`}.`
-      : `${n} fights with your crew's machine against ${r.name}'s: your side won ${w === n ? (n === 2 ? "both" : `all ${n}`) : w === 0 ? "none" : w}.`);
+    const said = list.slice(-2).map((m, i, a) => `${n - a.length + i + 1}. ${m.title.replace(/^Hearing, /, "")}, ${m.era === st.clock.era ? shortWhen(m.shift) : `Era ${m.era}`}: ${m.won ? `${m.mine ? "your" : "your crew's"} ${m.ours} beat ${them} ${m.theirs}` : `${them} ${m.theirs} beat ${m.mine ? "your" : "your crew's"} ${m.ours}`}${m.seconds ? ` in ${m.seconds} s` : ""}.`);
+    row("Hearings", said.length ? said.join(" ") : n === 1 ? `1 fight with your crew's machine against ${them}: ${w ? "your side won it" : `${them} side won it`}.`
+      : `${n} fights with your crew's machine against ${them}: your side won ${w === n ? (n === 2 ? "both" : `all ${n}`) : w === 0 ? "none" : w}.`);
   }
+  const bouts = boutsBetween(N, "you", r.id);
+  if (bouts.length) {
+    const said = bouts.slice(-2).map((b, i, a) => {
+      const yoursA = b.a === "you", ym = yoursA ? b.am : b.bm, tm = yoursA ? b.bm : b.am;
+      const youWon = b.winner !== null && (b.winner === "a") === yoursA;
+      const when = b.era === st.clock.era ? shortWhen(b.shift) : `Era ${b.era}`;
+      return `${bouts.length - a.length + i + 1}. ${when}: ${b.winner === null ? `your ${ym} and ${them} ${tm} drew` : youWon ? `your ${ym} beat ${them} ${tm}` : `${them} ${tm} beat your ${ym}`}.`;
+    });
+    row("Bouts", said.join(" "));
+  }
+  const given: string[] = [];
+  const pats = N.patterns.filter((x) => (x.from === "you" && x.to === r.id) || (x.from === r.id && x.to === "you"));
+  for (const x of pats.slice(-2)) given.push(x.from === "you" ? `${cap(r.name)} holds your pattern of ${x.name}.` : `You hold ${them} pattern of ${x.name}.`);
+  const handed = N.clock.holders.filter((h) => (h.from === "you" && h.who === r.id) || (h.from === r.id && h.who === "you"));
+  for (const h of handed.slice(-1)) given.push(h.from === "you" ? `You handed ${r.name} the carriage clock.` : `${cap(r.name)} handed you the carriage clock.`);
+  if (given.length) row("Given", given.join(" "));
+  const owesYou = favours.filter((f) => f.heldBy === "you" && (f.owedBy === r.id || f.owedBy === r.crewId)).length;
+  const youOwe = favours.filter((f) => f.heldBy === r.id && (f.owedBy === "you" || f.owedBy === st.player.crewId)).length;
+  row("Owed", owesYou || youOwe ? [owesYou ? `${cap(r.name)} owes you ${plural(owesYou, "favour")}.` : "", youOwe ? `You owe ${r.name} ${plural(youOwe, "favour")}.` : ""].filter(Boolean).join(" ") : "Nothing either way.");
+  const book = slice(ctx).stamps[r.id];
+  const say = (e: Exchanged) => STAMPS.filter((k) => (e[stampKey(k)] ?? 0) > 0).map((k) => `${e[stampKey(k)]} ${cap(k.toLowerCase())}`).join(", ");
+  const stampsSaid = [book && sumOf(book.given) ? `Yours on ${them} deeds: ${say(book.given)}.` : "", book && sumOf(book.got) ? `${cap(them)} on yours: ${say(book.got)}.` : ""].filter(Boolean);
+  if (stampsSaid.length) row("Stamps", stampsSaid.join(" "));
+  // Slips open between you. A lapsed one is not said, nor one sent to a shut door.
+  const yourOpen = openFrom(N, "you").filter((x) => x.to === r.id), theirOpen = openTo(N, "you").filter((x) => x.from === r.id);
+  const answered = N.slips.filter((x) => x.status === "done" && ((x.from === "you" && x.to === r.id) || (x.from === r.id && x.to === "you")));
+  const slipSaid = [
+    ...yourOpen.map((x) => `Yours to ${r.name} is open to ${dayHour(st, x.until)}: ${x.text.split("\n")[0]}`),
+    ...theirOpen.map((x) => `${cap(them)} to you is open to ${dayHour(st, x.until)}: ${x.text.split("\n")[0]}`),
+    answered.length ? `${plural(answered.length, "slip")} answered between you.` : "",
+  ].filter(Boolean);
+  if (slipSaid.length) row("Slips", slipSaid.join(" "));
+  // On the wall: a scheme where their crates stand beside yours.
+  const schemes = townSchemes(st) ?? [];
+  const wall = schemes.filter((x) => (x.crates?.you ?? 0) > 0 && (x.crates?.[r.id] ?? 0) > 0).map((x) => `${x.key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase())}`);
+  if (wall.length) row("On the wall", `${listOf(wall.slice(-2))}: ${them} crates stand beside yours.`);
   const due = st.fixtures.filter((f) => !f.result && [f.a, f.b].some((x) => x.owner === r.id) && [f.a, f.b].some((x) => x.owner && mine.has(x.owner) && x.owner !== r.id)).sort((a, b) => a.shift - b.shift);
-  if (due[0]) between.push(`To come: ${due[0].title}, ${whenFrom(st, due[0].shift)}. ${due[0].a.name} against ${due[0].b.name}.`);
-  if (p.met.slips) between.push(`You have had ${plural(p.met.slips, "slip")} settled on ${r.name}'s fights: ${p.met.paid === 0 ? "none paid" : p.met.paid === p.met.slips ? (p.met.slips === 1 ? "it paid" : "every one paid") : `${p.met.paid} paid`}.`);
+  if (due[0]) row("To come", `${due[0].title}, ${whenFrom(st, due[0].shift)}. ${due[0].a.name} against ${due[0].b.name}.`);
+  const tote: string[] = [];
+  if (p.met.slips) tote.push(`${plural(p.met.slips, "slip")} of yours settled on ${them} fights: ${p.met.paid === 0 ? "none paid" : p.met.paid === p.met.slips ? (p.met.slips === 1 ? "it paid" : "every one paid") : `${p.met.paid} paid`}.`);
   const open: any[] = Array.isArray(P.tote?.slips) ? P.tote.slips.filter((x: any) => x?.who === "you" && x.status === "open" && Array.isArray(x.legs) && x.legs.some((l: any) => st.fixtures.some((f) => f.id === l?.fid && [f.a, f.b].some((y) => y.owner === r.id)))) : [];
-  if (open.length) between.push(`You have ${plural(open.length, "slip")} riding on a fight of ${r.name}'s.`);
+  if (open.length) tote.push(`${plural(open.length, "slip")} riding on a fight of ${them}.`);
+  if (tote.length) row("The Tote", tote.join(" "));
+  const between = rows.map((x) => `${x.k}: ${x.t}`);
+  const out = lampOutSince(ctx, r.id);
+  const lamp = `${crew?.name ?? ""}. ${out === null ? "Lamp lit." : r.crewId === st.player.crewId && out ? `Lamp out since ${out}.` : "Lamp out."}`;
   // Known for: what sets them apart from the other 23 this era. The Audit's picture keeps a best deed of its own; the
   // card uses it only where the count here has nothing.
   const pic = P.audit?.deeds?.[r.id]?.text as string | undefined;
@@ -1529,7 +1625,8 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const eraLines = eraSentences(t).filter((x) => !(fights.some((f) => /at the Tote/.test(f)) && /^Had \d+ slips? settled at the Tote/.test(x)));
   return {
     r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known, standing, fights,
-    era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, commended: t.commended,
+    era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, betweenRows: rows, commended: t.commended,
+    lamp, plate: N.plates[r.id] ?? null, shutByYou: doorShut(N, "you", r.id),
   };
 }
 

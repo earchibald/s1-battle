@@ -6,11 +6,12 @@
 import type { Engine } from "../../../engine/api";
 import { button, h } from "../../../ui/kit";
 import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
-import { advise, pickLesson, type Advice } from "./lesson";
+import { advise, type Advice } from "./lesson";
 import { fightLesson, ruleOfThumb, type Operator, type SavedBeat } from "./operators";
-import { BEAT_SECONDS, CALL_SECONDS, FLOORS, Face, MAX_BEATS, PIECES, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, floorFor, levelOf, inArea, pieceOf, standingOn, zoneWord, type ActKey, type BeatReport, type FloorKey, type Order, type PlantKey, type RefugeKey } from "./rules";
+import { BEAT_SECONDS, CALL_SECONDS, FACE_TICKETS, FLOORS, Face, MAX_BEATS, PLANT_DOES, PLANT_KEYS, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, inArea, isCall, isPlant, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
+import { orderCode, orderOf, setupOf } from "./settle";
 import type { FaceConfig, FaceOutcome } from "./types";
-import { beatWords, clock, conditionWord, cycleWords, forecast, resultWords, type Forecast } from "./words";
+import { beatWords, clock, conditionWord, cycleWords, forecast, plantReading, resultWords, type Forecast } from "./words";
 
 export interface ViewOptions {
   /** Play this many beats at once with a scripted operator before handing over (the demo page). */
@@ -23,6 +24,8 @@ export interface ViewOptions {
 const LAMP_NAME: Record<FaceConfig["lamp"], string> = { stores: "Stores lamp", deputy: "Deputy's lamp", presentation: "Presentation lamp" };
 const FLOOR_NAME: Record<string, string> = { aisle: "racking aisle", gallery: "pump gallery", apron: "furnace apron", stall: "stall cut in rock" };
 const CALL_WORD: Partial<Record<ActKey, string>> = { press: "PRESS", tome: "TO ME", hold: "HOLD", switch: "SWITCH" };
+/** An order in a word or two, for the held first order of a two-order beat. */
+const ACT_WORD: Partial<Record<ActKey, string>> = { press: "press", tome: "to me", hold: "hold", switch: "switch", weld: "weld gun", fusee: "fusee", pump: "pump lever", same: "same again", ...PLANT_NAME };
 
 const CSS = `
 .face { font: 14px/1.45 var(--sans, system-ui, sans-serif); color: var(--ink, #e6eee3); }
@@ -96,14 +99,14 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     injectStyle();
     // A new operator's first face: one unit, one refuge, and the fight in which the first order is plainly right.
     const lesson = !!cfg.firstTime && cfg.units.length === 1 && opts.auto === undefined;
-    const level = levelOf(cfg);
-    // A pit official or a horizon's boss is a set piece on its own floor. Otherwise the floor is fixed by the level and
-    // the seed, and a first face is always the open floor.
-    const piece = cfg.firstTime ? null : pieceOf(cfg.units[0]?.name ?? "");
-    const floorKey: FloorKey = cfg.firstTime ? "aisle" : cfg.faceFloor ?? (piece ? PIECES[piece].floor : floorFor(level, cfg.seed));
-    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus, floor: floorKey, level, piece, govern: cfg.flags?.["order.foreman.deep.1"] ? Number(cfg.flags["order.foreman.deep.1.below"] ?? 0) : 0, ...(cfg.firstTime ? { edge: 1 } : {}) };
-    if (lesson) setup.seed = pickLesson(setup).seed;
-    const face = new Face(setup);
+    // The same face the descent settles from the save when the screen stops showing it (./settle.ts).
+    const face = new Face(setupOf(cfg));
+    /** The refuge and every order given, as the save keeps them. */
+    const given: string[] = [];
+    const record = (o: Order | "withdraw" | null) => {
+      if (o) given.push(orderCode(o));
+      cfg.onOrders?.(face.refuge, [...given]);
+    };
     /** The refuges that look onto this floor. With one only there is no choice before the bell. */
     const seats = Object.keys(FLOORS[face.floor].refuges) as RefugeKey[];
     let advice: Advice | null = null;
@@ -135,6 +138,13 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     let lessonLine: string | null = null;
     /** What the operator did this beat, for the strip under the floor while it runs. */
     let said = "";
+    /** Two orders this beat (tickets shotfirer.2, signalman.3): on, and the first order once given and held. */
+    let twoMode = false;
+    let held: ActKey | null = null;
+    /** The item of plant the lamp is reading on the Shot-firer's third ticket, if any. */
+    let plantAim: PlantKey | null = null;
+    /** Beats a Same again still stands for, on the Foreman's order. */
+    let sameLeft = 0;
 
     /* ---------------------------------------------- DOM ---------------------------------------------- */
     const head = h("div.face-head");
@@ -182,6 +192,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         path: paused && phase === "order" && reading ? reading.path : null,
         pathOf: reading?.about ?? face.lamp,
         plant: refuge ? keys.map((key, i) => ({ key, hot: String(i + 1), spent: face.spent.includes(key) })) : [],
+        patch: paused && phase === "order" && plantAim ? plantReading(face, plantAim)?.patch : undefined,
         caption:
           phase === "refuge" ? "Before the bell. Choose a refuge." : phase === "order" ? `Beat ${face.beats + 1}: the floor waits on your order${face.dischargeIn(face.beats) ? `. It discharges ${FLOORS[face.floor].live!.at} s in` : ""}` : phase === "play" ? `Beat ${face.beats}. ${said}` : "The fight is over",
         paused,
@@ -322,6 +333,9 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
           }
         }
       }
+      // Shot-firer's third ticket: the lamp turned on an item of plant reads the patch it acts on.
+      const pr = phase === "order" && plantAim ? plantReading(face, plantAim) : null;
+      if (pr) box.append(h("p.face-read", h("b", "On the plant: "), pr.text));
       // The Old Workings have no lighting: the lamp reads the lamped machine and nothing of the floor's timer.
       if (phase === "order") box.append(h("p.face-dim", `${reading ? "The dotted line on the floor is its track. " : ""}${dark ? "No lighting on this level: the lamp does not reach the floor's own timer. Count it from the beat reports." : `Floor's own timer, coming beat: ${cycleWords(face)}.`}`));
       return box;
@@ -372,6 +386,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         lampRow.append(cell(`Lamp on ${face.name(i)}`, aim === i ? "" : "L", aim === i ? (face.lamp === i ? "it is here" : "moves with your order") : "", () => setAim(i), { on: aim === i }));
       }
       box.append(lampRow);
+      // Shot-firer's third ticket: the lamp may be turned on an item of plant to read what it acts on. It costs no order.
+      if (face.flag(FACE_TICKETS.readPlant) && face.plant.length) {
+        box.append(h("div.face-rowcap", "Read the plant: free, on your Shot-firer's ticket"));
+        box.append(h("div.face-row", ...face.plant.map((k) => cell(`Read the ${PLANT_NAME[k]}`, "", plantAim === k ? "read above" : "", () => { plantAim = plantAim === k ? null : k; render(); drawPaused(); }, { on: plantAim === k }))));
+      }
 
       // Calls.
       box.append(h("div.face-rowcap", `Calls: free, held ${CALL_SECONDS} seconds`));
@@ -383,13 +402,22 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         cell("Hold", "H", face.dischargeIn(face.beats) ? "stand still: the floor discharges" : "stop and face it", give("hold"), { tip: tip("hold") }),
       );
       if (two) calls.append(cell("Switch target", "X", face.unitsAlive().length > 1 ? `go at ${face.name(face.unitsAlive().find((i) => i !== face.markIndex()) ?? 1)}` : "no second unit", give("switch"), { disabled: !!why("switch") }));
+      // Flagman's ticket: once a fight, every machine on the floor is drawn on to the refuge for a beat.
+      if (face.flag(FACE_TICKETS.draw)) calls.append(cell("Show the flag", "D", face.drawUsed ? "shown this fight" : `once a fight: all to refuge ${face.refuge} for a beat`, give("draw"), { disabled: !!why("draw") }));
       box.append(calls);
+      // Two orders in one beat, on the Shot-firer's second ticket (two items of plant) or the Signalman's third (a call and one more).
+      const twoPlant = face.flag(FACE_TICKETS.twoPlant), callOn = face.flag(FACE_TICKETS.callOn);
+      if (twoPlant || callOn) {
+        const what = [twoPlant ? "two items of plant" : "", callOn ? "a call with plant or a tool" : ""].filter(Boolean).join(", or ");
+        box.append(h("div.face-row.face-mid",
+          cell(twoMode ? (held ? `Held: ${ACT_WORD[held] ?? held}` : "Two orders: on") : "Two orders this beat", "A", held ? "now give the second" : `${what}, on your ticket`, toggleTwo, { on: twoMode })));
+      }
 
       // Tools.
       box.append(h("div.face-rowcap", "Tools: what is left for the whole descent"));
       const fuseeWhy = why("fusee");
       box.append(h("div.face-row",
-        cell("Weld gun", "W", `${face.welds} left. Mends ${Math.round(face.horizon.weldFrac * 100)}%`, give("weld"), { disabled: !!why("weld"), tone: "warn" }),
+        cell("Weld gun", "W", `${face.welds} left. Mends ${Math.round(face.horizon.weldFrac * 100)}%${face.rearmable() ? `, and re-arms the ${PLANT_NAME[face.rearmable()!]}` : ""}`, give("weld"), { disabled: !!why("weld"), tone: "warn" }),
         cell("Fusee", "F", face.fusees <= 0 ? "none left" : fuseeWhy ? `${face.fusees} left. ${face.name(aim)} is out of reach` : aim === 0 ? `${face.fusees} left. The lamp is on your own machine: it would stall ${face.name(0)}` : `${face.fusees} left. Stalls the lamped machine, ${face.name(aim)}`, give("fusee"), { disabled: !!fuseeWhy, tone: "warn" }),
       ));
 
@@ -410,7 +438,10 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         const on: string[] = [];
         for (let i = 0; i < face.ids.length; i++) if (inArea(face.bot(i), k)) on.push(face.name(i));
         const label = PLANT_NAME[k].charAt(0).toUpperCase() + PLANT_NAME[k].slice(1);
-        plantRow.append(cell(label, String(n + 1), spent ? "spent" : `${left > 1 ? `${left} left. ` : ""}${on.length ? `${on.join(" and ")} on it` : "nobody on it"}`, give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k], tip: tip(k) }));
+        // Fuse-setter's ticket: once a fight a spent item is reset and worked in the same order.
+        const canReset = spent && !face.illegal({ lamp: aim, act: k, reset: k });
+        if (canReset) plantRow.append(cell(`Reset the ${PLANT_NAME[k]}`, String(n + 1), "once a fight: reset and work it", () => giveOrder(k, { reset: k }), { tone: "warn", title: PLANT_DOES[k] }));
+        else plantRow.append(cell(label, String(n + 1), spent ? "spent" : `${left > 1 ? `${left} left. ` : ""}${on.length ? `${on.join(" and ")} on it` : "nobody on it"}`, give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k], tip: tip(k) }));
       });
       box.append(plantRow);
 
@@ -419,7 +450,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const same = face.resolve("same");
       const last = h("div.face-row",
         cell("Say nothing", "Space", lampAim !== face.lamp ? "only the lamp moves" : "it does as it sees fit", give("wait"), { tone: "go", tip: tip("wait") }),
-        cell("Same again", "S", same === "wait" ? "last beat: no call" : `${same === "tome" ? "to me" : same} again`, give("same"), { disabled: same === "wait" }),
+        cell("Same again", "S", same === "wait" ? "last beat: no call" : `${same === "tome" ? "to me" : same} again${face.sameRun() > 1 ? `, for up to ${face.sameRun()} beats` : ""}`, give("same"), { disabled: same === "wait" }),
       );
       if (cfg.canWithdraw) last.append(cell(confirmWithdraw ? "Confirm: signal the winder" : "Withdraw", "Q", confirmWithdraw ? "press again to leave" : "leave. It is reported", withdraw, { tone: "warn" }));
       else last.append(cell("Withdraw", "Q", "not from this face", withdraw, { disabled: true, title: noWithdraw }));
@@ -443,6 +474,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       if (phase !== "refuge" || !seats.includes(k)) return;
       face.refuge = k;
       phase = "order";
+      // The bell has gone: from here the face is begun, and the save keeps where the operator sits.
+      record(null);
       readLamp();
       render();
       drawPaused();
@@ -491,18 +524,48 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       if (log.length > 40) log.length = 40;
     }
 
-    function giveOrder(act: ActKey) {
+    /** Two orders this beat: on, off, and off again lets a held first order go alone. */
+    function toggleTwo() {
+      if (phase !== "order") return;
+      if (held) {
+        const first = held;
+        held = null;
+        twoMode = false;
+        return giveOrder(first);
+      }
+      twoMode = !twoMode;
+      flash = twoMode ? "Give the first order: it is held until you give the second." : "";
+      render();
+    }
+
+    function giveOrder(act: ActKey, extra: Partial<Order> = {}, standing = false) {
       if (phase !== "order" || done) return;
-      const o: Order = { lamp: lampAim, act };
+      // Two orders this beat: the first is held, if it could go with a second at all.
+      if (twoMode && !held && !extra.reset) {
+        const first = face.resolve(act);
+        const could = (PLANT_KEYS as ActKey[]).concat(["press", "tome", "hold", "switch", "weld", "fusee", "pump"]).some((b) => b !== first && face.pairs(first, b) && !face.illegal({ lamp: lampAim, act: first, also: b }));
+        if (could && !face.illegal({ lamp: lampAim, act })) {
+          held = act;
+          flash = `${(ACT_WORD[act] ?? act).replace(/^./, (c) => c.toUpperCase())} held. Give the second order, or press Two orders again to give it alone.`;
+          render();
+          return;
+        }
+      }
+      const o: Order = held ? { lamp: lampAim, act: held, also: act, ...extra } : { lamp: lampAim, act, ...extra };
+      if (held) { held = null; twoMode = false; }
       const why = face.illegal(o);
       if (why) {
         flash = `Refused: ${why}. It costs nothing.`;
         render();
         return;
       }
+      // The Foreman's order: Same again stands for the beats that follow, until it would be refused or the fight ends.
+      if (!standing) sameLeft = act === "same" && !o.also ? face.sameRun() - 1 : 0;
       flash = "";
       confirmWithdraw = false;
       frames = stepBeat(o).frames;
+      // Into the save before the beat is shown: what the floor will show is already settled.
+      record(o);
       fed = 0;
       shown = 0;
       snap = frames[0] ?? snap;
@@ -551,6 +614,12 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       }
       render();
       drawPaused();
+      // Same again standing on the Foreman's order: the next beat goes at once.
+      if (phase === "order" && sameLeft > 0) {
+        sameLeft--;
+        if (face.resolve("same") !== "wait" && !face.illegal({ lamp: lampAim, act: "same" })) giveOrder("same", {}, true);
+        else sameLeft = 0;
+      }
     }
 
     const noWithdraw = cfg.noWithdraw ?? "The winder answers a withdrawal only from a named machine: a stray, a pit official or a post.";
@@ -573,6 +642,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         return;
       }
       face.withdraw();
+      record("withdraw");
       log.unshift({ head: `Beat ${face.beats + 1}`, text: "You signalled the winder. The cab is pulled out." });
       afterBeat();
     }
@@ -614,7 +684,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         else if (k === "u" && face.wet) giveOrder("pump");
         else if (k === " " || k === "n") giveOrder("wait");
         else if (k === "s") giveOrder("same");
-        else if (k === "1" || k === "2" || k === "3") giveOrder(plant[Number(k) - 1]!);
+        else if (k === "1" || k === "2" || k === "3") {
+          const p = plant[Number(k) - 1];
+          if (p) giveOrder(p, face.spent.includes(p) && !face.illegal({ lamp: lampAim, act: p, reset: p }) ? { reset: p } : {});
+        } else if (k === "a" && (face.flag(FACE_TICKETS.twoPlant) || face.flag(FACE_TICKETS.callOn))) toggleTwo();
+        else if (k === "d" && face.flag(FACE_TICKETS.draw)) giveOrder("draw");
         else if (k === "l") {
           const alive = face.ids.map((_, i) => i).filter((i) => face.bot(i).alive);
           setAim(alive[(alive.indexOf(lampAim) + 1) % alive.length]!);
@@ -666,6 +740,30 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       for (const f of frames) floor.feed(f, idOf);
       afterBeat();
       fit();
+      return;
+    }
+    // A face begun earlier on this page: its orders given again, exactly as the save settles them (./settle.ts).
+    if (cfg.resume) {
+      if (seats.includes(cfg.resume.refuge)) face.refuge = cfg.resume.refuge;
+      phase = "order";
+      for (const c of cfg.resume.orders) {
+        if (face.outcome) break;
+        const o = orderOf(c);
+        if (!o) continue;
+        given.push(c);
+        if (o === "withdraw") {
+          face.withdraw();
+          log.unshift({ head: `Beat ${face.beats + 1}`, text: "You signalled the winder. The cab is pulled out." });
+          break;
+        }
+        frames = stepBeat(face.illegal(o) ? { lamp: face.markIndex(), act: "wait" } : o).frames;
+      }
+      for (const f of frames) floor.feed(f, idOf);
+      flushLog();
+      log.unshift({ head: "Back at the refuge", text: `The fight stood as you left it${face.beats ? `, after beat ${face.beats}` : ""}.` });
+      afterBeat();
+      fit();
+      root.scrollIntoView({ block: "start" });
       return;
     }
     if (phase === "order") readLamp();

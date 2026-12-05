@@ -9,11 +9,19 @@ export type RowName = "Footings" | "Frame" | "Fit-out";
 export interface Slot { g: Good; by: string | null }
 export interface Row { name: RowName; slots: Slot[] }
 
+/**
+ * How a town job is cut (neighbours.md, "Sized to hands"): its plan, the hands it was cut for by name, how many hands
+ * were counted (never under a third of the lamps lit), its size and the share each hand may give.
+ */
+export interface Cut { plan: number; size: number; hands: string[]; counted: number; share: number; at: number; week: number }
+
 export interface Scheme {
   key: string;
   /** Scheme number in the town's history: "Scheme 6". */
   no: number;
   rows: Row[];
+  /** Monday's cut. A scheme that carries over is cut again on the next Monday. */
+  cut?: Cut;
   /** Shares by resident id. One a crate, one more each for a bond with another street {model}. */
   shares: Record<string, number>;
   crates: Record<string, number>;
@@ -45,7 +53,14 @@ export interface MayorOrder {
   good?: Good; rate?: number; target?: string; reason: string; paid: Record<string, number>;
 }
 export interface OrderOption { kind: MayorOrder["kind"]; good?: Good; rate?: number; target?: string; reason: string; does: string }
-export interface Named { key: string; by: string; at: number; eligible: string[]; refusers: string[]; struck: string[]; asked?: boolean; followed?: boolean; final?: boolean }
+export interface Named { key: string; by: string; at: number; eligible: string[]; refusers: string[]; struck: string[]; asked?: string[]; followed?: boolean; final?: boolean }
+/** Footings of the next scheme, laid after topping out by residents who had not placed that week: one share each. */
+export interface Footings { share: number; lays: { who: string; g: Good; n: number; at: number }[] }
+/**
+ * What each resident has given this week, for the held shares: crates on the wall (footings included), crates on each
+ * train, credits to the charter, and the whistle of their last crate on the wall.
+ */
+export interface WeekBook { idx: number; wall: Record<string, number>; at: Record<string, number>; train: Record<string, Record<string, number>>; charter: Record<string, number> }
 /**
  * The monument. It takes any crate and has no top: T.course crates make a course. It is open in the Audit's last
  * fortnight, when schemes stop, and every week once the wall is finished. `eras` keeps what each era's course came to.
@@ -53,6 +68,8 @@ export interface Named { key: string; by: string; at: number; eligible: string[]
 export interface Monument {
   crates: Record<string, number>; total: number; week: number; weekCrates: number;
   eraCrates: number; eraHands: Record<string, number>;
+  /** Credits given on the monument's list, by giver: each crateWorth is a crate's worth of height under their name. */
+  listed?: Record<string, number>;
   eras: { era: number; crates: number; hands: number; top?: string }[];
 }
 export interface Lot { g: Good; need: number }
@@ -65,6 +82,8 @@ export interface TrainOrder {
   goods: { g: Good; need: number; loaded: number }[];
   /** Crates loaded by resident id and good. */
   loaders: Record<string, Partial<Record<Good, number>>>;
+  /** The order's cut: crates in all at plan, hands counted, and the share a hand may load. */
+  plan?: number; hands?: number; share?: number;
 }
 export interface TrainRecord { shift: number; label: string; full: boolean; loaded: number; need: number; paid: number; top?: string }
 
@@ -80,13 +99,18 @@ export interface Charter {
   cash: Record<string, number>;
   /** Crates subscribed, kept so a lapsed charter can hand them back. */
   crateSubs: { who: string; g: Good; n: number }[];
+  /** The fee at plan, the lamps it was cut for, and a share. */
+  plan?: number; hands?: number; share?: number;
 }
 export interface Founding { shift: number; era: number; raisedBy: string; founders: [string, number][] }
 export type ChairKey = "clerk" | "treasurer" | "marshal" | "mayor";
 export interface ChairTerm { holder: string; from: number; until: number }
 export interface Election { candidates: string[]; votes: Record<string, string>; at: number }
-export interface Bond { id: number; who: string; amount: number; repay: number; due: number }
-export interface BondIssue { rate: number; due: number; left: number; by: string }
+/** A bond is lent to one named scheme and repaid with a tenth from the chest when that scheme stands, and not before. */
+export interface Bond { id: number; who: string; amount: number; repay: number; due: number; scheme?: string }
+export interface BondIssue { rate: number; due: number; left: number; by: string; scheme?: string }
+/** The town's offer for a resident's day sheet: what a hold carried home would do. Read by whoever draws the sheet. */
+export interface TownOffer { good: Good; for: "train" | "wall" | "footings"; ref: string; label: string; text: string; cost: number }
 
 export interface TownSlice {
   v: 1;
@@ -158,6 +182,18 @@ export interface TownSlice {
   /** The last meeting as the Clerk's book has it: one line an item. */
   lastMeeting?: { shift: number; lines: string[] };
   monument?: Monument;
+  /** Footings laid for the next scheme while none stands under scaffold. */
+  footings?: Footings | null;
+  /** This week's book of shares given. */
+  wk?: WeekBook;
+  /** Who loaded the last Friday train: the train's hands. */
+  lastLoaders?: string[];
+  /** The week index in which each chair's weekly business was last done ("treasurer", "marshal", "mayor"). */
+  chairWeek?: Record<string, number>;
+  /** The town's offer for the day sheet, refreshed at every whistle: `{kind: "town", by: "town", data: {good, for}}`. */
+  offer?: TownOffer | null;
+  /** The last town postings settled for the person, for the report: "2 plate carried home, 54 cr out". */
+  carried?: { at: number; who: string; good: Good; n: number; cost: number }[];
 }
 
 export interface SchemeDef {
@@ -178,18 +214,18 @@ const F: Good[] = ["grit", "plate"];
 /** The wall's plan: three terraces of 24 bays, 72 in all, every bay already allotted to a scheme. */
 export const SCHEMES: SchemeDef[] = [
   // Lower terrace
-  { key: "tramShed", name: "Tram Shed", width: 6, terrace: 0, bay: 0, mix: [F, ["plate", "windings"], ["cells", "windings", "coolant"]], takings: 300, roof: "saw", tone: "brick",
+  { key: "tramShed", name: "Tram Shed", width: 6, terrace: 0, bay: 0, mix: [F, ["plate", "windings"], ["cells", "windings", "coolant"]], takings: 30, roof: "saw", tone: "brick",
     effect: "Fares from the gate. A charted hall in the home district costs a fifth less charge." },
-  { key: "marketHall", name: "Market Hall", width: 6, terrace: 0, bay: 6, mix: [F, ["plate", "toolsteel"], ["lenses", "coolant"]], takings: 360, roof: "gable", tone: "stone",
+  { key: "marketHall", name: "Market Hall", width: 6, terrace: 0, bay: 6, mix: [F, ["plate", "toolsteel"], ["lenses", "coolant"]], takings: 36, roof: "gable", tone: "stone",
     effect: "Stalls let on Saturdays. Takings paid weekly to holders." },
-  { key: "terrace", name: "Terrace of four houses", width: 4, terrace: 0, bay: 12, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 240, roof: "chimneys", tone: "brick",
+  { key: "terrace", name: "Terrace of four houses", width: 4, terrace: 0, bay: 12, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 24, roof: "chimneys", tone: "brick",
     effect: "Four houses let to Company hands. Rents paid weekly to holders." },
-  { key: "railwayHalt", name: "Railway Halt", width: 4, terrace: 0, bay: 16, mix: [F, ["plate", "toolsteel"], ["cells", "windings"]], takings: 120, roof: "flat", tone: "timber",
+  { key: "railwayHalt", name: "Railway Halt", width: 4, terrace: 0, bay: 16, mix: [F, ["plate", "toolsteel"], ["cells", "windings"]], takings: 12, roof: "flat", tone: "timber",
     effect: "A second export order leaves on Tuesdays." },
-  { key: "gasHolder", name: "Gas Holder", width: 4, terrace: 0, bay: 20, mix: [F, ["plate", "toolsteel"], ["coolant", "cells"]], takings: 160, roof: "tank", tone: "iron",
+  { key: "gasHolder", name: "Gas Holder", width: 4, terrace: 0, bay: 20, mix: [F, ["plate", "toolsteel"], ["coolant", "cells"]], takings: 16, roof: "tank", tone: "iron",
     effect: "Gas in the mains. A scheme's fit-out row needs about a sixth fewer crates." },
   // Middle terrace
-  { key: "baths", name: "Baths", width: 5, terrace: 1, bay: 0, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 200, roof: "lantern", tone: "stone",
+  { key: "baths", name: "Baths", width: 5, terrace: 1, bay: 0, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 20, roof: "lantern", tone: "stone",
     effect: "The roll is read at the Baths each Monday: every crate placed on the wall last week, by name." },
   { key: "schoolhouse", name: "School", width: 5, terrace: 1, bay: 5, mix: [F, ["windings", "plate"], ["lenses", "cells"]], takings: 0, roof: "gable", tone: "brick",
     effect: "A ticket holder may sit beside a newcomer's practical once a week." },
@@ -199,12 +235,12 @@ export const SCHEMES: SchemeDef[] = [
     effect: "Once the memorial is founded, every machine wrecked in a hearing is cut into the stone." },
   { key: "clockTower", name: "Clock Tower", width: 3, terrace: 1, bay: 15, mix: [F, ["plate", "toolsteel"], ["lenses", "windings"]], takings: 0, roof: "clock", tone: "stone",
     effect: "Meetings start on time. A charter's fee is a tenth lower." },
-  { key: "readingRoom", name: "Reading Room", width: 3, terrace: 1, bay: 18, mix: [F, ["plate", "windings"], ["lenses", "coolant"]], takings: 60, roof: "gable", tone: "timber",
+  { key: "readingRoom", name: "Reading Room", width: 3, terrace: 1, bay: 18, mix: [F, ["plate", "windings"], ["lenses", "coolant"]], takings: 6, roof: "gable", tone: "timber",
     effect: "The Clerk posts next week's rates early, on Sunday." },
-  { key: "weighbridge", name: "Weighbridge", width: 3, terrace: 1, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "cells"]], takings: 80, roof: "flat", tone: "iron",
+  { key: "weighbridge", name: "Weighbridge", width: 3, terrace: 1, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "cells"]], takings: 8, roof: "flat", tone: "iron",
     effect: "Every wagon weighed. A full train pays 1.35 times the best bin on the schedule, not 1.25." },
   // Upper terrace
-  { key: "ropeWalk", name: "Rope Walk", width: 5, terrace: 2, bay: 0, mix: [F, ["windings", "plate"], ["windings", "coolant"]], takings: 100, roof: "flat", tone: "timber",
+  { key: "ropeWalk", name: "Rope Walk", width: 5, terrace: 2, bay: 0, mix: [F, ["windings", "plate"], ["windings", "coolant"]], takings: 10, roof: "flat", tone: "timber",
     effect: "New rope for the cage. It starts two levels lower." },
   { key: "windingHouse", name: "Winding House", width: 4, terrace: 2, bay: 5, mix: [F, ["plate", "toolsteel"], ["windings", "cells"]], takings: 0, roof: "gable", tone: "brick",
     effect: "Opens the first floor of the Offices." },
@@ -214,7 +250,7 @@ export const SCHEMES: SchemeDef[] = [
     effect: "A fire at a line is put out before it spreads." },
   { key: "signalBox", name: "Signal Box", width: 2, terrace: 2, bay: 17, mix: [F, ["toolsteel", "windings"], ["lenses", "windings"]], takings: 0, roof: "gable", tone: "timber",
     effect: "The Despatch Office posts the export order on Sunday night, a day early." },
-  { key: "bandstand", name: "Bandstand", width: 2, terrace: 2, bay: 19, mix: [F, ["toolsteel", "plate"], ["windings", "lenses"]], takings: 40, roof: "arch", tone: "iron",
+  { key: "bandstand", name: "Bandstand", width: 2, terrace: 2, bay: 19, mix: [F, ["toolsteel", "plate"], ["windings", "lenses"]], takings: 4, roof: "arch", tone: "iron",
     effect: "Saturday's bout in public. The Marshal's bounty is half as much again." },
   { key: "footbridge", name: "Footbridge", width: 3, terrace: 2, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "coolant"]], takings: 0, roof: "arch", tone: "iron",
     effect: "Stands between two streets. On later schemes a bond earns two shares each, not one." },
@@ -248,8 +284,8 @@ export const CHAIR_DOES: Record<ChairKey, string> = {
 
 export interface PrizeDef { key: string; name: string; does: string }
 export const PRIZES: PrizeDef[] = [
-  { key: "wallMoney", name: "Wall money", does: "The chest pays 20 cr for every crate placed on the wall." },
-  { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 30 cr a crate to every loader when the train leaves full." },
+  { key: "wallMoney", name: "Wall money", does: "The chest pays 2 cr for every crate placed on the wall." },
+  { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 3 cr a crate to every loader when the train leaves full." },
   { key: "lampsLit", name: "Lamps lit", does: "Every lamp sees one spot farther, in the Deep and the Offices." },
   { key: "fares", name: "Fares cut", does: "A charted hall in the home district costs a tenth less charge." },
   { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the Mayor's term pay 12 in the hundred." },
@@ -282,10 +318,10 @@ export const BYLAW_BY_KEY = Object.fromEntries(BYLAWS.map((b) => [b.key, b])) as
 /** Town works the chest can buy: once each, bought by the Treasurer for up to half the balance, standing for good. */
 export interface WorkDef { key: string; name: string; price: number; does: string }
 export const WORKS: WorkDef[] = [
-  { key: "bench", name: "The bench in the square", price: 1200, does: "Every hearing won is carved on it with the fight, and the carving stays." },
-  { key: "lamps", name: "Street lamps", price: 1600, does: "A lamp at every fourth door on all five streets, lit from the 22.00 whistle." },
-  { key: "boxes", name: "Window boxes", price: 900, does: "A box of geraniums under the front window of every house in the town." },
-  { key: "fountain", name: "A drinking fountain", price: 700, does: "Cast iron, at the end of every street, with the town's name on the bowl." },
+  { key: "bench", name: "The bench in the square", price: 120, does: "Every hearing won is carved on it with the fight, and the carving stays." },
+  { key: "lamps", name: "Street lamps", price: 160, does: "A lamp at every fourth door on all five streets, lit from the 22.00 whistle." },
+  { key: "boxes", name: "Window boxes", price: 90, does: "A box of geraniums under the front window of every house in the town." },
+  { key: "fountain", name: "A drinking fountain", price: 70, does: "Cast iron, at the end of every street, with the town's name on the bowl." },
 ];
 export const WORK_BY_KEY = Object.fromEntries(WORKS.map((w) => [w.key, w])) as Record<string, WorkDef>;
 
@@ -294,8 +330,75 @@ export const GATE: Record<Good, number> = { grit: 18, coolant: 20, plate: 28, wi
 /** What each street's residents mostly bring in (by street index). */
 export const STREET_GOODS: Good[][] = [
   ["plate", "grit", "coolant"], ["windings", "cells", "grit"], ["plate", "windings", "lenses"], ["grit", "coolant", "toolsteel"], ["cells", "plate", "windings"],
+  ["coolant", "grit", "windings"],
 ];
-export const STREET_COLOURS = ["#f0b63a", "#7fd4a0", "#e2694f", "#7fb0e6", "#d6c9a6"];
+export const STREET_COLOURS = ["#f0b63a", "#7fd4a0", "#e2694f", "#7fb0e6", "#d6c9a6", "#c99ae0"];
+
+/**
+ * Held shares (neighbours.md, "Sized to hands" and "Your share is held"). Every town job is cut into equal shares, one
+ * a hand. A job's size is its plan times hands over `townOf`; a share is the size over the hands, rounded up. A second
+ * design may change the plans and crate counts; the arithmetic lives here.
+ */
+export const SHARES = {
+  /** A job's size is its plan size times hands over this many houses. */
+  townOf: 24,
+  /** A scheme is never cut under this many crates. */
+  schemeMin: 12,
+  /** Hands are never counted at fewer than this part of the lamps lit (rounded up). */
+  handsFloor: 1 / 3,
+  /** Shares of one job a resident may give before the release, and in the whole week. */
+  early: 1,
+  week: 2,
+  /** The release: from Friday 06.00 (day 4 of the week, its first whistle) any resident may give one share more. */
+  releaseDay: 4,
+  /** A charter takes this many shares a week from one resident, and never more than this part of its fee in all. */
+  charterWeek: 2,
+  charterPart: 1 / 3,
+  /** Chairs open with the town: one for every this many lamps lit (Clerk at 3, Treasurer at 6, Marshal at 9, Mayor at 12). */
+  lampsPerChair: 3,
+  /** A cut train order asks at least this many crates of each of its goods. */
+  trainMinGood: 2,
+  /** Credits a charter's fee is rounded up to. */
+  feeRound: 10,
+};
+
+/**
+ * An understudy's visit, when it looks in (ctx.present): it brings crates home, pays itself for the run, and then does
+ * what a resident may do, under the same limits. Prototype guesses, tuned so an idle era tops out about five schemes.
+ */
+export const VISIT = {
+  /**
+   * Credits an understudy's purse is paid at a visit for the postings it worked since the last: the town keeps only
+   * this stand-in for its wage, by habit, about two shifts at SHIFT_WAGE.
+   */
+  pay: { hauler: 100, clerk: 90, other: 90 } as Record<string, number>,
+  /** Chance a visitor with credits to spare in the Audit's fortnight puts a crate's worth or more on the monument's list. */
+  list: 0.3,
+  /** Chance a visitor gives its share at the wall: a builder, anyone else. Then a second share once released. */
+  place: { builder: 1, other: 0.8 } as Record<string, number>,
+  second: { builder: 0.9, other: 0.45 } as Record<string, number>,
+  /** Chance a visitor loads its share on the train: a hauler, a builder, anyone else. */
+  load: { hauler: 1, builder: 0.4, other: 0.6 } as Record<string, number>,
+  /** Chance a visitor subscribes its share to the charter on the table: a clerk, a builder, anyone else. */
+  subscribe: { clerk: 0.6, builder: 0.5, other: 0.3 } as Record<string, number>,
+  /** Chance a builder or clerk raises the next charter at a visit when none is on the table. */
+  raise: 0.4,
+};
+
+/**
+ * The town posting (visit.md): a machine carries a hold home for the wall or the train, bought at the gate. Settled by
+ * the town at its whistle. `crateWorth` is what the monument's list takes for a crate's worth of height, open all era.
+ */
+export const POSTING = {
+  /** The monument's list: credits for a crate's worth of height; a course is T.course of them (960 cr). */
+  crateWorth: 40,
+};
+
+/** How the scheme's roll speaks of each resident: "held for him", "open to her". */
+export const PRONOUN: Record<string, "him" | "her"> = {
+  mara: "her", ox: "him", len: "him", dot: "her", pim: "him", greta: "her", sol: "him", wren: "her", tab: "her", ida: "her", bram: "him",
+  nell: "her", fitch: "him", ada: "her", col: "him", june: "her", rook: "him", hal: "him", vi: "her", mott: "him", enid: "her", gus: "him", peg: "her",
+};
 export const CHEST_COLOUR = "#8c9a93";
 
 /** Tuned numbers. */
@@ -317,7 +420,10 @@ export const T = {
   bondWeeks: 2,
   bondIssue: 4000,
   commissionMax: 12,
-  bounty: 400,
+  /** What the chest pays out falls to a tenth (visit.md): the Marshal's bounty, the prizes, takings, town works. */
+  bounty: 40,
+  wallMoney: 2,
+  trainBonus: 3,
   takingsToHolders: 0.75,
   /** Sim residents keep at most this many crates of a good; the rest go to the gate. */
   stockCap: 8,

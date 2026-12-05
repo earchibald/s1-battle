@@ -1,5 +1,6 @@
 /**
- * Headless check of the Deep: scripted descents with faces settled by engine.runFight (no operator), and assertions on
+ * Headless check of the Deep: scripted descents with faces settled by the machine alone (the face with no orders, as
+ * R.autoFace fights it) and by the rule-of-thumb operator, and assertions on
  * the economy and on every event the rest of the prototype listens for.
  *
  *   npx tsx scripts/works-deep-check.ts [--n 120] [--quick]
@@ -15,8 +16,9 @@ import { knockon } from "../works/systems/knockon/index";
 import { BOSSES, HORIZONS, KIT, OFFICIALS, OLD_HANDS, TUNE, horizonOf } from "../works/places/deep/data";
 import * as R from "../works/places/deep/rules";
 import type { FaceConfig, FaceOutcome } from "../works/places/deep/face/types";
-import { Face, floorFor, levelOf } from "../works/places/deep/face/rules";
+import { Face } from "../works/places/deep/face/rules";
 import { playOut, ruleOfThumb, type Operator } from "../works/places/deep/face/operators";
+import { orderCode, replay, setupOf } from "../works/places/deep/face/settle";
 
 const args = process.argv.slice(2);
 const N = Number(args[args.indexOf("--n") + 1]) || (args.includes("--quick") ? 40 : 120);
@@ -43,13 +45,11 @@ const fmt = (x: number, d = 0) => x.toFixed(d).padStart(7);
  * giving the orders. The floor is the level's and the seed's; the refuge is B, as the face check's spread uses.
  */
 function operatedFace(cfg: FaceConfig, op: Operator): FaceOutcome {
-  const level = levelOf(cfg);
-  const floor = cfg.firstTime ? "aisle" as const : cfg.faceFloor ?? floorFor(level, cfg.seed);
-  const face = new Face({ seed: cfg.seed, player: cfg.player, units: cfg.units, tools: { ...cfg.tools }, refuge: cfg.refuge ?? "B", reachBonus: cfg.lampBonus, floor, level, ...(cfg.firstTime ? { edge: 1 } : {}) });
+  const face = new Face(setupOf(cfg, cfg.refuge ?? "B"));
   playOut(face, op);
   return face.result([cfg.player.id, ...cfg.units.map((u) => u.id)]);
 }
-/** The operator at the faces of the journeys being run: null sends the machine alone (engine.runFight). */
+/** The operator at the faces of the journeys being run: null sends the machine alone (R.autoFace: the same face, no orders). */
 let OP: Operator | null = null;
 const fights = { n: 0, won: 0 };
 
@@ -146,10 +146,13 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. The economy by depth
 
+/** `--pay`: the operator's pay table only (section 1b), for tuning. */
+const PAY = args.includes("--pay");
+const rows: Record<number, { threw: number; wreck: number; take: number; takeUp: number; perCh: number; brass: number; plain: number; plainPerCh: number }> = {};
+if (!PAY) {
 console.log(`The Deep, ${N} descents a row, faces settled by the machine alone (no operator). A crate is reckoned at ${TUNE.crateWorth} cr and a brass tally at ${TUNE.brassWorth}.`);
 console.log(`${"journey".padEnd(26)}${"class".padStart(6)}${"threw".padStart(7)}${"wreck".padStart(7)}${"take".padStart(7)}${"  if up".padStart(7)}${"cr+gds".padStart(7)}${"charge".padStart(7)}${"cr/ch".padStart(7)}${"brass".padStart(7)}${"crates".padStart(7)}${"faces".padStart(7)}${"kit".padStart(7)}`);
 const t0 = Date.now();
-const rows: Record<number, { threw: number; wreck: number; take: number; takeUp: number; perCh: number; brass: number; plain: number; plainPerCh: number }> = {};
 for (const level of [1, 2, 3, 4, 6, 9, 12]) {
   const runs: Run[] = [];
   for (let i = 0; i < N; i++) runs.push(journey(3000 + i * 7 + level, level));
@@ -169,51 +172,53 @@ console.log(`(${((Date.now() - t0) / 1000).toFixed(1)} s)\n`);
 check(rows[1]!.threw >= 0.7, `a new player clears Level 1: the switch is thrown on ${Math.round(rows[1]!.threw * 100)}% of first descents (wants 70% or more)`);
 check(rows[1]!.wreck <= 0.25, `Level 1 wrecks ${Math.round(rows[1]!.wreck * 100)}% of machines sent alone (wants 25% or fewer)`);
 check(rows[6]!.wreck >= 0.35 && rows[6]!.threw <= 0.6, `Level 6 is hard: ${Math.round(rows[6]!.wreck * 100)}% wrecked, switch thrown on ${Math.round(rows[6]!.threw * 100)}% (wants 35% or more wrecked, 60% or fewer thrown)`);
-check(rows[1]!.wreck < rows[3]!.wreck + 0.03 && rows[3]!.wreck < rows[6]!.wreck && rows[6]!.wreck <= rows[9]!.wreck + 0.05, `risk rises with depth: wrecked ${[1, 3, 6, 9, 12].map((l) => `${Math.round(rows[l]!.wreck * 100)}%`).join(", ")} on Levels 1, 3, 6, 9, 12`);
-check(rows[9]!.brass > rows[1]!.brass * 1.5, `depth pays in brass: ${rows[1]!.brass.toFixed(1)} a descent on Level 1, ${rows[9]!.brass.toFixed(1)} on Level 9`);
-check(rows[1]!.takeUp >= 60 && rows[1]!.takeUp <= 400, `a Level 1 descent that comes up brings ${Math.round(rows[1]!.takeUp)} cr of take (wants 60 to 400)`);
-{
-  // Pay rises with depth on purpose (TUNE.depthPay, TUNE.cacheScrap), but only for a descent that comes up. Level 4's
-  // journey starts on Level 3, so it is half the Old Stores and is printed but not ranked.
-  const up = [2, 3, 4, 6, 9].map((l) => rows[l]!.plainPerCh);
-  check(up[3]! > Math.max(up[0]!, up[1]!) * 1.15 && up[4]! > up[3]! * 1.1, `credits and goods a charge, for a descent that comes up, rise with depth: ${up.map((x) => x.toFixed(1)).join(", ")} on Levels 2, 3, 4, 6, 9`);
-  // Depth does not pay a machine sent alone: it is wrecked so often below Level 6 that, wrecks counted, the Hot End and
-  // the Old Workings pay less than the Old Stores, and the Wet Levels no more than the best of them.
-  const lo = Math.min(rows[1]!.perCh, rows[2]!.perCh, rows[3]!.perCh), hi = Math.max(rows[1]!.perCh, rows[2]!.perCh, rows[3]!.perCh);
-  check(rows[9]!.perCh < lo && rows[12]!.perCh < lo && rows[4]!.perCh <= hi * 1.05 && rows[6]!.perCh <= hi * 1.05,
-    `sent alone, wrecks and all, depth pays no more than the Old Stores: ${[4, 6, 9, 12].map((l) => rows[l]!.perCh.toFixed(1)).join(", ")} cr a charge on Levels 4, 6, 9, 12 against ${lo.toFixed(1)} to ${hi.toFixed(1)} above`);
+// Sent alone the machine fights the face the screen would, with the Company's condition by class and no orders: past
+// the Stores Ganger's set piece it wins about a face in three, so a journey of two or three faces is mostly a wreck.
+check([3, 6, 9, 12].every((l) => rows[l]!.wreck >= 0.6), `past the first face, a machine sent alone is wrecked on most journeys: ${[1, 2, 3, 6, 9, 12].map((l) => `${Math.round(rows[l]!.wreck * 100)}%`).join(", ")} on Levels 1, 2, 3, 6, 9, 12`);
+check(rows[1]!.takeUp >= 60 && rows[1]!.takeUp <= 600, `a Level 1 descent that comes up brings ${Math.round(rows[1]!.takeUp)} cr of take (wants 60 to 600)`);
+// What a descent that comes up pays by depth is measured with an operator (1b): sent alone, too few come up below Level 2.
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1b. The same journeys with an operator at the faces: the face check's rule-of-thumb operator, on the face's own floors
 
 const ON = Number(args[args.indexOf("--on") + 1]) || (args.includes("--quick") ? 24 : 60);
-const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number; plainPerCh: number }> = {};
+const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number; plainPerCh: number; brass: number }> = {};
 {
   console.log(`\nWith an operator: ${ON} descents a row, every face fought on its own floor by the rule-of-thumb operator (refuge B), a resident who has been taught.`);
   console.log(`"cr+gds/ch" is credits and goods a charge for a descent that comes up: what an operator who brings the machine home earns, brass and kit aside.`);
   console.log(`${"journey".padEnd(26)}${"class".padStart(6)}${"threw".padStart(7)}${"wreck".padStart(7)}${"faces".padStart(7)}${"won".padStart(7)}${"take".padStart(7)}${"  if up".padStart(7)}${"charge".padStart(7)}${"cr/ch".padStart(7)}${"brass".padStart(7)}${"kit".padStart(7)}${"cr+gds/ch".padStart(10)}`);
   const t1 = Date.now();
   OP = ruleOfThumb;
-  for (const level of [1, 3, 4, 6, 9, 12]) {
+  for (const level of [1, 2, 3, 4, 6, 9, 12]) {
     fights.n = 0; fights.won = 0;
     const runs: Run[] = [];
     for (let i = 0; i < ON; i++) runs.push(journey(3000 + i * 7 + level, level, false, true));
     const up = runs.filter((r) => !r.wrecked);
     const row = { wreck: mean(runs.map((r) => +r.wrecked)), perCh: mean(runs.map((r) => r.worth)) / mean(runs.map((r) => r.charge)), takeUp: mean(up.map((r) => r.worth)), won: fights.won / Math.max(1, fights.n), charge: mean(runs.map((r) => r.charge)),
-      plainPerCh: mean(up.map((r) => r.salvage + r.crates * TUNE.crateWorth)) / mean(up.map((r) => r.charge)) };
+      plainPerCh: mean(up.map((r) => r.salvage + r.crates * TUNE.crateWorth)) / mean(up.map((r) => r.charge)), brass: mean(up.map((r) => r.brass)) };
     opRows[level] = row;
     console.log(`${(level === 1 ? "landing to inset 1" : `inset ${level - 1} to inset ${level}`).padEnd(26)}${R.classOf(world(1, 6).ctx, level).padStart(6)}${fmt(mean(runs.map((r) => +r.threw)) * 100)}%${fmt(row.wreck * 100).slice(1)}%${fmt(mean(runs.map((r) => r.faces)), 1)}${fmt(row.won * 100).slice(1)}%${fmt(mean(runs.map((r) => r.worth)))}${fmt(row.takeUp)}${fmt(row.charge, 1)}${fmt(row.perCh, 1)}${fmt(mean(up.map((r) => r.brass)), 1)}${fmt(mean(runs.map((r) => r.kit)), 2)}${fmt(row.plainPerCh, 1).padStart(10)}`);
   }
   OP = null;
   console.log(`(${((Date.now() - t1) / 1000).toFixed(1)} s)\n`);
   if (args.includes("--pay")) process.exit(0);
-  // The design: an operator who brings the machine home earns more a charge at each horizon, and at depth about what a
-  // good hauler earns (trade 22 to 29 cr a charge, the Offices 28 to 35), not double. Brass and kit come on top.
-  const op = (l: number) => opRows[l]!.plainPerCh;
-  // The face's floors are tuned in face/, so the Wet Levels' row moves with them and is printed but not ranked here.
-  check(op(9) > Math.max(op(1), op(3)) * 1.3 && op(12) >= op(9) - 2 && [9, 12].every((l) => op(l) >= 22 && op(l) <= 36),
-    `with an operator, credits and goods a charge for a descent that comes up rise by horizon to a hauler's rate: ${[1, 3, 4, 6, 9, 12].map((l) => op(l).toFixed(1)).join(", ")} on Levels 1, 3, 4, 6, 9, 12 (wants 22 to 36 at Levels 9 and 12)`);
+  // The design: an operator earns, wrecks and all and brass at the Deep's own worth, what the rest of the works pays a
+  // charge (the economy's band, 20 to 60; trade about 22 to 32) from Level 2, a little less on Level 1 where operators are
+  // taught, and more with each horizon below the Old Stores.
+  const op = (l: number) => opRows[l]!.perCh;
+  const all = [1, 2, 3, 4, 6, 9, 12];
+  check(op(1) >= 14 && [2, 3].every((l) => op(l) >= 20 && op(l) <= 40) && all.every((l) => op(l) <= 60),
+    `with an operator, wrecks and all, a charge earns ${all.map((l) => op(l).toFixed(1)).join(", ")} cr on Levels ${all.join(", ")} (wants 20 to 40 on Levels 2 and 3, 14 or more on Level 1, never over 60)`);
+  // The Wet Levels' face floors are tuned in face/, so Level 4 (half the Old Stores' journey) is printed but not ranked.
+  check(op(6) > Math.max(op(2), op(3)) && op(9) > op(6) && op(12) >= op(9) - 2,
+    `and more with depth below the Old Stores: ${[3, 6, 9, 12].map((l) => op(l).toFixed(1)).join(", ")} on Levels 3, 6, 9, 12`);
+  check(opRows[9]!.brass > opRows[1]!.brass * 1.5, `depth pays in brass: ${opRows[1]!.brass.toFixed(1)} a descent that comes up on Level 1, ${opRows[9]!.brass.toFixed(1)} on Level 9`);
+  // Orders are what the Deep pays for: below the first face, wrecks and all, an operator earns more a charge than the
+  // machine sent alone at every level, and is wrecked less often.
+  const deeper = [3, 6, 9, 12];
+  check(deeper.every((l) => opRows[l]!.perCh > rows[l]!.perCh && opRows[l]!.wreck < rows[l]!.wreck),
+    `wrecks and all, an operator earns more a charge than the machine sent alone: ${deeper.map((l) => `${opRows[l]!.perCh.toFixed(1)} against ${rows[l]!.perCh.toFixed(1)}`).join(", ")} cr a charge on Levels ${deeper.join(", ")}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -524,7 +529,7 @@ console.log("\nPit officials and posts");
     win(ctx);
     const d = s.descent!; const entry = `Beat ${o.name} on Level ${o.level}`;
     const first = (got[EV.official] ?? []).length === 1 && got[EV.official]![0].who === "you" && got[EV.official]![0].level === o.level && got[EV.official]![0].name === o.name;
-    const paid = d.carried.salvage === Math.round(120 * R.depthPay(o.level)) && d.carried.brass === 5 + o.level && d.carried.kit.length === 1 && d.carried.kit[0]!.grade === R.deskGrade(o.level) && said.includes(R.deskGrade(o.level));
+    const paid = d.carried.salvage === R.deepSum(o.level, 120) && d.carried.brass === 5 + o.level && d.carried.kit.length === 1 && d.carried.kit[0]!.grade === R.deskGrade(o.level) && said.includes(R.deskGrade(o.level));
     const town = ctx.mod(MOD.gangClass, 0) === -1 && w.state.player.articles.some((a) => /key$/.test(a.name) && a.id.endsWith(`L${o.level}`));
     R.act(ctx, "ring"); w.state.player.charge = 81;
     R.startDescent(ctx, o.level, { free: true });
@@ -543,7 +548,7 @@ console.log("\nPit officials and posts");
     const d = s.descent!; const entry = `Beat ${b.name} at the bottom of ${HORIZONS[b.horizon - 1]!.name}`;
     const first = (got[EV.boss] ?? []).length === 1 && got[EV.boss]![0].who === "you" && got[EV.boss]![0].horizon === b.horizon && got[EV.boss]![0].name === b.name;
     const piece = KIT.find((k) => k.boss === b.horizon)!;
-    const paid = d.carried.salvage === Math.round(200 * R.depthPay(b.level)) && d.carried.brass === 10 + b.level && d.carried.kit.some((k) => k.registered && k.name === piece.name) && R.houseOpen(ctx, b.horizon);
+    const paid = d.carried.salvage === R.deepSum(b.level, 200) && d.carried.brass === 10 + b.level && d.carried.kit.some((k) => k.registered && k.name === piece.name) && R.houseOpen(ctx, b.horizon);
     const town = ctx.mod(`deep.quiet.H${b.horizon}`, 0) === 1 && w.state.notices.some((n) => n.text.includes(b.name));
     const lever = R.move(ctx, R.planOf(ctx, b.level).chambers.find((c) => c.kind === "main")!.id).ok && R.act(ctx, "main") === null && (got[EV.mainThrown] ?? []).length === 1;
     R.act(ctx, "ring"); w.state.player.charge = 81;
@@ -553,9 +558,9 @@ console.log("\nPit officials and posts");
     const walk = s.descent!.pending ? R.pendingFace(ctx)!.face.open : true;
     if (s.descent!.pending) win(ctx);
     const once = walk && (got[EV.boss] ?? []).length === 1 && (w.state.counts[DEED.boss(b.horizon)] ?? []).join() === "you" && w.state.register.filter((e) => e.what === entry).length === 1 && s.beaten.bosses.join() === String(b.horizon)
-      && s.descent!.carried.salvage - sal0 <= Math.round(60 * R.depthPay(b.level)) && !s.descent!.carried.kit.some((k) => k.registered);
+      && s.descent!.carried.salvage - sal0 <= R.deepSum(b.level, 60) && !s.descent!.carried.kit.some((k) => k.registered);
     check(barred && first && paid && town && lever && once && cfg.units[0]!.grade === R.classOf(ctx, b.level, 3),
-      `${b.name}, Level ${b.level} (Class ${cfg.units[0]!.grade} ${cfg.units[0]!.kind}): no way past unfought; deep.boss fired once, counted once, one Register entry, ${Math.round(200 * R.depthPay(b.level))} cr and the ${piece.name}; knock-on quieted the horizon; the lever was thrown by hand; beaten again he pays no second piece and fires nothing${barred ? "" : " [barred]"}${first ? "" : " [event]"}${paid ? "" : " [pay]"}${town ? "" : " [town]"}${lever ? "" : " [lever]"}${once ? "" : " [once]"}`);
+      `${b.name}, Level ${b.level} (Class ${cfg.units[0]!.grade} ${cfg.units[0]!.kind}): no way past unfought; deep.boss fired once, counted once, one Register entry, ${R.deepSum(b.level, 200)} cr and the ${piece.name}; knock-on quieted the horizon; the lever was thrown by hand; beaten again he pays no second piece and fires nothing${barred ? "" : " [barred]"}${first ? "" : " [event]"}${paid ? "" : " [pay]"}${town ? "" : " [town]"}${lever ? "" : " [lever]"}${once ? "" : " [once]"}`);
     R.act(ctx, "ring");
   }
 }
@@ -689,6 +694,59 @@ console.log("\nTickets");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// 3b. The Offices' forms that act below, and kit that goes back to the stores
+
+console.log("\nForms from the Offices, and the locker");
+{
+  const w = world(71, 2); const ctx = w.ctx; const s = R.slice(ctx); const crew = w.state.player.crewId;
+  const districts = [...new Set(w.state.lines.map((l) => l.district))];
+  const charted = (l: number) => (s.chart[l] ?? []).length;
+  const c1 = charted(1);
+  ctx.emit(EV.memo, { who: "you", kind: "survey", target: districts[0], label: `District ${districts[0]}`, crewId: crew });
+  check(charted(1) === c1 + 3 && w.state.notices.some((n) => /Survey of District/.test(n.text) && /on Level 1/.test(n.text)), `a survey of the first district charts three halls of the Old Stores on your crew's chart (${c1} to ${charted(1)} on Level 1)`);
+  const c2 = charted(1);
+  ctx.emit(EV.memo, { who: "r3", kind: "survey", target: districts[0], crewId: "crew-other" });
+  check(charted(1) === c2, "another crew's survey charts nothing on yours");
+  ctx.emit(EV.memo, { who: "you", kind: "survey", target: districts[3], crewId: crew });
+  check(charted(10) === 3 && (s.survey?.["10"]?.ids.length ?? 0) === 3 && s.survey!["10"]!.week === ctx.week(), "the fourth district's survey charts the Old Workings, and the chart is kept there for the week");
+  // The works order: the sealed door at the bottom of the Old Stores stands open for six shifts.
+  check(!R.houseOpen(ctx, 1), "before the order, the Storekeeper holds the door to the conveyor house");
+  ctx.emit(EV.memo, { who: "you", kind: "worksOrder", target: "level3", label: "The sealed door on Level 3", crewId: crew });
+  w.state.player.charge = 81; s.insets.push(1, 2); R.startDescent(ctx, 3, { free: true });
+  const boss = Object.values(s.descent!.visit.faces).find((f) => f.role === "boss")!;
+  const bossAt = Number(Object.keys(s.descent!.visit.faces).find((k) => s.descent!.visit.faces[k] === boss));
+  stepInto(ctx, (c) => c.id === bossAt);
+  const through = R.slipPast(ctx, "open") === null && boss.done === 2;
+  check(R.houseOpen(ctx, 1) && through && R.inForce(ctx, 3).some((x) => /works order holds the sealed door on Level 3/.test(x.text)), "a works order opens the sealed door on Level 3: the Storekeeper lets the cab through to the conveyor house, and the head line says so");
+  R.act(ctx, "ring");
+  for (let i = 0; i < R.DOOR_SHIFTS; i++) w.soundWhistle();
+  check(!R.houseOpen(ctx, 1) && !R.doorOpen(ctx, 3), `six shifts on, the door is sealed again`);
+
+  // Stores issue breaks for brass only when it was found below.
+  const p = w.state.player; p.kit = []; s.fitted = [];
+  const piece = (id: string, grade: "Stores issue" | "Works-modified", data?: Record<string, string | number>) => { p.kit.push({ id, name: id, place: "tool", grade, rule: "", ...(data ? { data } : {}) }); return id; };
+  const brassFor = (id: string) => { const b = p.brass; const why = R.breakForBrass(ctx, id); return why ? -1 : p.brass - b; };
+  const hatch = brassFor(piece("stores-3-0", "Stores issue"));
+  const issued = brassFor(piece("fusee-9", "Stores issue", { fusee: 2, key: "fusee" }));
+  const found = brassFor(piece("fusee-10", "Stores issue", { fusee: 2, key: "fusee", found: "below" }));
+  const better = brassFor(piece("bell-1", "Works-modified", { key: "bell" }));
+  check(hatch === 0 && issued === 0 && found === 1 && better === 3 && p.kit.length === 0,
+    `Stores issue bought at the town's hatch or issued goes back to the stores for nothing (${hatch}, ${issued} brass); found below it breaks for ${found}; Works-modified for ${better}`);
+  // What a cache gives up is marked as found.
+  const w2 = world(72, 1); R.startDescent(w2.ctx, 1, { free: true });
+  const d2 = R.slice(w2.ctx).descent!; let marked = 0, kits = 0;
+  for (let i = 0; i < 40; i++) {
+    const cache = R.planOf(w2.ctx, 1).chambers.find((c) => c.kind === "cache")!;
+    d2.visit.at = cache.id; delete R.slice(w2.ctx).cachesTaken[R.cacheKey(1, cache.id)]; d2.visit.seen = d2.visit.seen.filter((x) => x !== cache.id);
+    w2.state.clock.shift += SHIFTS_PER_WEEK;
+    if (R.act(w2.ctx, "cache") === null) for (const k of d2.carried.kit) { kits++; if (k.registered || k.data?.found === "below") marked++; }
+    d2.carried.kit = [];
+    if (w2.state.clock.shift > SHIFTS_PER_WEEK * 7) w2.state.clock.shift = 0;
+  }
+  check(kits > 0 && marked === kits, `kit from a cache is marked as found below (${marked} of ${kits})`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // 4. The town below, a whole era
 
 console.log("\nThe town below, one era of whistles");
@@ -729,6 +787,80 @@ console.log("\nSet pieces");
   w.soundWhistle();
   check(s.descent === null && s.last?.how === "whistle" && w.state.player.credits === credits + 40, "at the whistle the cab is wound up with what it carries");
   check(R.badge(ctx) === undefined || typeof R.badge(ctx) === "string", "badge");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 6. A face left mid-fight: the save keeps the orders, and a face the screen stops showing is settled, never fought again
+
+console.log("\nA face left mid-fight");
+{
+  /** The page loaded again: the save through JSON into a new World, and the Deep's start-up. */
+  const reload = (w: World): World => { const w2 = new World(JSON.parse(JSON.stringify(w.state))); w2.use([deep]); return w2; };
+  /** A taught resident's cab at the first face on the road of a level, the machine sent in. */
+  const atFace = (seed: number, level: number): World | null => {
+    const w = world(seed, 8); const ctx = w.ctx; const s = R.slice(ctx); s.taught = true;
+    for (let l = 1; l < level; l++) s.insets.push(l);
+    if (R.startDescent(ctx, level, { free: true })) return null;
+    const fc = R.planOf(ctx, level).routeFaces.find((id) => s.descent!.visit.faces[id]?.done === 0);
+    if (fc === undefined) return null;
+    stepInto(ctx, (c) => c.id === fc);
+    if (!s.descent?.pending) return null;
+    s.descent.pending.sent = true;
+    return w;
+  };
+  const won = (w: World) => { const s = R.slice(w.ctx); return !!s.descent && s.descent.facesWon > 0; };
+  const tally = { faces: 0, honest: 0, reloader: 0, honestWrecks: 0, reloaderWrecks: 0, reloads: 0, exact: 0, again: 0 };
+  for (const level of [1, 3, 6, 9]) for (let i = 0; i < 25; i++) {
+    const seed = 4000 + level * 97 + i;
+    const a = atFace(seed, level), b = atFace(seed, level);
+    if (!a || !b) continue;
+    tally.faces++;
+    // Honest: the rule of thumb from refuge B, and the result stands.
+    const cfgA = R.faceConfig(a.ctx)!;
+    const fa = new Face(setupOf(cfgA, "B")); playOut(fa, ruleOfThumb);
+    R.resolveFace(a.ctx, fa.result([cfgA.player.id, ...cfgA.units.map((u) => u.id)]));
+    if (won(a)) tally.honest++; else if (R.slice(a.ctx).last?.how === "wrecked") tally.honestWrecks++;
+    // The reloader: the same orders as the screen gives and keeps them, but loads the page again as soon as a beat leaves
+    // the machine a tenth worse off than the unit.
+    const cfgB = R.faceConfig(b.ctx)!;
+    const fb = new Face(setupOf(cfgB, "B")); const codes: string[] = []; let last = null;
+    R.keepOrders(b.ctx, "B", codes);
+    let w = b;
+    while (!fb.outcome) {
+      const o = ruleOfThumb.pick(fb, last); last = fb.runBeat(o);
+      codes.push(orderCode(o)); R.keepOrders(b.ctx, "B", codes);
+      if (!fb.outcome && fb.own.hpFrac < fb.bot(fb.markIndex()).hpFrac - 0.1) {
+        tally.reloads++;
+        if (replay(cfgB, "B", codes).hash() === fb.hash()) tally.exact++;
+        w = reload(b);
+        R.settleLeft(w.ctx);
+        // Loaded again, nothing is pending to be fought from the bell.
+        if (R.pendingFace(w.ctx)) tally.again++;
+        break;
+      }
+    }
+    if (w === b) R.resolveFace(b.ctx, fb.result([cfgB.player.id, ...cfgB.units.map((u) => u.id)]));
+    if (won(w)) tally.reloader++; else if (R.slice(w.ctx).last?.how === "wrecked") tally.reloaderWrecks++;
+  }
+  console.log(`  ${tally.faces} faces on Levels 1, 3, 6 and 9, rule of thumb from refuge B. Honest: won ${tally.honest}, wrecked ${tally.honestWrecks}. Reloading when a beat goes badly (${tally.reloads} reloads): won ${tally.reloader}, wrecked ${tally.reloaderWrecks}.`);
+  check(tally.again === 0 && tally.reloads > 10, `a face begun and left is settled on load and is never offered again from the bell (${tally.again} of ${tally.reloads} offered again)`);
+  check(tally.exact === tally.reloads, `the saved orders replay the fight exactly (${tally.exact} of ${tally.reloads})`);
+  check(tally.reloader <= tally.honest && tally.reloaderWrecks >= tally.honestWrecks, `loading the page again gains nothing: won ${tally.reloader} reloading against ${tally.honest} honest, wrecked ${tally.reloaderWrecks} against ${tally.honestWrecks}`);
+
+  // A face sent in and never begun stays as it was; a fight over on the floor stands as the screen settled it.
+  const c = atFace(77, 3)!; const seed0 = R.slice(c.ctx).descent!.pending!.seed;
+  const c2 = reload(c); R.settleLeft(c2.ctx);
+  check(R.slice(c2.ctx).descent?.pending?.seed === seed0, "a face sent in and never begun is still pending on the same seed after a reload");
+  const e = atFace(78, 3)!; const cfgE = R.faceConfig(e.ctx)!; const fe = new Face(setupOf(cfgE, "A")); const all: string[] = []; let lastE = null;
+  while (!fe.outcome) { const o = ruleOfThumb.pick(fe, lastE); lastE = fe.runBeat(o); all.push(orderCode(o)); }
+  R.keepOrders(e.ctx, "A", all);
+  const e2 = reload(e); R.settleLeft(e2.ctx);
+  check(!!fe.outcome && won(e2) === fe.outcome.win && !(R.slice(e2.ctx).descent?.log ?? []).some((l) => l.startsWith("You left the refuge")), `a fight already over on the floor stands after a reload (${fe.outcome?.win ? "won" : "lost"})`);
+  // The whistle is no way off a begun face: it is fought out alone, then the cage comes up.
+  const g = atFace(79, 6)!; R.keepOrders(g.ctx, "B", []);
+  const gs = R.slice(g.ctx); const facesBefore = gs.stats.wrecks;
+  g.soundWhistle();
+  check(gs.descent === null && (gs.last?.how === "wrecked" || gs.last?.notes.some((n) => n.includes("fought it alone")) === true) && gs.stats.wrecks >= facesBefore, `at the whistle a begun face is fought out alone before the cage comes up (${gs.last?.how})`);
 }
 
 console.log(failures ? `\nFAILED: ${failures}` : "\nok");

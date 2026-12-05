@@ -5,7 +5,31 @@
 import { ARENA, padFireCount, pitPhase, sawPhase, shockPulseCount, ventPhase } from "../../../../src/sim/arena";
 import { DT } from "../../../../src/sim/driver";
 import type { HitWeapon } from "../../../../src/sim/events";
-import { BEAT_TICKS, FLOORS, PLANT_FLOOR, isHazard, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type Side } from "./rules";
+import { BEAT_TICKS, FACE_TICKETS, FLOORS, HEAVY_REACH, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, PLANT_PLURAL, isHazard, patchOf, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type PlantKey, type Side } from "./rules";
+
+/**
+ * The Shot-firer's third ticket (Reading the roof): the lamp aimed at an item of plant says what it acts on, as it
+ * stands, and the patch of floor it covers (widened on the Chargeman's ticket). Null without the ticket.
+ */
+export function plantReading(face: Face, k: PlantKey): { text: string; patch: { x: number; y: number; hx: number; hy: number }[] } | null {
+  if (!face.flag(FACE_TICKETS.readPlant)) return null;
+  const heavy = face.flag(FACE_TICKETS.heavy);
+  const patch = patchOf(k, heavy ? HEAVY_REACH : 0);
+  const on: string[] = [], by: string[] = [];
+  for (let i = 0; i < face.ids.length; i++) {
+    const b = face.bot(i);
+    if (!b.alive) continue;
+    const d = Math.min(...patch.map((a) => Math.max(0, Math.abs(b.p.x - a.x) - a.hx, Math.abs(b.p.y - a.y) - a.hy)));
+    if (d <= 0) on.push(face.name(i));
+    else by.push(`${face.name(i)} ${Math.max(1, Math.round(d))} m off`);
+  }
+  const name = PLANT_NAME[k];
+  const is = PLANT_PLURAL[k] ? "are" : "is";
+  const what = `The ${name}: ${PLANT_DOES[k]}${heavy ? `, and ${HEAVY_REACH} m round it on your heavy charge` : ""}.`;
+  const who = on.length ? `${on.join(" and ")} ${on.length > 1 ? "are" : "is"} on it now.` : `Nobody is on it now${by.length ? `: ${by.join(", ")}` : ""}.`;
+  const spent = face.spent.includes(k) ? ` The ${name} ${is} spent.` : "";
+  return { text: `${what} ${who}${spent}`, patch };
+}
 
 /** The floor clock, as the Company writes a time: 0.15 is fifteen seconds after the bell. */
 export const clock = (s: number) => `${Math.floor((s + 0.01) / 60)}:${String(Math.floor((s + 0.01) % 60)).padStart(2, "0")}`;
@@ -237,7 +261,7 @@ export function resultWords(face: Face): { head: string; lines: string[] } {
   }
   for (let i = 1; i < face.ids.length; i++) {
     const b = face.bot(i);
-    if (b.eliminated === "pitted") lines.push(`${face.name(i)} went down the pit. It pays nothing and will turn up a level lower.`);
+    if (b.eliminated === "pitted") lines.push(`${face.name(i)} went down the pit. A unit down the trapdoor leaves no salvage and no plate on the floor. It will turn up a level lower.`);
     else if (b.eliminated === "destroyed") lines.push(`${face.name(i)} was beaten on the floor. Its salvage is yours.`);
     else if (o.win && o.reason === "judges") lines.push(`${face.name(i)} stood down on the clock. Its salvage is yours.`);
   }
