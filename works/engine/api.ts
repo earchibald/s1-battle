@@ -53,7 +53,7 @@ export interface Engine {
   /** Chance that `a` beats `b` one against one, by playing `n` seeded fights (default 24). Cached. Works without a DOM. */
   winChance(a: Fighter, b: Fighter, n?: number): number;
   /** Play the fight in `el` (a top-down view is enough) and resolve with the same result runFight would give. */
-  mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, opts?: { speed?: number }): ReplayHandle;
+  mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, opts?: { speed?: number; startAt?: number; paused?: boolean }): ReplayHandle;
   /** Build points spent by a fighter's build, and whether it is legal for a hearing (60). */
   describe(f: Fighter): { points: number; legal: boolean; lines: string[] };
 }

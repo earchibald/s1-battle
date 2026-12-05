@@ -83,7 +83,9 @@ export function toast(text: string, tone: "good" | "bad" | "note" = "note"): voi
 }
 /** A modal sheet over the page. Returns a close function. */
 export function modal(title: string, body: Child, opts: { onclose?: () => void; wide?: boolean } = {}): () => void {
-  const close = () => { wrap.remove(); opts.onclose?.(); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+  const close = () => { document.removeEventListener("keydown", onKey); wrap.remove(); opts.onclose?.(); };
+  document.addEventListener("keydown", onKey);
   const wrap = h("div.modal-wrap", { onclick: (e: MouseEvent) => { if (e.target === wrap) close(); } },
     h(`div.modal${opts.wide ? ".modal-wide" : ""}`, h("div.modal-head", h("h3", title), button("Close", close)), h("div.modal-body", body)));
   document.body.append(wrap);

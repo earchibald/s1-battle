@@ -1,11 +1,24 @@
 /**
- * The page shell: top strip (clock, purse, hooter notices), navigation, the place area, the whistle, save and reset.
- * First version by the coordinator; OWNED BY THE SHELL AGENT from then on. Keep `startShell()` as the entry point.
+ * The page shell: the top strip (town, clock, charge, purse, crew, the whistle), the hooter line, the places as tabs,
+ * the place area, the footer (save, new game, export, import) and the keys. OWNED BY THE SHELL AGENT.
+ * Keep `startShell()` as the entry point.
+ *
+ * URL: `?fresh=1` ignores the saved game (and does not save), `?seed=N` picks the town with ?fresh, `?skip=N` sounds the
+ * whistle N times on load, `?kit=1` draws the kit samples in the place area. Hash: `#place/sub`.
+ * Keys: 1 to 8 open the places, W sounds the whistle, Esc closes a sheet. A place that wants the digit keys for itself
+ * puts `data-own-keys` on its mount element (or any element inside it) and the shell leaves them alone.
  */
-import { SAVE_KEY, World, newWorld } from "../core/world";
-import type { WorldState } from "../core/types";
+import { DAYS, SAVE_KEY, WHISTLES, World, newWorld } from "../core/world";
+import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type Notice, type System, type WorldState } from "../core/types";
 import { SYSTEMS } from "../systems";
-import { button, clear, h, toast } from "../ui/kit";
+import { button, clear, fmt, h, screen, toast } from "../ui/kit";
+import { drawKitSamples } from "./samples";
+import { exportSheet, howThisWorks, importSheet, looksLikeSave, newGameSheet } from "./sheets";
+
+const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+/** Length of the hooter animation before the shift is run and the page redrawn (ms). The CSS runs 820 ms in all. */
+const BLAST_LEAD = 480;
+const HOOT_CYCLE = 5200;
 
 export function startShell(root: HTMLElement): World {
   let current = "goals";
@@ -16,56 +29,279 @@ export function startShell(root: HTMLElement): World {
   // These exist so a screenshot or a test can reach a given state. Keep them working.
   const params = new URLSearchParams(location.search);
   const fresh = params.has("fresh");
+  let kitMode = params.has("kit") && params.get("kit") !== "0";
+  let shellNote = "";
+  let saveRefused = false;
+
   const load = (): WorldState => {
     if (fresh) return newWorld(Number(params.get("seed")) || 1961);
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
+    if (!raw) return newWorld();
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) return JSON.parse(raw) as WorldState;
-    } catch { /* fall through to a new world */ }
-    return newWorld();
+      const parsed: unknown = JSON.parse(raw);
+      if (looksLikeSave(parsed)) return parsed;
+      throw new Error("the clock, the player or the residents are missing");
+    } catch (e) {
+      try { localStorage.setItem(`${SAVE_KEY}.unreadable`, raw); } catch { /* nothing more to do */ }
+      shellNote = `The saved game would not load: ${(e as Error).message}. A new town has been started. The old save is kept in this browser under ${SAVE_KEY}.unreadable.`;
+      return newWorld();
+    }
   };
-  const save = () => { if (fresh) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(world.state)); } catch { /* storage may be unavailable */ } };
+  const save = () => {
+    if (fresh) return;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(world.state)); saveRefused = false; }
+    catch {
+      if (!saveRefused) toast("Not saved. This browser refused to store the game.", "bad");
+      saveRefused = true;
+    }
+  };
 
   const strip = h("header", { id: "strip" });
+  const note = h("div", { id: "shell-note", role: "status" });
   const place = h("main", { id: "place" });
-  root.append(strip, place);
+  const foot = h("footer", { id: "foot" });
+  root.append(strip, note, place, foot);
 
+  const navSystems = (): System[] => world.systems.filter((s) => s.nav);
+
+  // ---- the hooter line: hooter notices from this shift and the last, newest first, cycling
+  let hootTimer: ReturnType<typeof setInterval> | undefined;
+  const recentHoots = (): Notice[] => {
+    const st = world.state, now = st.clock.shift, out: Notice[] = [];
+    for (let i = st.notices.length - 1; i >= 0; i--) {
+      const n = st.notices[i]!;
+      if (n.shift > now) {
+        // Posted under the previous era's numbering: only the Audit notice at the turn of an era is still news.
+        if (now <= 1 && n.shift >= SHIFTS_PER_ERA) { if (n.kind === "hooter") out.push(n); continue; }
+        break;
+      }
+      if (n.shift < now - 1) break;
+      if (n.kind === "hooter") out.push(n);
+    }
+    return out;
+  };
+  const hooterLine = (): HTMLElement => {
+    if (hootTimer) { clearInterval(hootTimer); hootTimer = undefined; }
+    const hoots = recentHoots();
+    if (!hoots.length) {
+      return h("div.hooter.quiet", h("span.hooter-tag", "Hooter"), h("span.hooter-text", "Nothing on the hooter this shift or last."));
+    }
+    const text = h("span.hooter-text", { "aria-live": "polite" });
+    const meta = h("span.hooter-meta");
+    let i = 0;
+    const show = () => {
+      const n = hoots[i % hoots.length]!;
+      text.replaceChildren(n.text, n.cause ? h("span.cause", `  (${n.cause})`) : "");
+      text.title = n.cause ? `${n.text} (${n.cause})` : n.text;
+      const when = n.shift <= world.state.clock.shift ? world.ctx.when(n.shift).replace(/^Era \d+, Week \d+, /, "") : "the Audit";
+      meta.textContent = hoots.length > 1 ? `${when}   ${(i % hoots.length) + 1} of ${hoots.length}` : when;
+    };
+    show();
+    if (hoots.length > 1) {
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      hootTimer = setInterval(() => {
+        if (!text.isConnected) { clearInterval(hootTimer); return; }
+        if (reduce) { i++; show(); return; }
+        text.classList.add("fade");
+        setTimeout(() => { i++; show(); text.classList.remove("fade"); }, 350);
+      }, HOOT_CYCLE);
+    }
+    return h("div.hooter", h("span.hooter-tag", "Hooter"), text, meta);
+  };
+
+  // ---- the strip
+  let justSounded = false;
   const drawStrip = () => {
-    const st = world.state, p = st.player;
-    const hoot = st.notices.filter((n) => n.kind === "hooter" && n.shift >= st.clock.shift - 1).slice(-1)[0];
-    clear(strip).append(...[
+    const st = world.state, p = st.player, ctx = world.ctx;
+    const s = st.clock.shift, w = ctx.whistle(), day = ctx.day(), inWeek = s % SHIFTS_PER_WEEK;
+    const crew = ctx.crew(p.crewId);
+    const mates = (crew?.members ?? []).map((id) => ctx.resident(id)?.name).filter((n): n is string => !!n);
+
+    const lamps = h("span.lamps", { title: `Shift ${w + 1} of ${SHIFTS_PER_DAY} today` },
+      WHISTLES.map((t, i) => h(`span.lamp${i < w ? ".spent" : i === w ? ".lit" : ""}`, { title: `${t} whistle` })));
+    const pips = h("span.pips", { "aria-hidden": "true" }, DAYS.map((d, di) =>
+      h(`span.pipday${di === day ? ".today" : ""}`, { title: d },
+        h("span.pipset", [0, 1, 2].map((k) => {
+          const idx = di * SHIFTS_PER_DAY + k;
+          return h(`span.pip${idx < inWeek ? ".past" : idx === inWeek ? ".now" : ""}`);
+        })),
+        h("span.dayletter", DAY_LETTERS[di]))));
+
+    const pct = Math.max(0, Math.min(100, (100 * p.charge) / Math.max(1, p.chargeMax)));
+    const spill = Math.max(0, p.charge + p.chargePerShift - p.chargeMax);
+    const unspent = p.charge > p.chargeMax / 2;
+    const whistleNote = unspent
+      ? h("span.whistle-note", `${p.charge} charge unspent${spill ? `; ${spill} of the next ${p.chargePerShift} would spill over the bank` : ""}.`)
+      : h("span.whistle-note.quiet", `${p.chargePerShift} charge arrives at the whistle.`);
+    const whistleBtn = button("Sound the whistle", () => sound(), { tone: "go", title: "Advance one shift (W)" });
+    whistleBtn.classList.add("whistle");
+
+    const cell = (cls: string, label: string | null, ...body: (Node | string | null)[]) =>
+      h(`div.cell.${cls}`, label ? h("span.cell-label", label) : null, ...body);
+
+    strip.classList.toggle("ticked", justSounded);
+    justSounded = false;
+    clear(strip).append(
       h("div.strip-row",
-        h("span.title", "The Works"),
-        h("span.clock", world.ctx.when()),
-        button("Sound the whistle", () => { world.soundWhistle(); save(); draw(); toast(world.ctx.when()); }, { tone: "go", title: "Advance one shift" }),
-        h("span.purse", h("span", `charge ${p.charge}/${p.chargeMax}`), h("span", `${p.credits} cr`), h("span", `brass ${p.brass}`), h("span", `tape ${p.punchTape}`)),
-        button("New game", () => { if (confirm("Start a new town? This clears the saved game.")) { localStorage.removeItem(SAVE_KEY); location.reload(); } }),
+        h("div.cell.brand",
+          h("div.brand-text", h("span.title", "The Works"), h("span.town", st.town.name)),
+          h("button.help", { type: "button", title: "How this works", "aria-label": "How this works", onclick: () => howThisWorks(world) }, "?")),
+        cell("clock-cell", null,
+          h("span.clock-line", h("span.clock", ctx.when()), lamps),
+          h("span.clock-line", h("span.cell-label", `Week ${ctx.week()} of ${WEEKS_PER_ERA}`), pips)),
+        cell("charge-cell", "Charge",
+          h("span.gauge-line", { title: `${p.charge} of ${p.chargeMax}. ${p.chargePerShift} arrives at each whistle.` },
+            h("span.gauge", h("span.gauge-fill", { style: { width: `${pct}%` } })),
+            h("span.gauge-num", String(p.charge), h("small", `/${p.chargeMax}`)))),
+        cell("purse", "Credits", h("span.cell-value", fmt.credits(p.credits))),
+        cell("purse", "Brass", h("span.cell-value", String(p.brass))),
+        cell("purse", "Tape", h("span.cell-value", { title: "Punch tape" }, String(p.punchTape))),
+        cell("crew", "Crew", h("span.cell-value", { title: mates.join(", ") }, crew?.name ?? "none"), mates.length ? h("span.members", mates.join(", ")) : null),
+        h("div.cell.whistle-cell", whistleBtn, whistleNote),
       ),
-      hoot ? h("div.hooter", `HOOTER  ${hoot.text}${hoot.cause ? `  (${hoot.cause})` : ""}`) : null,
-      h("nav", { id: "nav" }, world.systems.filter((s) => s.nav).map((s) => {
-        const b = h("button", { type: "button", title: s.blurb, onclick: () => go(s.id) }, s.title);
-        if (s.id === current) b.classList.add("on");
-        const badge = s.badge?.(world.ctx);
-        if (badge) b.append(h("span.badge", badge));
+      hooterLine(),
+      h("nav", { id: "nav", "aria-label": "Places" }, h("div.navrow", navSystems().map((sys, i) => {
+        let badge: string | undefined;
+        try { badge = sys.badge?.(world.ctx); } catch (e) { console.error(`badge of ${sys.id} failed`, e); }
+        const on = sys.id === current && !kitMode;
+        const b = h("button.navtab", { type: "button", title: `${sys.blurb ?? sys.title} (${i + 1})`, "aria-current": on ? "page" : undefined, onclick: () => go(sys.id) },
+          h("span.key", String(i + 1)), h("span.name", sys.title), badge ? h("span.badge", badge) : null);
+        if (on) b.classList.add("on");
         return b;
-      })),
-    ].filter((x): x is HTMLElement => !!x));
+      }))),
+    );
+    const onTab = strip.querySelector<HTMLElement>(".navtab.on");
+    if (onTab && onTab.parentElement && onTab.parentElement.scrollWidth > onTab.parentElement.clientWidth) {
+      const row = onTab.parentElement;
+      row.scrollLeft = Math.max(0, onTab.offsetLeft - row.clientWidth / 2 + onTab.offsetWidth / 2);
+    }
+  };
+
+  // ---- the place area
+  const faultPanel = (sys: System | undefined, e: unknown): HTMLElement => {
+    const err = e instanceof Error ? e : new Error(String(e));
+    const at = (err.stack ?? "").split("\n").map((l) => l.trim()).find((l) => l.startsWith("at ") || l.includes("@")) ?? "";
+    const title = sys?.title ?? current;
+    return h("section.panel.fault",
+      h("h3.panel-title", `${title} did not open`),
+      h("div.panel-body",
+        screen([
+          `Place:   ${title} (#${current}${sub ? "/" + sub : ""})`,
+          `Shift:   ${world.ctx.when()}`,
+          `Fault:   ${err.name}: ${err.message}`,
+          at ? `At:      ${at.replace(/^at /, "").replace(location.origin, "")}` : "",
+        ].filter(Boolean), { title: "Fault slip" }),
+        h("p.muted", "The rest of the works is running and the game is saved. The full fault is in the browser console."),
+        current === "goals"
+          ? button("Try the docket again", () => draw(), { tone: "go" })
+          : button("Back to the docket", () => go("goals"), { tone: "go" }),
+      ));
   };
   const drawPlace = () => {
-    if (typeof cleanup === "function") cleanup();
+    if (typeof cleanup === "function") { try { cleanup(); } catch (e) { console.error("cleanup failed", e); } }
+    cleanup = undefined;
     clear(place);
+    place.className = "";
+    place.dataset.place = kitMode ? "kit" : current;
+    if (kitMode) { drawKitSamples(place); return; }
     const sys = world.systems.find((s) => s.id === current);
-    try { cleanup = sys?.mount?.(place, world.ctx, sub); } catch (e) { console.error(e); place.append(h("pre", String(e))); }
+    if (!sys?.mount) { place.append(faultPanel(sys, new Error(sys ? "this place has no screen" : `no place called "${current}"`))); return; }
+    try { cleanup = sys.mount(place, world.ctx, sub); }
+    catch (e) { console.error(e); clear(place); place.append(faultPanel(sys, e)); }
   };
-  const draw = () => { drawStrip(); drawPlace(); };
-  const go = (id: string, s?: string) => { current = id; sub = s; location.hash = s ? `${id}/${s}` : id; draw(); };
+  const drawNote = () => {
+    clear(note);
+    if (!shellNote) return;
+    note.append(h("div.slip", h("span", shellNote), button("Noted", () => { shellNote = ""; drawNote(); })));
+  };
+  const drawFoot = () => {
+    const st = world.state;
+    clear(foot).append(h("div.foot-row",
+      h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  This visit opened with ?fresh and is not saved.") : null),
+      button("New game", () => newGameSheet(world)),
+      button("Export save", () => exportSheet(world)),
+      button("Import save", () => importSheet()),
+      h("span.seed", `Seed ${st.seed}`),
+    ));
+  };
+  const draw = () => { drawStrip(); drawNote(); drawPlace(); drawFoot(); };
+  const go = (id: string, s?: string) => {
+    const moved = id !== current || kitMode;
+    current = id; sub = s; kitMode = false;
+    const hash = s ? `${id}/${s}` : id;
+    if (location.hash.replace(/^#/, "") !== hash) location.hash = hash;
+    draw();
+    if (moved) window.scrollTo(0, 0);
+  };
+
+  // ---- the whistle: one press, one shift, then the docket
+  let sounding = false;
+  const sound = () => {
+    if (sounding) return;
+    sounding = true;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const next = world.state.clock.shift + 1;
+    const label = next >= SHIFTS_PER_ERA ? "The Audit" : world.ctx.when(next).replace(/^Era \d+, /, "");
+    if (!reduce) blast(label);
+    strip.querySelectorAll<HTMLButtonElement>(".whistle").forEach((b) => { b.disabled = true; });
+    setTimeout(() => {
+      try { world.soundWhistle(); }
+      catch (e) { console.error(e); toast(`The whistle jammed: ${(e as Error).message}`, "bad"); }
+      save();
+      justSounded = !reduce;
+      sounding = false;
+      go("goals");
+      if (reduce) toast(world.ctx.when());
+    }, reduce ? 0 : BLAST_LEAD);
+  };
+
+  // ---- keys
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const sheets = document.querySelectorAll<HTMLElement>(".modal-wrap");
+    if (e.key === "Escape" && sheets.length) {
+      sheets[sheets.length - 1]!.querySelector<HTMLButtonElement>(".modal-head .btn")?.click();
+      e.preventDefault();
+      return;
+    }
+    if (sheets.length) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+    if (/^[1-9]$/.test(e.key)) {
+      if (place.hasAttribute("data-own-keys") || place.querySelector("[data-own-keys]")) return;
+      const sys = navSystems()[Number(e.key) - 1];
+      if (sys) { e.preventDefault(); go(sys.id); }
+    } else if (e.key === "w" || e.key === "W") {
+      if (e.repeat) return;
+      e.preventDefault();
+      sound();
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    const [id, s] = location.hash.replace(/^#/, "").split("/");
+    if (!id || !world.systems.some((x) => x.id === id)) return;
+    if (id === current && s === sub && !kitMode) return;
+    go(id, s);
+  });
 
   const world: World = new World(load(), { go, redraw: () => { save(); draw(); }, save });
   world.use(SYSTEMS);
   for (let i = 0, n = Number(params.get("skip")) || 0; i < n; i++) world.soundWhistle();
   const fromHash = location.hash.replace(/^#/, "").split("/");
   if (fromHash[0] && world.systems.some((s) => s.id === fromHash[0])) { current = fromHash[0]; sub = fromHash[1]; }
+  if (shellNote) save();
   draw();
   (window as any).works = world;
   return world;
+}
+
+/** The hooter across the page: a CSS animation under a second. Skipped by the caller under prefers-reduced-motion. */
+function blast(label: string): void {
+  document.getElementById("blast")?.remove();
+  const el = h("div", { id: "blast", "aria-hidden": "true" }, h("div.blast-band", h("span.blast-word", "Whistle"), h("span.blast-when", label)));
+  document.body.append(el);
+  const done = () => el.remove();
+  el.addEventListener("animationend", (e) => { if (e.target === el) done(); });
+  setTimeout(done, 1400);
 }

@@ -1,0 +1,53 @@
+/** The letter of engagement: the first-visit guide, in the Company's voice. DOM-free (text only). */
+import type { WorldState } from "../../core/types";
+
+export interface Sheet { head: string; body: string[] }
+
+export function letter(st: WorldState): Sheet[] {
+  const crew = st.crews.find((c) => c.id === st.player.crewId);
+  const mates = (crew?.members ?? []).filter((id) => id !== "you").map((id) => st.residents.find((r) => r.id === id)?.name ?? id);
+  const street = st.residents.find((r) => r.id === "you")?.street ?? st.town.streets[0] ?? "";
+  const ref = `PD/${String(st.seed).padStart(4, "0")}/${st.clock.era}`;
+  const bot = st.player.bot;
+  return [
+    {
+      head: "LETTER OF ENGAGEMENT",
+      body: [
+        `Ref. ${ref}. To: ${st.player.name}, ${street}, ${st.town.name}.`,
+        `You are engaged as a hand at the gate of the Works, on the books of ${crew?.name ?? "your branch"} with ${listOf(mates)}.`,
+        `${st.town.name} stands outside the fence. Everything inside it is Company property, worked by Company gangs on standing orders. A gang holds each of the twelve lines on the working floors until a crew files a claim on it and wins the hearing.`,
+        "Keep this letter. It will not be issued twice.",
+      ],
+    },
+    {
+      head: "YOUR MACHINE",
+      body: [
+        `You are issued ${bot.name}, a ${bot.kind} built to 60 points and run on its rule tree. It hauls on your runs, stands guard on your claims and defends any line your crew holds at that line's weekly hearing.`,
+        "Only the machine and its rules go into a hearing. Kit, tickets and articles stay in your locker.",
+      ],
+    },
+    {
+      head: "THE WHISTLE AND YOUR CHARGE",
+      body: [
+        "The Works sounds three whistles a day: 06.00, 14.00 and 22.00. Nothing moves between whistles. When you have done what you came to do, sound it.",
+        `Each whistle issues ${st.player.chargePerShift} charge. The bank holds ${st.player.chargeMax}, a full day's worth, and anything over that is not carried. Every job states its charge before you start it. A shift's charge buys one good piece of work in one place: a descent of a few faces, a visit to the Offices, three or four runs, or a claim and a watch.`,
+        "Nothing is paid for turning up, and a missed day costs that day's work and no more.",
+      ],
+    },
+    {
+      head: "WHERE TO LOOK",
+      body: [
+        "The docket lists what you could do next, by tonight, this week and this era, each line with its pay and its charge. Lines marked in the margin are close to done or have changed since you last looked.",
+        "After each whistle the Shift Report heads the docket: your doings first, then your crew's, the town's and the Company's.",
+        "Your Induction card lists eight first jobs, one or two in each place, each paying a small sum once. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
+        "By Order. Personnel Department.",
+      ],
+    },
+  ];
+}
+
+function listOf(names: string[]): string {
+  if (!names.length) return "nobody yet";
+  if (names.length === 1) return names[0]!;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}

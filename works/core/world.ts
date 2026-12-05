@@ -7,7 +7,7 @@ import { CLASSES, KINDS } from "../engine/api";
 import { EV } from "./keys";
 import {
   GOODS, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK,
-  type Crew, type Ctx, type Good, type Handler, type Resident, type System, type WorksLine, type WorldState,
+  type Crew, type Ctx, type DocketLine, type Good, type Handler, type Resident, type System, type WorksLine, type WorldState,
 } from "./types";
 
 export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -169,6 +169,8 @@ export class World {
       crew(id) { return self.state.crews.find((c) => c.id === id); },
       when(s = self.state.clock.shift) { return `Era ${self.state.clock.era}, Week ${week(s)}, ${DAYS[day(s)]} ${WHISTLES[whistle(s)]}`; },
       week, day, whistle,
+      docket() { return self.docket(); },
+      systems() { return self.systems.map((x) => ({ id: x.id, title: x.title, blurb: x.blurb, nav: x.nav })); },
       go(place, sub) { hooks.go?.(place, sub); },
       redraw() { hooks.redraw?.(); },
       save() { hooks.save?.(); },
@@ -207,11 +209,16 @@ export class World {
     this.ctx.emit(EV.whistle, { shift: st.clock.shift });
   }
 
-  docket() {
-    const out = [];
-    for (const s of this.systems) {
-      try { out.push(...(s.docket?.(this.ctx) ?? [])); } catch (e) { console.error(`docket of ${s.id} failed`, e); }
-    }
+  private inDocket = false;
+  docket(): DocketLine[] {
+    if (this.inDocket) return [];
+    this.inDocket = true;
+    const out: DocketLine[] = [];
+    try {
+      for (const s of this.systems) {
+        try { for (const l of s.docket?.(this.ctx) ?? []) out.push({ ...l, from: l.from ?? s.id }); } catch (e) { console.error(`docket of ${s.id} failed`, e); }
+      }
+    } finally { this.inDocket = false; }
     return out;
   }
 }

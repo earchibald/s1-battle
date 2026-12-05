@@ -43,6 +43,9 @@ there. Keep the export name, `id`, and `nav`.
 - `docket(ctx)`: up to about six lines for the player's docket, each with what it pays and a `go` target.
 - `badge(ctx)`: a short count beside your nav entry.
 
+`ctx.docket()` returns every system's docket lines (tagged with `from`), and `ctx.systems()` lists the systems in play.
+Do not call `ctx.docket()` from inside your own `docket()`.
+
 Rules that keep the whole thing working:
 
 1. **State is plain JSON.** No classes, Maps, Sets, functions, Dates or `undefined`-dependent logic in world state. It

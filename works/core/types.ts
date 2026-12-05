@@ -151,6 +151,10 @@ export interface DocketLine {
   /** Close to done, or changed since last visit. */
   mark?: boolean;
   go?: { place: string; sub?: string };
+  /** System id that wrote the line. Filled in by ctx.docket(). */
+  from?: string;
+  /** Charge it costs to do, when the line is something to do tonight. */
+  charge?: number;
 }
 
 export type Handler = (payload: any, ctx: Ctx) => void;
@@ -194,6 +198,11 @@ export interface Ctx {
   week(shift?: number): number;
   day(shift?: number): number;
   whistle(shift?: number): number;
+
+  /** Every system's docket lines, each tagged with `from`. Do not call it from inside your own `docket()`. */
+  docket(): DocketLine[];
+  /** The systems in play (id, title, blurb), for menus and guides. */
+  systems(): { id: string; title: string; blurb?: string; nav?: boolean }[];
 
   /** UI: go to a place, redraw the current place, persist. No-ops when headless. */
   go(place: string, sub?: string): void;

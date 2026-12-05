@@ -1,15 +1,27 @@
-/** STUB for "State of the Works". The agent that owns this directory replaces it. Keep the export name and the System shape. */
+/**
+ * Knock-on effects and the STATE OF THE WORKS screen: the four mains and the weekly vote, the town counts, strays,
+ * Head Office's three marks and the era card. Rules are in rules.ts (DOM-free), tables in model.ts, the screen in view.ts.
+ *
+ * Sub-views: #knockon/mains, /effects, /counts, /strays, /head, /card scroll to that section; #knockon/demo sets up a
+ * mid-era state for a screenshot.
+ */
 import type { System } from "../../core/types";
-import { h, panel, para } from "../../ui/kit";
+import { toast } from "../../ui/kit";
+import { badge, docket, hooks, onWhistle, subscribe } from "./rules";
+import { mount } from "./view";
 
 export const knockon: System = {
   id: "knockon",
   title: "State of the Works",
   nav: true,
   order: 70,
-  blurb: "The mains, the counts, strays and old hands.",
-  init(ctx) { ctx.place("knockon", () => ({})); },
-  mount(el) { el.append(h("h2", "State of the Works"), panel("Not built yet", para("The mains, the counts, strays and old hands."))); },
-  onWhistle() {},
-  docket() { return []; },
+  blurb: "The mains and your weekly turn on them, what is in force and who caused it, the town's counts, strays and Head Office.",
+  init(ctx) {
+    hooks.say = (text) => toast(text, "good");
+    subscribe(ctx);
+  },
+  mount,
+  onWhistle,
+  docket,
+  badge,
 };

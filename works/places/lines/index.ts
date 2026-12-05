@@ -1,6 +1,8 @@
-/** STUB for "The yard". The agent that owns this directory replaces it. Keep the export name and the System shape. */
+/** The yard: your machine, the lines and the weekly hearings. Rules in rules.ts (DOM-free), the screen in view.ts. */
 import type { System } from "../../core/types";
-import { h, panel, para } from "../../ui/kit";
+import { EV } from "../../core/keys";
+import { badge, docket, onAudit, slice, whistle } from "./rules";
+import { mountLines } from "./view";
 
 export const lines: System = {
   id: "lines",
@@ -8,8 +10,12 @@ export const lines: System = {
   nav: true,
   order: 10,
   blurb: "Your bot, your lines and the week's hearings.",
-  init(ctx) { ctx.place("lines", () => ({})); },
-  mount(el) { el.append(h("h2", "The yard"), panel("Not built yet", para("Your bot, your lines and the week's hearings."))); },
-  onWhistle() {},
-  docket() { return []; },
+  init(ctx) {
+    slice(ctx);
+    ctx.on(EV.audit, (_p, c) => onAudit(c));
+  },
+  mount(el, ctx, sub) { return mountLines(el, ctx, sub); },
+  onWhistle(ctx) { whistle(ctx); },
+  docket(ctx) { return docket(ctx); },
+  badge(ctx) { return badge(ctx); },
 };

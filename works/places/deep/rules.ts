@@ -1,0 +1,1209 @@
+/**
+ * The Deep: rules. No DOM in this file. The view (view.ts) and the headless check (scripts/works-deep-check.ts) both
+ * drive a descent through these functions.
+ *
+ *   plan      a level's chambers and roadways, fixed for the era          planFor()
+ *   visit     what stands on a level for this descent                     dress()
+ *   descent   the cab, the machine, what is carried and what is banked    startDescent() .. endDescent()
+ *   the town  delver residents going down at each whistle                 whistle()
+ */
+import { CLASSES, KINDS, type ClassLetter, type Engine, type Fighter, type Kind } from "../../engine/api";
+import { DEED, EV, MOD } from "../../core/keys";
+import { GOOD_LABEL, GOODS, type Ctx, type DocketLine, type Good, type KitPiece, type Stray } from "../../core/types";
+import type { FaceConfig, FaceOutcome } from "./face/index";
+import {
+  BOSSES, BREAK_BRASS, DROP_WEIGHTS, GRADES, HORIZONS, KIT, KIT_BY_KEY, LEVELS, LEVEL_CLASS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES,
+  STRAY_NAMES, TELLS, TUNE, bossOn, horizonOf, mainOn, officialOn, type KitDef, type MainView, type OldHand,
+} from "./data";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Small tools
+
+export function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+export function mulberry(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pick = <T>(rnd: () => number, a: T[]): T => a[Math.floor(rnd() * a.length)]!;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+export const pct = (x: number) => `${Math.round(x * 100)}%`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// State
+
+export type ChamberKind = "foot" | "inset" | "shaft" | "gate" | "face" | "cache" | "refuge" | "passage" | "hatch" | "store" | "office" | "boss" | "main";
+export interface Chamber { id: number; x: number; y: number; kind: ChamberKind; name: string; ways: number[]; route?: number; hot?: boolean; letter?: string }
+export interface Plan { level: number; cols: number; rows: number; chambers: Chamber[]; wet: string[]; foot: number; inset: number; exit: number; routeFaces: number[] }
+
+export interface UnitSpec { id: string; kind: Kind; grade: ClassLetter; name: string }
+export type FaceRole = "units" | "ambush" | "stray" | "woken" | "official" | "boss";
+/** `done`: 0 waiting, 1 beaten, 2 quiet for this descent (slipped past, posted off limits, or an open post). */
+export interface FaceSt { units: UnitSpec[]; role: FaceRole; name: string; done: number; open: boolean; attempts: number }
+export interface Visit {
+  level: number; at: number; seen: number[];
+  faces: Record<string, FaceSt>;
+  ambush: number[];
+  tins: Record<string, number>;
+  locked: number[];
+  mended: number[];
+  worst: number;
+}
+export interface Carry { salvage: number; brass: number; goods: Partial<Record<Good, number>>; kit: KitPiece[] }
+export interface Issue { lamp: "stores" | "deputy" | "presentation"; lampName: string; reach: number; weld: number; fusee: number; cells: number; flags: Record<string, number> }
+export interface Descent {
+  id: number; seed: number; startLevel: number; level: number; deepest: number;
+  visit: Visit;
+  cells: number; cellsMax: number; condition: number;
+  tools: { weld: number; fusee: number };
+  issue: Issue;
+  carried: Carry; banked: Carry;
+  used: Record<string, number>;
+  /** Old hands' loads and counts: "lampman" = 1 while the glasses are aboard, and so on. */
+  job: Record<string, number>;
+  dropped: UnitSpec[];
+  pending: null | { chamber: number; seed: number; ambush: boolean };
+  facesWon: number; turns: number; charge: number;
+  log: string[];
+}
+export interface Slip { shift: number; how: "rang" | "wrecked" | "cable" | "whistle"; level: number; deepest: number; faces: number; turns: number; charge: number; up: Carry; lost: Carry; notes: string[] }
+export interface DeepState {
+  v: 1; era: number;
+  descent: Descent | null;
+  /** Levels whose inset the player has thrown this era. */
+  insets: number[];
+  /** Chambers charted, by level. */
+  chart: Record<string, number[]>;
+  beaten: { officials: number[]; bosses: number[]; strays: string[] };
+  /** Horizons the player has been below. */
+  below: number[];
+  fitted: string[];
+  issued: boolean;
+  nextKit: number; nextDescent: number;
+  /** "level:chamber" to the week it was emptied. */
+  cachesTaken: Record<string, number>;
+  /** Old hand id to the shift its job was last closed, and by whom. */
+  jobsDone: Record<string, number>;
+  hatchBy: Record<string, string>;
+  /** What the State of the Works last announced for each main. */
+  mains: Record<string, { setting: string; cause: string; shift: number }>;
+  /** Main id to the week and setting of the player's hand throw. */
+  threw: Record<string, { week: number; shift: number; setting: string }>;
+  /** Simulated residents' progress below. */
+  res: Record<string, { inset: number; officials: number[]; bosses: number[] }>;
+  belowNow: { who: string; level: number; note: string }[];
+  last: Slip | null;
+  stats: { descents: number; wrecks: number; deepest: number; bestTally: number };
+  /** The road the Signwriter named for the player. */
+  named: string;
+}
+function fresh(era: number): DeepState {
+  return {
+    v: 1, era, descent: null, insets: [], chart: {}, beaten: { officials: [], bosses: [], strays: [] }, below: [], fitted: [], issued: false,
+    nextKit: 1, nextDescent: 1, cachesTaken: {}, jobsDone: {}, hatchBy: {}, mains: {}, threw: {}, res: {}, belowNow: [], last: null,
+    stats: { descents: 0, wrecks: 0, deepest: 0, bestTally: 0 }, named: "",
+  };
+}
+export function slice(ctx: Ctx): DeepState {
+  const s = ctx.place<DeepState>("deep", () => fresh(ctx.state.clock.era));
+  if (s.v !== 1) Object.assign(s, fresh(ctx.state.clock.era));
+  return s;
+}
+const emptyCarry = (): Carry => ({ salvage: 0, brass: 0, goods: {}, kit: [] });
+export function crates(c: Carry): number { return GOODS.reduce((n, g) => n + (c.goods[g] ?? 0), 0); }
+export function carryEmpty(c: Carry): boolean { return !c.salvage && !c.brass && !crates(c) && !c.kit.length; }
+/** What a take is reckoned at, for the check script and the return slip. */
+export function carryWorth(c: Carry): number { return c.salvage + c.brass * TUNE.brassWorth + crates(c) * TUNE.crateWorth + c.kit.length * 30; }
+export function carryText(c: Carry): string {
+  const parts: string[] = [];
+  if (c.salvage) parts.push(`salvage ${c.salvage} cr`);
+  if (c.brass) parts.push(`brass ${c.brass}`);
+  const g = GOODS.filter((x) => c.goods[x]).map((x) => `${GOOD_LABEL[x]} ${c.goods[x]}`);
+  if (g.length) parts.push(g.join(", "));
+  if (c.kit.length) parts.push(`kit: ${c.kit.map((k) => k.name).join(", ")}`);
+  return parts.length ? parts.join("  |  ") : "nothing";
+}
+function addCarry(to: Carry, from: Carry): void {
+  to.salvage += from.salvage; to.brass += from.brass;
+  for (const g of GOODS) if (from.goods[g]) to.goods[g] = (to.goods[g] ?? 0) + from.goods[g]!;
+  to.kit.push(...from.kit);
+}
+function say(d: Descent, line: string): void { d.log.push(line); if (d.log.length > 9) d.log.splice(0, d.log.length - 9); }
+const playerName = (ctx: Ctx) => ctx.state.player.name;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The calendar, classes and what the mains do below
+
+export function horizonOpen(ctx: Ctx, level: number): boolean { return horizonOf(level).opensWeek <= ctx.week(); }
+export function deepestOpen(ctx: Ctx): number { let n = 0; for (const h of HORIZONS) if (h.opensWeek <= ctx.week()) n = h.levels[2]; return n; }
+export function classIndex(ctx: Ctx, level: number, bump = 0): number {
+  return clamp(LEVEL_CLASS[level]! + Math.round(ctx.mod(MOD.deepClass, 0)) + Math.round(ctx.mod(`${MOD.deepClass}.L${level}`, 0)) + bump, 0, CLASSES.length - 1);
+}
+export function classOf(ctx: Ctx, level: number, bump = 0): ClassLetter { return CLASSES[classIndex(ctx, level, bump)]!; }
+export function freeCageLevels(ctx: Ctx): number[] { return ctx.state.mods.filter((m) => m.key === MOD.freeCage).map((m) => Math.round(m.value)); }
+export function tideLow(ctx: Ctx, level: number): boolean { return ctx.mod(MOD.lowTide, 0) >= 1 || (ctx.state.clock.shift + level) % 3 === 0; }
+export function straysWalk(ctx: Ctx): boolean { return ctx.mod(MOD.straysWalk, 0) >= 1; }
+export function lampBonus(ctx: Ctx): number { return Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))); }
+/** How many chambers ahead the lamp shows on the plan. */
+export function reach(ctx: Ctx, d: Descent): number { return Math.max(0, d.issue.reach + lampBonus(ctx) - (horizonOf(d.level).n === 4 ? 1 : 0)); }
+
+export function mainSetting(ctx: Ctx, m: MainView): { setting: string; cause: string; company: boolean } {
+  let setting = m.settings[0];
+  if (m.id === "conveyor" && ctx.mod(MOD.cache, 1) < 1) setting = "gate";
+  if (m.id === "pumps" && ctx.mod(MOD.lowTide, 0) >= 1) setting = "levels";
+  if (m.id === "dampers" && ctx.mod(MOD.fitOut, 1) < 1) setting = "town";
+  if (m.id === "shutters" && straysWalk(ctx)) setting = "open";
+  const rec = slice(ctx).mains[m.id];
+  // The State of the Works knows settings this file cannot infer (a third setting from an era card); take its word when it is recent.
+  if (rec && m.label[rec.setting] && rec.shift >= ctx.state.clock.shift - 3 && !m.settings.includes(rec.setting)) setting = rec.setting;
+  const cause = rec && rec.setting === setting ? rec.cause : setting === m.settings[0] ? "the Company" : "the town";
+  return { setting, cause, company: setting === m.settings[0] };
+}
+export function houseOpen(ctx: Ctx, horizon: number): boolean {
+  return (ctx.state.counts[DEED.boss(horizon)] ?? []).length > 0 || slice(ctx).beaten.bosses.includes(horizon);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A level's plan: fixed for the era
+
+const COLS = 7, ROWS = 4;
+const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const PLANS = new Map<string, Plan>();
+export const edgeKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+export function planFor(seed: number, era: number, level: number): Plan {
+  const key = `${seed}:${era}:${level}`;
+  let p = PLANS.get(key);
+  if (!p) {
+    for (let attempt = 0; attempt < 400 && !p; attempt++) p = tryPlan(mulberry(hashStr(`deep:${key}:${attempt}`)), level) ?? undefined;
+    if (!p) throw new Error(`no plan for level ${level}`);
+    PLANS.set(key, p);
+  }
+  return p;
+}
+export function planOf(ctx: Ctx, level: number): Plan { return planFor(ctx.state.seed, ctx.state.clock.era, level); }
+
+/** Whether `to` can be reached from `from` without entering a chamber for which `shut` is true. */
+function reachable(ch: Chamber[], from: number, to: number, shut: (c: Chamber) => boolean): boolean {
+  const seen = new Set([from]); const q = [from];
+  while (q.length) {
+    const a = q.shift()!;
+    if (a === to) return true;
+    for (const b of ch[a]!.ways) if (!seen.has(b) && (b === to || !shut(ch[b]!))) { seen.add(b); q.push(b); }
+  }
+  return false;
+}
+/** Shortest way from `from` to `to` as a list of chambers to enter, over roadways for which `ok` holds. */
+export function pathBetween(plan: Plan, from: number, to: number, ok: (a: number, b: number) => boolean = () => true): number[] | null {
+  const prev = new Map<number, number>([[from, -1]]); const q = [from];
+  while (q.length) {
+    const a = q.shift()!;
+    if (a === to) { const out: number[] = []; for (let c = to; c !== from; c = prev.get(c)!) out.unshift(c); return out; }
+    for (const b of plan.chambers[a]!.ways) if (!prev.has(b) && ok(a, b)) { prev.set(b, a); q.push(b); }
+  }
+  return null;
+}
+
+function tryPlan(rnd: () => number, level: number): Plan | null {
+  const H = horizonOf(level);
+  const ch: Chamber[] = []; const at = new Map<string, number>();
+  const K = (x: number, y: number) => `${x},${y}`;
+  const add = (x: number, y: number, kind: ChamberKind, name = ""): Chamber => { const c: Chamber = { id: ch.length, x, y, kind, name, ways: [] }; ch.push(c); at.set(K(x, y), c.id); return c; };
+  const link = (a: number, b: number) => { if (!ch[a]!.ways.includes(b)) { ch[a]!.ways.push(b); ch[b]!.ways.push(a); } };
+  const unlink = (a: number, b: number) => { ch[a]!.ways = ch[a]!.ways.filter((w) => w !== b); ch[b]!.ways = ch[b]!.ways.filter((w) => w !== a); };
+
+  // The road: from the shaft foot at the west edge to the way down at the east.
+  let x = 0, y = 1 + Math.floor(rnd() * (ROWS - 2));
+  const path = [add(x, y, "passage").id];
+  let vert = 0, lastVert = true;
+  while (x < COLS - 1) {
+    const opts: [number, number][] = [[x + 1, y], [x + 1, y], [x + 1, y]];
+    if (!lastVert && vert < 3) {
+      if (y > 0 && !at.has(K(x, y - 1))) opts.push([x, y - 1]);
+      if (y < ROWS - 1 && !at.has(K(x, y + 1))) opts.push([x, y + 1]);
+    }
+    const [nx, ny] = pick(rnd, opts);
+    lastVert = nx === x; if (lastVert) vert++;
+    const c = add(nx, ny, "passage"); link(path[path.length - 1]!, c.id); path.push(c.id); x = nx; y = ny;
+  }
+  path.forEach((id, i) => { ch[id]!.route = i; });
+  const n = path.length;
+  const insetIdx = clamp(Math.round((n - 1) * 0.6), 2, n - 3);
+  const foot = path[0]!, exit = path[n - 1]!, inset = path[insetIdx]!;
+  ch[foot]!.kind = "foot"; ch[exit]!.kind = level === LEVELS ? "gate" : "shaft"; ch[inset]!.kind = "inset";
+  const f1 = path[1 + Math.floor(rnd() * (insetIdx - 1))]!;
+  const f2 = path[insetIdx + 1 + Math.floor(rnd() * (n - 2 - insetIdx))]!;
+  ch[f1]!.kind = "face"; ch[f2]!.kind = "face";
+
+  const place = (kind: ChamberKind, o: { from?: number; minX?: number; maxX?: number } = {}): Chamber | null => {
+    const cands: [number, number, number][] = [];
+    for (const c of ch) {
+      if (o.from !== undefined) { if (c.id !== o.from) continue; }
+      else {
+        if (c.id === exit || !(c.route !== undefined || c.kind === "passage")) continue;
+        if (o.minX !== undefined && c.x < o.minX) continue;
+        if (o.maxX !== undefined && c.x > o.maxX) continue;
+      }
+      for (const [dx, dy] of DIRS) {
+        const nx = c.x + dx, ny = c.y + dy;
+        if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !at.has(K(nx, ny))) cands.push([nx, ny, c.id]);
+      }
+    }
+    if (!cands.length) return null;
+    const [nx, ny, from] = pick(rnd, cands);
+    const c = add(nx, ny, kind); link(from, c.id); return c;
+  };
+
+  for (let i = 0, extra = 1 + (rnd() < 0.5 ? 1 : 0); i < extra; i++) place("passage");
+  const boss = bossOn(level), official = officialOn(level), hand = OLD_HANDS.find((h) => h.level === level), main = mainOn(level);
+  if (boss && main) {
+    const b = place("boss", { minX: 3 }); if (!b) return null;
+    const m = place("main", { from: b.id }); if (!m) return null;
+    b.name = boss.post; m.name = main.house;
+  }
+  if (official) { const o = place("office", { minX: 2 }); if (!o) return null; o.name = official.post; }
+  if (hand) {
+    const hc = place("hatch"); if (!hc) return null; hc.name = hand.cabin;
+    if (hand.store) { const sc = place("store", { minX: 2 }); if (!sc) return null; sc.name = hand.store; }
+  }
+  const ra = place("refuge", { maxX: 3 }); if (!ra) return null; ra.name = "Refuge A"; ra.letter = "A";
+  const rb = place("refuge", { minX: 3 }); if (rb) { rb.name = "Refuge B"; rb.letter = "B"; }
+  const caches: Chamber[] = [];
+  for (let i = 0, want = H.n === 1 || rnd() < 0.5 ? 2 : 1; i < want; i++) {
+    const guard = rnd() < 0.5 ? place("face") : null;
+    const c = guard ? place("cache", { from: guard.id }) : place("cache");
+    if (c) caches.push(c);
+    else if (guard) { guard.kind = "cache"; caches.push(guard); }
+  }
+  if (!caches.length) return null;
+
+  // Cross-cuts. One that lets the road round a face is kept only on the Wet Levels, where it is under water except at low tide.
+  const wet: string[] = [];
+  const open = (c: Chamber) => c.kind === "passage" || c.kind === "foot" || c.kind === "inset" || c.kind === "refuge";
+  const isFace = (c: Chamber) => c.kind === "face";
+  for (const a of ch) for (const b of ch) {
+    if (a.id >= b.id || a.ways.includes(b.id) || Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1 || !open(a) || !open(b) || rnd() >= 0.3) continue;
+    link(a.id, b.id);
+    if (reachable(ch, foot, inset, isFace) || reachable(ch, inset, exit, isFace)) { if (H.n === 2 && wet.length < 2) wet.push(edgeKey(a.id, b.id)); else unlink(a.id, b.id); }
+  }
+  if (H.n === 2) { const sump = caches[caches.length - 1]!; sump.name = "sump store"; wet.push(edgeKey(sump.id, sump.ways[0]!)); }
+  if (H.n === 3) for (const c of ch) if ((c.kind === "passage" || c.kind === "face") && rnd() < 0.35) c.hot = true;
+
+  for (const c of ch) {
+    if (c.name) continue;
+    if (c.kind === "foot") c.name = level === 1 ? "the landing" : "shaft foot";
+    else if (c.kind === "inset") c.name = "the inset";
+    else if (c.kind === "shaft") c.name = "the shaft";
+    else if (c.kind === "gate") c.name = "No. 1 Gate";
+    else if (c.kind === "cache") c.name = H.cache;
+    else if (c.kind === "face") c.name = pick(rnd, H.faces);
+    else c.name = pick(rnd, H.passages);
+  }
+  return { level, cols: COLS, rows: ROWS, chambers: ch, wet, foot, inset, exit, routeFaces: [f1, f2] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Kit: the locker, the lamp room's issue, drops
+
+export function makeKit(s: DeepState, key: string): KitPiece {
+  const def = KIT_BY_KEY[key]!;
+  const p: KitPiece = { id: `${key}-${s.nextKit++}`, name: def.name, place: def.place, grade: def.grade, rule: def.rule, data: { ...def.data, key } };
+  if (def.registered) p.registered = true;
+  return p;
+}
+export function fittedKit(ctx: Ctx): KitPiece[] { const s = slice(ctx); return ctx.state.player.kit.filter((k) => s.fitted.includes(k.id)); }
+/** What the lamp room issues for a descent, from the kit that is fitted. */
+export function lampRoom(ctx: Ctx): Issue {
+  const out: Issue = { lamp: "stores", lampName: "a lamp-room loan (stores lamp)", reach: 0, weld: 0, fusee: 0, cells: TUNE.cells, flags: {} };
+  for (const k of fittedKit(ctx)) {
+    for (const [key, v] of Object.entries(k.data ?? {})) {
+      if (key === "lamp") { out.lamp = v as Issue["lamp"]; out.lampName = k.name; }
+      else if (key === "reach") out.reach += Number(v);
+      else if (key === "weld") out.weld += Number(v);
+      else if (key === "fusee") out.fusee += Number(v);
+      else if (key === "cells") out.cells += Number(v);
+      else if (typeof v === "number") out.flags[key] = (out.flags[key] ?? 0) + v;
+    }
+  }
+  out.cells = Math.max(8, out.cells);
+  return out;
+}
+export function fit(ctx: Ctx, id: string): string | null {
+  const s = slice(ctx); const k = ctx.state.player.kit.find((x) => x.id === id);
+  if (!k) return "No such piece in the locker.";
+  if (s.descent) return "The locker is at the pit top. You are below.";
+  if (s.fitted.includes(id)) return null;
+  const holds = PLACES.find((p) => p.place === k.place)!.holds;
+  const same = fittedKit(ctx).filter((x) => x.place === k.place);
+  if (same.length >= holds) {
+    if (holds > 1) return `All ${holds} ${k.place} places are taken. Unfit one first.`;
+    s.fitted = s.fitted.filter((f) => f !== same[0]!.id);
+  }
+  s.fitted.push(id);
+  return null;
+}
+export function unfit(ctx: Ctx, id: string): string | null {
+  const s = slice(ctx);
+  if (s.descent) return "The locker is at the pit top. You are below.";
+  s.fitted = s.fitted.filter((f) => f !== id);
+  return null;
+}
+export function breakForBrass(ctx: Ctx, id: string): string | null {
+  const s = slice(ctx); const p = ctx.state.player; const k = p.kit.find((x) => x.id === id);
+  if (!k) return "No such piece in the locker.";
+  if (s.descent) return "The locker is at the pit top. You are below.";
+  if (k.registered) return "A Registered piece is the Company's. It cannot be broken.";
+  p.kit = p.kit.filter((x) => x.id !== id); s.fitted = s.fitted.filter((f) => f !== id);
+  p.brass += BREAK_BRASS[k.grade];
+  return null;
+}
+/** Stores issue pieces the hatch will part with, with the price in brass and whether the player's pit check is stamped for them. */
+export function storesList(ctx: Ctx): { def: KitDef; price: number; ok: boolean; why: string }[] {
+  const s = slice(ctx); const p = ctx.state.player;
+  return KIT.filter((k) => k.stores).map((def) => {
+    const [price, stamp] = def.stores!;
+    let why = "";
+    if (s.below.length < stamp) why = `Wants a pit check stamped below ${HORIZONS[stamp - 1]!.name}.`;
+    else if (p.brass < price) why = `Short of brass: ${price} wanted.`;
+    else if (p.kit.length >= LOCKER_HOLDS) why = "The locker is full.";
+    return { def, price, ok: !why, why };
+  });
+}
+export function drawFromStores(ctx: Ctx, key: string): string | null {
+  const row = storesList(ctx).find((r) => r.def.key === key);
+  if (!row) return "Stores do not issue that.";
+  if (!row.ok) return row.why;
+  ctx.state.player.brass -= row.price;
+  ctx.state.player.kit.push(makeKit(slice(ctx), key));
+  return null;
+}
+function rollKit(s: DeepState, rnd: () => number, level: number, atLeast = 0): KitPiece {
+  const w = DROP_WEIGHTS[horizonOf(level).n - 1]!;
+  let r = rnd() * (w[0] + w[1] + w[2]), g = 0;
+  while (g < 2 && r >= w[g]!) { r -= w[g]!; g++; }
+  g = Math.max(g, atLeast);
+  let pool = KIT.filter((k) => k.drops && k.grade === GRADES[g]);
+  if (!pool.length) pool = KIT.filter((k) => k.drops);
+  return makeKit(s, pick(rnd, pool).key);
+}
+function issueStartingKit(ctx: Ctx): void {
+  const s = slice(ctx);
+  if (s.issued) return;
+  s.issued = true;
+  for (const key of ["stores-lamp", "pea-whistle", "weld-gun", "fusee"]) {
+    const k = makeKit(s, key); ctx.state.player.kit.push(k); s.fitted.push(k.id);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Old hands and their hatches
+
+export function openHatches(ctx: Ctx): OldHand[] {
+  const week = ctx.week();
+  const ok = OLD_HANDS.filter((h) => horizonOf(h.level).opensWeek <= week);
+  if (ok.length <= 2) return ok;
+  const i = week % ok.length;
+  return [ok[i]!, ok[(i + 1) % ok.length]!];
+}
+export function hatchOpen(ctx: Ctx, id: string): boolean { return openHatches(ctx).some((h) => h.id === id); }
+/** Closed for the week once anyone has closed its job. */
+export function jobDoneThisWeek(ctx: Ctx, id: string): boolean {
+  const at = slice(ctx).jobsDone[id];
+  return at !== undefined && ctx.week(at) === ctx.week();
+}
+export function weighbridgeWeight(ctx: Ctx): number { return 4 + (hashStr(`${ctx.state.seed}:${ctx.state.clock.era}:${ctx.week()}:weigh`) % 4); }
+function closeJob(ctx: Ctx, hand: OldHand, who: string): void {
+  const s = slice(ctx); const name = ctx.resident(who)?.name ?? playerName(ctx); const until = ctx.state.clock.shift + 21;
+  s.jobsDone[hand.id] = ctx.state.clock.shift; s.hatchBy[hand.id] = name;
+  const cause = `${hand.name}, brought up by ${name}`;
+  let effect = "";
+  if (hand.id === "lampman") { ctx.setMod(MOD.lamp, 1, cause, until); effect = "every lamp sees one spot farther for a week"; }
+  else if (hand.id === "checkweigher") { ctx.setMod("deep.salvage", 1.1, cause, until); ctx.state.flags["hatch.weighOffice"] = until; effect = "salvage is weighed true for a week, a tenth more at the pit top"; }
+  else if (hand.id === "urn") { ctx.setMod("deep.checkOff", 3, cause, until); ctx.state.flags["hatch.canteen"] = until; effect = "the winder's check costs 3 charge less for a week"; }
+  else if (hand.id === "tallyclerk") { ctx.state.flags["hatch.registerDesk"] = until; effect = "the Register keeps a page for every resident this week"; }
+  else if (hand.id === "signwriter") {
+    ctx.state.flags["hatch.paintShop"] = until; effect = "the road on Level 1 is named and painted";
+    if (who === "you") { s.named = `${name.toUpperCase()}'S ROAD`; }
+    ctx.enter(`Named a road on Level 1 at the paint shop`, name, { place: "deep" });
+  }
+  ctx.notice(`${hand.hatch} is open. ${hand.name} was brought up by ${name}: ${effect}.`, { cause: name, place: "deep", kind: "board" });
+  ctx.emit(EV.oldHand, { who, id: hand.id });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What stands on a level for this descent
+
+function unitsAt(ctx: Ctx, rnd: () => number, level: number, chamber: number, idx: number, single: boolean): UnitSpec[] {
+  // Two units stand two classes under one; below Class C there is no room under, so the shallow levels post one.
+  const two = !single && idx >= 2 && rnd() < 0.3;
+  const mk = (i: number, bump: number): UnitSpec => {
+    const kind = pick(rnd, KINDS); const grade = CLASSES[clamp(idx + bump, 0, CLASSES.length - 1)]!;
+    return { id: `u${chamber}-${i}`, kind, grade, name: `Class ${grade} ${kind}` };
+  };
+  return two ? [mk(0, -2), mk(1, -2)] : [mk(0, 0)];
+}
+function dress(ctx: Ctx, d: { seed: number; dropped: UnitSpec[]; issue: Issue }, level: number): Visit {
+  const s = slice(ctx); const plan = planOf(ctx, level);
+  const rnd = mulberry(hashStr(`dress:${d.seed}:${level}`));
+  const base = classIndex(ctx, level);
+  const v: Visit = { level, at: plan.foot, seen: [], faces: {}, ambush: [], tins: {}, locked: [], mended: [], worst: -1 };
+  const guards: number[] = [];
+  for (const c of plan.chambers) {
+    if (c.kind === "face") {
+      const onRoad = plan.routeFaces.includes(c.id);
+      if (!onRoad) guards.push(c.id);
+      const first = level === 1 && c.id === plan.routeFaces[0];
+      v.faces[c.id] = { units: unitsAt(ctx, rnd, level, c.id, base + (!onRoad && rnd() < 0.5 ? 1 : 0), first), role: "units", name: "", done: 0, open: false, attempts: 0 };
+    } else if (c.kind === "boss") {
+      const b = bossOn(level)!; const grade = CLASSES[clamp(base + 3, 0, 8)]!;
+      v.faces[c.id] = { units: [{ id: `boss${level}`, kind: b.kind, grade, name: b.name }], role: "boss", name: b.name, done: 0, open: houseOpen(ctx, b.horizon), attempts: 0 };
+    } else if (c.kind === "office") {
+      const o = officialOn(level)!; const grade = CLASSES[clamp(base + 2, 0, 8)]!;
+      v.faces[c.id] = { units: [{ id: `off${level}`, kind: o.kind, grade, name: o.name }], role: "official", name: o.name, done: s.beaten.officials.includes(level) ? 1 : 0, open: false, attempts: 0 };
+    } else if (c.kind === "passage") {
+      const dead = c.ways.length === 1;
+      if (level >= 2 && rnd() < Math.min(0.2, 0.02 * level)) v.ambush.push(c.id);
+      else if (dead && rnd() < 0.5) v.tins[c.id] = 1 + Math.floor(rnd() * horizonOf(level).n);
+    } else if (c.kind === "cache") {
+      if (rnd() < 0.3) v.locked.push(c.id);
+    }
+  }
+  // Named strays. A woken one that is on this level has the first claim on a face off the road.
+  const spot = () => guards.shift() ?? plan.routeFaces[1]!;
+  const woken = ctx.state.strays.find((x) => x.level === level);
+  if (woken) {
+    v.faces[spot()] = { units: [{ id: `stray-${hashStr(woken.name)}`, kind: woken.kind, grade: woken.grade, name: woken.name }], role: "woken", name: woken.name, done: 0, open: false, attempts: 0 };
+  } else if (level >= 2 && rnd() < (straysWalk(ctx) ? 0.24 : 0.12)) {
+    const names = STRAY_NAMES.filter((nm) => !ctx.state.strays.some((x) => x.name === nm) && !s.beaten.strays.includes(nm));
+    if (names.length) {
+      const name = pick(rnd, names); const grade = CLASSES[clamp(base + 1, 0, 8)]!;
+      v.faces[spot()] = { units: [{ id: `stray-${hashStr(name)}`, kind: pick(rnd, KINDS), grade, name }], role: "stray", name, done: 0, open: false, attempts: 0 };
+    }
+  }
+  // Anything dropped down a pit on the level above is waiting at the first face on the road.
+  const first = v.faces[plan.routeFaces[0]!];
+  while (first && d.dropped.length && first.units.length < 2 && first.role === "units") first.units.push({ ...d.dropped.shift()!, id: `u${plan.routeFaces[0]}-d${first.units.length}` });
+  d.dropped.length = 0;
+  if (d.issue.flags.canary) {
+    let worst = -1, wi = -1;
+    for (const [id, f] of Object.entries(v.faces)) {
+      const top = Math.max(...f.units.map((u) => CLASSES.indexOf(u.grade))) + (f.units.length > 1 ? 1 : 0);
+      if (f.done === 0 && top > wi) { wi = top; worst = Number(id); }
+    }
+    v.worst = worst;
+  }
+  return v;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The cage
+
+export function descentCost(ctx: Ctx, level: number): number {
+  if (freeCageLevels(ctx).includes(level)) return 0;
+  const issue = lampRoom(ctx);
+  return Math.max(1, TUNE.check + (issue.flags.check ?? 0) - Math.round(ctx.mod("deep.checkOff", 0))) + (level - 1) * TUNE.ridePerLevel;
+}
+/** Levels the cage will take the player to now. */
+export function cageStops(ctx: Ctx): number[] {
+  const s = slice(ctx); const free = freeCageLevels(ctx);
+  const out: number[] = [];
+  for (let l = 1; l <= LEVELS; l++) if (horizonOpen(ctx, l) && (l === 1 || s.insets.includes(l) || free.includes(l))) out.push(l);
+  return out;
+}
+export function canStart(ctx: Ctx, level: number): string | null {
+  const s = slice(ctx);
+  if (s.descent) return "You are below already.";
+  if (level < 1 || level > LEVELS) return "The plans stop at Level 12.";
+  if (!horizonOpen(ctx, level)) return `${horizonOf(level).name} are sealed until Week ${horizonOf(level).opensWeek}.`;
+  if (!cageStops(ctx).includes(level)) return `The cage does not stop at Level ${level} for you until you have thrown its inset switch.`;
+  const cost = descentCost(ctx, level);
+  if (ctx.state.player.charge < cost) return `Short of charge: the winder wants ${cost}.`;
+  return null;
+}
+export function startDescent(ctx: Ctx, level: number, opts: { free?: boolean } = {}): string | null {
+  const s = slice(ctx);
+  if (!opts.free) {
+    const why = canStart(ctx, level);
+    if (why) return why;
+  } else if (s.descent) return "You are below already.";
+  const cost = opts.free ? 0 : descentCost(ctx, level);
+  if (cost && !ctx.spendCharge(cost, "the winder's check")) return `Short of charge: the winder wants ${cost}.`;
+  const issue = lampRoom(ctx);
+  const id = s.nextDescent++;
+  const seed = ctx.seedFor(`deep.descent.${id}`);
+  const base = { seed, dropped: [] as UnitSpec[], issue };
+  const d: Descent = {
+    id, seed, startLevel: level, level, deepest: level, visit: dress(ctx, base, level),
+    cells: issue.cells, cellsMax: issue.cells, condition: 1, tools: { weld: issue.weld, fusee: issue.fusee }, issue,
+    carried: emptyCarry(), banked: emptyCarry(), used: {}, job: {}, dropped: [], pending: null, facesWon: 0, turns: 0, charge: cost, log: [],
+  };
+  s.descent = d; s.stats.descents++;
+  const plan = planOf(ctx, level);
+  say(d, `${ctx.when()}. The cage down to Level ${level}, ${horizonOf(level).name}. Inhabitants posted at Class ${classOf(ctx, level)}.`);
+  landOn(ctx, d, s.insets.includes(level) ? plan.inset : plan.foot);
+  return null;
+}
+/** Arrive on a level (by the cage or the shaft): note the horizon, set the cab down. */
+function landOn(ctx: Ctx, d: Descent, chamber: number): void {
+  const s = slice(ctx);
+  const under = horizonOf(d.level).n - 1;
+  if (under >= 1 && !s.below.includes(under)) {
+    s.below.push(under);
+    say(d, `Below ${HORIZONS[under - 1]!.name} for the first time. Your pit check is stamped.`);
+    ctx.emit(EV.horizon, { who: "you", horizon: under, entered: under + 1, level: d.level });
+  }
+  d.deepest = Math.max(d.deepest, d.level); s.stats.deepest = Math.max(s.stats.deepest, d.level);
+  arrive(ctx, d, chamber, true);
+}
+function chartIt(s: DeepState, level: number, chamber: number): void {
+  const list = (s.chart[level] ??= []);
+  if (!list.includes(chamber)) list.push(chamber);
+}
+function arrive(ctx: Ctx, d: Descent, chamber: number, quiet = false): void {
+  const s = slice(ctx); const plan = planOf(ctx, d.level); const c = plan.chambers[chamber]!; const v = d.visit;
+  v.at = chamber;
+  const firstTime = !v.seen.includes(chamber);
+  if (firstTime) v.seen.push(chamber);
+  chartIt(s, d.level, chamber);
+  if (c.hot && firstTime && !d.issue.flags.grit) {
+    const take = TUNE.hotPlate * (ctx.mod(MOD.fitOut, 1) < 1 ? 0.5 : 1);
+    d.condition = Math.max(0.01, d.condition - take);
+    say(d, `Hot plate in the ${c.name}: ${pct(take)} off the machine.`);
+  } else if (!quiet) say(d, `Into ${/^(the|No\.|Refuge)/.test(c.name) ? c.name : `the ${c.name}`}.`);
+  const tin = v.tins[chamber];
+  if (tin && firstTime) { d.carried.brass += tin; delete v.tins[chamber]; say(d, `A tally tin on a ledge: ${plural(tin, "brass tally", "brass tallies")}.`); }
+  if (c.kind === "gate" && firstTime) {
+    ctx.enter("Reached No. 1 Gate", playerName(ctx), { place: "deep" });
+    say(d, "No. 1 Gate. The plans stop here.");
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Moving, and what the lamp shows
+
+export function wetShut(ctx: Ctx, plan: Plan, a: number, b: number): boolean { return plan.wet.includes(edgeKey(a, b)) && !tideLow(ctx, plan.level); }
+export function canMove(ctx: Ctx, to: number): string | null {
+  const d = slice(ctx).descent;
+  if (!d) return "You are at the pit top.";
+  if (d.pending) return "There is a face to settle first.";
+  const plan = planOf(ctx, d.level); const here = plan.chambers[d.visit.at]!;
+  if (!here.ways.includes(to)) return "No roadway from here to there.";
+  if (wetShut(ctx, plan, here.id, to)) return "That gallery is under water until low tide.";
+  if (d.cells <= 0) return "The cab's cells are flat. Ring for the cage.";
+  return null;
+}
+export type MoveResult = { ok: false; why: string } | { ok: true; what: "moved" | "threshold" | "ambush" };
+/** Enter a neighbouring chamber. A face stops the cab at its threshold; an ambush does not ask. */
+export function move(ctx: Ctx, to: number): MoveResult {
+  const why = canMove(ctx, to);
+  if (why) return { ok: false, why };
+  const d = slice(ctx).descent!; const v = d.visit;
+  d.cells -= 1; d.turns += 1;
+  const amb = v.ambush.indexOf(to);
+  if (amb >= 0) {
+    v.ambush.splice(amb, 1);
+    const rnd = mulberry(hashStr(`ambush:${d.seed}:${d.level}:${to}`));
+    v.faces[to] = { units: unitsAt(ctx, rnd, d.level, to, classIndex(ctx, d.level), true), role: "ambush", name: "", done: 0, open: false, attempts: 0 };
+  }
+  const f = v.faces[to];
+  if (f && f.done === 0) {
+    f.attempts += 1;
+    d.pending = { chamber: to, seed: hashStr(`face:${d.seed}:${d.level}:${to}:${f.attempts}`) % 1_000_000, ambush: f.role === "ambush" };
+    chartIt(slice(ctx), d.level, to);
+    if (f.role === "ambush") say(d, `Ambush in the ${planOf(ctx, d.level).chambers[to]!.name}: ${unitsText(f)} out of the dark.`);
+    return { ok: true, what: f.role === "ambush" ? "ambush" : "threshold" };
+  }
+  arrive(ctx, d, to);
+  return { ok: true, what: "moved" };
+}
+export function unitsText(f: FaceSt): string {
+  if (f.role === "units" || f.role === "ambush") return f.units.map((u) => u.name).join(" and ");
+  return `${f.name}, Class ${f.units[0]!.grade} ${f.units[0]!.kind}`;
+}
+export interface Sight { charted: Set<number>; frontier: Set<number>; lit: Set<number>; reach: number }
+export function sight(ctx: Ctx): Sight {
+  const s = slice(ctx); const d = s.descent!; const plan = planOf(ctx, d.level);
+  const charted = new Set<number>([...(s.chart[d.level] ?? []), ...d.visit.seen]);
+  const frontier = new Set<number>();
+  for (const id of charted) for (const w of plan.chambers[id]!.ways) if (!charted.has(w)) frontier.add(w);
+  const r = reach(ctx, d); const lit = new Set<number>([d.visit.at]);
+  let ring = [d.visit.at];
+  for (let i = 0; i < r; i++) {
+    const next: number[] = [];
+    for (const a of ring) for (const b of plan.chambers[a]!.ways) if (!lit.has(b)) { lit.add(b); next.push(b); }
+    ring = next;
+  }
+  for (const id of lit) if (!charted.has(id)) frontier.add(id);
+  return { charted, frontier, lit, reach: r };
+}
+/** What comes through the doorway of a chamber the lamp has not reached. */
+export function tellsFor(ctx: Ctx, chamber: number): string {
+  const d = slice(ctx).descent!; const plan = planOf(ctx, d.level); const c = plan.chambers[chamber]!;
+  if (horizonOf(d.level).n === 4 && !plan.chambers[d.visit.at]!.ways.includes(chamber)) return "dark";
+  const f = d.visit.faces[chamber];
+  let t = TELLS[c.kind] ?? "quiet";
+  if (f && (f.role === "stray" || f.role === "woken") && f.done === 0) t = "scratches, a plate on the lintel";
+  else if (d.visit.ambush.includes(chamber)) t = "score marks";
+  else if (c.kind === "hatch") t = hatchOpen(ctx, OLD_HANDS.find((h) => h.level === d.level)?.id ?? "") ? "a lit hatch" : "a shut hatch";
+  if (c.hot) t += ", warm";
+  if (c.ways.some((w) => plan.wet.includes(edgeKey(chamber, w)))) t += ", damp";
+  return t;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// At a face
+
+export function playerFighter(ctx: Ctx): Fighter {
+  const bot = ctx.state.player.bot;
+  const kind = (KINDS as string[]).includes(bot.kind) ? (bot.kind as Kind) : "saw";
+  const f = ctx.engine.stock(kind, { id: "you-bot", name: bot.name, owner: "you" });
+  if (bot.build !== undefined && bot.build !== null) f.build = bot.build;
+  return f;
+}
+export function pendingFace(ctx: Ctx): { face: FaceSt; chamber: Chamber; named: boolean } | null {
+  const d = slice(ctx).descent;
+  if (!d?.pending) return null;
+  const face = d.visit.faces[d.pending.chamber];
+  if (!face) return null;
+  return { face, chamber: planOf(ctx, d.level).chambers[d.pending.chamber]!, named: face.role !== "units" && face.role !== "ambush" };
+}
+/** What a won face pays, said before the machine goes in. */
+export function facePays(ctx: Ctx, f: FaceSt, level: number): string {
+  const each = salvageFor(ctx, level);
+  if (f.role === "official") return `About 120 cr of salvage, ${5 + level} brass, a Pattern-shop piece and his key.`;
+  if (f.role === "boss") return slice(ctx).beaten.bosses.includes(horizonOf(level).n)
+    ? "He has been beaten by you this era: 60 cr of salvage, no more."
+    : `About 200 cr of salvage, ${10 + level} brass, the horizon's Registered piece, and ${mainOn(level)?.house ?? "the main's house"} stands open.`;
+  if (f.role === "woken") { const st = ctx.state.strays.find((x) => x.name === f.name); return `The bounty of ${st?.bounty ?? 0} cr and what it has eaten.`; }
+  if (f.role === "stray") return `About 60 cr of salvage and 3 brass for its plate. Leave it once met and it is woken.`;
+  return `About ${each} cr of salvage a unit, ${brassFor(level)} brass, and a chance of kit.`;
+}
+export function fitForFace(d: Descent): boolean { return d.condition >= TUNE.unfit; }
+export function faceConfig(ctx: Ctx): FaceConfig | null {
+  const d = slice(ctx).descent; const p = pendingFace(ctx);
+  if (!d || !p) return null;
+  const { face, chamber, named } = p;
+  return {
+    seed: d.pending!.seed,
+    title: `Level ${d.level}, ${chamber.name}: ${unitsText(face)}`,
+    player: playerFighter(ctx),
+    units: face.units.map((u) => ctx.engine.company(u.kind, u.grade, { id: u.id, name: u.name })),
+    lamp: d.issue.lamp,
+    tools: { ...d.tools },
+    lampBonus: reach(ctx, d),
+    floor: horizonOf(d.level).floor,
+    canWithdraw: face.role !== "ambush" && (named || !!d.issue.flags.withdraw),
+  };
+}
+/** Settle a face without an operator: the machine fights each unit in turn on its own. Used headless and as a fallback. */
+export function autoFace(engine: Engine, cfg: FaceConfig): FaceOutcome {
+  let cond = 1, secs = 0; const beaten: string[] = [];
+  for (let i = 0; i < cfg.units.length; i++) {
+    const res = engine.runFight([cfg.player, cfg.units[i]!], cfg.seed + i * 7919);
+    secs += res.seconds;
+    const left = clamp(res.condition[cfg.player.id] ?? 0, 0, 1);
+    if (res.winner !== cfg.player.id) {
+      const lost = res.winner !== null;
+      return { won: false, how: lost ? "lost" : "clock", beats: Math.ceil(secs / 5), toolsLeft: { ...cfg.tools }, condition: lost ? 0 : cond * left, beaten, pitted: [] };
+    }
+    cond *= left; beaten.push(cfg.units[i]!.id);
+  }
+  return { won: true, how: "knockout", beats: Math.ceil(secs / 5), toolsLeft: { ...cfg.tools }, condition: cond, beaten, pitted: [] };
+}
+const salvageFor = (ctx: Ctx, level: number) => Math.round((TUNE.salvageBase + TUNE.salvagePerLevel * level) * ctx.mod("deep.salvage", 1));
+const brassFor = (level: number) => 1 + Math.floor((level - 1) / 3);
+
+function wake(ctx: Ctx, d: Descent, f: FaceSt): void {
+  if (f.role !== "stray" || ctx.state.strays.some((x) => x.name === f.name)) return;
+  const u = f.units[0]!; const crewId = ctx.state.player.crewId;
+  const st: Stray = { name: f.name, kind: u.kind, grade: u.grade, wokenBy: crewId, level: d.level, hoard: {}, bounty: 60 + 20 * CLASSES.indexOf(u.grade) };
+  ctx.state.strays.push(st);
+  f.role = "woken";
+  say(d, `${f.name} is woken. The Company posts a bounty of ${st.bounty} cr.`);
+  ctx.notice(`${f.name}, Class ${u.grade} ${u.kind}, is woken on Level ${d.level}. ${playerName(ctx)} of ${ctx.crew(crewId)?.name ?? "the branch"} met it and came away. Bounty ${st.bounty} cr.`, { cause: playerName(ctx), place: "deep", kind: "hooter" });
+  ctx.emit(EV.strayWoken, { who: "you", name: f.name, classLetter: u.grade, crewId });
+}
+function recordOfficial(ctx: Ctx, who: string, level: number): void {
+  const o = officialOn(level)!; const name = ctx.resident(who)?.name ?? playerName(ctx);
+  ctx.count(DEED.official(level), who);
+  ctx.enter(`Beat ${o.name} on Level ${level}`, name, { place: "deep" });
+  ctx.notice(`${name} beat ${o.name} on Level ${level}. His lamp goes to the Museum.`, { cause: name, place: "deep", kind: "hooter" });
+  ctx.emit(EV.official, { who, level, name: o.name });
+}
+function recordBoss(ctx: Ctx, who: string, horizon: number): void {
+  const b = BOSSES[horizon - 1]!; const name = ctx.resident(who)?.name ?? playerName(ctx); const m = MAINS[horizon - 1]!;
+  ctx.count(DEED.boss(horizon), who);
+  ctx.enter(`Beat ${b.name} at the bottom of ${HORIZONS[horizon - 1]!.name}`, name, { place: "deep" });
+  ctx.notice(`${name} beat ${b.name} on Level ${b.level}. ${m.house[0]!.toUpperCase()}${m.house.slice(1)} stands open.`, { cause: name, place: "deep", kind: "hooter" });
+  ctx.emit(EV.boss, { who, horizon, name: b.name });
+}
+function recordInset(ctx: Ctx, who: string, level: number): void {
+  const name = ctx.resident(who)?.name ?? playerName(ctx);
+  const n = ctx.count(DEED.inset(level), who);
+  ctx.enter(`First to throw the inset on Level ${level}`, name, { place: "deep" });
+  if (n === 1) ctx.notice(`The inset on Level ${level} is thrown. ${name} of ${ctx.crew(ctx.resident(who)?.crewId ?? "")?.name ?? "the town"} is first in the town.`, { cause: name, place: "deep", kind: "hooter" });
+  else ctx.notice(`${name} threw the inset on Level ${level}.`, { cause: name, place: "deep" });
+  ctx.emit(EV.inset, { who, level });
+}
+
+/** Settle the pending face with what happened on the floor. */
+export function resolveFace(ctx: Ctx, o: FaceOutcome): void {
+  const s = slice(ctx); const d = s.descent; const p = pendingFace(ctx);
+  if (!d || !p) return;
+  const { face, chamber } = p; const level = d.level; const H = horizonOf(level);
+  const rnd = mulberry(hashStr(`loot:${d.pending!.seed}`));
+  d.tools = { weld: clamp(Math.round(o.toolsLeft?.weld ?? d.tools.weld), 0, d.tools.weld), fusee: clamp(Math.round(o.toolsLeft?.fusee ?? d.tools.fusee), 0, d.tools.fusee) };
+  const left = clamp(Number.isFinite(o.condition) ? o.condition : 0, 0, 1);
+  const wear = (1 - left) * TUNE.wear;
+  d.pending = null;
+  if (d.job.lampman && wear > 0.2) { d.job.lampman = 0; say(d, "A lamp glass went in that. LAMPMAN No. 3 wants six unbroken: back to the racking."); }
+
+  if (o.won) {
+    d.condition = Math.max(0.01, d.condition - wear);
+    const pitted = face.units.filter((u) => (o.pitted ?? []).includes(u.id));
+    const beaten = face.units.filter((u) => !pitted.includes(u));
+    face.done = 1; d.facesWon += 1;
+    for (const u of pitted) d.dropped.push(u);
+    const where = `the ${chamber.name.replace(/^the /, "")}`;
+    if (face.role === "units" || face.role === "ambush") {
+      const sal = salvageFor(ctx, level) * beaten.length;
+      d.carried.salvage += sal;
+      const br = beaten.length ? brassFor(level) : 0; d.carried.brass += br;
+      let line = `Won at ${where} in ${o.beats} beats, ${pct(left)} left on the floor. Salvage ${sal} cr, brass ${br}.`;
+      if (pitted.length) line += ` ${pitted.map((u) => u.name).join(" and ")} went down the pit: nothing to salvage, and it will be waiting below.`;
+      if (beaten.length && rnd() < 0.1 + 0.01 * level) { const k = rollKit(s, rnd, level); d.carried.kit.push(k); line += ` In the wreck: ${k.name} (${k.grade}).`; }
+      say(d, line);
+    } else if (face.role === "official") {
+      const first = !s.beaten.officials.includes(level);
+      if (first) s.beaten.officials.push(level);
+      d.carried.salvage += 120; d.carried.brass += 5 + level;
+      const k = rollKit(s, rnd, level, 2); d.carried.kit.push(k);
+      ctx.state.flags[`deep.key.L${level}`] = true;
+      say(d, `${face.name} is beaten in ${o.beats} beats. Salvage 120 cr, brass ${5 + level}, his key, and from his desk: ${k.name} (${k.grade}).`);
+      if (first) recordOfficial(ctx, "you", level);
+    } else if (face.role === "boss") {
+      const first = !s.beaten.bosses.includes(H.n);
+      face.open = true;
+      if (first) {
+        s.beaten.bosses.push(H.n);
+        d.carried.salvage += 200; d.carried.brass += 10 + level;
+        const def = KIT.find((k) => k.boss === H.n)!; const k = makeKit(s, def.key); d.carried.kit.push(k);
+        say(d, `${face.name} is beaten in ${o.beats} beats. Salvage 200 cr, brass ${10 + level}, and ${k.name}, Registered. ${mainOn(level)?.house ?? "The house"} is open to you.`);
+        recordBoss(ctx, "you", H.n);
+      } else { d.carried.salvage += 60; say(d, `${face.name} is beaten again. Salvage 60 cr.`); }
+    } else if (face.role === "stray") {
+      s.beaten.strays.push(face.name);
+      d.carried.salvage += 60; d.carried.brass += 3;
+      say(d, `${face.name} is beaten before it was ever woken. Salvage 60 cr and 3 brass for its plate.`);
+    } else if (face.role === "woken") {
+      const i = ctx.state.strays.findIndex((x) => x.name === face.name);
+      const st = i >= 0 ? ctx.state.strays.splice(i, 1)[0]! : null;
+      const got: Carry = { salvage: st?.bounty ?? 0, brass: 0, goods: { ...(st?.hoard ?? {}) }, kit: [] };
+      addCarry(d.carried, got);
+      s.beaten.strays.push(face.name);
+      say(d, `${face.name} is cleared. Bounty and hoard: ${carryText(got)}.`);
+      ctx.notice(`${playerName(ctx)} cleared ${face.name} on Level ${level} and took the bounty of ${got.salvage} cr.`, { cause: playerName(ctx), place: "deep", kind: "hooter" });
+      ctx.emit(EV.strayCleared, { who: "you", name: face.name });
+    }
+    arrive(ctx, d, chamber.id, true);
+    if (!fitForFace(d)) say(d, `${ctx.state.player.bot.name} is at ${pct(d.condition)}: not fit for another face until mended.`);
+    return;
+  }
+  const lost = o.how === "lost" || (o.how !== "withdrew" && left <= 0);
+  if (!lost) {
+    d.condition = Math.max(0.01, d.condition - wear);
+    say(d, o.how === "withdrew" ? `Withdrew from ${unitsText(face)} with ${pct(left)} left on the floor.` : `The clock ran out against ${unitsText(face)}. The machine came back to the cab.`);
+    if (o.how === "withdrew") wake(ctx, d, face);
+    return;
+  }
+  wake(ctx, d, face);
+  if (d.issue.flags.cable && !d.used.cable) {
+    d.used.cable = 1; d.condition = 0.01;
+    say(d, `${ctx.state.player.bot.name} was beaten by ${unitsText(face)}. The banksman's cable hauled it back short of wrecked.`);
+    endDescent(ctx, "cable");
+    return;
+  }
+  d.condition = 0;
+  say(d, `${ctx.state.player.bot.name} was wrecked by ${unitsText(face)} at the ${chamber.name.replace(/^the /, "")}.`);
+  endDescent(ctx, "wrecked");
+}
+/** Threshold choices other than sending the machine in. Each returns a reason when it cannot be done. */
+export function standOff(ctx: Ctx): string | null {
+  const d = slice(ctx).descent; const p = pendingFace(ctx);
+  if (!d || !p) return "No face.";
+  if (p.face.role === "ambush") return "It is on you already.";
+  d.pending = null; say(d, `Stood off from the ${p.chamber.name.replace(/^the /, "")}.`);
+  return null;
+}
+export function slipPast(ctx: Ctx, how: "fusee" | "shot" | "noentry" | "open"): string | null {
+  const s = slice(ctx); const d = s.descent; const p = pendingFace(ctx);
+  if (!d || !p) return "No face.";
+  const { face, chamber, named } = p; const where = `the ${chamber.name.replace(/^the /, "")}`;
+  if (how === "open") {
+    if (!face.open) return "The post is held.";
+    face.done = 2; d.pending = null; say(d, `${face.name} has been beaten once this era and lets the town through to the house.`);
+  } else if (how === "fusee") {
+    if (named) return "A fusee will not hold a named machine.";
+    if (d.tools.fusee < 1) return "No fusee left.";
+    d.tools.fusee -= 1; face.done = 2; d.pending = null; say(d, `A fusee into ${where}, and past while it burned. Nothing salvaged.`);
+  } else if (how === "shot") {
+    if (named) return "The battery is for ordinary faces.";
+    if (!d.issue.flags.shot || d.used.shot) return "No charge laid.";
+    d.used.shot = 1; face.done = 1; d.pending = null;
+    const sal = Math.round(salvageFor(ctx, d.level) * face.units.length / 2); d.carried.salvage += sal;
+    say(d, `The roof is down on ${where}. Salvage ${sal} cr from under it.`);
+  } else {
+    if (face.role === "boss") return "A board does not move a boss.";
+    if (!d.issue.flags.noentry || d.used.noentry) return "The board is already up somewhere.";
+    d.used.noentry = 1; face.done = 2; d.pending = null; say(d, `NO ENTRY posted at ${where}. Its inhabitants stay out.`);
+  }
+  arrive(ctx, d, chamber.id, true);
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What can be done in a chamber
+
+export interface Act { id: string; label: string; pays?: string; tone?: "go" | "warn" | "plain"; off?: string }
+export function cacheKey(level: number, chamber: number): string { return `${level}:${chamber}`; }
+/** The acts on offer where the cab stands, in the order the screen shows them. */
+export function actions(ctx: Ctx): Act[] {
+  const s = slice(ctx); const d = s.descent;
+  if (!d || d.pending) return [];
+  const plan = planOf(ctx, d.level); const c = plan.chambers[d.visit.at]!; const out: Act[] = [];
+  const week = ctx.week();
+  if (c.kind === "inset") {
+    if (!s.insets.includes(d.level)) out.push({ id: "inset", label: "Throw the inset switch", pays: "The cage starts you here for the rest of the era, and the bucket takes what you carry.", tone: "go" });
+    else if (!carryEmpty(d.carried)) out.push({ id: "bank", label: "Send it up in the bucket", pays: "What you carry is safe.", tone: "go" });
+  }
+  if (c.kind === "refuge") {
+    if (!carryEmpty(d.carried)) out.push({ id: "bank", label: "Bank what you carry", pays: "It comes up whatever happens to the machine.", tone: "go" });
+    if (!d.visit.mended.includes(c.id) && d.condition < 1) out.push({ id: "mend", label: `Mend at the bench (+${pct(TUNE.refugeMend)})`, pays: "Once for each refuge on a descent." });
+  }
+  if (c.kind === "cache") {
+    const taken = s.cachesTaken[cacheKey(d.level, c.id)] === week;
+    if (!taken) {
+      if (!d.visit.locked.includes(c.id)) out.push({ id: "cache", label: "Open the cache", pays: cachePays(ctx, d.level, c), tone: "go" });
+      else {
+        out.push({ id: "cut", label: "Cut the lock (1 weld charge)", pays: cachePays(ctx, d.level, c), off: d.tools.weld < 1 ? "No weld charge left." : undefined });
+        if (d.issue.flags.passkey) out.push({ id: "passkey", label: "Use the Works pass-key", pays: "Opens it. The key goes back to the Company." });
+      }
+    }
+  }
+  if (c.kind === "shaft") {
+    const next = d.level + 1;
+    out.push({ id: "shaft", label: `Take the shaft down to Level ${next} (${TUNE.shaft} charge)`, pays: `Level ${next}: inhabitants at Class ${classOf(ctx, next)}.`, tone: "warn",
+      off: !horizonOpen(ctx, next) ? `${horizonOf(next).name} are sealed until Week ${horizonOf(next).opensWeek}.` : ctx.state.player.charge < TUNE.shaft ? "Short of charge." : undefined });
+  }
+  if (c.kind === "main") {
+    const m = mainOn(d.level)!; const cur = mainSetting(ctx, m); const to = cur.setting === m.settings[0] ? m.settings[1] : m.settings[0];
+    out.push({ id: "main", label: `Throw ${m.name.replace(/^The/, "the")} ${m.label[to]}`, pays: `Holds for three shifts. ${m.above[to] ?? ""} ${m.below[to] ?? ""}`.trim(), tone: "go",
+      off: s.threw[m.id]?.week === week ? "You have thrown this lever once this week." : undefined });
+  }
+  const hand = OLD_HANDS.find((h) => h.level === d.level);
+  if (hand && hatchOpen(ctx, hand.id) && !jobDoneThisWeek(ctx, hand.id)) {
+    if (c.kind === "store") {
+      if (hand.kind === "carry" && !d.job[hand.id]) out.push({ id: "load", label: `Take up ${hand.load}`, pays: `For ${hand.name}: ${hand.pays}.`, tone: "go" });
+      if (hand.kind === "light" && !d.job[hand.id]) out.push({ id: "light", label: "Light the board (1 fusee)", pays: `For ${hand.name}: ${hand.pays}.`, tone: "go", off: d.tools.fusee < 1 ? "No fusee left." : undefined });
+    }
+    if (c.kind === "hatch") {
+      const st = jobStatus(ctx, hand);
+      out.push({ id: "job", label: `Report to ${hand.name}`, pays: `${hand.pays}.`, tone: "go", off: st.ready ? undefined : st.text });
+      if (hand.id === "checkweigher" && crates(d.carried) > weighbridgeWeight(ctx)) out.push({ id: "setdown", label: "Set a crate down", pays: "It stays on the weighbridge." });
+    }
+  }
+  if (d.tools.weld > 0 && d.condition < 1) out.push({ id: "weld", label: `Weld gun: mend ${pct(TUNE.weldMend * (d.issue.flags.mend2 ? 2 : 1))} (${d.tools.weld} left)` });
+  if (d.issue.flags.patcher && !d.used.patcher && d.condition < 1) out.push({ id: "patcher", label: `Boiler patcher: mend ${pct(TUNE.patcherMend)} (2 cells)`, off: d.cells < 2 ? "Not enough cells." : undefined });
+  if (d.issue.flags.watch && !d.used.watch && d.cells < d.cellsMax) out.push({ id: "watch", label: "Chairman's fob watch: six cells back" });
+  out.push({ id: "ring", label: "Ring for the cage", pays: "Up with everything you carry and everything banked.", tone: "warn" });
+  return out;
+}
+export function jobStatus(ctx: Ctx, hand: OldHand): { ready: boolean; text: string } {
+  const d = slice(ctx).descent;
+  if (!d) return { ready: false, text: hand.job };
+  if (hand.kind === "carry") return d.job[hand.id] ? { ready: true, text: `${hand.load} aboard` } : { ready: false, text: `Fetch ${hand.load} from ${hand.store} first.` };
+  if (hand.kind === "light") return d.job[hand.id] ? { ready: true, text: "the board is lit" } : { ready: false, text: `Light ${hand.store} first.` };
+  if (hand.id === "tallyclerk") return d.facesWon >= 3 ? { ready: true, text: `${d.facesWon} faces tallied` } : { ready: false, text: `${d.facesWon} of 3 faces won this descent.` };
+  const want = weighbridgeWeight(ctx), have = crates(d.carried);
+  return have === want ? { ready: true, text: `${have} crates aboard, as posted` } : { ready: false, text: `The bridge is set for ${want} crates aboard. You carry ${have}.` };
+}
+function cacheHold(ctx: Ctx, d: Descent, c: Chamber): Carry {
+  const H = horizonOf(d.level); const rnd = mulberry(hashStr(`cache:${ctx.state.seed}:${ctx.state.clock.era}:${ctx.week()}:${d.level}:${c.id}`));
+  const mult = (H.n === 1 ? ctx.mod(MOD.cache, 1) : 1) * (c.name === "sump store" ? 1.5 : 1);
+  const n = Math.max(1, Math.round((6 + 3 * rnd()) * mult));
+  const out = emptyCarry();
+  const g1 = pick(rnd, H.goods), g2 = pick(rnd, H.goods); const a = Math.ceil(n * 0.6);
+  out.goods[g1] = a; if (n - a > 0) out.goods[g2] = (out.goods[g2] ?? 0) + n - a;
+  out.brass = Math.max(1, Math.round((H.n + (rnd() < 0.5 ? 1 : 0)) * Math.min(1, mult)));
+  if (rnd() < 0.25) out.kit.push(rollKit(slice(ctx), rnd, d.level));
+  else if (rnd() < 0.05) out.kit.push(makeKit(slice(ctx), "pass-key"));
+  return out;
+}
+function cachePays(ctx: Ctx, level: number, c: Chamber): string {
+  const H = horizonOf(level); const thin = H.n === 1 && ctx.mod(MOD.cache, 1) < 1;
+  return `${thin ? "Thin this week (the conveyor is to the gate): two to four" : c.name === "sump store" ? "Eight to twelve" : "Five to eight"} crates of ${H.goods.map((g) => GOOD_LABEL[g]).join(", ")}, a little brass, now and then kit.`;
+}
+export function act(ctx: Ctx, id: string): string | null {
+  const s = slice(ctx); const d = s.descent;
+  if (!d) return "You are at the pit top.";
+  const a = actions(ctx).find((x) => x.id === id);
+  if (!a) return "Not here.";
+  if (a.off) return a.off;
+  const plan = planOf(ctx, d.level); const c = plan.chambers[d.visit.at]!; const hand = OLD_HANDS.find((h) => h.level === d.level);
+  d.turns += 1;
+  switch (id) {
+    case "inset": {
+      s.insets.push(d.level);
+      addCarry(d.banked, d.carried); d.carried = emptyCarry();
+      say(d, `The inset switch on Level ${d.level} is thrown. The cage will stop here for you until the Audit. What you carried went up in the bucket.`);
+      recordInset(ctx, "you", d.level);
+      return null;
+    }
+    case "bank": addCarry(d.banked, d.carried); say(d, `Banked: ${carryText(d.carried)}.`); d.carried = emptyCarry(); return null;
+    case "mend": d.visit.mended.push(c.id); d.condition = Math.min(1, d.condition + TUNE.refugeMend); say(d, `Mended at the bench in ${c.name}: ${pct(d.condition)}.`); return null;
+    case "cut": d.tools.weld -= 1; d.visit.locked = d.visit.locked.filter((x) => x !== c.id); return act(ctx, "cache");
+    case "passkey": {
+      const key = ctx.state.player.kit.find((k) => k.data?.passkey && s.fitted.includes(k.id));
+      if (key) { ctx.state.player.kit = ctx.state.player.kit.filter((k) => k.id !== key.id); s.fitted = s.fitted.filter((f) => f !== key.id); }
+      d.issue.flags.passkey = 0; d.visit.locked = d.visit.locked.filter((x) => x !== c.id);
+      return act(ctx, "cache");
+    }
+    case "cache": {
+      const hold = cacheHold(ctx, d, c);
+      s.cachesTaken[cacheKey(d.level, c.id)] = ctx.week();
+      addCarry(d.carried, hold); say(d, `The ${c.name} gave up: ${carryText(hold)}.`);
+      return null;
+    }
+    case "shaft": {
+      if (!ctx.spendCharge(TUNE.shaft, "the shaft")) return "Short of charge.";
+      d.charge += TUNE.shaft; d.level += 1;
+      const dropped = d.dropped.slice();
+      d.visit = dress(ctx, d, d.level);
+      say(d, `Down the shaft to Level ${d.level}, ${horizonOf(d.level).name}. Inhabitants posted at Class ${classOf(ctx, d.level)}.${dropped.length ? ` ${dropped.map((u) => u.name).join(" and ")} came down ahead of you.` : ""}`);
+      landOn(ctx, d, planOf(ctx, d.level).foot);
+      return null;
+    }
+    case "main": {
+      const m = mainOn(d.level)!; const cur = mainSetting(ctx, m); const to = cur.setting === m.settings[0] ? m.settings[1] : m.settings[0];
+      s.threw[m.id] = { week: ctx.week(), shift: ctx.state.clock.shift, setting: to };
+      say(d, `${m.name} thrown ${m.label[to]} by hand. It holds for three shifts.`);
+      ctx.emit(EV.mainThrown, { who: "you", main: m.id, setting: to });
+      return null;
+    }
+    case "load": d.job[hand!.id] = 1; say(d, `${hand!.load![0]!.toUpperCase()}${hand!.load!.slice(1)} aboard for ${hand!.name}.`); return null;
+    case "light": d.tools.fusee -= 1; d.job[hand!.id] = 1; say(d, "The board is lit and can be read from the road."); return null;
+    case "setdown": {
+      const g = GOODS.find((x) => (d.carried.goods[x] ?? 0) > 0);
+      if (g) { d.carried.goods[g]! -= 1; say(d, `One crate of ${GOOD_LABEL[g]} set down.`); }
+      return null;
+    }
+    case "job": {
+      d.job[hand!.id] = 0; d.banked.brass += hand!.brass;
+      if (hand!.id === "tallyclerk") { s.stats.bestTally = Math.max(s.stats.bestTally, d.facesWon); ctx.enter("Most faces tallied in one descent", playerName(ctx), { place: "deep", record: true }); }
+      say(d, `${hand!.name} stamps the docket OBLIGED. ${hand!.brass} brass up in the bucket.`);
+      closeJob(ctx, hand!, "you");
+      return null;
+    }
+    case "weld": d.tools.weld -= 1; d.condition = Math.min(1, d.condition + TUNE.weldMend * (d.issue.flags.mend2 ? 2 : 1)); say(d, `Weld gun on the plan: ${pct(d.condition)}.`); return null;
+    case "patcher": d.used.patcher = 1; d.cells -= 2; d.condition = Math.min(1, d.condition + TUNE.patcherMend); say(d, `Boiler patcher: ${pct(d.condition)}.`); return null;
+    case "watch": d.used.watch = 1; d.cells = Math.min(d.cellsMax, d.cells + 6); say(d, "The fob watch held the cab's clock. Six cells back."); return null;
+    case "ring": endDescent(ctx, "rang"); return null;
+  }
+  return "Not here.";
+}
+
+/** The cage brings the cab up. Wrecked: what was carried and not banked stays below. */
+export function endDescent(ctx: Ctx, how: Slip["how"]): Slip | null {
+  const s = slice(ctx); const d = s.descent; const p = ctx.state.player;
+  if (!d) return null;
+  const up = emptyCarry(), lost = emptyCarry(); const notes: string[] = [];
+  addCarry(up, d.banked);
+  if (how === "wrecked") {
+    addCarry(lost, d.carried);
+    if (d.issue.flags.keepBrass && lost.brass) { up.brass += lost.brass; notes.push(`The tally tin came up with ${lost.brass} brass in it.`); lost.brass = 0; }
+    s.stats.wrecks++;
+  } else addCarry(up, d.carried);
+  if (up.salvage) ctx.addCredits(up.salvage, "salvage from the Deep");
+  p.brass += up.brass;
+  for (const g of GOODS) if (up.goods[g]) ctx.addGoods(g, up.goods[g]!);
+  for (const k of up.kit) {
+    if (p.kit.length < LOCKER_HOLDS) p.kit.push(k);
+    else { p.brass += BREAK_BRASS[k.grade]; notes.push(`The locker is full: ${k.name} was broken for ${BREAK_BRASS[k.grade]} brass.`); }
+  }
+  const slip: Slip = { shift: ctx.state.clock.shift, how, level: d.level, deepest: d.deepest, faces: d.facesWon, turns: d.turns, charge: d.charge, up, lost, notes: [...notes, ...d.log.slice(-3)] };
+  s.last = slip; s.descent = null;
+  const bot = p.bot.name;
+  if (how === "wrecked") ctx.notice(`${bot} was wrecked at a face on Level ${slip.level} and winched home. ${playerName(ctx)} came up with ${carryText(up)}. Left below: ${carryText(lost)}.`, { cause: playerName(ctx), place: "deep" });
+  else ctx.notice(`${playerName(ctx)} came up from Level ${slip.level}${how === "whistle" ? " at the whistle" : how === "cable" ? " on the banksman's cable" : ""} with ${carryText(up)}.`, { cause: playerName(ctx), place: "deep" });
+  return slip;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The whistle: the town below
+
+export function resetEra(ctx: Ctx): void {
+  const s = slice(ctx); const p = ctx.state.player;
+  if (s.descent) endDescent(ctx, "whistle");
+  const gone = p.kit.filter((k) => k.registered);
+  if (gone.length) ctx.notice(`Registered pieces are returned to the Company at the Audit: ${gone.map((k) => k.name).join(", ")}.`, { cause: "The Company", place: "deep" });
+  p.kit = p.kit.filter((k) => !k.registered);
+  s.fitted = s.fitted.filter((id) => p.kit.some((k) => k.id === id));
+  Object.assign(s, { era: ctx.state.clock.era, insets: [], chart: {}, beaten: { officials: [], bosses: [], strays: [] }, below: [], cachesTaken: {}, jobsDone: {}, hatchBy: {}, mains: {}, threw: {}, res: {}, belowNow: [], named: "" });
+}
+export function whistle(ctx: Ctx): void {
+  const s = slice(ctx); const st = ctx.state;
+  if (s.era !== st.clock.era) resetEra(ctx);
+  if (s.descent) endDescent(ctx, "whistle");
+  const week = ctx.week();
+  for (const k of Object.keys(s.cachesTaken)) if (s.cachesTaken[k]! < week) delete s.cachesTaken[k];
+  const rnd = ctx.rng("deep.sim");
+  const maxOpen = deepestOpen(ctx);
+  s.belowNow = [];
+  for (const r of st.residents) {
+    if (r.isPlayer) continue;
+    const delver = r.habit === "delver";
+    if (rnd() >= (delver ? 0.35 : 0.05)) continue;
+    const pr = (s.res[r.id] ??= { inset: 0, officials: [], bosses: [] });
+    const crew = ctx.crew(r.crewId);
+    const target = Math.min(pr.inset + 1, maxOpen);
+    let note = "going down";
+    // The die against depth: a level's class, the mains and a delver's practice all move it.
+    const bump = classIndex(ctx, target) - LEVEL_CLASS[target]!;
+    const chance = clamp(0.78 + (delver ? 0.1 : 0) - 0.07 * target - 0.07 * bump, 0.04, 0.92);
+    const roll = rnd();
+    if (target > pr.inset) {
+      if (roll < chance) {
+        pr.inset = target; note = `threw the inset on Level ${target}`;
+        recordInset(ctx, r.id, target);
+        if (r.crewId === st.player.crewId) { const plan = planOf(ctx, target); for (const c of plan.chambers) if (c.route !== undefined && c.route <= plan.chambers[plan.inset]!.route!) chartIt(s, target, c.id); }
+      } else if (roll > 0.8) {
+        note = `brought up from Level ${target}`;
+        ctx.notice(`${r.name} was brought up from Level ${target} by the cage, machine on the winch.`, { cause: r.name, place: "deep" });
+      } else note = `turned back on Level ${target}`;
+    } else note = `working Level ${target}`;
+    // Officials and bosses within reach.
+    const o = OFFICIALS.find((x) => x.level <= pr.inset && !pr.officials.includes(x.level));
+    const b = BOSSES.find((x) => x.level <= pr.inset && !pr.bosses.includes(x.horizon) && (x.horizon === 4 || pr.officials.includes(x.level)));
+    if (o && rnd() < (delver ? 0.06 : 0.01)) { pr.officials.push(o.level); note = `beat ${o.name}`; recordOfficial(ctx, r.id, o.level); }
+    else if (b && rnd() < (delver ? 0.03 : 0.005)) { pr.bosses.push(b.horizon); note = `beat ${b.name}`; recordBoss(ctx, r.id, b.horizon); }
+    // Strays: met and left, or met and cleared.
+    const abroad = st.strays.find((x) => x.level > 0 && x.level <= Math.max(1, pr.inset));
+    if (abroad && rnd() < 0.15) {
+      st.strays.splice(st.strays.indexOf(abroad), 1);
+      note = `cleared ${abroad.name}`;
+      ctx.notice(`${r.name} cleared ${abroad.name} on Level ${abroad.level} and took the bounty of ${abroad.bounty} cr.`, { cause: r.name, place: "deep", kind: "hooter" });
+      ctx.emit(EV.strayCleared, { who: r.id, name: abroad.name });
+    } else if (target >= 2 && st.strays.length < 2 && rnd() < (straysWalk(ctx) ? 0.05 : 0.025)) {
+      const names = STRAY_NAMES.filter((nm) => !st.strays.some((x) => x.name === nm) && !s.beaten.strays.includes(nm));
+      if (names.length) {
+        const name = pick(rnd, names); const grade = classOf(ctx, target, 1); const kind = pick(rnd, KINDS);
+        st.strays.push({ name, kind, grade, wokenBy: r.crewId, level: target, hoard: {}, bounty: 60 + 20 * CLASSES.indexOf(grade) });
+        note = `woke ${name}`;
+        ctx.notice(`${name}, Class ${grade} ${kind}, is woken on Level ${target}. ${r.name} of ${crew?.name ?? "the town"} met it and came away. Bounty ${60 + 20 * CLASSES.indexOf(grade)} cr.`, { cause: r.name, place: "deep", kind: "hooter" });
+        ctx.emit(EV.strayWoken, { who: r.id, name, classLetter: grade, crewId: r.crewId });
+      }
+    }
+    // An open hatch's job.
+    const hand = openHatches(ctx).find((h) => h.level <= pr.inset && !jobDoneThisWeek(ctx, h.id));
+    if (hand && rnd() < (delver ? 0.1 : 0.03)) { note = `closed ${hand.name}'s job`; closeJob(ctx, hand, r.id); }
+    s.belowNow.push({ who: r.id, level: target, note });
+  }
+  if (s.belowNow.length > 12) s.belowNow.length = 12;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Docket and badge
+
+export function nextInset(ctx: Ctx): number | null {
+  const s = slice(ctx);
+  for (let l = 1; l <= LEVELS; l++) if (!s.insets.includes(l)) return l;
+  return null;
+}
+export function docket(ctx: Ctx): DocketLine[] {
+  const s = slice(ctx); const out: DocketLine[] = []; const go = { place: "deep" };
+  const d = s.descent; const week = ctx.week();
+  if (d) out.push({ span: "yours", text: `You are below on Level ${d.level}. Unbanked: ${carryText(d.carried)}`, pay: "Banked at a refuge or brought up by the cage, it is yours", mark: true, go });
+  const mine = ctx.state.strays.filter((x) => x.wokenBy === ctx.state.player.crewId);
+  for (const x of mine.slice(0, 1)) {
+    const hoard = GOODS.reduce((n, g) => n + (x.hoard[g] ?? 0), 0);
+    out.push(x.level > 0
+      ? { span: "tonight", text: `${x.name}, Class ${x.grade}, woken by your branch, is on Level ${x.level} and walking up`, pay: `${x.bounty} cr bounty${hoard ? ` and ${hoard} crates it has eaten` : ""}`, mark: true, go }
+      : { span: "tonight", text: `${x.name}, Class ${x.grade}, woken by your branch, has come up${x.lineId ? ` and denned by Line ${x.lineId}` : ""}`, pay: `${x.bounty} cr bounty${hoard ? ` and ${hoard} crates it has eaten` : ""}`, mark: true, go: { place: "lines" } });
+  }
+  const n = nextInset(ctx);
+  if (n !== null) {
+    const openNow = horizonOpen(ctx, n);
+    const from = n === 1 || !s.insets.includes(n - 1) ? 1 : n - 1;
+    out.push({
+      span: openNow ? "tonight" : "week",
+      text: openNow ? `Throw the inset switch on Level ${n}` : `${horizonOf(n).name} open in Week ${horizonOf(n).opensWeek}: the inset on Level ${n} is next`,
+      pay: `The cage starts you there until the Audit. The ride from Level ${from} costs ${descentCost(ctx, from) + (n > from ? TUNE.shaft : 0)} charge`, go,
+    });
+  }
+  const reachTo = Math.max(1, ...s.insets) + 1;
+  const o = OFFICIALS.find((x) => !s.beaten.officials.includes(x.level) && x.level <= reachTo && horizonOpen(ctx, x.level));
+  if (o) out.push({ span: "week", text: `${o.name} keeps ${o.post} on Level ${o.level}, Class ${classOf(ctx, o.level, 2)}`, pay: `About 120 cr of salvage, ${5 + o.level} brass, a Pattern-shop piece and his key`, go });
+  for (const h of openHatches(ctx)) {
+    if (jobDoneThisWeek(ctx, h.id) || out.length >= 5) continue;
+    out.push({ span: "week", text: `${h.name}, Level ${h.level}: ${h.job[0]!.toLowerCase()}${h.job.slice(1)}`, pay: h.pays, go });
+  }
+  const m = MAINS.find((x) => houseOpen(ctx, horizonOf(x.level).n) && s.threw[x.id]?.week !== week && x.level <= reachTo);
+  if (m && out.length < 6) {
+    const cur = mainSetting(ctx, m); const to = cur.setting === m.settings[0] ? m.settings[1] : m.settings[0];
+    out.push({ span: "week", text: `${m.house[0]!.toUpperCase()}${m.house.slice(1)} on Level ${m.level} stands open and you have not thrown the lever this week`, pay: `Thrown ${m.label[to]} for three shifts. ${m.above[to] ?? ""}`, go });
+  }
+  return out.slice(0, 6);
+}
+export function badge(ctx: Ctx): string | undefined {
+  const s = slice(ctx);
+  if (s.descent) return `below, L${s.descent.level}`;
+  const mine = ctx.state.strays.filter((x) => x.wokenBy === ctx.state.player.crewId && x.level > 0).length;
+  if (mine) return plural(mine, "stray");
+  return s.insets.length ? `inset ${Math.max(...s.insets)}` : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Start-up, and set pieces for screenshots
+
+export function init(ctx: Ctx): void {
+  const s = slice(ctx);
+  issueStartingKit(ctx);
+  ctx.on(EV.mainSet, (p) => { if (p && typeof p.main === "string") slice(ctx).mains[p.main] = { setting: String(p.setting), cause: String(p.cause ?? "the town"), shift: ctx.state.clock.shift }; });
+  ctx.on(EV.audit, () => resetEra(ctx));
+  if (s.era !== ctx.state.clock.era) s.era = ctx.state.clock.era;
+}
+/** A descent in progress on Level 2 with a few chambers behind it, or one stopped at the threshold of its first face. */
+export function demo(ctx: Ctx, kind: "demo" | "face"): void {
+  const s = slice(ctx);
+  if (s.descent) endDescent(ctx, "rang");
+  startDescent(ctx, 2, { free: true });
+  const d = s.descent!; const plan = planOf(ctx, 2);
+  d.visit.ambush = [];
+  const road = plan.chambers.filter((c) => c.route !== undefined).sort((a, b) => a.route! - b.route!);
+  const stopAt = kind === "face" ? plan.routeFaces[0]! : plan.inset;
+  for (const c of road.slice(1)) {
+    if (d !== s.descent) return;
+    const r = move(ctx, c.id);
+    if (!r.ok) break;
+    if (r.what !== "moved") {
+      if (kind === "face" && c.id === stopAt) return;
+      const cfg = faceConfig(ctx)!;
+      resolveFace(ctx, { won: true, how: "knockout", beats: 6, toolsLeft: { weld: Math.max(0, cfg.tools.weld - 1), fusee: cfg.tools.fusee }, condition: 0.55, beaten: cfg.units.map((u) => u.id), pitted: [] });
+    }
+    if (c.id === stopAt) break;
+  }
+  // Look into one side chamber on the way, so the plan shows more than the road.
+  const here = plan.chambers[d.visit.at]!;
+  const side = here.ways.map((w) => plan.chambers[w]!).find((c) => c.kind === "refuge" || c.kind === "cache" || c.kind === "passage");
+  if (kind === "demo" && side && s.descent === d && !d.pending) { if (move(ctx, side.id).ok && !d.pending) move(ctx, here.id); }
+}

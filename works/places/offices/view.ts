@@ -1,0 +1,674 @@
+/**
+ * The Offices: the screen. A briefing sheet before clocking in, the visit (the department as a plan, the room as a floor and a
+ * timetable of three beats, the time card, what you carry, the turn's actions), and a debrief after.
+ * Touches the DOM; the rules are in model.ts and night.ts.
+ */
+import type { Ctx } from "../../core/types";
+import { button, h, note, panel, table, tag, toast } from "../../ui/kit";
+import * as E from "./model";
+import type { Act, Art, BotAct, Box, Machine, Person, Room, Visit } from "./model";
+import * as N from "./night";
+
+// ---- transient screen state (not saved)
+interface Draft { me: (Act | null)[]; bot: BotAct | null }
+let draft: Draft = { me: [null, null, null], bot: null };
+let sel: number | "bot" = 0;
+let draftKey = "";
+let briefDept: string | null = null;
+let memoOpen = -1;
+
+const NS = "http://www.w3.org/2000/svg";
+type Kid = Node | string | number | null | undefined | false | Kid[];
+function sv(tagName: string, attrs: Record<string, unknown> = {}, ...kids: Kid[]): SVGElement {
+  const el = document.createElementNS(NS, tagName);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "onclick" && typeof v === "function") { el.addEventListener("click", v as EventListener); el.classList.add("ofc-click"); }
+    else if (k === "class") el.setAttribute("class", `${el.getAttribute("class") ?? ""} ${String(v)}`.trim());
+    else el.setAttribute(k, String(v));
+  }
+  const add = (ks: Kid[]) => { for (const c of ks) { if (c === null || c === undefined || c === false) continue; if (Array.isArray(c)) add(c); else el.append(c instanceof Node ? c : String(c)); } };
+  add(kids);
+  return el;
+}
+/** SVG text. A `fill` in `extra` goes in as a style, since the class sets a fill and a bare attribute would lose to it. */
+const txt = (x: number, y: number, s: string | number, cls = "ofc-t", extra: Record<string, unknown> = {}) => {
+  const { fill, ...rest } = extra;
+  return sv("text", { x, y, class: cls, style: fill ? `fill:${String(fill)}` : undefined, ...rest }, s);
+};
+
+const CSS = `
+.ofc-head { font: 13px var(--mono); letter-spacing: 0.06em; color: var(--ink); background: var(--green); padding: 6px 10px; border-radius: 4px 4px 0 0; display: flex; gap: 18px; flex-wrap: wrap; text-transform: uppercase; }
+.ofc-sub { font: 12.5px var(--mono); color: var(--dim); padding: 5px 10px 7px; background: var(--bg2); border: 1px solid var(--line); border-top: none; border-radius: 0 0 4px 4px; margin-bottom: 10px; }
+.ofc-sub b { color: var(--ink); font-weight: 600; } .ofc-sub .bad { color: var(--red); } .ofc-sub .warn { color: var(--amber); }
+.ofc-svg { display: block; width: 100%; height: auto; background: #0e1e19; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 10px; }
+.ofc-t { font: 11px var(--mono); fill: var(--ink); } .ofc-s { font: 9.5px var(--mono); fill: var(--dim); } .ofc-dim { font: 11px var(--mono); fill: var(--dim); }
+.ofc-hd { font: 15px var(--head); fill: var(--ink); letter-spacing: 0.06em; } .ofc-amb { font: 11px var(--mono); fill: var(--amber); } .ofc-red { font: 11px var(--mono); fill: var(--red); font-weight: 600; }
+.ofc-good { font: 11px var(--mono); fill: var(--good); } .ofc-ink { font: 9px var(--mono); fill: #1b1405; font-weight: 700; }
+.ofc-room { fill: #1b332c; stroke: var(--line); stroke-width: 1.5; } .ofc-landing { fill: #25463c; } .ofc-here { stroke: var(--amber); stroke-width: 3; } .ofc-unseen { fill: #15261f; stroke-dasharray: 5 4; }
+.ofc-tile { fill: #1b332c; stroke: var(--line); } .ofc-lane { fill: #132720; stroke: #2c463c; } .ofc-lane.sel { fill: #1d3a30; stroke: var(--ink); }
+.ofc-torch { fill: #f0d36a; opacity: 0.2; } .ofc-danger { fill: none; stroke: var(--red); stroke-width: 2.5; }
+.ofc-click { cursor: pointer; } .ofc-click:hover > rect:first-child { stroke: var(--ink); }
+.ofc-card { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; margin: 2px 0 6px; }
+.ofc-box { width: 26px; height: 30px; border: 1.5px solid var(--dim); border-radius: 2px; font: 11px/28px var(--mono); text-align: center; color: var(--paper-ink); }
+.ofc-box.t { background: var(--paper); border-color: var(--paper); } .ofc-box.w { background: #b9c9bd; border-color: #b9c9bd; }
+.ofc-box.out { border-color: var(--amber); border-style: dashed; color: var(--amber); } .ofc-box.clock { border-style: dotted; opacity: 0.55; color: var(--dim); }
+.ofc-cols { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(250px, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .ofc-cols { grid-template-columns: 1fr; } }
+.ofc-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.ofc-slot { border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; background: #132720; cursor: pointer; min-height: 54px; font: 12px var(--mono); }
+.ofc-slot.sel { border-color: var(--amber); background: #22382f; } .ofc-slot .k { color: var(--dim); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; display: block; }
+.ofc-slot .warn { color: var(--red); display: block; font-size: 11px; } .ofc-slot .ok { color: var(--good); display: block; font-size: 11px; }
+.ofc-acts { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; } .ofc-acts .btn { padding: 4px 6px; font-size: 12px; }
+.ofc-acts .btn b { color: var(--amber); font-weight: 600; margin-right: 5px; } .ofc-lab { font: 10.5px var(--mono); letter-spacing: 0.1em; color: var(--dim); text-transform: uppercase; margin: 8px 0 2px; }
+.ofc-cost { font: 11.5px var(--mono); color: var(--dim); margin-left: 6px; }
+.ofc-carry { font: 12.5px var(--mono); } .ofc-carry .it { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.ofc-carry .it .btn { padding: 1px 5px; font-size: 11px; } .ofc-carry .empty { color: var(--dim); }
+.ofc-log { font: 12.5px/1.5 var(--mono); max-height: 260px; overflow-y: auto; background: #0c1a16; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
+.ofc-log div { padding-left: 14px; text-indent: -14px; } .ofc-log .turn { color: var(--amber); margin-top: 5px; } .ofc-log .beat { color: var(--dim); }
+.ofc-log .bad { color: var(--red); } .ofc-log .good { color: var(--good); }
+.ofc-banner { font: 13px var(--mono); padding: 7px 10px; border-radius: 4px; margin-bottom: 10px; border: 1px solid var(--amber); color: var(--amber); background: rgba(240,182,58,0.08); }
+.ofc-banner.bad { border-color: var(--red); color: var(--red); background: rgba(226,105,79,0.1); }
+.ofc-sheet { background: var(--paper); color: var(--paper-ink); font: 13px/1.5 var(--mono); padding: 14px 18px; border-radius: 3px; margin-bottom: 14px; }
+.ofc-sheet h3 { color: var(--paper-ink); font-size: 24px; border-bottom: 2px solid var(--paper-ink); margin-bottom: 8px; padding-bottom: 2px; }
+.ofc-sheet h4 { font: 700 11.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; margin: 14px 0 3px; color: #7a2f1c; }
+.ofc-sheet table { border-collapse: collapse; width: 100%; } .ofc-sheet td, .ofc-sheet th { text-align: left; padding: 2px 10px 2px 0; vertical-align: top; border-bottom: 1px dotted #9a927a; font-size: 12.5px; }
+.ofc-sheet th { font-weight: 600; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.ofc-sheet .stamp { display: inline-block; border: 2px solid #9b2c1c; color: #9b2c1c; padding: 1px 8px; transform: rotate(-3deg); font-weight: 700; letter-spacing: 0.1em; margin-left: 10px; }
+.ofc-sheet .btn { background: #dcd5bd; color: var(--paper-ink); border-color: #7d765f; } .ofc-sheet .btn-go { background: var(--green); color: var(--ink); border-color: var(--paper-ink); }
+.ofc-sheet .on { background: var(--paper-ink); color: var(--paper); } .ofc-sheet .num { text-align: right; padding-right: 0; }
+.ofc-keys { font: 11px var(--mono); color: var(--dim); margin-top: 6px; } .ofc-keys b { color: var(--amber); font-weight: 600; }
+`;
+function style(): void {
+  if (document.getElementById("ofc-style")) return;
+  const st = document.createElement("style");
+  st.id = "ofc-style"; st.textContent = CSS;
+  document.head.append(st);
+}
+
+// ---- tokens
+
+const M_COL: Record<string, string> = { "floor polisher": "#e2694f", "mail cart": "#f09a4a", "franking machine": "#d96fa8", shredder: "#b58cf0", commissionaire: "#6fb7e6" };
+const M_DOES: Record<string, string> = { knock: "knocks you flat", take: "takes a paper from your hand", shut: "blocks what it stands by" };
+function machineToken(name: string, x: number, y: number, r: number, faint = false): SVGElement {
+  const c = M_COL[name] ?? "#ccc", g = sv("g", { opacity: faint ? 0.45 : 1 });
+  if (name === "floor polisher") g.append(sv("circle", { cx: x, cy: y, r, fill: c, stroke: "#1b1405" }), sv("circle", { cx: x, cy: y, r: r * 0.5, fill: "none", stroke: "#1b1405", "stroke-dasharray": "2 2" }));
+  else if (name === "mail cart") g.append(sv("rect", { x: x - r, y: y - r * 0.7, width: 2 * r, height: r * 1.2, rx: 2, fill: c, stroke: "#1b1405" }), sv("circle", { cx: x - r * 0.55, cy: y + r * 0.7, r: r * 0.3, fill: "#1b1405" }), sv("circle", { cx: x + r * 0.55, cy: y + r * 0.7, r: r * 0.3, fill: "#1b1405" }));
+  else if (name === "franking machine") g.append(sv("rect", { x: x - r * 0.85, y: y - r * 0.85, width: r * 1.7, height: r * 1.7, fill: c, stroke: "#1b1405" }), sv("path", { d: `M${x - r * 0.45} ${y - r * 0.3} H${x + r * 0.45} L${x} ${y + r * 0.5} Z`, fill: "#1b1405" }));
+  else if (name === "shredder") g.append(sv("rect", { x: x - r, y: y - r * 0.8, width: 2 * r, height: r * 1.1, fill: c, stroke: "#1b1405" }), sv("path", { d: `M${x - r} ${y + r * 0.3} l${r * 0.33} ${r * 0.55} l${r * 0.33} -${r * 0.55} l${r * 0.33} ${r * 0.55} l${r * 0.33} -${r * 0.55} l${r * 0.33} ${r * 0.55} l${r * 0.33} -${r * 0.55}`, fill: "none", stroke: c, "stroke-width": 1.6 }));
+  else g.append(sv("path", { d: `M${x} ${y - r} L${x + r} ${y - r * 0.3} L${x + r * 0.7} ${y + r} H${x - r * 0.7} L${x - r} ${y - r * 0.3} Z`, fill: c, stroke: "#1b1405" }), sv("rect", { x: x - r * 0.5, y: y - r * 0.25, width: r, height: r * 0.28, fill: "#1b1405" }));
+  return g;
+}
+function watchToken(x: number, y: number, r: number): SVGElement {
+  return sv("g", {}, sv("circle", { cx: x, cy: y, r, fill: "#27456f", stroke: "#e6eee3", "stroke-width": 1.5 }),
+    sv("path", { d: `M${x - r * 0.8} ${y - r * 0.35} Q${x} ${y - r * 1.5} ${x + r * 0.8} ${y - r * 0.35} L${x + r * 1.15} ${y - r * 0.2} H${x - r * 0.8} Z`, fill: "#e6eee3" }),
+    sv("circle", { cx: x + r * 0.2, cy: y + r * 0.35, r: r * 0.28, fill: "#f0d36a" }));
+}
+function youToken(x: number, y: number, r: number, hidden = false): SVGElement {
+  return sv("g", { opacity: hidden ? 0.55 : 1 }, sv("circle", { cx: x, cy: y, r, fill: "#f0b63a", stroke: "#1b1405", "stroke-width": 1.5 }), txt(x, y + 3, "YOU", "ofc-ink", { "text-anchor": "middle", "font-size": Math.max(6, r * 0.62) }));
+}
+function tenderToken(x: number, y: number, r: number): SVGElement {
+  return sv("g", {}, sv("rect", { x: x - r, y: y - r * 0.7, width: 2 * r, height: r * 1.3, rx: 3, fill: "#3f8a6d", stroke: "#e6eee3" }), sv("circle", { cx: x - r * 0.5, cy: y + r * 0.75, r: r * 0.3, fill: "#e6eee3" }), sv("circle", { cx: x + r * 0.5, cy: y + r * 0.75, r: r * 0.3, fill: "#e6eee3" }));
+}
+function arrowDefs(): SVGElement {
+  const mk = (id: string, col: string) => sv("marker", { id, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, sv("path", { d: "M0 0 L10 5 L0 10 z", fill: col }));
+  return sv("defs", {}, mk("ofc-arr", "#e6eee3"), ...Object.entries(M_COL).map(([n, c]) => mk("ofc-arr-" + n.replace(/\W/g, ""), c)), mk("ofc-arr-w", "#f0d36a"));
+}
+const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "." : s);
+
+// ---- the department as a plan
+
+function deptPlan(s: Visit, p: Person | null): SVGElement {
+  const W = 1180, x0 = 10, gap = 18, top = 30, H = 98;
+  const main = [0, 1, 2, 3, 4, 5, 6];
+  const units = main.reduce((a, j) => a + s.rooms[j]!.spots.length, 0), u = (W - 2 * x0 - gap * 6) / units;
+  const X: number[] = [], Wd: number[] = [], Y: number[] = [];
+  let x = x0;
+  for (const j of main) { X[j] = x; Wd[j] = s.rooms[j]!.spots.length * u; Y[j] = top; x += Wd[j]! + gap; }
+  X[7] = X[2]!; Wd[7] = Math.min(Wd[2]!, 3 * u); Y[7] = top + H + 34;
+  const svg = sv("svg", { class: "ofc-svg", viewBox: `0 0 ${W} ${Y[7]! + 56}`, role: "img", "aria-label": "Plan of the department: the rooms in a row from the lift landing to the back office, with the watchman and the machines" }, arrowDefs());
+  const proj = E.projectWatch(s, 9), over = E.hunted(s);
+  for (const j of [...main, 7]) {
+    const r = s.rooms[j]!, rx = X[j]!, ry = Y[j]!, rw = Wd[j]!, rh = j === 7 ? 50 : H;
+    const here = p !== null && p.room === j, seen = s.seen.includes(j);
+    svg.append(sv("rect", { x: rx, y: ry, width: rw, height: rh, rx: 3, class: `ofc-room${r.kind === "landing" ? " ofc-landing" : ""}${here ? " ofc-here" : ""}${p && !p.entered.includes(j) ? " ofc-unseen" : ""}` }));
+    if (j !== 7) svg.append(txt(rx + 2, top - 8, `${j}  ${r.name.toUpperCase()}`, here ? "ofc-amb" : "ofc-dim"));
+    else svg.append(txt(rx + rw + 8, ry + 16, `7  ${r.name.toUpperCase()}`, here ? "ofc-amb" : "ofc-dim"), txt(rx + rw + 8, ry + 31, "off room 2: stamps and punch cards", "ofc-s"));
+    if (r.kind === "landing") {
+      svg.append(sv("rect", { x: rx + 6, y: ry + 8, width: 30, height: 30, fill: "#0e1e19", stroke: "#e6eee3" }), sv("path", { d: `M${rx + 14} ${ry + 21} l7 -8 l7 8 M${rx + 14} ${ry + 26} l7 8 l7 -8`, fill: "none", stroke: "#e6eee3", "stroke-width": 1.5 }), txt(rx + 6, ry + 50, "LIFT", "ofc-s"));
+      svg.append(txt(rx + 6, ry + rh - 20, j === 0 ? "tube, shelf, cubby" : "tube, shelf", "ofc-s"), txt(rx + 6, ry + rh - 8, j === 3 ? "CLOCK +5 boxes" : "", "ofc-s"));
+    } else {
+      const bxs = E.boxesOf(r), sealed = bxs.filter((b) => !b.open), left = bxs.reduce((a, b) => a + (b.open ? b.layers.length - b.searched : 0), 0);
+      svg.append(txt(rx + 6, ry + rh - 8, seen && p ? `${left} drawers left${sealed.length ? `, ${sealed.length} sealed` : ""}` : `about ${r.listed}${sealed.length ? `, ${sealed.length} sealed` : ""}`, "ofc-s"));
+      E.liveMachines(r).forEach((m, i) => {
+        const k = s.known[`${j}:${m.name}:c0`], mx = rx + ((k ?? (i + 1)) + 0.5) * u * (j === 7 ? Wd[7]! / (3 * u) : 1);
+        svg.append(machineToken(m.name, Math.min(mx, rx + rw - 12), ry + (j === 7 ? 20 : 40), 8, k === undefined));
+      });
+    }
+    if (p && !p.entered.includes(j)) svg.append(txt(j === 7 ? rx + 6 : rx + rw - 6, ry + 14, `${E.CH_ROOM} charge`, "ofc-s", j === 7 ? {} : { "text-anchor": "end" }));
+    // When the watchman will be in this room, in ticks from now.
+    const when = proj.map((room, i) => (room === j ? i + 1 : 0)).filter((t) => t > 0);
+    if (when.length && !over) svg.append(txt(rx + 2, ry + rh + 13, `watchman in ${when.slice(0, 4).join(", ")}`, "ofc-s", { fill: "#8fb0dc" }));
+    // The far door.
+    if (j < 6) {
+      const dx = rx + rw, dy = ry + H / 2;
+      if (r.door) {
+        svg.append(sv("rect", { x: dx + 5, y: dy - 20, width: 8, height: 40, fill: "#e2694f" }));
+        svg.append(txt(dx + 9, ry + H + 27, E.hasKey(s, j) ? "door shut: its key is on your ring" : `door shut: force ${r.door.force}, key in room ${r.door.elsewhere ?? j}`, "ofc-s", { "text-anchor": j >= 5 ? "end" : "middle", fill: E.hasKey(s, j) ? "#7fd4a0" : "#e2694f" }));
+      } else svg.append(sv("path", { d: `M${dx} ${dy - 14} h${gap} M${dx} ${dy + 14} h${gap}`, stroke: "#3c5a4e", "stroke-width": 1.5 }));
+    }
+  }
+  svg.append(sv("path", { d: `M${X[2]! + 1.5 * u - 10} ${top + H} v34 M${X[2]! + 1.5 * u + 10} ${top + H} v34`, stroke: "#3c5a4e", "stroke-width": 1.5 }));
+  // The watchman and his next move.
+  const wj = s.watch, wx = X[wj]! + Wd[wj]! - 20, wy = Y[wj]! + (wj === 7 ? 30 : 20);
+  const nxt = proj[0]!;
+  if (nxt !== wj) {
+    const tx = nxt === 7 || wj === 7 ? wx : nxt > wj ? X[nxt]! + 14 : X[nxt]! + Wd[nxt]! - 14, ty = nxt === 7 || wj === 7 ? Y[nxt]! + 20 : wy;
+    svg.append(sv("line", { x1: wx, y1: wy, x2: tx, y2: ty, stroke: "#f0d36a", "stroke-width": 2, "stroke-dasharray": "5 3", "marker-end": "url(#ofc-arr-w)" }));
+  }
+  svg.append(watchToken(wx, wy, 11));
+  if (p && p.out === null) {
+    const r = s.rooms[p.room]!, sc = p.room === 7 ? Wd[7]! / r.spots.length : u;
+    const px = X[p.room]! + (p.spot + 0.5) * sc - 10, py = Y[p.room]! + (p.room === 7 ? 34 : 70);
+    svg.append(tenderToken(px + 22, py - 2, 7), youToken(px, py - 4, 11, p.cover !== null));
+  }
+  return svg;
+}
+
+// ---- the turn being planned
+
+function resolved(p: Person, d: Draft): Act[] {
+  const out: Act[] = [];
+  for (let c = 0; c < 3; c++) {
+    const prevHide = c === 0 ? p.cover !== null : out[c - 1]![0] === "hide";
+    out.push(d.me[c] ?? [prevHide ? "hide" : "stay", null]);
+  }
+  return out;
+}
+interface Step { act: Act; spot: number; cover: string | null; entering: boolean }
+/** Where each beat's act puts you, as far as the screen can know. */
+function project(s: Visit, p: Person, acts: Act[]): Step[] {
+  const room = s.rooms[p.room]!;
+  let spot = p.spot, cover = p.cover;
+  return acts.map((act, c) => {
+    const [v, tg] = act, t = E.thing(room, tg);
+    let entering = false;
+    if (v === "hide") {
+      const cv = cover && (tg === null || tg === cover) ? room.cover.find((x) => x.name === cover) : (room.cover.find((x) => x.name === tg) ?? room.cover[0]);
+      if (cv) { entering = cover !== cv.name; cover = cv.name; spot = cv.spot; } else cover = null;
+    } else {
+      cover = null;
+      if (["read", "search", "operate", "stamp", "sign"].includes(v) && t && t.t !== "machine") spot = t.spot;
+      else if (v === "memo") spot = E.boxesOf(room).find((b) => b.name === "director's desk")?.spot ?? spot;
+      else if (v === "take") spot = E.findNamed(room.floor, tg)?.spot ?? 1;
+      else if (v === "shoulder") spot = room.spots.length - 1;
+      else if (v === "feed" && t && t.t === "machine") spot = s.known[`${p.room}:${t.name}:c${c}`] ?? spot;
+      else if (v === "stay" && tg !== null && room.spots.includes(tg)) spot = room.spots.indexOf(tg);
+    }
+    return { act, spot, cover, entering };
+  });
+}
+interface Hazard { text: string; bad: boolean }
+function hazards(s: Visit, p: Person, steps: Step[], bot: BotAct | null): Hazard[][] {
+  const room = s.rooms[p.room]!, wm = E.wmIn(s, p.room) && s.book ? s.wmRound.map((x) => Math.min(x, room.spots.length - 1)) : null;
+  return steps.map((st, c) => {
+    const out: Hazard[] = [];
+    if (wm && wm[c] === st.spot && (st.cover === null || st.entering)) out.push({ text: st.entering ? "torch on that cover as you get in: SHOWN OUT" : "under his torch: SHOWN OUT", bad: true });
+    if (st.cover !== null) return out;
+    for (const m of E.liveMachines(room)) {
+      const k = s.known[`${p.room}:${m.name}:c${c}`];
+      if (k === undefined || k !== st.spot) continue;
+      if (bot && bot[0] === c && bot[1] === "hold" && bot[2] === m.name && p.tender.motors >= m.push) { out.push({ text: `tender holds the ${m.name}`, bad: false }); continue; }
+      if (m.kind === "shut") { if (["search", "stamp", "sign", "shoulder", "memo"].includes(st.act[0])) out.push({ text: "commissionaire in the way: BLOCKED", bad: true }); continue; }
+      if (bot && bot[0] === c && bot[1] === "shield" && p.tender.took < p.tender.plating) { out.push({ text: `tender takes the ${m.name}`, bad: false }); continue; }
+      if (m.kind === "take") { if (p.hands.some((a) => a.paper)) out.push({ text: "shredder takes a paper from your hand", bad: true }); continue; }
+      out.push({ text: `${m.name}: KNOCKED FLAT`, bad: true });
+    }
+    return out;
+  });
+}
+const actText = (a: Act, room: Room, p: Person): string => {
+  const [v, tg] = a, named = tg && tg.startsWith("#") ? (E.findNamed([...room.floor, ...E.carried(p)], tg)?.name ?? "it") : tg;
+  if (v === "stay") return tg ? `stand at the ${tg}` : "stand where you are";
+  if (v === "hide") return tg ? `hide: ${tg}` : "hide";
+  if (v === "operate") return "punch the time clock";
+  if (v === "shoulder") return "shoulder the far door";
+  if (v === "memo") return `stamp ${named} at the desk`;
+  return `${v} ${named}`;
+};
+const botText = (b: BotAct, p: Person, room: Room): string => {
+  const [, v, tg] = b, named = tg && tg.startsWith("#") ? (E.findNamed(room.floor, tg)?.name ?? "it") : tg;
+  if (v === "shield") return "shield you";
+  if (v === "hold") return `hold the ${tg}`;
+  if (v === "lift") return "lift a key off his ring";
+  if (v === "tool") return p.tender.tool === "horn" ? `horn: send him to room ${tg}` : `${p.tender.tool} the ${named === "door" ? "far door" : named}`;
+  if (v === "force") return `force the ${named === "door" ? "far door" : named}`;
+  return `carry ${named}`;
+};
+
+interface Opt { key: string; label: string; hint?: string; act: Act }
+function personOptions(s: Visit, p: Person): Opt[] {
+  const room = s.rooms[p.room]!, out: Opt[] = [];
+  const add = (label: string, act: Act, hint?: string) => out.push({ key: "", label, act, hint });
+  for (const t of room.things) {
+    if (t.t === "box") {
+      const left = t.layers.length - t.searched;
+      if (!t.open) {
+        if (t.wants.includes("two") && !t.sigs.includes(p.name) && t.sigs.length < 2) add(`sign ${t.name}`, ["sign", t.name], "your signature on the seal");
+        const stampUse = (t.wants.includes("stamp") && !t.stamped) || (t.wants.includes("two") && t.sigs.length < 2 && !t.sigs.includes("a counter-stamp"));
+        if (stampUse) add(`stamp ${t.name}`, ["stamp", t.name], E.stampsOf(p) ? "uses a stamp" : "you have no stamp yet");
+      }
+      if (left > 0) add(`search ${t.name}`, ["search", t.name], t.open ? E.num(left, "drawer") : "sealed: opens only if the seal is finished first");
+    } else if (t.t === "read") add(`read ${t.name}`, ["read", t.name], `the ${t.of}'s round`);
+    else if (t.t === "clock") add("punch the time clock", ["operate", t.name], "the strongroom's seal wants it");
+  }
+  for (const a of room.floor) add(`take ${E.worth(a)}`, ["take", `#${a.id}`], `on the floor at ${E.atThe(room, a.spot ?? 1)}`);
+  if (room.kind === "back office") for (const a of E.carried(p).filter((x) => x.memo && !x.stamped)) add(`stamp ${a.name} at the desk`, ["memo", `#${a.id}`], `${N.MEMO[a.memo!].title}: uses a stamp`);
+  if (E.cardsOf(p)) for (const m of E.liveMachines(room)) add(`feed the ${m.name}`, ["feed", m.name], "uses a punch card: it leaves for good");
+  if (room.door && !E.hasKey(s, p.room)) add("shoulder the far door", ["shoulder", "door"], `LOUD: adds 1 against force ${room.door.force}`);
+  for (const cv of room.cover) add(`hide: ${cv.name}`, ["hide", cv.name], `cover at ${E.atThe(room, cv.spot)}`);
+  for (const sp of room.spots) add(`stand at the ${sp}`, ["stay", sp]);
+  out.forEach((o, i) => { o.key = i < 26 ? String.fromCharCode(97 + i) : ""; });
+  return out;
+}
+interface BotOpt { label: string; hint?: string; verb: E.BotVerb; target: string | null }
+function tenderOptions(s: Visit, p: Person): BotOpt[] {
+  const room = s.rooms[p.room]!, t = p.tender, out: BotOpt[] = [];
+  const loud = t.silent > 0 ? `quiet (tread ${t.silent})` : "LOUD";
+  out.push({ label: "shield you", verb: "shield", target: p.name, hint: t.took < t.plating ? `plating ${t.plating - t.took} left` : "no plating left" });
+  for (const m of E.liveMachines(room)) out.push({ label: `hold the ${m.name}`, verb: "hold", target: m.name, hint: t.motors > m.push ? "holds it, no plating used" : t.motors === m.push ? "holds it, uses a plating" : `force ${t.motors} against push ${m.push}: shoved aside` });
+  const door = room.door && !E.hasKey(s, p.room) ? room.door : null;
+  if (door) out.push({ label: "force the far door", verb: "force", target: "door", hint: `force ${t.motors} against ${door.force}, ${loud}` });
+  for (const b of E.boxesOf(room)) if (!b.open && b.brute.force !== undefined) out.push({ label: `force the ${b.name}`, verb: "force", target: b.name, hint: `force ${t.motors} against ${b.brute.force}, ${loud}; the packet pays nobody` });
+  if (t.tool && t.uses > 0) {
+    if (t.tool === "saw") {
+      if (door) out.push({ label: "saw the far door", verb: "tool", target: "door", hint: `1 of ${t.uses} cuts, ${loud}` });
+      for (const b of E.boxesOf(room)) if (!b.open && b.brute.cut !== undefined) out.push({ label: `saw the ${b.name}`, verb: "tool", target: b.name, hint: `cut ${b.cuts + 1} of ${b.brute.cut}, ${loud}` + (b.wage ? "; the packet pays nobody" : "") });
+    } else if (t.tool === "jack") {
+      if (door) out.push({ label: "jack the far door", verb: "tool", target: "door", hint: `force ${t.motors + 2} against ${door.force}, silent` });
+      for (const b of E.boxesOf(room)) if (!b.open && b.brute.force !== undefined) out.push({ label: `jack the ${b.name}`, verb: "tool", target: b.name, hint: `force ${t.motors + 2} against ${b.brute.force}, silent` });
+    } else for (const r of [0, 3, 6]) out.push({ label: `horn: send him to room ${r}`, verb: "tool", target: String(r), hint: "he listens there for 2 ticks" });
+  }
+  for (const a of room.floor.filter((x) => x.hands === 1)) out.push({ label: `carry ${E.worth(a)}`, verb: "carry", target: `#${a.id}`, hint: `frame ${t.load.length} of ${t.frame}` });
+  if (E.wmIn(s, p.room)) out.push({ label: "lift a key off his ring", verb: "lift", target: null, hint: t.silent > 0 ? `a pass key; uses tread (${t.silent})` : "no tread: the keys jingle" });
+  return out;
+}
+
+// ---- the room: a floor, and a timetable of three beats
+
+function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAct | null, pick: (a: Act) => void, pickBeat: (c: number) => void): SVGElement {
+  const idx = p.room, room = s.rooms[idx]!, n = room.spots.length;
+  const W = 860, gx = 62, fw = W - gx - 30, sw = fw / n, fy = 30, fh = 200, ly = fy + fh + 26, lh = 54;
+  const chars = Math.floor((sw - 30) / 6.7);
+  const wrap = (text: string): string[] => { const out: string[] = []; let cur = ""; for (const w of text.split(" ")) { if (cur && (cur + " " + w).length > chars) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; } if (cur) out.push(cur); return out; };
+  const svg = sv("svg", { class: "ofc-svg", viewBox: `0 0 ${W} ${ly + 3 * (lh + 4) + 24}`, role: "img", "aria-label": `Plan of the ${room.name}: its spots, fittings and cover, and where each machine, the torch and you will be on each of the three beats` }, arrowDefs());
+  const wm = E.wmIn(s, idx) ? s.wmRound.map((x) => Math.min(x, n - 1)) : null;
+  const cx = (sp: number) => gx + (sp + 0.5) * sw;
+  svg.append(txt(gx, 18, `ROOM ${idx}  ${room.name.toUpperCase()}`, "ofc-hd"), txt(W - 26, 18, room.dark && E.lampIn(s, idx) < 1 ? "DARK: nothing can be read" : "", "ofc-red", { "text-anchor": "end" }));
+  // Walls and doors.
+  svg.append(sv("rect", { x: gx - 6, y: fy - 6, width: fw + 12, height: fh + 12, fill: "none", stroke: "#e6eee3", "stroke-width": 3 }));
+  if (room.back !== null) svg.append(sv("rect", { x: gx - 9, y: fy + fh - 58, width: 6, height: 44, fill: "#0e1e19" }), txt(gx - 14, fy + fh - 30, `room ${room.back}`, "ofc-s", { "text-anchor": "end" }), txt(gx - 14, fy + fh - 42, "back to", "ofc-s", { "text-anchor": "end" }));
+  else svg.append(txt(gx - 14, fy + fh - 30, "LIFT", "ofc-s", { "text-anchor": "end" }));
+  for (const j of room.exits) {
+    if (j === 7) { svg.append(sv("rect", { x: cx(1) - 24, y: fy + fh + 3, width: 48, height: 6, fill: "#0e1e19" }), txt(cx(1) + 30, fy + fh + 16, "store, room 7", "ofc-s")); continue; }
+    const shut = room.door !== null && !E.hasKey(s, idx);
+    svg.append(sv("rect", { x: gx + fw + 3, y: fy + fh - 58, width: 6, height: 44, fill: shut ? "#e2694f" : "#0e1e19" }));
+    svg.append(txt(W - 2, fy + fh - 64, shut ? "SHUT" : room.door ? "key" : "", shut ? "ofc-red" : "ofc-good", { "text-anchor": "end" }));
+    if (shut) svg.append(txt(W - 2, fy + fh - 4, `f.${room.door!.force}`, "ofc-s", { "text-anchor": "end" }));
+  }
+  // The torch cone on the floor, beat 1 strongest.
+  if (wm) {
+    const ox = gx - 22, oy = fy + 22;
+    if (s.book) [2, 1, 0].forEach((c) => {
+      const tx = cx(wm[c]!), half = sw * 0.42;
+      svg.append(sv("path", { d: `M${ox} ${oy} L${tx - half} ${fy + fh - 4} L${tx + half} ${fy + fh - 4} Z`, fill: "#f0d36a", opacity: c === 0 ? 0.28 : 0.07 }), c === 0 ? txt(tx, fy + fh - 34, "TORCH, BEAT 1", "ofc-s", { "text-anchor": "middle", fill: "#f0d36a" }) : null);
+    });
+  }
+  // Spots and what stands at each.
+  room.spots.forEach((name, sp) => {
+    const x = gx + sp * sw;
+    const g = sv("g", { onclick: () => pick(["stay", name]) }, sv("rect", { x, y: fy, width: sw, height: fh, class: "ofc-tile", "fill-opacity": wm ? 0.55 : 1 }));
+    g.append(sv("title", {}, `Stand at the ${name}`));
+    svg.append(g, txt(x + 6, fy + 14, name.toUpperCase(), "ofc-dim"));
+    let y = fy + 30;
+    const item = (lines: [string, string][], click: (() => void) | null, icon: SVGElement | null, tip: string) => {
+      const hgt = lines.length * 12 + 6;
+      const gi = sv("g", { onclick: click ?? undefined }, sv("rect", { x: x + 4, y: y - 11, width: sw - 8, height: hgt, rx: 2, fill: "#10231d", stroke: "#3c5a4e" }), sv("title", {}, tip));
+      if (icon) gi.append(icon);
+      lines.forEach(([t, cls], i) => gi.append(txt(x + 24, y + i * 12, short(t, chars), cls)));
+      svg.append(gi);
+      y += hgt + 4;
+    };
+    for (const t of room.things) {
+      if (t.t === "machine" || t.spot !== sp) continue;
+      if (t.t === "box") {
+        const left = t.layers.length - t.searched;
+        const ic = sv("g", {}, sv("rect", { x: x + 8, y: y - 8, width: 12, height: 14, fill: t.open ? "#3f8a6d" : "#8a6a2a", stroke: "#e6eee3" }), sv("line", { x1: x + 8, y1: y - 1, x2: x + 20, y2: y - 1, stroke: "#e6eee3" }));
+        const lines: [string, string][] = [[t.name, "ofc-t"]];
+        if (!t.open) {
+          const need = E.missing(s, idx, t).map((m) => (m.startsWith("this room") ? "clock" : m.startsWith("two") ? `signatures ${t.sigs.length}/2` : "stamp"));
+          for (const l of wrap(`SEALED: needs ${need.join(", ")}`)) lines.push([l, "ofc-amb"]);
+          const alt = [t.brute.cut !== undefined ? `saw ${t.cuts}/${t.brute.cut}` : "", t.brute.force !== undefined ? `force ${t.brute.force}` : ""].filter(Boolean).join(", ");
+          for (const l of wrap(`${t.wage ? `wage packet ${t.wage}; ` : ""}or ${alt}`)) lines.push([l, "ofc-s"]);
+        } else lines.push([left > 0 ? `${E.num(left, "drawer")} to search` : "empty", left > 0 ? "ofc-good" : "ofc-s"]);
+        const act: Act = !t.open && t.wants.includes("two") && !t.sigs.includes(p.name) ? ["sign", t.name] : ["search", t.name];
+        item(lines, () => pick(act), ic, `${act[0]} the ${t.name}`);
+      } else if (t.t === "read") {
+        const ic = sv("path", { d: `M${x + 8} ${y - 8} h10 v12 h-10 z M${x + 11} ${y - 4} h4 M${x + 11} ${y - 1} h4`, fill: "#efe9d6", stroke: "#1d2a25" });
+        item([[t.name, "ofc-t"], [`the ${t.of}'s round${t.read ? ", read" : ""}`, "ofc-s"]], () => pick(["read", t.name]), ic, `Read the ${t.name}`);
+      } else {
+        const ic = sv("g", {}, sv("circle", { cx: x + 14, cy: y - 2, r: 6.5, fill: "#efe9d6", stroke: "#1d2a25" }), sv("path", { d: `M${x + 14} ${y - 2} v-4 M${x + 14} ${y - 2} h3`, stroke: "#1d2a25" }));
+        item([["time clock", "ofc-t"], [t.punched.length ? "punched" : "not punched", t.punched.length ? "ofc-good" : "ofc-amb"]], () => pick(["operate", t.name]), ic, "Punch the time clock");
+      }
+    }
+    for (const a of room.floor.filter((f) => (f.spot ?? 1) === sp)) {
+      item([[E.worth(a), "ofc-good"], ["on the floor", "ofc-s"]], () => pick(["take", `#${a.id}`]), sv("path", { d: `M${x + 14} ${y - 9} l6 6 l-6 6 l-6 -6 z`, fill: "#7fd4a0" }), `Take ${a.name}`);
+    }
+    for (const cv of room.cover.filter((c) => c.spot === sp)) {
+      const cy = fy + fh - 30, inIt = p.cover === cv.name;
+      const gc = sv("g", { onclick: () => pick(["hide", cv.name]) }, sv("rect", { x: x + 4, y: cy, width: sw - 8, height: 26, rx: 5, fill: inIt ? "#2a2a12" : "#0e1e19", stroke: "#f0b63a", "stroke-dasharray": "5 3" }), sv("title", {}, `Hide in the ${cv.name}`),
+        txt(x + 10, cy + 11, "COVER", "ofc-s", { fill: "#f0b63a" }), txt(x + 10, cy + 22, short(cv.name, chars), "ofc-amb"));
+      svg.append(gc);
+    }
+  });
+  // Who is on the floor now.
+  const px = cx(p.spot) - 14, py = fy + fh - 48 + (room.cover.some((c) => c.spot === p.spot) ? 0 : 22);
+  svg.append(tenderToken(px + 26, py - 2, 9), youToken(px, py - 4, 13, p.cover !== null));
+  if (wm) svg.append(watchToken(gx - 32, fy + 22, 13), txt(gx - 32, fy + 50, "watchman", "ofc-s", { "text-anchor": "middle", fill: "#f0d36a" }), txt(gx + 8, fy + 28, s.book ? "" : "torch not known", "ofc-amb"));
+  // The timetable: a lane a beat.
+  const prior: Record<string, number[]> = { "mail cart": [0, 1, 2], "floor polisher": room.kind === "back office" ? [1, 2] : [1, 2, 3], shredder: [2, 3], "franking machine": [1, 2], commissionaire: [3, 4] };
+  const ms = E.liveMachines(room);
+  for (let c = 0; c < 3; c++) {
+    const y = ly + c * (lh + 4), isSel = sel === c;
+    const lane = sv("g", { onclick: () => pickBeat(c) }, sv("rect", { x: 2, y, width: W - 4, height: lh, rx: 3, class: `ofc-lane${isSel ? " sel" : ""}` }));
+    lane.append(txt(8, y + 22, `BEAT ${c + 1}`, isSel ? "ofc-amb" : "ofc-dim"), txt(8, y + 37, `key ${c + 1}`, "ofc-s"));
+    svg.append(lane);
+    for (let sp = 0; sp < n; sp++) svg.append(sv("rect", { x: gx + sp * sw + 1, y: y + 2, width: sw - 2, height: lh - 4, fill: "none", stroke: "#2c463c" }));
+    if (wm && s.book) {
+      const tx = gx + wm[c]! * sw;
+      svg.append(sv("rect", { x: tx + 1, y: y + 2, width: sw - 2, height: lh - 4, class: "ofc-torch" }), txt(tx + sw - 6, y + 13, "TORCH", "ofc-s", { "text-anchor": "end", fill: "#f0d36a" }));
+    }
+  }
+  const lcy = (c: number) => ly + c * (lh + 4) + lh / 2;
+  ms.forEach((m, mi) => {
+    const k = E.knownRound(s, idx, m), off = (mi - (ms.length - 1) / 2) * 22 - sw * 0.18;
+    const rough = room.rough === m.name && E.lampIn(s, idx) >= E.LAMP_ROUGH;
+    for (let c = 0; c < 3; c++) {
+      const held = bot !== null && bot[0] === c && bot[1] === "hold" && bot[2] === m.name;
+      if (k[c] === null) { for (const sp of new Set(prior[m.name] ?? [])) if (sp < n) svg.append(machineToken(m.name, cx(sp) + off, lcy(c), 8, true), txt(cx(sp) + off + 10, lcy(c) - 6, "?", "ofc-s")); continue; }
+      const x = cx(k[c]!) + off, y = lcy(c);
+      if (rough) svg.append(sv("circle", { cx: x, cy: y, r: 15, fill: "none", stroke: M_COL[m.name], "stroke-dasharray": "3 3" }));
+      svg.append(machineToken(m.name, x, y, 10));
+      if (held) svg.append(sv("rect", { x: x - 14, y: y - 14, width: 28, height: 28, fill: "none", stroke: "#7fd4a0", "stroke-width": 2 }), txt(x + 17, y + 14, "HELD", "ofc-good"));
+      if (c < 2 && k[c + 1] !== null) {
+        const x2 = cx(k[c + 1]!) + off, y2 = lcy(c + 1);
+        svg.append(sv("line", { x1: x + (x2 > x ? 9 : x2 < x ? -9 : 0), y1: y + 11, x2: x2 + (x2 > x ? -9 : x2 < x ? 9 : 0), y2: y2 - 12, stroke: M_COL[m.name], "stroke-width": 2, "marker-end": `url(#ofc-arr-${m.name.replace(/\W/g, "")})` }));
+      }
+    }
+  });
+  steps.forEach((st, c) => {
+    const x = cx(st.spot) + sw * 0.2, y = lcy(c), bad = hz[c]!.some((z) => z.bad);
+    if (bad) svg.append(sv("rect", { x: gx + st.spot * sw + 2, y: y - lh / 2 + 3, width: sw - 4, height: lh - 6, class: "ofc-danger" }));
+    svg.append(youToken(x, y - 8, 10, st.cover !== null && !st.entering));
+    if (bot && bot[0] === c && bot[1] !== "hold") svg.append(tenderToken(x + 24, y - 8, 7));
+    svg.append(txt(Math.min(x, W - 34 - (sw * 0.3)), y + 20, short(st.cover ? `in ${st.cover}` : actText(st.act, room, p), Math.floor(sw * 0.95 / 6.7)), bad ? "ofc-red" : "ofc-amb", { "text-anchor": "middle" }));
+  });
+  const legendY = ly + 3 * (lh + 4) + 14;
+  let lx = gx;
+  for (const m of ms) {
+    svg.append(machineToken(m.name, lx + 8, legendY - 4, 7), txt(lx + 20, legendY, `${m.name}: ${M_DOES[m.kind]} (push ${m.push})`, "ofc-s"));
+    lx += 36 + (m.name.length + M_DOES[m.kind]!.length + 12) * 5.9;
+  }
+  if (!ms.length) svg.append(txt(gx, legendY, "No machine works this room.", "ofc-s"));
+  return svg;
+}
+
+// ---- panels
+
+function timeCard(ctx: Ctx, s: Visit, p: Person): HTMLElement {
+  const S = N.sl(ctx), card = S.night?.card ?? "", w = E.walksOut(s, p.room), total = card.length + p.boxes;
+  const boxes: HTMLElement[] = [];
+  for (let i = 0; i < total; i++) {
+    const done = card[i];
+    if (done) boxes.push(h(`div.ofc-box.${done === "T" ? "t" : "w"}`, { title: done === "T" ? "A turn played" : "A room walked into" }, done));
+    else if (i >= total - w) boxes.push(h("div.ofc-box.out", { title: "Kept for the walk to the nearest lift" }, "w"));
+    else boxes.push(h("div.ofc-box", { title: "A box to spend: a turn, or a room walked into" }));
+  }
+  const canClock = !p.clocked.includes(3) && p.boxes > 0;
+  if (canClock) for (let i = 0; i < E.CLOCK_ADDS; i++) boxes.push(h("div.ofc-box.clock", { title: "Five more boxes from the clock on the second landing" }, "+"));
+  const spare = p.boxes - w;
+  return h("div", h("div.ofc-card", h("span.ofc-lab", { style: { margin: "0 8px 0 0" } }, "Time card"), boxes,
+    h("span.ofc-cost", p.over ? "FULL: ON OVERTIME" : `${E.num(p.boxes, "box")} left, ${E.num(w, "walk")} to a lift: ${spare > 0 ? `${E.num(spare, "turn")} to spare` : spare === 0 ? "none to spare" : "TOO FEW TO WALK OUT"}`)));
+}
+function carryPanel(ctx: Ctx, s: Visit, p: Person, doFree: (what: N.FreeAct, id?: string) => void): HTMLElement {
+  const room = s.rooms[p.room]!, t = p.tender, landing = room.kind === "landing";
+  const row = (a: Art, where: "hand" | "pocket" | "tender") => h("div.it", h("span", E.worth(a)), h("span",
+    where === "hand" && a.hands < 2 ? button(a.hands === 0 ? "pocket" : "to tender", () => doFree("load", `#${a.id}`)) : null,
+    where === "tender" ? button("to hand", () => doFree("load", `#${a.id}`)) : null,
+    landing && a.tube ? button("tube", () => doFree("tube", `#${a.id}`)) : null,
+    button(landing ? "shelf" : "drop", () => doFree("drop", `#${a.id}`))));
+  const slots = (label: string, items: Art[], cap: number, where: "hand" | "pocket" | "tender") => [
+    h("div.ofc-lab", `${label}  ${where === "hand" ? E.held(p) : items.length} of ${cap}`), items.length ? items.map((a) => row(a, where)) : h("div.empty", "empty")];
+  const tool = t.tool ? `${t.tool}, ${t.uses} ${E.USES[t.tool]}` : "no tool";
+  const safe = p.sent.reduce((n, a) => n + a.value, 0);
+  return h("div.ofc-carry",
+    slots("Hands", p.hands, E.HANDS, "hand"), slots("Pockets", p.pockets, E.POCKETS, "pocket"), slots(`Tender (${t.name})`, t.load, t.frame, "tender"),
+    h("div.ofc-lab", "Tender"), h("div", `force ${t.motors}, lamp ${t.lamp}, tread ${t.silent}, plating ${t.plating - t.took} of ${t.plating}`), h("div", tool),
+    h("div.ofc-lab", "Ring"), h("div", s.ring.length ? s.ring.map((k) => `far door of room ${k.door}`).join(", ") : "no keys", s.passkeys ? `; ${E.num(s.passkeys, "pass key")}` : ""),
+    h("div.ofc-lab", "Safe whatever happens"), h("div", `${safe + p.wages} cr: up the tube ${safe} (${p.sent.length}), wage packets ${p.wages}`),
+    h("div.ofc-lab", "If you walk out now"), h("div", `${E.pay({ ...p, out: "walked out" })} cr for ${p.charge} charge`));
+}
+function logPanel(lines: string[]): HTMLElement {
+  const box = h("div.ofc-log", lines.slice(-40).map((l) => {
+    const cls = /^TURN /.test(l) ? "turn" : /^Beat \d/.test(l) ? "beat" : /shown out|knocked|LOUD|OVERTIME|WATCHMAN IS|took .* out of|could not get near|held\.$|it held/i.test(l) ? "bad" : /picked up|pocketed|wage packet|It opens|Sent up|found the key|punched|sawed through|forced the|jacked|slipped a key|more boxes/.test(l) ? "good" : "";
+    return h(`div${cls ? "." + cls : ""}`, l);
+  }));
+  setTimeout(() => { box.scrollTop = box.scrollHeight; }, 0);
+  return box;
+}
+
+// ---- the visit
+
+function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void {
+  const S = N.sl(ctx), dept = N.deptById(S.night!.dept), room = s.rooms[p.room]!, wmHere = E.wmIn(s, p.room);
+  const key = `${S.night!.shift}:${p.room}:${p.turns}:${p.walks}:${p.overWalks}`;
+  if (key !== draftKey) { draft = { me: [null, null, null], bot: null }; sel = 0; draftKey = key; }
+  if (draft.bot && !tenderOptions(s, p).some((o) => o.verb === draft.bot![1] && o.target === draft.bot![2])) draft.bot = null;
+  const acts = resolved(p, draft), steps = project(s, p, acts), hz = hazards(s, p, steps, draft.bot);
+  const plan: E.Plan = { me: acts, bot: draft.bot };
+  const redraw = () => ctx.redraw();
+  const tell = (d: E.Done) => { if (!d.ok) toast(d.text[0] ?? "That cannot be done.", "bad"); redraw(); };
+  const pick = (a: Act) => { if (p.over) return; const c = sel === "bot" ? 0 : sel; draft.me[c] = a; sel = c < 2 ? c + 1 : c; redraw(); };
+  const pickBeat = (c: number) => { sel = c; redraw(); };
+  const pickBot = (o: BotOpt) => { const beat = draft.bot ? draft.bot[0] : 0; draft.bot = [beat, o.verb, o.target]; redraw(); };
+  const play = () => tell(N.playTurn(ctx, plan));
+  const doFree = (what: N.FreeAct, id?: string) => tell(N.free(ctx, what, id));
+  const doWalk = (to: number | "back", useKey = false) => tell(N.walk(ctx, to, useKey));
+
+  const d = E.path(s.watch, p.room).length - 1, hunt = E.hunted(s);
+  el.append(h("h2", "The Offices"));
+  el.append(h("div.ofc-head", h("span", dept.name), h("span", dept.floor), h("span", room.name), h("span", `room ${p.room} of 7`), h("span", `turn ${p.turns + 1}`), h("span", `charge spent ${p.charge}`)),
+    h("div.ofc-sub", h("b", "WATCHMAN  "), wmHere ? h("span.bad", "HERE, in this room") : `${E.wmWhere(s)}, ${E.num(d, "room")} from you`, `, ${E.watchText(s)}. A tick is any turn played or room walked.`));
+  if (p.over) el.append(h("div.ofc-banner.bad", `CARD FULL: ON OVERTIME. You can walk and do free things, but not play a turn. The watchman needs ${E.num(d, "tick")} to reach you; the nearest lift is ${E.num(E.walksOut(s, p.room), "walk")} away. Reach it first and you keep everything.`));
+  else if (wmHere) el.append(h("div.ofc-banner.bad", "THE NIGHT WATCHMAN IS IN THE ROOM. Nobody walks out until a turn has been played here. Anyone on the spot his torch falls on, and not in cover, is shown out. A turn of only hiding or standing costs no charge, and fills a box."));
+  else if (hunt === null && E.projectWatch(s, 1)[0] === p.room && p.room !== 0) el.append(h("div.ofc-banner", "The watchman walks into this room on the next tick. If you are still here he will stand over the turn after this one."));
+  el.append(deptPlan(s, p), timeCard(ctx, s, p));
+
+  // The plan for this turn.
+  const cost = E.turnCharge(s, p, plan), bad = hz.some((x) => x.some((z) => z.bad));
+  const slot = (c: number) => h(`div.ofc-slot${sel === c ? ".sel" : ""}`, { onclick: () => pickBeat(c) }, h("span.k", `Beat ${c + 1}${draft.me[c] ? "" : " (as you are)"}`), steps[c]!.cover && !steps[c]!.entering ? `stay in the ${steps[c]!.cover}` : actText(acts[c]!, room, p),
+    hz[c]!.map((z) => h(`span.${z.bad ? "warn" : "ok"}`, z.text)));
+  const botSlot = h(`div.ofc-slot${sel === "bot" ? ".sel" : ""}`, { onclick: () => { sel = "bot"; redraw(); } }, h("span.k", `Tender: one act${draft.bot ? `, on beat ${draft.bot[0] + 1}` : ""}`), draft.bot ? botText(draft.bot, p, room) : "nothing");
+  const opts = personOptions(s, p), bots = tenderOptions(s, p);
+  const actBtn = (o: Opt) => { const b = button("", () => pick(o.act), { title: o.hint }); b.replaceChildren("[ ", h("b", o.key), o.label, " ]"); return b; };
+  const planBody = p.over ? [note("No turn can be played on a full card. Walk for a lift.")] : [
+    h("div.ofc-slots", slot(0), slot(1), slot(2), botSlot),
+    sel === "bot" ? [
+      h("div.ofc-lab", "The tender's one act this turn"),
+      h("div.ofc-acts", bots.map((o) => button(o.label + (o.hint ? `: ${o.hint}` : ""), () => pickBot(o), { tone: draft.bot && draft.bot[1] === o.verb && draft.bot[2] === o.target ? "go" : "plain" })), button("nothing", () => { draft.bot = null; redraw(); })),
+      draft.bot ? h("div.ofc-acts", h("span.ofc-lab", { style: { margin: "4px 6px 0 0" } }, "on beat"), [0, 1, 2].map((c) => button(String(c + 1), () => { draft.bot![0] = c; redraw(); }, { tone: draft.bot![0] === c ? "go" : "plain" }))) : null,
+    ] : [
+      h("div.ofc-lab", `Your act on beat ${(sel as number) + 1}: one beat each`),
+      h("div.ofc-acts", opts.map(actBtn), button("clear", () => { draft.me[sel as number] = null; redraw(); })),
+    ],
+    h("div.row", button(wmHere && cost === 0 && !draft.bot && acts.every(([v]) => v === "hide" || v === "stay") ? "Keep out of his sight" : "Play the turn", play, { tone: bad ? "warn" : "go", title: "Enter" }),
+      h("span.ofc-cost", `3 beats, 1 box, ${cost} charge${bad ? ". As planned, something goes wrong: see the beats" : ""}`)),
+  ];
+
+  // Free things: walking, the landing, the tender's frame.
+  const w1 = E.projectWatch(s, 1)[0];
+  const walkBtn = (to: number | "back", j: number, keyName: string): HTMLElement[] => {
+    const r = s.rooms[j]!, on = to !== "back", shut = on && j !== 7 && room.door !== null && !E.hasKey(s, p.room), ch = E.walkCharge(p, j);
+    const warn = w1 === j && j !== 0 ? (p.over ? "he will be there: SHOWN OUT" : "he will be in that room") : s.watch === j && w1 === p.room ? (p.over ? "you meet him in the doorway: SHOWN OUT" : "you pass him in the doorway") : "";
+    const b = button(`${keyName}  ${on ? "Walk on" : "Walk back"} to room ${j}, ${r.name}`, () => doWalk(to), { disabled: wmHere || shut, tone: warn.includes("SHOWN") ? "warn" : "plain", title: shut ? E.doorText(s, p.room) : undefined });
+    const out = [h("div.row", b, h("span.ofc-cost", shut ? E.doorText(s, p.room) : `${p.boxes > 0 ? "1 box" : "no box: overtime"}, ${ch} charge${warn ? `; ${warn}` : ""}`))];
+    if (shut && s.passkeys > 0) out.push(h("div.row", button(`Use a pass key on the far door (${s.passkeys})`, () => doWalk(to, true), { disabled: wmHere })));
+    return out;
+  };
+  const freeBody: (HTMLElement | HTMLElement[] | null)[] = [
+    room.exits.flatMap((j) => walkBtn(j, j, j === 7 ? "D" : "W")), room.back !== null ? walkBtn("back", room.back, "B") : null,
+    h("div.row", button("S  Stow hands on the tender", () => doFree("stow"), { disabled: !p.hands.some((a) => a.hands < 2) })),
+  ];
+  if (room.kind === "landing") {
+    const tubeLeft = E.TUBE - (p.tubed[String(p.room)] ?? 0);
+    freeBody.push(h("div.ofc-lab", "On this landing, free"),
+      h("div.row", button("T  Tube the dearest that will go", () => doFree("tubeBest"), { disabled: tubeLeft <= 0 || !E.carried(p).some((a) => a.tube && a.hands === 1) }), h("span.ofc-cost", `${tubeLeft} of ${E.TUBE} left here; paper (p) and small things (t) only`)),
+      p.room === 3 ? h("div.row", button(`C  Punch the clock: ${E.CLOCK_ADDS} more boxes`, () => doFree("clock"), { disabled: p.clocked.includes(3) || p.boxes <= 0, tone: "go" }), h("span.ofc-cost", p.clocked.includes(3) ? "punched" : "once")) : null,
+      room.shelf && room.shelf.length ? h("div", h("div.ofc-lab", `Shelf  ${room.shelf.length} of ${E.SHELF}`), room.shelf.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, E.worth(a)), button("take", () => doFree("offShelf", `#${a.id}`))))) : null,
+      h("div.row", button("L  Leave by the lift", () => doFree("leave"), { disabled: wmHere, tone: "go" }), h("span.ofc-cost", `you keep all you carry: ${E.pay({ ...p, out: "walked out" })} cr`)));
+  }
+  const dirRows = E.directory(s).map((r) => [String(r.room), r.name, r.note]);
+  const sr = E.strongroomOf(s), prize = E.prizeIn(s);
+  el.append(h("div.ofc-cols",
+    h("div", roomPlan(s, p, steps, hz, draft.bot, pick, pickBeat), panel("This turn", planBody),
+      h("div.ofc-keys", h("b", "1 2 3"), " beat  ", h("b", "4"), " tender  ", h("b", "a to z"), " the act  ", h("b", "Enter"), " play  ", h("b", "Backspace"), " clear  ", h("b", "shift W B D"), " walk on, back, side door  ", h("b", "shift S T C L"), " stow, tube, clock, leave")),
+    h("div", panel("Between turns: free", freeBody), panel("What you carry", carryPanel(ctx, s, p, doFree)))));
+  el.append(panel("The night book", logPanel(S.log)));
+  el.append(panel("Directory and pending file", table(["Room", "", "Holds, and what is left"], dirRows),
+    note(sr.open ? "The strongroom is open." : `The strongroom's seal needs: ${E.missing(s, 6, sr).join(", ")}. It holds a wage packet of ${sr.wage}. Otherwise saw it, ${E.num((sr.brute.cut ?? 2) - sr.cuts, "cut")}, and the packet pays nobody.`, prize ? ` The prize in it, the ${prize.name}, is valued at ${prize.value}: it takes both hands and has to be walked out.` : " The prize has been taken out of it."),
+    E.pending(s).length ? h("div.paper", E.pending(s).join("\n")) : null));
+
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (e.metaKey || e.ctrlKey || e.altKey || (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) || document.querySelector(".modal-wrap")) return;
+    const k = e.key;
+    let used = true;
+    if (e.shiftKey && k.length === 1) {
+      const K = k.toUpperCase();
+      if (K === "W") { const j = room.exits.find((x) => x !== 7); if (j !== undefined) doWalk(j); }
+      else if (K === "D") { if (room.exits.includes(7)) doWalk(7); }
+      else if (K === "B") { if (room.back !== null) doWalk("back"); }
+      else if (K === "S") doFree("stow");
+      else if (K === "T") doFree("tubeBest");
+      else if (K === "C") doFree("clock");
+      else if (K === "L") doFree("leave");
+      else used = false;
+    } else if (k === "1" || k === "2" || k === "3") pickBeat(Number(k) - 1);
+    else if (k === "4") { sel = "bot"; redraw(); }
+    else if (k === "Enter") { if (!p.over) play(); }
+    else if (k === "Backspace" || k === "Delete") { if (sel === "bot") draft.bot = null; else draft.me[sel] = null; redraw(); }
+    else if (/^[a-z]$/.test(k) && sel !== "bot") { const o = opts.find((x) => x.key === k); if (o) pick(o.act); else used = false; }
+    else used = false;
+    if (used) e.preventDefault();
+  };
+  document.addEventListener("keydown", onKey);
+  return () => document.removeEventListener("keydown", onKey);
+}
+
+// ---- before: the briefing sheet
+
+function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
+  const S = N.sl(ctx), open = N.openTonight(ctx), pl = ctx.state.player;
+  if (sub && open.some((d) => d.id === sub)) briefDept = sub;
+  const dept = open.find((d) => d.id === briefDept) ?? open[0]!;
+  const s = N.preview(ctx, dept), sr = E.strongroomOf(s), prize = E.prizeIn(s);
+  el.append(h("h2", "The Offices"), note("The administration block, behind the gatehouse. Its machines are still at work and the night watchman still walks the floor. You go in with a tender to bring out what the Company filed. Nobody fights in the Offices: a visit is a plan made against a timetable, and your time card says how long you may stay."));
+  if (open.length > 1) el.append(h("div.row", open.map((d) => button(`${d.name}, ${d.floor.toLowerCase()}`, () => { briefDept = d.id; ctx.redraw(); }, { tone: d.id === dept.id ? "go" : "plain" }))));
+  const again = S.night !== null && S.night.shift === ctx.state.clock.shift && S.night.dept === dept.id;
+  const sheet = h("div.ofc-sheet");
+  sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", "TONIGHT")),
+    h("div", `${dept.floor}. Department head: ${dept.head}. ${ctx.when()}. Open this week; ${N.ROTA[ctx.week() % N.ROTA.length]!.name} opens on Monday.`),
+    h("h4", "Filed here"), h("div", dept.filed),
+    h("div", dept.gen.forms.map((k) => `${E.FORMS[k]}: stamped at the head's desk in the back office (a beat and a stamp) and brought out, it is a memo. ${N.MEMO[k].title}: ${N.MEMO[k].does}`).join(" ")));
+  el.append(sheet);
+  sheet.append(h("h4", "The department"), (() => { const d = h("div"); d.append(deptPlan(s, null)); return d; })());
+  sheet.append(h("h4", "Directory"), h("table", h("tbody", E.directory(s).map((r) => h("tr", h("td", `Room ${r.room}`), h("td", r.name), h("td", r.note))))),
+    h("div", sr.open ? "The strongroom is open already." : `Strongroom, room 6. Its seal needs the room's time clock punched, a stamp, and two signatures; alone, a second stamp stands for the second signature. Wage packet ${sr.wage} cr to the names on the finished seal. Otherwise saw it, ${E.num((sr.brute.cut ?? 2) - sr.cuts, "cut")}, and the packet pays nobody.`,
+      prize ? ` The prize, the ${prize.name}, is valued at ${prize.value} cr: both hands, and it has to be walked out.` : ""));
+  const rounds: HTMLElement[] = [];
+  s.rooms.forEach((r, j) => { for (const m of E.liveMachines(r)) rounds.push(h("tr", h("td", `Room ${j}`), h("td", m.name), h("td", M_DOES[m.kind]), h("td", E.knownRound(s, j, m).map((k, c) => `${c + 1} ${k === null ? "?" : r.spots[k]}`).join(", ")))); });
+  sheet.append(h("h4", "The rounds, as posted tonight"),
+    h("div", "The night watchman walks from the back office out to his cubby by the lift and back, a room a tick. He sits two ticks in the cubby. A tick is any turn you play or room you walk into. A loud noise brings him to listen for one tick. In a room with you his torch falls on one spot a beat; his book hangs by the lift and you will have read it."),
+    h("table", h("thead", h("tr", h("th", "Room"), h("th", "Machine"), h("th", "At your spot it"), h("th", "Spot on beat 1, 2, 3"))), h("tbody", rounds)),
+    h("div", "A loud noise holds every machine in the room back a beat, and what was posted for that room is then out of date until its record is read again."));
+  sheet.append(h("h4", "Tonight"), ...N.conditions(ctx).map((c) => h("div", `${c.on ? "[x]" : "[ ]"} ${c.label}: ${c.text}`)));
+  sheet.append(h("h4", "Your time card"), h("div", `${E.CARD} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.CLOCK_ADDS}, once. Straight to the back office and out by the second landing is 9 walks, which leaves 8 turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
+  sheet.append(h("h4", "What it costs, and what it pays"),
+    h("div", `${E.CH_IN} charge to clock in, ${E.CH_ROOM} for each room you have not been in, ${E.CH_AGAIN} for each turn after the first in a room: about ${N.TYPICAL.charge} for a visit to the back office. Walking and hiding from the watchman cost no charge.`),
+    h("div", `Pay is the valuation of everything you bring out, in credits, and your wage packets. Hauling pays about ${E.HAUL} cr a charge; a scripted caller alone brings out ${N.TYPICAL.pay} to 700 cr. Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 punch tape and your name in the Register, once a department an era. Furniture and the prize are carried home, or sold at the hatch for their valuation.`));
+  const tRows = Object.entries(E.TENDERS).map(([name, t]) => {
+    const on = S.tender === name;
+    return h("tr", h("td", button(on ? `${name}: yours` : name, () => { S.tender = name; ctx.redraw(); }, { tone: on ? "go" : "plain" })), h("td", String(t.frame)), h("td", String(t.plating)), h("td", String(t.motors)), h("td", String(t.lamp)), h("td", String(t.tread)), h("td", t.tool ? `${t.tool}, ${t.fitting}` : "none"), h("td", N.TENDER_NOTE[name] ?? ""));
+  });
+  sheet.append(h("h4", "Your tender: one act a turn"), h("table", h("thead", h("tr", ["Pattern", "Carries", "Plating", "Force", "Lamp", "Tread", "Tool", ""].map((x) => h("th", x)))), h("tbody", tRows)),
+    h("div", "Lamp 2 shows which machine is running rough, 3 and over shows rounds again after a noise. Tread is that many loud acts made silent. Force above a machine's push holds it still."));
+  const short2 = pl.charge < E.CH_IN;
+  sheet.append(h("div.row", { style: { marginTop: "12px" } }, button(again ? `Clock in again at ${dept.name}: ${E.CH_IN} charge` : `Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 }),
+    h("span", short2 ? `You have ${pl.charge} charge.` : again ? "The rooms are as you left them this shift; a new card is issued." : `You have ${pl.charge} charge. With the ${S.tender}.`)));
+
+  const side: HTMLElement[] = [];
+  if (S.outTray.length || S.posted.length) {
+    side.push(panel("Out-tray", S.outTray.length ? S.outTray.map((f, i) => h("div", h("div.row", h("span", `${E.FORMS[f.kind]}, stamped in ${f.from}. `), tag(N.MEMO[f.kind].title), button(memoOpen === i ? "Not now" : "Post it", () => { memoOpen = memoOpen === i ? -1 : i; ctx.redraw(); })),
+      note(N.MEMO[f.kind].does),
+      memoOpen === i ? h("div.ofc-acts", N.memoTargets(ctx, f.kind).map((t) => button(t.label, () => { const d = N.postMemo(ctx, i, t); toast(d.text[0]!, d.ok ? "good" : "bad"); memoOpen = -1; ctx.redraw(); }))) : null)) : note("Empty. A form stamped at a department head's desk and brought out lands here."),
+    S.posted.length ? [h("div.ofc-lab", "Posted"), S.posted.slice(-4).map((m) => h("div", { style: { font: "12.5px var(--mono)" } }, `${N.MEMO[m.kind].title}: ${m.target} (${ctx.when(m.shift)})`))] : null));
+  }
+  const mine = pl.articles.filter((a) => a.id.startsWith("ofc-"));
+  if (mine.length) side.push(panel("Carried home from the Offices", mine.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, a.docket), button(`Sell at the hatch: ${a.worth} cr`, () => { N.sell(ctx, a.id); ctx.redraw(); })))));
+  side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. Clerks go most nights.")));
+  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Pay", "Charge", "A charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.pay} cr`, String(v.charge), (v.pay / Math.max(1, v.charge)).toFixed(0), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
+  el.append(h("div.grid", side));
+}
+
+// ---- after: the debrief
+
+function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
+  const S = N.sl(ctx), dept = N.deptById(d.dept), per = d.pay / Math.max(1, d.charge);
+  el.append(h("h2", "The Offices"));
+  const sheet = h("div.ofc-sheet");
+  sheet.append(h("h3", `Gatehouse docket: ${dept.name}`, h("span.stamp", d.shownOut ? "SHOWN OUT" : "PASSED OUT")),
+    h("div", `${ctx.when(d.shift)}. You ${d.how}. ${d.shownOut ? "Wage packets and what went up the tube are yours. What you carried stayed in the building." : "Everything you carried is yours."}`));
+  const rows = d.items.map((it) => h("tr", h("td", it.name), h("td", it.via === "tube" ? "up the tube" : "walked out"), h("td", it.fate === "sold" ? "bought in at the hatch" : it.fate === "kept" ? "carried home" : "to your out-tray"), h("td.num", String(it.value))));
+  if (d.wages) rows.push(h("tr", h("td", "wage packets"), h("td", "paid on the seal"), h("td", "credited"), h("td.num", String(d.wages))));
+  sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Valued"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.pay} cr`)))) : h("div", "Nothing."));
+  if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${a.value})`).join(", ") + `: ${d.fell.reduce((n, a) => n + a.value, 0)} cr that stayed behind.`));
+  sheet.append(h("h4", "What it paid"),
+    h("div", `${d.credits} cr credited` + (d.pay - d.credits > 0 ? `, and ${d.pay - d.credits} cr of articles held (carried home, or in the out-tray).` : ".") + (d.tape ? ` Punch tape: ${d.tape}.` : "")),
+    ...d.register.map((r) => h("div", `Entered in the Register: ${r}.`)),
+    ...d.memos.map((k) => h("div", `${E.FORMS[k]} is in your out-tray. ${N.MEMO[k].title}: ${N.MEMO[k].does}`)),
+    h("h4", "What it cost"),
+    h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. ${per.toFixed(0)} cr a charge; hauling pays about ${E.HAUL}.`),
+    h("div", `Time card: ${d.turns} boxes on turns, ${d.walks} on walking, ${d.boxesLeft} unused.`),
+    h("div.row", { style: { marginTop: "10px" } }, button("Sign the docket", () => { S.debrief = null; ctx.redraw(); }, { tone: "go" })));
+  el.append(sheet, panel("The night book", logPanel(S.log)));
+}
+
+export function mountOffices(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
+  style();
+  const S = N.sl(ctx);
+  if (sub === "demo-out") N.demoOut(ctx);
+  if (sub === "demo" && !S.inside) {
+    N.demo(ctx);
+    const p0 = N.me(ctx);
+    if (p0) {
+      const room = S.night!.visit.rooms[p0.room]!;
+      draftKey = `${S.night!.shift}:${p0.room}:${p0.turns}:${p0.walks}:${p0.overWalks}`;
+      draft = { me: [["operate", "time clock"], ["search", "director's desk"], ["hide", room.cover[0]?.name ?? null]], bot: [1, "hold", "floor polisher"] };
+      sel = 2;
+    }
+  }
+  const p = N.me(ctx);
+  if (p && S.night) return visitScreen(el, ctx, S.night.visit, p);
+  if (S.debrief) { debrief(el, ctx, S.debrief); return; }
+  briefing(el, ctx, sub);
+}
