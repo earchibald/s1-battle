@@ -209,7 +209,7 @@ export const PARTY_BOUNTY = tenth(600);
 export const PARTY_CRATES = 2;
 export const MARK2_REWARD = tenth(800);
 /** A stray's bounty, at the Company's tenth: a base by its class, what it rises by a shift abroad and beside a neighbour's line, and the most it reaches. */
-export const BOUNTY = { base: tenth(30), perClass: tenth(15), walking: tenth(4), denned: tenth(8), most: tenth(400) };
+export const BOUNTY = { base: tenth(30), perClass: tenth(15), walking: Math.max(1, tenth(4)), denned: Math.max(1, tenth(8)), most: tenth(400) };
 /** The kill plate from a Head Office claim seen off, as an article. */
 export const KILL_PLATE_WORTH = tenth(60);
 

@@ -2,10 +2,10 @@
  * The town's screen: the wall first, then the scheme, the train, the meeting hall, the chest and your house.
  * DOM only. Every rule lives in rules.ts.
  */
-import { GOODS, type Ctx, type Good } from "../../core/types";
+import { GOODS, HOLD, SHIFTS_PER_ERA, type Ctx, type Good } from "../../core/types";
 import { bar, button, facts, h, modal, note, panel, para, screen, table, tag, toast } from "../../ui/kit";
 import {
-  BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
+  BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, POSTING, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
   type ChairKey, type Scheme, type SchemeDef,
 } from "./model";
 import {
@@ -13,6 +13,7 @@ import {
   hatchOpen, isOpen, lend, nameOf, nextMeeting, openSlots, orderAmount, orderFull, orderOptions, orderRoom, owed, pickPrize, playerLoad, playerPlace, postBounty,
   raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, voteBylaw, whenShort,
   plural, qty, whoOf, agenda, demoWallDone, monumentCourses, placeMonument, stampArticles, march, monumentOpen,
+  townOffer, postTown, charterFee, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
 } from "./rules";
 import { colourOf, drawPlaque, drawSchemeGrid, drawWall, svg } from "./wall";
 
@@ -76,7 +77,7 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
       ? `Schemes are stopped while the Company is up from the gate, and the monument course is open to the last whistle: ${plural(monumentCourses(s), "course")}, ${plural(s.monument.total, "crate")}, ${plural(s.monument.week === ctx.week() ? s.monument.weekCrates : 0, "crate")} this week.`
       : s.monument && up.length === SCHEMES.length
       ? `The wall is finished and the works go on at the monument: ${plural(monumentCourses(s), "course")}, ${plural(s.monument.total, "crate")}, ${plural(s.monument.week === ctx.week() ? s.monument.weekCrates : 0, "crate")} this week.`
-      : `The region makes no lenses or tool steel, and a scheme waits on them. When the last scheme tops out the town builds its monument, which takes any crate and has no fixed size.`}`));
+      : `Each scheme is cut to the town's hands on Monday, a share each. When the last scheme tops out the town builds its monument, which takes any crate and has no fixed size.`}`));
   }
   el.append(h("div.tw-wallscroll", drawWall(ctx, {
     built: (sc) => plaque(ctx, sc),
@@ -106,6 +107,25 @@ const storeLine = (ctx: Ctx) => {
   const has = GOODS.filter((g) => (st[g] ?? 0) > 0).map((g) => qty(st[g] ?? 0, g));
   return has.length ? has.join(", ") : "nothing";
 };
+
+/**
+ * The person's next three boxes, with the town's offer in each one open: a hold carried home from the gate at that
+ * whistle (visit.md). A box already holding a posting says what it holds; a machine does one job a shift.
+ */
+function carryRow(ctx: Ctx, prefer: "train" | "wall" = "wall"): HTMLElement {
+  const offer = townOffer(ctx, "you", prefer);
+  const base = (ctx.state.clock.era - 1) * SHIFTS_PER_ERA;
+  const at = (x: number) => whenShort(ctx, x - base).replace(/, Week \d+$/, "");
+  return h("div",
+    note(offer ? `THE TOWN. ${offer.text}` : "The town wants nothing a hold of yours would carry just now."),
+    h("div.row", ctx.boxes().map((x) => {
+      const p = ctx.posting("you", x);
+      if (p) return tag(`${at(x)}: ${p.label}`, p.by === "town" ? "good" : "dim");
+      if (!offer) return tag(`${at(x)}: open`, "dim");
+      return button(`Carry ${HOLD} ${goodName(offer.good)} home at ${at(x)}`, () => done(ctx, postTown(ctx, "you", x, offer.good, offer.for), `Posted for ${at(x)}: ${HOLD} ${goodName(offer.good)} from the gate, ${offer.cost} cr out at the whistle.`),
+        { disabled: ctx.state.player.credits < offer.cost, title: `The machine's job for that shift. ${offer.cost} cr is paid out when it is settled.` });
+    })));
+}
 
 /** The plaque screwed beside the door of a scheme that stands: every hand that placed a crate, in order of shares. */
 export function schemePlaque(ctx: Ctx, sc: Scheme): SVGElement {
@@ -173,7 +193,8 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ]) : [note("Your store is empty. Crates reach it by a run in Trade.")]),
         monumentPlaque(ctx),
       ));
-    } else el.append(panel("No scheme under scaffold", para("The next scheme is being chosen.")));
+    } else el.append(footingsPanel(ctx));
+    listPanel(el, ctx);
     recent(el, ctx);
     return;
   }
@@ -199,6 +220,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
   const open = openSlots(sc);
   const openBy = (row: number) => tally(open.filter((o) => o.r === row).map((o) => sc.rows[o.r]!.slots[o.i]!.g));
   const fits = GOODS.filter((g) => (store[g] ?? 0) > 0 && openSlots(sc, g).length);
+  const room = wallRoom(ctx, "you");
   el.append(panel(`${def.name} | Scheme ${sc.no} | ${filledCount(sc)}/${slotCount(sc)} crates`,
     drawSchemeGrid(ctx, sc, (r, i) => place(sc.rows[r]!.slots[i]!.g, 1, { r, i }), can, describe),
     screen([
@@ -207,16 +229,17 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
       `EARNS     a share a crate; ${bondValue(s) === 2 ? "two" : "one"} more each for you and your neighbour when it sits`,
       `          beside or on a crate from another street. The last crate takes the star and no share.`,
     ]),
-    h("div.row", fits.length ? fits.flatMap((g) => [
+    h("div.row", room <= 0 ? [note(wallRefusal(ctx, "you"))] : fits.length ? fits.flatMap((g) => [
       button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open slot that makes most bonds" }),
-      Math.min(store[g] ?? 0, openSlots(sc, g).length) > 1 ? button(`All ${Math.min(store[g] ?? 0, openSlots(sc, g).length)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
+      Math.min(store[g] ?? 0, openSlots(sc, g).length, room) > 1 ? button(`${Math.min(store[g] ?? 0, openSlots(sc, g).length, room)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
     ]) : [
-      note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}. Crates reach your store by a run in Trade, bought at the gate or a dock and carried home; placing them here costs no charge.`),
-      // One button for each good the open slots want: it opens Trade with that load to your store already on the run form.
-      ...GOODS.filter((g) => openSlots(sc, g).length).slice(0, 3).map((g) =>
-        button(`Fetch ${qty(Math.min(20, openSlots(sc, g).length), g)} in Trade`, () => ctx.go("trade", `fetch-${g}-${Math.min(20, openSlots(sc, g).length)}`), { tone: "go", title: "Opens Trade with the run to your store on the form. The run costs charge and credits; read its quote before you send it." })),
+      note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}.`),
     ]),
+    room > 0 ? carryRow(ctx) : null,
   ));
+  el.append(panel("The roll | who builds this week", screen(rollLines(ctx)),
+    note(`A share is held for each hand until Thursday 22.00, and nobody gives more than one before then. From Friday 06.00 any resident may give one share more; nobody gives more than two in a week.${room > 0 ? ` You may place ${plural(room, "crate")} more this week.` : ""}`)));
+
   const mo = orderNote(ctx, "wall", sc.key);
   if (mo) el.append(mo);
   const total = Object.values(sc.shares).reduce((a, b) => a + b, 0);
@@ -236,7 +259,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ["Chosen", sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${whoOf(ctx, sc.chosenBy)}`],
       ]),
     ),
-    panel("The roll",
+    panel("The holders",
       para(mine ? `You hold ${plural(mine, "share")} of ${total}, from ${plural(sc.crates.you ?? 0, "crate")} and ${plural(sc.bonds.you ?? 0, "bond")}.` : "You hold no shares in this scheme yet."),
       holders.length ? table(["Holder", "Street", "Crates", "Bonds", "Shares"], holders.slice(0, 10).map(([who, n]) => [
         h("span", h("span.tw-sw", { style: { background: colourOf(ctx, who) } }), whoOf(ctx, who)), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n)])) : note("Nobody has placed a crate."),
@@ -245,7 +268,43 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         : "The next scheme is drawn by lot until the town founds the Clerk of Works. After that the largest shareholder of each scheme picks the next."),
     ),
   ));
+  listPanel(el, ctx);
   recent(el, ctx);
+}
+
+/** Between topping out and Monday: the next scheme's footings, one share from each resident who has not placed this week. */
+function footingsPanel(ctx: Ctx): HTMLElement {
+  const s = town(ctx);
+  const key = s.named?.key;
+  const name = key ? SCHEME_BY_KEY[key]!.name : "next scheme";
+  const lays = s.footings?.lays ?? [];
+  const room = footingsRoom(ctx, "you");
+  const st = ctx.state.player.store;
+  const goods = footGoods(s).filter((g) => (st[g] ?? 0) > 0);
+  const by: Record<string, number> = {};
+  for (const l of lays) by[l.who] = (by[l.who] ?? 0) + l.n;
+  return panel(`Footings of the ${name} | ${plural(lays.reduce((a, l) => a + l.n, 0), "crate")} laid`,
+    para(`The scheme has topped out, and the ${name} goes up ${whenShort(ctx, s.pickBy >= 0 ? s.pickBy : nextMeeting(ctx))}. Until then a resident who has not placed this week may lay one share as its footings, under their name on its roll. Nobody who comes to build is turned away.`),
+    Object.keys(by).length ? table(["Laid by", "Crates"], Object.entries(by).map(([w, n]) => [whoOf(ctx, w), String(n)])) : note("No footings laid yet."),
+    room > 0
+      ? h("div", note(`Your share of the footings: ${plural(room, "crate")} of ${footGoods(s).map(goodName).join(" or ")}.`),
+        h("div.row", goods.length ? goods.map((g) => button(`Lay ${qty(Math.min(room, st[g] ?? 0), g)}`, () => done(ctx, layFootings(ctx, "you", g, room), "Laid as footings, under your name."), { tone: "go" })) : [note("Nothing in your store fits the footings.")]),
+        carryRow(ctx))
+      : note(lays.some((l) => l.who === "you") ? "Your share of the footings is laid." : "You have placed this week, so the footings are for the others."),
+  );
+}
+
+/** The monument's list, open all era: credits for height, under the giver's name. */
+function listPanel(el: HTMLElement, ctx: Ctx): void {
+  const m = town(ctx).monument;
+  const worth = POSTING.crateWorth;
+  const listed = Object.entries(m?.listed ?? {}).sort((a, b) => b[1] - a[1]);
+  const credits = ctx.state.player.credits;
+  el.append(panel("The monument's list",
+    para(`Open all era. ${worth} cr is a crate's worth of height on the monument, ${worth * T.course} cr a course, under the giver's name. What is left in a purse at the Audit is cancelled; what is on the list stands.`),
+    h("div.row", [1, 5, T.course].map((n) => button(`Give ${n * worth} cr`, () => done(ctx, giveMonument(ctx, "you", n * worth), `${n * worth} cr on the monument's list, under your name.`), { disabled: credits < n * worth }))),
+    listed.length ? table(["Giver", "Given"], listed.slice(0, 10).map(([w, n]) => [whoOf(ctx, w), `${n} cr`])) : note("Nobody has given to the list this era."),
+  ));
 }
 
 /** The monument's plaque, cut in stone: every hand that put a crate in it, most first. */
@@ -313,7 +372,9 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
       ])),
       para(orderFull(o) ? "The order is full. Every loader is paid at the full rate when the train leaves." :
         `If the order is full at the whistle every loader is paid ${trainTerms(ctx, o.goods[0]!.g)}, and the chest is paid a tenth of the load's gate value on top. If it is short, loaders are paid four fifths of the gate price.`),
-      para(mineN ? `You have loaded ${plural(mineN, "crate")}:${valueAt(true)} cr if it leaves full, ${valueAt(false)} cr if short.` : "You have loaded nothing on this train."),
+      para(mineN ? `You have loaded ${plural(mineN, "crate")}: ${valueAt(true)} cr if it leaves full, ${valueAt(false)} cr if short.` : "You have loaded nothing on this train."),
+      note(`Cut for ${plural(o.hands ?? 0, "hand")}: ${plural(o.share ?? 0, "crate")} a share. One share each until Thursday 22.00, a second from Friday 06.00. ${trainRoom(ctx, o, "you") ? `You may load ${plural(trainRoom(ctx, o, "you"), "crate")} more.` : "Your shares on this train are given."}`),
+      o === live[0] && trainRoom(ctx, o, "you") ? carryRow(ctx, "train") : null,
       h("h4", "Manifest by street"),
       table(["Street", ...o.goods.map((x) => goodName(x.g)), "Loaders"], ctx.state.crews.map((c, i) => {
         const ids = Object.keys(o.loaders).filter((w) => ctx.resident(w)?.crewId === c.id);
@@ -324,9 +385,9 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
   }
   if (hatchOpen(ctx)) {
     el.append(panel("The Stores hatch",
-      para("The conveyor runs to the gate, and the Stores have opened a hatch by the sidings. Credits only."),
-      table(["Item", "Price", ""], HATCH.map((x) => [h("span", h("b", x.name), h("div.note", x.piece.rule)), `${x.price} cr`,
-        button("Buy", () => done(ctx, buyHatch(ctx, x.key), `${x.name} issued to your kit.`), { disabled: ctx.state.player.credits < x.price })])),
+      para("The conveyor runs to the gate, and the Stores have opened a hatch by the sidings. Brass only: what comes up from below buys what goes below."),
+      table(["Item", "Price", ""], HATCH.map((x) => [h("span", h("b", x.name), h("div.note", x.piece.rule)), `${x.price} brass`,
+        button("Buy", () => done(ctx, buyHatch(ctx, x.key), `${x.name} issued to your kit.`), { disabled: (ctx.state.player.brass ?? 0) < x.price })])),
     ));
   }
   if (s.trains.length) {
@@ -354,32 +415,40 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     const def = CHARTER_BY_KEY[c.what];
     const got = subscribed(c);
     const subs = Object.entries(c.subs).sort((a, b) => b[1] - a[1]);
-    const room = c.fee - got;
+    const room = charterRoom(ctx, "you");
+    const share = c.share ?? c.fee;
+    const third = Math.ceil(c.fee / 3);
     el.append(panel(`Charter on the table: ${def.name}`,
       screen([
         `CHARTER   ${def.name}, raised by ${whoOf(ctx, c.raisedBy)} ${ctx.when(c.raised)}`,
         `GIVES     ${def.gives}`,
-        `FEE       ${c.fee} cr by subscription, paid to the Company for good`,
-        `OVER      the list stays open: put in what you choose. Anything over the fee is paid into the town's chest`,
+        `FEE       ${c.fee} cr by subscription, paid to the Company for good. Planned at ${c.plan ?? c.fee} cr, cut for ${plural(c.hands ?? 24, "lamp")} lit`,
+        `SHARE     ${share} cr. Two shares a week from one resident, and never more than a third of the fee, ${third} cr`,
         `CLOSES    at the town meeting, ${whenShort(ctx, meet)}. Short of the fee, every subscription is handed back.`,
       ]),
-      bar(Math.min(got, c.fee), c.fee, got > c.fee ? `${got} cr subscribed: the fee of ${c.fee} cr is met, ${got - c.fee} cr over for the chest` : `${got}/${c.fee} cr subscribed`),
-      h("div.row", [100, 300, 1000, 2400].map((n) => button(`Subscribe ${n} cr`, () => done(ctx, subscribe(ctx, "you", n), `Subscribed ${n} cr.`), { disabled: ctx.state.player.credits < n })),
-        GOODS.filter((g) => (store[g] ?? 0) > 0).slice(0, 3).map((g) => button(`Put in ${qty(1, g)} (${gate(ctx, g)} cr)`, () => done(ctx, subscribeCrates(ctx, "you", g, 1)), { disabled: room <= 0 }))),
+      bar(Math.min(got, c.fee), c.fee, `${got}/${c.fee} cr subscribed`),
+      h("div.row", room > 0 ? [
+        button(`Subscribe a share, ${Math.min(share, room)} cr`, () => done(ctx, subscribe(ctx, "you", share), `Subscribed ${Math.min(share, room)} cr.`), { tone: "go", disabled: ctx.state.player.credits < Math.min(share, room) }),
+        ...GOODS.filter((g) => (store[g] ?? 0) > 0 && gate(ctx, g) <= room).slice(0, 3).map((g) => button(`Put in ${qty(1, g)} (${gate(ctx, g)} cr)`, () => done(ctx, subscribeCrates(ctx, "you", g, 1)))),
+      ] : [note((c.subs.you ?? 0) >= third ? `You have given a third of the fee, ${c.subs.you} cr. No resident gives more.` : got >= c.fee ? "The fee is met." : "You have given two shares this week. The list opens to you again on Monday.")]),
       note(`For you: your name on the founders' plaque in the square, in order of what you gave, and a founders' card on your mantelpiece. For the town: ${def.gives}`),
       subs.length ? table(["Subscriber", "Street", "Gave"], subs.slice(0, 12).map(([w, n]) => [whoOf(ctx, w), crewName(ctx, w), `${n} cr`])) : note("Nobody has subscribed yet."),
     ));
   } else {
-    const av = available(s);
+    const av = available(s, ctx);
+    const wait = waitsOnLamps(s, ctx);
+    const lit = ctx.lampsLit().length;
     el.append(panel("No charter on the table",
-      para(`A meeting may found one thing. Raise a charter and the town subscribes to it until the meeting, ${whenShort(ctx, meet)}. The three chairs are founded first and in order.`),
+      para(`A meeting may found one thing. Raise a charter and the town subscribes to it until the meeting, ${whenShort(ctx, meet)}. Its fee is cut to the lamps lit: ${lit} now, of 24 houses. The chairs open with the town, one for every three lamps lit: the Clerk at 3, the Treasurer at 6, the Marshal at 9, the Mayor at 12. ${chairsOpen(ctx) >= 4 ? "All four are open." : `${plural(Math.min(4, chairsOpen(ctx)), "chair")} open.`}`),
       av.length ? h("div.tw-cards", av.map((k) => {
         const d = CHARTER_BY_KEY[k];
-        return h("div.tw-card", h("b", d.name[0]!.toUpperCase() + d.name.slice(1)), h("div.note", `${10 * Math.round((d.fee * (built(s, "clockTower") ? 0.9 : 1)) / 10)} cr by subscription`), para(d.gives),
+        const fee = charterFee(ctx, k);
+        return h("div.tw-card", h("b", d.name[0]!.toUpperCase() + d.name.slice(1)), h("div.note", `${fee.fee} cr by subscription, ${fee.share} cr a share`), para(d.gives),
           button("Raise the charter", () => done(ctx, raiseCharter(ctx, k, "you"), `You raise the charter for ${d.name}.`), { tone: "go" }));
-      })) : note("Everything on the list is founded."),
+      })) : note(wait ? `${CHARTER_BY_KEY[wait.what].name[0]!.toUpperCase()}${CHARTER_BY_KEY[wait.what].name.slice(1)} waits on the town: its chair opens with ${wait.lamps} lamps lit, and ${lit} are lit.` : "Everything on the list is founded."),
     ));
   }
+
   bylawPanel(el, ctx);
   // Chairs.
   const now = ctx.state.clock.shift;
@@ -510,17 +579,18 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
       iss ? h("div",
         screen([
           `ISSUE     ${T.bondIssue} cr, opened by the Treasurer, ${whoOf(ctx, iss.by)}`,
+          `LENT TO   the ${SCHEME_BY_KEY[iss.scheme ?? ""]?.name ?? "scheme under scaffold"}`,
           `RATE      ${Math.round(iss.rate * 100)} in the hundred: ${Math.round(T.bondUnit * (1 + iss.rate))} cr back for every ${T.bondUnit}`,
-          `REPAID    ${whenShort(ctx, iss.due)}, from the chest`,
+          `REPAID    from the chest when that scheme stands, and not before`,
           `LEFT      ${iss.left} cr`,
         ]),
         h("div.row", [500, 1000, 2000].map((n) => button(`Lend ${n} cr`, () => done(ctx, lend(ctx, "you", n), `Bond bought: ${n} cr.`), { disabled: iss.left < n || ctx.state.player.credits < n }))),
-        note(`For you: ${Math.round(T.bondUnit * iss.rate)} cr on every ${T.bondUnit} cr lent. For the town: the chest has your credits now, for the Treasurer's commission of crates for the wall and the Marshal's bounty.`),
-        note("If the chest is short on the day, a bond is put back a week. Bonds open only while the Treasurer's chair is founded and held."),
-      ) : para(s.founded.treasurer ? "No issue is open this week. The Treasurer opens one on Monday, except in the last two weeks of the era." : "The chest takes no loans until the town founds the Treasurer."),
-      mine.length ? table(["Bond", "Lent", "Repays", "Due"], mine.map((b) => [`No. ${b.id}`, `${b.amount} cr`, `${b.repay} cr`, whenShort(ctx, b.due)])) : note("You hold no bonds."),
+        note(`For you: ${Math.round(T.bondUnit * iss.rate)} cr on every ${T.bondUnit} cr lent, once the scheme is up. For the town: the chest has your credits now, for the Treasurer's commission of crates for the wall and the Marshal's bounty.`),
+      ) : para(s.founded.treasurer ? "No issue is open. The Treasurer opens one each week on the scheme under scaffold." : "The chest takes no loans until the town founds the Treasurer."),
+      mine.length ? table(["Bond", "Lent", "Repays", "On"], mine.map((b) => [`No. ${b.id}`, `${b.amount} cr`, `${b.repay} cr`, `the ${SCHEME_BY_KEY[b.scheme ?? ""]?.name ?? "wall"}, when it stands`])) : note("You hold no bonds."),
       note(`${plural(s.bonds.length, "bond")} outstanding across the town.`),
     ),
+
   ));
   // Chairs the player may hold that act on the chest.
   if (s.chairs.treasurer?.holder === "you") {

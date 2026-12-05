@@ -46,6 +46,7 @@ function ok(cond: unknown, what: string): void {
   if (!cond) { failed++; console.error(`  FAIL: ${what}`); }
 }
 const sumBank = (t: ToteState) => t.bank.escrow + t.bank.house + t.bank.punters + t.bank.chest;
+const residentStakes = (t: ToteState) => Object.entries(t.era.tally).filter(([w]) => w !== "you").reduce((n, [, x]) => n + x.staked, 0);
 const openStakes = (t: ToteState) => t.slips.filter((s) => s.status === "open").reduce((n, s) => n + s.stake, 0);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const nullPurse: Purse = { take: () => true, give: () => {} };
@@ -239,13 +240,18 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   }
 
   // Early close: a fight at the next whistle takes pool money only.
-  const nextUp = () => board(ctx).find((x) => x.shift === ctx.state.clock.shift + 1 && x.a.owner !== "you" && x.b.owner !== "you");
+  // The Tote's own bouts only: every other place's fight is sealed a whistle or more before its bell, price and pool
+  // together (yardtote), and only a bout whose seed is drawn at the bell keeps its pool open to the last.
+  // Neither machine of the person's crew either: a crew-mate's refitted machine takes no stake from its own crew.
+  const crew = new Set(ctx.crew(ctx.state.player.crewId)?.members ?? ["you"]);
+  const nextUp = () => board(ctx).find((x) => x.shift === ctx.state.clock.shift + 1 && !crew.has(x.a.owner ?? "") && !crew.has(x.b.owner ?? "") && x.by === "tote");
   for (let i = 0; i < 3 && !nextUp(); i++) w.soundWhistle();
   const soon = nextUp();
   ok(!!soon, "a fight at the next whistle is on the board");
   if (soon) {
     ok(!quoteSlip(ctx, { who: "you", legs: [{ fid: soon.id, side: "a" }], stake: 5 }).ok, "the early price is closed at the whistle before the fight");
-    ok(quoteSlip(ctx, { who: "you", legs: [{ fid: soon.id, side: "a", pool: true }], stake: 5 }).ok, "the pool is open until the bell");
+    const qp = quoteSlip(ctx, { who: "you", legs: [{ fid: soon.id, side: "a", pool: true }], stake: 5 });
+    ok(qp.ok, `the pool is open until the bell${qp.ok ? "" : ` (${qp.why})`}`);
   }
 }
 
@@ -479,7 +485,8 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
         if (placeSlip(ctx, { who: "you", legs: [leg], stake: 40 }).ok) staked += 40;
       }
     }
-    for (const f of board(ctx)) {
+    // In the last week the random player keeps the week's 300 cr for the hearing nobody fights.
+    for (const f of i >= SHIFTS_PER_ERA - 21 ? [] : board(ctx)) {
       if (rnd() > 0.5) continue;
       const side: Side = rnd() < 0.5 ? "a" : "b";
       const pool = !earlyOpen(f, ctx.state.clock.shift) || rnd() < 0.3;
@@ -520,8 +527,9 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   ok(t.results.length >= 20, `the town ground fought its card (${t.results.length} results)`);
   ok(betEvents > 100, `residents and the resident bet through the era (${betEvents} settled)`);
   ok(Object.keys(t.form).length > 5 && Object.values(t.form).every((fm) => fm.rows.length <= 5 && fm.n >= fm.w + fm.l), "form cards keep five rows and a record that adds up");
-  // One era of a random player is the figure to watch; in a town of 24 it has always finished ahead.
-  if (people === 24) ok(t.bank.house > 0, "the house finishes the era ahead");
+  // At 300 cr a week one era of the book is a few thousand credits staked, too few for its sign to mean anything: the
+  // book's keep is measured over 2,000 bouts in part 2. Here it is printed, and must stay inside what was staked.
+  ok(Math.abs(t.bank.house) < staked + residentStakes(t), `the book's result is bounded by what was staked (${t.bank.house} cr)`);
   ok(t.bank.chest > 0 && ctx.state.town.chest >= t.bank.chest, "the rake reached the town chest");
   ok(JSON.stringify(JSON.parse(JSON.stringify(t))) === JSON.stringify(t), "the slice is plain JSON");
   ok(JSON.stringify(t).length < 80_000, `the slice stays small (${Math.round(JSON.stringify(t).length / 1024)} KB)`);

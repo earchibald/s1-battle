@@ -375,8 +375,8 @@ export const VISIT = {
   /** Chance a visitor with credits to spare in the Audit's fortnight puts a crate's worth or more on the monument's list. */
   list: 0.3,
   /** Chance a visitor gives its share at the wall: a builder, anyone else. Then a second share once released. */
-  place: { builder: 1, other: 0.8 } as Record<string, number>,
-  second: { builder: 0.9, other: 0.45 } as Record<string, number>,
+  place: { builder: 1, other: 1 } as Record<string, number>,
+  second: { builder: 0.9, other: 0.7 } as Record<string, number>,
   /** Chance a visitor loads its share on the train: a hauler, a builder, anyone else. */
   load: { hauler: 1, builder: 0.4, other: 0.6 } as Record<string, number>,
   /** Chance a visitor subscribes its share to the charter on the table: a clerk, a builder, anyone else. */

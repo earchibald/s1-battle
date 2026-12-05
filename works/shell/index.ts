@@ -304,15 +304,14 @@ export function startShell(root: HTMLElement): World {
     document.title = `${title} | ${APP}`;
     if (kitMode) { drawKitSamples(place); return; }
     if (!sys?.mount) { place.append(faultPanel(sys, new Error(sys ? "this place has no screen" : `no place called "${current}"`))); return; }
-    // A visit to a place is the person being seen: their lamp is lit.
-    world.ctx.seen("you");
+    // A visit to a screen does not light the lamp: a press that changes state does (the coordinator's ruling).
     try { cleanup = sys.mount(place, world.ctx, sub); }
     catch (e) { console.error(e); clear(place); place.append(faultPanel(sys, e)); }
   };
   const drawNote = () => {
     clear(note);
     if (!shellNote) return;
-    note.append(h("div.slip", h("span", shellNote), button("Noted", () => { shellNote = ""; drawNote(); })));
+    note.append(h("div.slip", h("span", shellNote), button("Put it away", () => { shellNote = ""; drawNote(); })));
   };
   const drawFoot = () => {
     const st = world.state;

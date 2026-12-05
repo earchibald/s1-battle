@@ -118,8 +118,20 @@ All text the player reads is in the Company's voice: plain, dry, British, the pa
 chalk marks, stamps. Times as 14.00. No exclamation marks. No em dashes or middle dots; do not write "vs", "tier",
 "loop", "level up", "XP", "quest". Use the book's words: descent, horizon, face, refuge, lamp, fusee, weld gun, inset,
 winder's check, mains, stray, old hand, hatch, docket, the Register, founding, chairs, favours, hearing, claim, gang,
-crates, run, dock, bin, want, the wall, scheme, topping out, the train, the Audit. Residents never type free text: they
-speak through printed forms and three stamps (NOTED, OBLIGED, COMMENDED).
+crates, posting, day sheet, dock, bin, want, the wall, scheme, share, topping out, the train, the Audit. Residents never
+type free text: they speak through printed forms, the ask slips and two stamps (OBLIGED, COMMENDED).
+
+## Round three: neighbours and the visit (docs/works-book/src/neighbours.md and visit.md)
+
+- **Houses and people.** `state.houses` (six streets of four; a crew is a street), `state.people` from `?people=3|6|12|24`.
+  `state.residents` holds only occupied houses. Act for an understudy only when `ctx.present(id)`, and then under
+  exactly a person's rules. Nothing that carries a resident's name is done otherwise; the Company acts under its own name.
+- **The lamp.** `ctx.lampLit(id)`, `ctx.lampsLit()`, `ctx.lastSeen(id)`. Counts are of lamps lit.
+- **The day sheet.** A machine does one job a shift: `ctx.post(who, at, posting)` fills a box (refused if taken),
+  `ctx.postingsAt(ctx.now(), "<id>")` lists what your system settles at this whistle. A posting costs no charge. Charge
+  is spent in person only. A hold is 2 crates; the Company pays about 45 cr a shift; the purse starts at 100 cr.
+- **Asks.** `EV.ask` / `EV.answer` / `EV.answered` (keys.ts): goals keeps the slips; the place that owns the deed does it.
+- **Exception.** goals may import trade's day-sheet functions from `works/places/trade/rules.ts`; nothing else crosses.
 
 The game is free and non-commercial. Nothing is sold, there is no premium currency, no streaks, no daily login reward,
 no timers that punish absence. Every goal says what it pays before the player commits.

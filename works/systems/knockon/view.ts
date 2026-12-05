@@ -7,7 +7,7 @@ import type { Ctx } from "../../core/types";
 import { button, facts, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
 import { auditPanel, picturePanel } from "../audit/view";
 import {
-  COLUMN_LABEL, FIRSTS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, ON_THE_CARD, PLACE_LABEL, lower,
+  COLUMN_LABEL, FIRSTS, FIRST_IN_TOWN_CREDITS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, ON_THE_CARD, PLACE_LABEL, lower,
   type Column, type PlaceId, type SettingDef,
 } from "./model";
 import {
@@ -220,7 +220,7 @@ function cardPanel(ctx: Ctx): HTMLElement {
       : "The first era's card, drawn at the founding of the Works. It stands for all eight weeks; later cards are drawn at each Audit from what the town did."),
     h("ul", s.card.map((c) => h("li", c.text, " ", c.place === "knockon" ? null : link(ctx, c.place)))),
     h("h4.ko-where", { style: { margin: "12px 0 4px" } }, "Your own firsts this era"),
-    note("The first time you do each of these you are paid on the spot. Being the first in the whole town pays 200 cr on top."),
+    note(`The first time you do each of these you are paid on the spot. Being the first in the whole town pays ${FIRST_IN_TOWN_CREDITS} cr on top.`),
     table(["Your first time", "Pays", "Taken", ""], FIRSTS.map((f) => {
       const n = firstsTaken(s, f.id), card = f.card && inductionEra(ctx);
       return [f.label, card ? cap(`${ON_THE_CARD} ${f.pays}`) : `${cap(f.pays)}${f.per === "once" ? "" : `, ${f.per}`}`,

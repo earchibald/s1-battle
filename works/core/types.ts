@@ -188,6 +188,13 @@ export interface WorldState {
   lamps: Record<string, number>;
   /** The day sheets: resident id to absolute whistle to that whistle's posting. Read and write through ctx.post and friends. */
   sheets: Record<string, Record<string, Posting>>;
+  /**
+   * Every understudy's purse of credits (the person's is `player.credits`). An understudy earns by postings and pays
+   * fees, gate prices, shares and stakes from it, as a person does. Read and write through ctx.purse/credit/debit.
+   */
+  purses: Record<string, number>;
+  /** Every understudy's store of crates (the person's is `player.store`). Through ctx.held/stock/unstock. */
+  stores: Record<string, Partial<Record<Good, number>>>;
   town: { name: string; chest: number; streets: string[] };
   /** World modifiers set mostly by knock-on effects and read by places. See core/keys.ts. */
   mods: Modifier[];
@@ -238,6 +245,20 @@ export interface Ctx {
   spendCredits(n: number, why: string): boolean;
   addGoods(g: Good, n: number): void;
   takeGoods(g: Good, n: number): boolean;
+
+  /**
+   * Any resident's purse and store, the person's and every understudy's alike (a name is a person: an understudy earns
+   * and pays by the person's rules). For "you" these are exactly addCredits/spendCredits/addGoods/takeGoods.
+   */
+  purse(who: string): number;
+  credit(who: string, n: number, why: string): void;
+  /** Take credits from a resident's purse; false (and nothing taken) if they are short. */
+  debit(who: string, n: number, why: string): boolean;
+  /** Crates of a good in a resident's store. */
+  held(who: string, g: Good): number;
+  stock(who: string, g: Good, n: number): void;
+  /** Take crates from a resident's store; false (and nothing taken) if they are short. */
+  unstock(who: string, g: Good, n: number): boolean;
 
   /** Post to the Shift Report and the notice board. */
   notice(text: string, opts?: Partial<Notice>): void;

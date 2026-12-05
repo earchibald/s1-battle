@@ -139,7 +139,7 @@ function ticketBlock(ctx: Ctx, t: TicketDef): HTMLElement {
     body.push(h("p.pg-dim", bits.join(" ")));
     const other = R.otherBranch(t);
     if (other) body.push(h("p.pg-dim", `The other branch, ${other.name}, may be sat; passing it surrenders this one.`));
-    if (t.order && t.id !== "foreman.runs.1") body.push(h("p.pg-dim", R.slice(ctx).readers.includes(t.id) ? "Loaded in a tape reader." : "Not loaded. See the tape readers."));
+    if (t.order) body.push(h("p.pg-dim", R.slice(ctx).readers.includes(t.id) ? "Loaded in a tape reader." : "Not loaded. See the tape readers."));
   } else body.push(...practicalBlock(ctx, t));
   return h("div.pg-t", { id: `pg-t-${t.id.replace(/\./g, "-")}` }, head, ...body);
 }
@@ -181,7 +181,7 @@ function tradePanel(ctx: Ctx, tr: TradeDef): HTMLElement {
       const list = tickets.filter((t) => t.branch === b.id);
       body.push(h("h4", { style: { margin: "12px 0 2px" } }, `${b.name}  `, h("span.pg-dim", b.place)), h("div", list.map((t) => ticketBlock(ctx, t))));
     }
-    if (tickets.length) body.push(note("The Runs branch stops at its second ticket. Its third, Schedules, sent a run at a whistle of your choosing and is withdrawn: an order must not make the visit for you."));
+    if (tickets.length) body.push(note("The Runs branch is withdrawn. Your day sheet's three boxes do what Same run and Conditions did, and an order never fills a box you have not seen."));
   } else body.push(h("div", tickets.map((t) => ticketBlock(ctx, t))));
   return h("section.panel", { id: `pg-${tr.id}` }, h("h3.panel-title", tr.name), h("div.panel-body", body));
 }
@@ -227,11 +227,6 @@ function settingsRow(ctx: Ctx, t: TicketDef): HTMLElement[] {
 function readersTab(ctx: Ctx): HTMLElement[] {
   const st = ctx.state, s = R.slice(ctx);
   const slots: HTMLElement[] = [];
-  const tradeOrder = R.runBookOrder(st);
-  if (tradeOrder) {
-    slots.push(h("div.pg-reader", h("h4", "Same run"), h("p", "The run book's saved run, set in Trade."), h("p.pg-dim", "Charge: the run's own, as by hand."),
-      h("div.pg-btns", button("Open the run book", () => ctx.go("trade", "book")))));
-  }
   for (const id of s.readers) {
     const t = R.ticket(id);
     if (!t) continue;
@@ -240,7 +235,7 @@ function readersTab(ctx: Ctx): HTMLElement[] {
       h("div.pg-btns", button("Take it off", () => act(ctx, () => R.unloadOrder(ctx, id)), { tone: "warn" }))));
   }
   while (slots.length < R.READERS) slots.push(h("div.pg-reader.empty", h("h4", `Reader ${slots.length + 1}`), h("p", "Empty.")));
-  const rows = R.orders().filter((t) => t.id !== "foreman.runs.1").map((t) => {
+  const rows = R.orders().map((t) => {
     const held = R.holds(st, t.id), loaded = s.readers.includes(t.id), can = R.canLoad(ctx, t.id);
     const ctl = loaded ? tag("loaded", "good") : held
       ? button("Load", () => act(ctx, () => R.loadOrder(ctx, t.id)), { tone: "go", disabled: !can.ok, title: can.ok ? "It takes a tape reader." : can.why })
@@ -249,7 +244,7 @@ function readersTab(ctx: Ctx): HTMLElement[] {
   });
   return [
     panel(`Three tape readers (${R.readersUsed(ctx)} of ${R.READERS} turning)`,
-      note(`Every yard has ${R.READERS} readers, reissued empty at each Audit, and nothing buys a fourth. An order costs the charge the task costs by hand and spends none you do not have. The run book's saved run takes a reader like any other.`),
+      note(`Every yard has ${R.READERS} readers, reissued empty at each Audit, and nothing buys a fourth. An order costs the charge the task costs by hand, spends it only when you look in, and never fills a box on your day sheet.`),
       h("div.pg-readers", slots)),
     panel("Orders", h("div.pg-scroll", table(["Order", "What it does", ""], rows))),
     panel("Kept in your hands",
@@ -371,12 +366,12 @@ function givenTab(ctx: Ctx): HTMLElement[] {
   if (chosen) out.push(panel(`For ${nameOf(ctx, chosen)}`, giftForms(ctx, chosen)));
   const mine = R.mantelpiece(ctx, "you"), pats = R.patternsHeld(ctx, "you");
   out.push(panel("Your mantelpiece",
-    mine.length ? h("ul", mine.map((pl) => h("li", h("b", "A brass plate. "), `Cast by ${nameOf(ctx, pl.from)}, ${when(ctx, pl.era, pl.shift)}. For: ${pl.deed}`)))
+    mine.length ? h("ul", mine.map((pl) => h("li", h("b", "A brass plate. "), `Cast by ${nameOf(ctx, pl.from)}, ${when(ctx, pl.era, pl.shift)}. For the deed: ${cap(pl.deed)}`)))
       : h("p.pg-dim", "No plates yet. A neighbour casts one for a deed of yours in the log."),
     note("A plate is an article on the mantelpiece. It is kept, and the Offices hatch does not buy it.")));
   out.push(panel("Patterns you hold", pats.length ? h("div", pats.map((pt) => patternCard(ctx, pt))) : h("p.pg-dim", "None. A neighbour may cut you a pattern of their machine.")));
   const mineLog = s.gifts.filter((g) => g.from === "you" || g.to === "you").slice(-10).reverse();
-  if (mineLog.length) out.push(panel("Given and received", h("ul", mineLog.map((g) => h("li", h("span.pg-dim", `${when(ctx, g.era, g.shift)}.  `), g.text)))));
+  if (mineLog.length) out.push(panel("Given and received", h("ul", mineLog.map((g) => h("li", h("span.pg-dim", `${when(ctx, g.era, g.shift)}.  `), cap(g.text))))));
   return out;
 }
 

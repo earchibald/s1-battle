@@ -473,6 +473,9 @@ export function askStand(ctx: Ctx, claimId: string, to: string): { ok: boolean; 
   c.ask = { id, to, until, ref, state: "open" };
   const text = `Stand ${theirs.name} for the claim on Line ${line.id} (${GOOD_LABEL[line.good]}), heard ${slipHour(ctx, c.hearing)}. Filed with ${mine.name}, form ${pct(chance(ctx, mine, holder))}%. Yours stands at ${pct(chance(ctx, theirs, holder))}%. The fee and the charge are paid. It costs you nothing. If you leave it, ${mine.name} fights.`;
   ctx.emit(EV.ask, { id, from: c.who, to, kind: "stand", text, until, ref });
+  // The slips are kept by `goals`, which answers at once as lapsed an ask that breaks its limits (two open at a time,
+  // one to any one neighbour). Then nobody was asked, and another crew-mate may be.
+  if (c.ask.state !== "open") { delete c.ask; return { ok: false, why: `The slip to ${whoName(ctx, to)} could not be sent: ${whoName(ctx, c.who)} has as many slips open as the rules allow.` }; }
   return { ok: true, why: "" };
 }
 /** A crew-mate pressed Stand (EV.answer from `goals`): their machine as now fitted is the claim's entry. */
@@ -564,6 +567,7 @@ export function withdraw(ctx: Ctx, claimId: string): void {
   if (!c || c.who !== "you" || c.hearing - ctx.state.clock.shift < CLOSE) return;
   sl.claims = sl.claims.filter((x) => x !== c);
   if (c.fixtureId) ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.id !== c.fixtureId);
+  syncBoxes(ctx);
 }
 
 function fixtureId(ctx: Ctx, c: Claim): string { return `ln${ctx.state.clock.era}.${c.lineId}.${c.hearing}.${c.crewId}`; }
@@ -646,7 +650,13 @@ export function syncBoxes(ctx: Ctx): void {
     }
     boxed[fx.id] = want;
   }
-  for (const id of Object.keys(boxed)) if (!live.has(id)) delete boxed[id];
+  // A claim withdrawn or struck off gives its whistle back; a hearing fought is cleared by the core with the sheet.
+  for (const id of Object.keys(boxed)) {
+    if (live.has(id)) continue;
+    const gone = !ctx.state.fixtures.some((f) => f.id === id);
+    if (gone) for (const w of boxed[id]!) for (const at of open) if (ctx.posting(w, at)?.ref === id) ctx.unpost(w, at);
+    delete boxed[id];
+  }
 }
 
 // ---------------------------------------------------------------- the Company's counter-claims
@@ -688,7 +698,6 @@ export function presentUnderstudies(ctx: Ctx): string[] {
 }
 
 export function simFile(ctx: Ctx, maxNew = 2): number {
-  const sl = slice(ctx);
   const rnd = ctx.rng("lines.sim");
   const filers = presentUnderstudies(ctx);
   let filed = 0;
@@ -716,17 +725,28 @@ export function simFile(ctx: Ctx, maxNew = 2): number {
       if (!best || p > best.p) best = { line: l, p, own, mate };
     }
     if (!best || best.p < 0.45 || rnd() > best.p) continue;
-    const H = fileableHearing(ctx, best.line)!;
-    const c: Claim = { id: `c${ctx.state.clock.era}.${best.line.id}.${H}.${crewId}`, lineId: best.line.id, crewId, who, entrant: who, hearing: H, filed: ctx.state.clock.shift };
-    sl.claims.push(c);
-    if (best.mate) askStand(ctx, c.id, best.mate);
-    if (crewId === ctx.state.player.crewId) {
-      ctx.notice(`${whoName(ctx, who)} filed a claim for your crew on Line ${best.line.id} (${GOOD_LABEL[best.line.good]}) with ${mine.name}, heard ${hourLabel(ctx, H)}.${best.mate ? ` ${best.mate === "you" ? "You are" : `${whoName(ctx, best.mate)} is`} asked to stand ${residentMachine(ctx, best.mate).name} in its place.` : ""}`,
-        { cause: whoName(ctx, who), place: ID, kind: best.mate === "you" ? "hooter" : "board" });
-    }
-    filed++;
+    if (understudyFile(ctx, who, best.line.id, best.mate)) filed++;
   }
   return filed;
+}
+
+/**
+ * An understudy who is in town files a claim for their crew with their own machine, under the person's rules
+ * (`mayFile`), and may ask one crew-mate to stand. Returns the claim, or null if the rules refuse it.
+ */
+export function understudyFile(ctx: Ctx, who: string, lineId: string, mate: string | null = null): Claim | null {
+  const crewId = crewOf(ctx, who), line = ctx.state.lines.find((l) => l.id === lineId);
+  if (!crewId || !line || who === "you" || !mayFile(ctx, crewId, line).ok) return null;
+  const H = fileableHearing(ctx, line)!;
+  const c: Claim = { id: `c${ctx.state.clock.era}.${line.id}.${H}.${crewId}`, lineId: line.id, crewId, who, entrant: who, hearing: H, filed: ctx.state.clock.shift };
+  slice(ctx).claims.push(c);
+  postReady(ctx);
+  const asked = mate ? askStand(ctx, c.id, mate).ok : false;
+  if (crewId === ctx.state.player.crewId) {
+    ctx.notice(`${whoName(ctx, who)} filed a claim for your crew on Line ${line.id} (${GOOD_LABEL[line.good]}) with ${residentMachine(ctx, who).name}, heard ${hourLabel(ctx, H)}.${asked ? ` ${mate === "you" ? "You are" : `${whoName(ctx, mate!)} is`} asked to stand ${residentMachine(ctx, mate!).name} in its place.` : ""}`,
+      { cause: whoName(ctx, who), place: ID, kind: asked && mate === "you" ? "hooter" : "board" });
+  }
+  return c;
 }
 
 /**
@@ -1270,9 +1290,14 @@ function auditDocket(ctx: Ctx): DocketLine[] {
   const own = open.find((f) => auditLine(ctx, f)?.holder === crew);
   let ownLine: DocketLine | null = null;
   if (own) {
-    const line = auditLine(ctx, own)!, p = chance(ctx, own.b, own.a);
-    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${own.b.name} stands for the line, form ${Math.round(p * 100)}%${auditSealed(ctx, own) ? ". The entry is sealed" : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
-    if (p < 0.5 && !auditSealed(ctx, own)) { out.push(ownLine); ownLine = null; }
+    const line = auditLine(ctx, own)!, p = unkept(own.b) ? 0 : chance(ctx, own.b, own.a);
+    const k = keeperOf(ctx, line), sealed = auditSealed(ctx, own);
+    // Keeping: where a crew-mate's machine stands and yours does better against the unit, put yours in its place.
+    const mine = k !== "you" && !sealed ? chance(ctx, playerFighter(ctx), own.a) : 0;
+    const better = k !== "you" && !sealed && mine - p >= 0.05;
+    const stands = unkept(own.b) ? "no machine stands for the line" : `${k && k !== "you" ? `${whoName(ctx, k)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
+    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: put it in its place` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
+    if ((p < 0.5 || better) && !sealed) { out.push(ownLine); ownLine = null; }
   }
   // The claim heard within the day where one of your machines would do most for another crew.
   let best: { fx: Fixture; line: WorksLine; form: ReturnType<typeof standForm> } | null = null;

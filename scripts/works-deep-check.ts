@@ -8,9 +8,9 @@
  * A "row" is the journey that matters to progress: from the last inset you threw to the next one (Level 1 from the
  * landing). The plain operator keeps to the road, takes what lies beside it and rings once the switch is thrown.
  */
-import { World, newWorld } from "../works/core/world";
+import { World, looksIn, newWorld } from "../works/core/world";
 import { DEED, EV, MOD } from "../works/core/keys";
-import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
+import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { deep } from "../works/places/deep/index";
 import { knockon } from "../works/systems/knockon/index";
 import { BOSSES, HORIZONS, KIT, OFFICIALS, OLD_HANDS, TUNE, horizonOf } from "../works/places/deep/data";
@@ -28,8 +28,8 @@ const origError = console.error;
 console.error = (...a: unknown[]) => { failures++; origError(...a); };
 function check(ok: boolean, what: string): void { if (ok) console.log(`  ok    ${what}`); else { failures++; console.log(`  FAIL  ${what}`); } }
 
-function world(seed: number, week = 1): World {
-  const w = new World(newWorld(seed));
+function world(seed: number, week = 1, people?: number): World {
+  const w = new World(newWorld(seed, "you", people));
   w.use([deep]);
   w.state.clock.shift = (week - 1) * SHIFTS_PER_WEEK;
   w.state.player.charge = w.state.player.chargeMax;
@@ -183,7 +183,7 @@ check(rows[1]!.takeUp >= 60 && rows[1]!.takeUp <= 600, `a Level 1 descent that c
 // 1b. The same journeys with an operator at the faces: the face check's rule-of-thumb operator, on the face's own floors
 
 const ON = Number(args[args.indexOf("--on") + 1]) || (args.includes("--quick") ? 24 : 60);
-const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number; plainPerCh: number; brass: number }> = {};
+const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number; plainPerCh: number; brass: number; brassAll: number; salvAll: number }> = {};
 {
   console.log(`\nWith an operator: ${ON} descents a row, every face fought on its own floor by the rule-of-thumb operator (refuge B), a resident who has been taught.`);
   console.log(`"cr+gds/ch" is credits and goods a charge for a descent that comes up: what an operator who brings the machine home earns, brass and kit aside.`);
@@ -196,23 +196,31 @@ const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won
     for (let i = 0; i < ON; i++) runs.push(journey(3000 + i * 7 + level, level, false, true));
     const up = runs.filter((r) => !r.wrecked);
     const row = { wreck: mean(runs.map((r) => +r.wrecked)), perCh: mean(runs.map((r) => r.worth)) / mean(runs.map((r) => r.charge)), takeUp: mean(up.map((r) => r.worth)), won: fights.won / Math.max(1, fights.n), charge: mean(runs.map((r) => r.charge)),
-      plainPerCh: mean(up.map((r) => r.salvage + r.crates * TUNE.crateWorth)) / mean(up.map((r) => r.charge)), brass: mean(up.map((r) => r.brass)) };
+      plainPerCh: mean(up.map((r) => r.salvage + r.crates * TUNE.crateWorth)) / mean(up.map((r) => r.charge)), brass: mean(up.map((r) => r.brass)),
+      brassAll: mean(runs.map((r) => r.brass)), salvAll: mean(runs.map((r) => r.salvage)) };
     opRows[level] = row;
     console.log(`${(level === 1 ? "landing to inset 1" : `inset ${level - 1} to inset ${level}`).padEnd(26)}${R.classOf(world(1, 6).ctx, level).padStart(6)}${fmt(mean(runs.map((r) => +r.threw)) * 100)}%${fmt(row.wreck * 100).slice(1)}%${fmt(mean(runs.map((r) => r.faces)), 1)}${fmt(row.won * 100).slice(1)}%${fmt(mean(runs.map((r) => r.worth)))}${fmt(row.takeUp)}${fmt(row.charge, 1)}${fmt(row.perCh, 1)}${fmt(mean(up.map((r) => r.brass)), 1)}${fmt(mean(runs.map((r) => r.kit)), 2)}${fmt(row.plainPerCh, 1).padStart(10)}`);
   }
   OP = null;
   console.log(`(${((Date.now() - t1) / 1000).toFixed(1)} s)\n`);
   if (args.includes("--pay")) process.exit(0);
-  // The design: an operator earns, wrecks and all and brass at the Deep's own worth, what the rest of the works pays a
-  // charge (the economy's band, 20 to 60; trade about 22 to 32) from Level 2, a little less on Level 1 where operators are
-  // taught, and more with each horizon below the Old Stores.
+  // The design (visit.md): an evening below costs a box and the winder's 40 cr, pays almost nothing in credits, and turns
+  // the resident's time into brass. What the Company pays out (salvage, sums, bounties, scrap) is a tenth of what it was;
+  // brass stands. So, with an operator and wrecks and all: the salvage a descent brings up is about the check, brass is
+  // most of the take at its worth, and brass grows with each horizon below the Old Stores.
   const op = (l: number) => opRows[l]!.perCh;
   const all = [1, 2, 3, 4, 6, 9, 12];
-  check(op(1) >= 14 && [2, 3].every((l) => op(l) >= 20 && op(l) <= 40) && all.every((l) => op(l) <= 60),
-    `with an operator, wrecks and all, a charge earns ${all.map((l) => op(l).toFixed(1)).join(", ")} cr on Levels ${all.join(", ")} (wants 20 to 40 on Levels 2 and 3, 14 or more on Level 1, never over 60)`);
+  console.log(`  with an operator, a descent brings up (wrecks and all): salvage ${all.map((l) => opRows[l]!.salvAll.toFixed(0)).join(", ")} cr and brass ${all.map((l) => opRows[l]!.brassAll.toFixed(1)).join(", ")} on Levels ${all.join(", ")}; the check is ${TUNE.checkCr} cr`);
+  check(all.every((l) => opRows[l]!.salvAll <= 2 * TUNE.checkCr) && [1, 2, 3].every((l) => opRows[l]!.salvAll <= TUNE.checkCr * 1.25),
+    `an evening below pays almost nothing in credits: salvage a descent about the ${TUNE.checkCr} cr check in the Old Stores, never twice it (${all.map((l) => opRows[l]!.salvAll.toFixed(0)).join(", ")} cr)`);
+  check(all.every((l) => opRows[l]!.salvAll - TUNE.checkCr < SHIFT_WAGE),
+    `less the check, a descent's credits are under one shift's wage (${SHIFT_WAGE} cr) at every depth: ${all.map((l) => (opRows[l]!.salvAll - TUNE.checkCr).toFixed(0)).join(", ")} cr`);
+  check(op(1) >= 4 && all.every((l) => op(l) <= 30),
+    `with an operator, wrecks and all, a charge brings up ${all.map((l) => op(l).toFixed(1)).join(", ")} cr of take at its worth (brass at ${TUNE.brassWorth}, crates at ${TUNE.crateWorth}) on Levels ${all.join(", ")} (wants 4 or more on Level 1, never over 30)`);
   // The Wet Levels' face floors are tuned in face/, so Level 4 (half the Old Stores' journey) is printed but not ranked.
-  check(op(6) > Math.max(op(2), op(3)) && op(9) > op(6) && op(12) >= op(9) - 2,
-    `and more with depth below the Old Stores: ${[3, 6, 9, 12].map((l) => op(l).toFixed(1)).join(", ")} on Levels 3, 6, 9, 12`);
+  const br = (l: number) => opRows[l]!.brassAll;
+  check(br(6) > Math.max(br(2), br(3)) && br(9) > br(6) && br(12) >= br(9) - 1,
+    `and more brass with depth below the Old Stores: ${[3, 6, 9, 12].map((l) => br(l).toFixed(1)).join(", ")} a descent on Levels 3, 6, 9, 12`);
   check(opRows[9]!.brass > opRows[1]!.brass * 1.5, `depth pays in brass: ${opRows[1]!.brass.toFixed(1)} a descent that comes up on Level 1, ${opRows[9]!.brass.toFixed(1)} on Level 9`);
   // Orders are what the Deep pays for: below the first face, wrecks and all, an operator earns more a charge than the
   // machine sent alone at every level, and is wrecked less often.
@@ -307,7 +315,7 @@ function stepInto(ctx: Ctx, pred: (c: R.Chamber) => boolean): R.Chamber {
   check(!!again, "while it is still below, the next descent to its level finds it at a face");
   stepInto(ctx, (c) => c.id === Number(again![0]));
   win(ctx);
-  check(w.state.strays.length === 0 && got[EV.strayCleared]?.[0]?.name === "LAST ORDERS" && s.descent!.carried.goods.plate === 6 && s.descent!.carried.salvage >= 80, "beating it clears it: removed, deep.strayCleared emitted, bounty and hoard carried");
+  check(w.state.strays.length === 0 && got[EV.strayCleared]?.[0]?.name === "LAST ORDERS" && s.descent!.carried.goods.plate === 6 && s.descent!.carried.salvage >= R.strayBounty("B") && R.strayBounty("B") === 8, `beating it clears it: removed, deep.strayCleared emitted, the Company's bounty (${R.strayBounty("B")} cr, a tenth of the old 80) and the hoard carried`);
 }
 {
   // Level 3: the Deputy, the Storekeeper, the conveyor. Level 4: below a horizon.
@@ -445,7 +453,7 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   const forced = !R.hotNow(d.visit, fc); if (forced) { fc.hot2 = true; fc.hot = false; }
   d.visit.faces[fc.id] = { units: [{ id: `u${fc.id}-0`, kind: "saw", grade: "E", name: "Class E saw" }], role: "units", name: "", done: 0, open: false, attempts: 0 };
   d.carried.salvage = 0; d.pending = null; d.visit.at = fc.ways[0]!; d.cells = 18; R.move(ctx, fc.id);
-  const base = Math.round((TUNE.salvageBase + TUNE.salvagePerLevel * 8) * TUNE.depthPay[2]!);
+  const base = Math.round((TUNE.salvageBase + TUNE.salvagePerLevel * 8) * TUNE.depthPay[2]! * TUNE.companyPays);
   const said = R.facePays(ctx, d.visit.faces[fc.id]!, 8);
   win(ctx);
   check(d.carried.salvage === Math.round(base * TUNE.hotFace) && /half as much again/.test(said), `a face won on hot plate pays half as much again: ${d.carried.salvage} cr against ${base}`);
@@ -761,13 +769,78 @@ console.log("\nThe town below, one era of whistles");
   const thrown = (l: number) => (w.state.counts[DEED.inset(l)] ?? []).length;
   console.log(`  residents with a thrown inset, Levels 1 to 12: ${Array.from({ length: 12 }, (_, i) => thrown(i + 1)).join(" ")}`);
   console.log(`  officials beaten ${(got[EV.official] ?? []).length}, bosses ${(got[EV.boss] ?? []).length}, strays woken ${(got[EV.strayWoken] ?? []).length}, cleared ${(got[EV.strayCleared] ?? []).length}, old hands' jobs ${(got[EV.oldHand] ?? []).length}; notices ${w.state.notices.length}, Register ${w.state.register.length}, slice ${Math.round(JSON.stringify(s).length / 1024)} KB`);
-  check(thrown(1) >= w.state.residents.length / 2 - 1 && thrown(3) >= 3 && thrown(7) >= 1, "the town's progress below moves without the player: half the town on Level 1, a tenth on Level 3, someone in the Hot End");
+  // Understudies go below only at the whistles they look in, so the town below moves at the pace of its people: about
+  // half the understudies reach Level 1's inset in an era, a few Level 3, and the deepest about the Wet Levels.
+  const deepest = Math.max(0, ...Array.from({ length: 12 }, (_, i) => (thrown(i + 1) ? i + 1 : 0)));
+  check(thrown(1) >= (w.state.residents.length - 1) / 3 && thrown(3) >= 3 && deepest >= 5, `the town's progress below moves without the player: ${thrown(1)} of ${w.state.residents.length - 1} understudies on Level 1, ${thrown(3)} on Level 3, the deepest inset Level ${deepest}`);
   check((got[EV.official] ?? []).length >= 2 && (got[EV.strayWoken] ?? []).length >= 2 && (got[EV.oldHand] ?? []).length >= 3, "residents beat officials, wake strays and close old hands' jobs");
   check(w.state.register.filter((e) => e.what.startsWith("First to throw the inset")).length >= 9 && w.state.register.every((e) => e.record || (e.rank ?? 9) <= 3), "the Register keeps the first three at each inset");
   check(lines > 150 && noPay === 0, `every docket line states what it pays (${lines} lines read)`);
   check(JSON.stringify(s).length < 60_000, "the slice stays small");
   w.soundWhistle(); w.soundWhistle();
   check(w.state.clock.era === 2 && s.era === 2 && Object.keys(s.res).length <= w.state.residents.length && s.insets.length === 0, "the Audit resets insets, charts and the town's progress below");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 4b. A name is a person: nothing named below unless its resident looked in at that whistle
+
+console.log("\nA name is a person (neighbours.md): understudies below only when present");
+for (const people of [24, 12, 6, 3]) {
+  const w = world(1961, 1, people); const ctx = w.ctx; const s = R.slice(ctx);
+  const named: Record<string, number> = {}; let absent = 0, deeds = 0, listed = 0, unlisted = 0, noBox = 0, empty = 0;
+  const ids = new Set(w.state.residents.map((r) => r.id));
+  for (const ev of [EV.inset, EV.official, EV.boss, EV.strayWoken, EV.strayCleared, EV.oldHand, EV.mainThrown]) ctx.on(ev, (p) => {
+    deeds++; named[ev] = (named[ev] ?? 0) + 1;
+    if (!ids.has(p?.who)) empty++;
+    else if (p.who !== "you" && !ctx.present(p.who)) absent++;
+  });
+  for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
+    w.soundWhistle();
+    for (const b of s.belowNow) {
+      listed++;
+      if (b.who === "you" || !ctx.present(b.who)) unlisted++;
+      if (ctx.posting(b.who, ctx.boxes()[0]!)?.kind !== "below") noBox++;
+    }
+  }
+  const thrown = (l: number) => (w.state.counts[DEED.inset(l)] ?? []).length;
+  console.log(`  ${String(people).padStart(2)} people: insets ${Array.from({ length: 12 }, (_, i) => thrown(i + 1)).join(" ")}; officials ${named[EV.official] ?? 0}, bosses ${named[EV.boss] ?? 0}, strays woken ${named[EV.strayWoken] ?? 0}, cleared ${named[EV.strayCleared] ?? 0}, old hands' jobs ${named[EV.oldHand] ?? 0}, levers ${named[EV.mainThrown] ?? 0}; on the cage list ${(listed / (SHIFTS_PER_ERA - 1)).toFixed(2)} a whistle`);
+  check(absent === 0 && empty === 0, `${people} people: every one of ${deeds} named deeds below was done by a resident present at that whistle (${absent} absent, ${empty} by no resident)`);
+  check(unlisted === 0 && noBox === 0, `${people} people: the cage list holds only understudies who looked in (${listed} entries), and each visit took its next box on the day sheet`);
+}
+{
+  // A place in the cage, answered: the asker rides at that whistle if they come, and the person pays half the check.
+  const w = world(1961, 2, 6); const ctx = w.ctx; const s = R.slice(ctx);
+  const mate = w.state.residents.find((r) => !r.isPlayer && r.crewId === w.state.player.crewId)!;
+  let at = -1;
+  for (let k = 2; k <= 21 && at < 0; k++) if (looksIn(w.state, mate, w.state.clock.era, w.state.clock.shift + k)) at = R.absWhistle(ctx, w.state.clock.shift + k);
+  ctx.emit(EV.answer, { id: "ask-1", who: "you", kind: "cage", ref: at, from: mate.id });
+  const docketed = R.docket(ctx).some((l) => l.text.startsWith(`A place in the cage with ${mate.name}`) && !!l.pay);
+  ctx.emit(EV.answer, { id: "ask-2", who: "you", kind: "cage", ref: R.absWhistle(ctx) + 40, from: mate.id });
+  const booked = (s.cage ?? []).length;
+  while (R.absWhistle(ctx) < at) w.soundWhistle();
+  const line = s.belowNow.find((b) => b.who === mate.id);
+  w.state.player.charge = 81; const credits = w.state.player.credits;
+  const cr = R.checkCredits(ctx, 1); R.startDescent(ctx, 1);
+  check(at > 0 && docketed && booked === 1 && !!line && /as booked/.test(line.note) && cr === TUNE.checkCr / 2 && w.state.player.credits === credits - cr && !!s.descent?.log.some((x) => x.includes(`${mate.name} rides the cage with you`)),
+    `a place in the cage answered: on the docket, a booking too far ahead is left, ${mate.name} came at ${ctx.when(at - R.absWhistle(ctx, 0))} and is on the cage list as booked, and your check is ${cr} cr of ${TUNE.checkCr}`);
+  R.act(ctx, "ring");
+  check(R.checkCredits(ctx, 1) === TUNE.checkCr, "the shared check is had once");
+}
+{
+  // The day sheet: a visit takes the next box; a hearing's box is not taken, unless the shed's machine goes below.
+  const w = world(77, 2); const ctx = w.ctx; const s = R.slice(ctx);
+  const next = ctx.boxes()[0]!; w.state.player.credits = 1000;
+  ctx.post("you", next, { kind: "company", by: "trade", label: "Company, 7-C" });
+  R.startDescent(ctx, 1);
+  const took = ctx.posting("you", next)?.kind === "below" && s.descent!.log.some((x) => x.includes("Company, 7-C is given up"));
+  R.act(ctx, "ring");
+  ctx.post("you", next, { kind: "hearing", by: "lines", label: "HEARING, Line 7-B" }, { force: true });
+  const refused = R.startDescent(ctx, 1);
+  w.state.places.lines = { shed: { name: "STOCK NO. 2", kind: "ram" } };
+  const shedWent = R.startDescent(ctx, 1) === null && R.machineName(ctx) === "STOCK NO. 2" && R.playerFighter(ctx).name === "STOCK NO. 2" && ctx.posting("you", next)?.kind === "hearing";
+  check(took && !!refused && /hearing/.test(refused) && shedWent, `a visit below takes the next box (the Company posting given up); a hearing's box is not taken ("${refused}"); the shed's machine goes below in its place`);
+  R.act(ctx, "ring");
+  check(R.descentCost(ctx, 1) === TUNE.check && R.checkCredits(ctx, 1) === TUNE.checkCr, `a descent costs ${TUNE.check} charge for the ride and ${TUNE.checkCr} cr for the winder's check`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

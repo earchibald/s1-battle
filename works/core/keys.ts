@@ -26,7 +26,7 @@ export const EV = {
   /** {lineId, good, crates} a held line produced. */
   lineOutput: "lines.output",
 
-  /** {who, good, crates, credits, road} a run sold. */
+  /** {who, good, crates, credits, road} a hold carried on a posting and settled at its whistle (the name is the old game's "run sold"). */
   runSold: "trade.sold",
   /** {who, wantId, crewId} a want was filled. */
   wantFilled: "trade.wantFilled",

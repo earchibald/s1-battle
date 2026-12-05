@@ -11,8 +11,8 @@ import { World, newWorld } from "../works/core/world";
 import { EV } from "../works/core/keys";
 import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { CLASSES } from "../works/engine/api";
-import { SYSTEMS } from "../works/systems";
 import { lines } from "../works/places/lines/index";
+import { audit } from "../works/systems/audit/index";
 import { tote } from "../works/places/tote/index";
 import * as TM from "../works/places/tote/model";
 import * as R from "../works/places/lines/rules";
@@ -22,6 +22,8 @@ import * as EB from "../works/engine/bench";
 const args = process.argv.slice(2);
 const seeds = (args.includes("--seeds") ? args[args.indexOf("--seeds") + 1]! : "1961,7,42").split(",").map(Number);
 const all = args.includes("--all");
+// Every system only on --all, so that another place mid-edit cannot stop the yard's own check.
+const SYSTEMS = all ? (await import("../works/systems")).SYSTEMS : [];
 
 let failures = 0;
 const origError = console.error;
@@ -72,7 +74,8 @@ for (const seed of seeds) {
       if (b.kind !== "hearing" || counted.has(b.id)) continue;
       counted.add(b.id);
       duels++;
-      const mineA = b.aCrew === crew, mineB = b.bCrew === crew;
+      // Only bouts the person's own machine fought: a crew-mate's claim is fought by the crew-mate's machine.
+      const mineA = b.a.owner === "you", mineB = b.b.owner === "you";
       if (!mineA && !mineB) continue;
       const opp = mineA ? b.b : b.a;
       if (!opp.grade) continue;
@@ -111,13 +114,17 @@ for (const seed of seeds) {
     tries++;
   }
   check(ctx.state.strays.length === 0 && cleared === 1, "a Class A stray is cleared within eight tries");
-  check(ctx.state.player.store.plate >= 6 && ctx.state.player.credits >= 650, "bounty and hoard paid into the store");
+  const purse0 = newWorld(5).player.credits;
+  check(ctx.state.player.store.plate >= 6 && ctx.state.player.credits === purse0 + Math.round(50 * R.YARD_PAY), `bounty (a tenth of the stray's 50) and hoard paid into the store (${ctx.state.player.credits - purse0} cr)`);
+  ctx.addCredits(1000, "check: fees in hand");
   ctx.state.player.charge = 81;
   const p = R.practice(ctx, "I", "saw");
   check(!!p && ctx.state.player.charge === 81 - R.PRACTICE_CHARGE, "a practice bout costs its charge");
   ctx.state.player.brass = 20;
   check(R.buyShed(ctx, "hammer", "second fiddle") && R.slice(ctx).shed?.name === "SECOND FIDDLE", "a second machine in the shed");
-  check(R.buyReentry(ctx) && R.slice(ctx).reentry === 1, "a re-entry slip");
+  check(!("buyReentry" in R) && !("reentry" in R.slice(ctx)), "the re-entry slip is gone");
+  const any = ctx.state.lines.find((l) => R.canFile(ctx, l).ok);
+  check(!!any && !R.fileClaim(ctx, any.id, "shed").ok && /cannot file/.test(R.fileClaim(ctx, any.id, "shed").why), "the shed's machine cannot file a claim");
   R.setBench(ctx, "torch", "lamp black");
   check(ctx.state.player.bot.kind === "torch" && ctx.state.player.bot.name === "LAMP BLACK", "the bench sets kind and name");
   const g = R.chance(ctx, R.playerFighter(ctx), ctx.engine.company("saw", "A"));
@@ -209,7 +216,9 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
 
   // The record fills itself: the watched trial is on it, and so is a hearing the machine fought, without anyone writing it.
   check(Bench.recordOf(ctx, "bench").some((e) => e.what === "trial"), "a watched trial is entered on the machine's record");
-  const easyLine = [...ctx.state.lines].filter((l) => !l.holder).sort((x, y) => R.classIdx(x.gang.grade) - R.classIdx(y.gang.grade))[0]!;
+  ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
+  ctx.state.player.charge = 81;
+  const easyLine = [...ctx.state.lines].filter((l) => !l.holder && R.canFile(ctx, l).ok).sort((x, y) => R.classIdx(x.gang.grade) - R.classIdx(y.gang.grade))[0]!;
   ctx.state.player.charge = 81;
   ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
   const filed = R.fileClaim(ctx, easyLine.id, "bench");
@@ -239,30 +248,22 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   R.setShed(ctx, "ram", "odd job");
   check(R.machineOf(ctx, "shed").name === "ODD JOB" && JSON.stringify(R.playerFighter(ctx, "shed").build) === JSON.stringify(shedSheet), "a rename keeps the shed's build");
   check(Bench.tryOut(ctx, shedSheet, ctx.engine.company("saw", "A"), "shed")?.a.kind === "ram" && Bench.recordOf(ctx, "shed").length === 1, "a trial of the shed machine goes on the shed's record");
-  // A claim filed with the shed machine is fought by it and entered on its record, not the bench machine's.
-  const shedLine = [...ctx.state.lines].filter((l) => !l.holder && R.canFile(ctx, l).ok).sort((x, y) => R.classIdx(x.gang.grade) - R.classIdx(y.gang.grade))[0];
-  if (shedLine) {
-    ctx.state.player.charge = 81;
-    ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
-    check(R.fileClaim(ctx, shedLine.id, "shed").ok, "a claim is filed with the shed machine");
-    const benchBefore = Bench.recordOf(ctx, "bench").length;
-    for (let i = 0; i < 24 && !Bench.recordOf(ctx, "shed").some((e) => e.what === "hearing"); i++) world.soundWhistle();
-    const sh = Bench.recordOf(ctx, "shed").find((e) => e.what === "hearing");
-    check(!!sh && sh.lineId === shedLine.id && Bench.recordOf(ctx, "bench").filter((e) => e.lineId === shedLine.id).length === 0 && Bench.recordOf(ctx, "bench").length >= benchBefore, `the shed machine's hearing on Line ${shedLine.id} is on the shed's record`);
-    if (sh) console.log(`  shed: ${Bench.entryWords(sh)} | ${Bench.formLine(ctx, "shed")}`);
-  } else check(false, "a line to file on with the shed machine");
+  // The shed's machine works below and on the floors: it never files, and never goes into a hearing.
+  ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
+  const shedLine = [...ctx.state.lines].filter((l) => !l.holder && R.canFile(ctx, l).ok)[0];
+  check(!!shedLine && !R.fileClaim(ctx, shedLine.id, "shed").ok, "a claim cannot be filed with the shed machine");
+  for (let i = 0; i < 24; i++) world.soundWhistle();
+  check(!ctx.state.fixtures.some((f) => [f.a, f.b].some((x) => x.owner === "you" && x.name === R.machineOf(ctx, "shed").name)), "and no fixture ever fields it");
 
-  // The Keeper list: with the order loaded, the shed machine stands against the kinds it names.
+  // The Keeper list has nothing to switch: the shed's machine never keeps a line, with or without the order.
   const mine = ctx.state.lines.find((l) => l.holder === ctx.state.player.crewId) ?? easyLine;
   mine.holder = ctx.state.player.crewId;
-  R.slice(ctx).keeperIs = "bench";
+  R.slice(ctx).keptBy[mine.id] = "you";
   R.slice(ctx).claims.push({ id: "check.kl", lineId: mine.id, crewId: "company", who: "company", grade: "C", hearing: R.hearingAfter(mine, ctx.state.clock.shift), filed: ctx.state.clock.shift });
-  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, "without the order the bench machine stands");
+  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, "the bench machine keeps the line it took");
   ctx.state.flags["order.foreman.bench.2"] = true;
   ctx.state.flags["order.foreman.bench.2.shed"] = mine.gang.kind;
-  check(R.holderEntry(ctx, mine).name === "ODD JOB", `with the Keeper list naming ${mine.gang.kind}, the shed machine stands against a ${mine.gang.kind}`);
-  ctx.state.flags["order.foreman.bench.2.shed"] = ctx.engine.kinds.find((k) => k !== mine.gang.kind)!;
-  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, "and the bench machine against a kind the list does not name");
+  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, `with the Keeper list naming ${mine.gang.kind}, the shed machine still does not keep it`);
   R.slice(ctx).claims = R.slice(ctx).claims.filter((c) => c.id !== "check.kl");
   delete ctx.state.flags["order.foreman.bench.2"]; delete ctx.state.flags["order.foreman.bench.2.shed"];
   check(JSON.stringify(JSON.parse(JSON.stringify(R.slice(ctx)))) === JSON.stringify(R.slice(ctx)), "the record and the shed's sheet are plain JSON");
@@ -275,6 +276,7 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   world.use([lines]);
   const ctx: Ctx = world.ctx;
   ctx.state.player.charge = 81;
+  ctx.addCredits(1000, "check: fees in hand");
   check(!R.fileByRule(ctx).ok && R.byRuleLine(ctx) === null, "without the order loaded the press files nothing");
   ctx.state.flags[R.BY_RULE] = true;
   ctx.state.flags[`${R.BY_RULE}.class`] = "B";
@@ -308,6 +310,7 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   const ctx: Ctx = world.ctx;
   for (let i = 0; i < 4; i++) world.soundWhistle();
   ctx.state.player.charge = 81;
+  ctx.addCredits(1000, "check: fees in hand");
   const now = ctx.state.clock.shift;
   const line = ctx.state.lines.find((l) => !l.holder && R.canFile(ctx, l).ok && R.canFile(ctx, l).hearing === R.hearingAfter(l, now) && R.hearingAfter(l, now) - now >= 4)!;
   check(!!line && R.fileClaim(ctx, line.id).ok, `a claim filed on Line ${line?.id} for its next hearing`);
@@ -331,6 +334,147 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   check(!R.slice(ctx).claims.some((x) => x.id === c.id), "and the claim is cleared");
   for (let i = 0; i < 24; i++) world.soundWhistle();
   check(R.nextHearing(ctx, line, ctx.state.clock.shift) === R.hearingAfter(line, ctx.state.clock.shift), "the week after, the line is heard at its usual hour");
+}
+
+// ---------------------------------------------------------------- neighbours.md: filing, keeping, standing
+
+// An idle era at every town size, the yard and the Audit in play: nothing carries the person's machine that the person
+// did not press for; one claim a crew a hearing; no filing downward save the reply; understudies file only when present.
+for (const people of [3, 6, 12, 24]) {
+  const world = new World(newWorld(1961, "you", people));
+  world.use([audit, lines]);
+  const ctx: Ctx = world.ctx;
+  let yours = 0, claims = 0, replies = 0, downward = 0, absent = 0, foreign = 0, doubled = 0, asks = 0, takenBetween = 0;
+  const seenClaims = new Set<string>();
+  ctx.on(EV.ask, () => asks++);
+  ctx.on(EV.lineTaken, (p: { crewId: string; fromCrewId: string | null }) => { if (p.fromCrewId && p.crewId !== "company") takenBetween++; });
+  for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
+    // Counts as they stand before the whistle: a claim filed at this whistle is judged against them.
+    world.soundWhistle();
+    for (const f of ctx.state.fixtures) if (!f.result && (f.a.owner === "you" || f.b.owner === "you")) yours++;
+    const sl = R.slice(ctx);
+    const key = new Set<string>();
+    for (const c of sl.claims) {
+      if (c.crewId === "company") continue;
+      const k = `${c.crewId}|${c.lineId}|${c.hearing}`;
+      if (key.has(k)) doubled++;
+      key.add(k);
+      if ((c.entrant ?? c.who) !== c.who && c.ask?.state !== "done") foreign++;
+      if (R.crewOf(ctx, c.entrant ?? c.who) !== c.crewId) foreign++;
+      if (seenClaims.has(c.id)) continue;
+      seenClaims.add(c.id);
+      claims++;
+      if (c.filed === ctx.state.clock.shift && c.who !== "you" && !ctx.present(c.who)) absent++;
+      const line = ctx.state.lines.find((l) => l.id === c.lineId)!;
+      if (line.holder && line.holder !== c.crewId && R.linesHeld(ctx, line.holder) < R.linesHeld(ctx, c.crewId)) {
+        if (R.mayReply(ctx, c.crewId, line, c.hearing)) replies++; else downward++;
+      }
+    }
+  }
+  console.log(`idle era, ${people} people: ${claims} claims by understudies, ${asks} asks to stand, ${takenBetween} lines taken between crews, ${replies} replies; the person's machine in ${yours} fixture-whistles`);
+  check(yours === 0, `${people} people: over an idle era no fixture fields the person's machine (${yours})`);
+  check(doubled === 0, `${people} people: one claim a crew at a hearing (${doubled} doubled)`);
+  check(downward === 0, `${people} people: no crew files against a crew holding fewer lines, save the reply (${downward})`);
+  check(foreign === 0, `${people} people: every entry is the filer's machine or a mate's who pressed Stand (${foreign})`);
+  check(absent === 0, `${people} people: understudies file only at a whistle they look in (${absent})`);
+  check(claims > 0, `${people} people: the understudies file at all`);
+}
+
+// The ask to stand: an understudy files with their own machine and asks the person; one press puts the person's machine in.
+{
+  const world = new World(newWorld(1961, "you", 6));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  const asked: { id: string; from: string; to: string; kind: string; text: string; until: number; ref: string }[] = [];
+  ctx.on(EV.ask, (p) => asked.push(p));
+  const mara = ctx.state.residents.find((r) => r.name === "mara")!.id;
+  const now = ctx.state.clock.shift;
+  const line = ctx.state.lines.find((l) => !l.holder && R.mayFile(ctx, ctx.state.player.crewId, l).ok && R.fileableHearing(ctx, l) === R.hearingAfter(l, now) && R.hearingAfter(l, now) - now >= 5)!;
+  const c = R.understudyFile(ctx, mara, line.id, "you")!;
+  check(!!c && c.who === mara && c.entrant === mara, `mara files on Line ${line.id} with her own machine`);
+  const fx = ctx.state.fixtures.find((f) => f.id === c.fixtureId)!;
+  check(!!fx && fx.a.owner === mara && fx.a.name === R.residentMachine(ctx, mara).name, "and the fixture fields BRADAWL");
+  const a = asked[0];
+  check(!!a && a.kind === "stand" && a.from === mara && a.to === "you" && a.ref === fx.id && a.until === (ctx.state.clock.era - 1) * SHIFTS_PER_ERA + c.hearing - R.CLOSE, `the ask is posted as EV.ask, kind stand, ref the fixture, until the docket closes (${JSON.stringify(a && { ...a, text: undefined })})`);
+  check(!!a && /^Stand TIN OPENER for the claim on Line \S+ \(\w+\), heard \w+ \d\d\.00\. Filed with BRADAWL, form \d+%\. Yours stands at \d+%\. The fee and the charge are paid\. It costs you nothing\./.test(a.text), `the slip's text: ${a?.text}`);
+  console.log(`  ask: ${a?.text}`);
+  const mine = () => ctx.state.fixtures.filter((f) => !f.result && (f.a.owner === "you" || f.b.owner === "you")).length;
+  check(mine() === 0, "before the press, no fixture fields the person's machine");
+  check(/mara has filed your crew's claim/.test(R.canFile(ctx, line).why), `one claim a crew: the person cannot file beside it (${R.canFile(ctx, line).why})`);
+  const charge = ctx.state.player.charge, credits = ctx.state.player.credits;
+  ctx.emit(EV.answer, { id: a!.id, who: "you", kind: "stand", ref: a!.ref, from: mara });
+  check(mine() === 1 && fx.a.owner === "you" && c.entrant === "you", `after one Stand exactly one fixture fields it (${mine()})`);
+  check(ctx.state.player.charge === charge && ctx.state.player.credits === credits, "at no cost to the person");
+  // A second ask the same week finds the machine already standing.
+  const other = ctx.state.lines.find((l) => l.id !== line.id && !l.holder && R.mayFile(ctx, ctx.state.player.crewId, l).ok && ctx.week(R.fileableHearing(ctx, l)!) === ctx.week(c.hearing));
+  const ox = ctx.state.residents.find((r) => r.name === "ox")!.id;
+  if (other) {
+    const c2 = R.understudyFile(ctx, ox, other.id, null)!;
+    const r2 = R.askStand(ctx, c2.id, "you");
+    check(!r2.ok && /stands for a crew-mate's claim this week already/.test(r2.why), `a machine stands for one crew-mate's claim a week (${r2.why})`);
+  }
+  // The hearing takes that whistle's box on the person's day sheet once it is on the sheet, and not mara's any more.
+  const atAbs = (ctx.state.clock.era - 1) * SHIFTS_PER_ERA + fx.shift;
+  while (!ctx.boxes().includes(atAbs)) world.soundWhistle();
+  R.refreshOpen(ctx);
+  check(ctx.posting("you", atAbs)?.kind === "hearing" && ctx.posting("you", atAbs)?.ref === fx.id && ctx.posting(mara, atAbs)?.ref !== fx.id, `the hearing's whistle is a "hearing" box on the person's sheet (${JSON.stringify(ctx.posting("you", atAbs))})`);
+  // The Register and the hearing's notice name both.
+  while (!fx.result) world.soundWhistle();
+  const named = `filed by mara, fought by ${ctx.state.player.name}'s TIN OPENER`;
+  if (fx.result.winner === fx.a.id) check(ctx.state.register.some((e) => e.who.startsWith(named)) && ctx.state.notices.some((n) => n.text.includes(`Filed by mara, fought by ${ctx.state.player.name}'s TIN OPENER`)), `the Register names both: "${named}"`);
+  if (fx.result.winner === fx.a.id) check(R.keeperOf(ctx, line) === "you", "and the machine that took the line keeps it");
+  console.log(`  the hearing on Line ${line.id}: ${fx.result.summary}`);
+}
+
+// Keeping, the downward rule and the reply, the Audit's floor on form, the crew's scouting board.
+{
+  const world = new World(newWorld(42, "you", 6));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  ctx.addCredits(2000, "check: fees in hand");
+  const crew0 = ctx.state.player.crewId, crew1 = "crew1";
+  const [l1, l2, l3] = ctx.state.lines.filter((l) => ctx.week(R.hearingAfter(l, 0)) === 1 && R.hearingAfter(l, 0) >= 5);
+  l1!.holder = crew0; l2!.holder = crew0; l3!.holder = crew1;
+  const mara = ctx.state.residents.find((r) => r.name === "mara")!.id, pim = ctx.state.residents.find((r) => r.name === "pim")!.id;
+  R.slice(ctx).keptBy[l1!.id] = mara; R.slice(ctx).keptBy[l2!.id] = "you"; R.slice(ctx).keptBy[l3!.id] = pim;
+  check(R.canFile(ctx, l3!).why === "Branch 19 holds fewer lines than your crew.", `filing downward is refused: "${R.canFile(ctx, l3!).why}"`);
+  check(R.mayFile(ctx, crew1, l1!).ok, "the smaller crew may file on the larger");
+  // The reply: Branch 07 lost l3 to Branch 19 at its last hearing.
+  R.slice(ctx).lost[l3!.id] = { crewId: crew0, to: crew1, at: R.hearingAfter(l3!, 0) - SHIFTS_PER_WEEK };
+  check(R.canFile(ctx, l3!).ok && R.canFile(ctx, l3!).reply === true, "a crew may reply for a line it lost at its last hearing, whatever the count");
+  delete R.slice(ctx).lost[l3!.id];
+  // The Company's gangs are not under the rule.
+  check(R.holderEntry(ctx, l1!).owner === mara && R.holderEntry(ctx, l2!).owner === "you", "each line is kept by the machine that holds it");
+  check(R.relieve(ctx, l1!.id).ok && R.keeperOf(ctx, l1!) === "you", "the person puts their machine in place of mara's by their own press");
+  check(R.standDown(ctx, l2!.id).ok && R.keeperOf(ctx, l2!) === null && R.unkept(R.holderEntry(ctx, l2!)), "and stands it down from another, which then has no machine");
+  // The scouting report goes on the crew's board.
+  ctx.state.player.punchTape = 1;
+  check(R.buyScout(ctx, l1!.id) && !!R.scoutReport(ctx, l1!, crew0) && R.scoutReport(ctx, l1!, crew1) === null && ctx.state.notices.some((n) => /^Posted to Branch 07's board/.test(n.text)), "a scouting report is posted to the crew's board and read by the crew");
+  // The Audit's floor: a stand-in must beat the keeper's form against the Audit's unit.
+  const unit = ctx.engine.company(l3!.gang.kind, "E", { id: `audit-${l3!.id}-x`, name: "AUDIT UNIT 1" });
+  const at = ctx.state.clock.shift + 3;
+  const afx = { id: `au1.${l3!.id}.${at}`, shift: at, title: "The Audit", by: "audit", a: unit, b: R.holderEntry(ctx, l3!), seed: 1, stake: "" };
+  ctx.state.fixtures.push(afx);
+  const form = R.standForm(ctx, afx, l3!);
+  const can = R.canStand(ctx, afx, "bench");
+  if (form.yours <= form.theirs) check(!can.ok && can.why === `Their keeper stands better, ${Math.round(form.theirs * 100)}% to your ${Math.round(form.yours * 100)}%.`, `a weaker stand-in is refused: "${can.why}"`);
+  else check(can.ok, `a stronger stand-in may stand (${Math.round(form.yours * 100)}% to ${Math.round(form.theirs * 100)}%)`);
+  check(!R.canStand(ctx, afx, "shed").ok, "the shed's machine does not stand");
+  // Strip the person's machine to a shell: now the keeper is the better, and the stand-in is refused in so many words.
+  const shell = Bench.benchDraft(ctx);
+  for (const k of Object.keys(shell.levels) as (keyof typeof shell.levels)[]) shell.levels[k] = 1;
+  ctx.state.player.charge = 81;
+  Bench.fitBuild(ctx, shell);
+  const weak = R.standForm(ctx, afx, l3!), no = R.canStand(ctx, afx, "bench");
+  check(weak.yours <= weak.theirs && !no.ok && no.why === `Their keeper stands better, ${Math.round(weak.theirs * 100)}% to your ${Math.round(weak.yours * 100)}%.`, `a weaker stand-in is refused: "${no.why}"`);
+  console.log(`  stripped: ${no.why}`);
+  console.log(`  the Audit's floor at Line ${l3!.id}: yours ${Math.round(form.yours * 100)}%, theirs ${Math.round(form.theirs * 100)}%: ${can.ok ? "may stand" : can.why}`);
+  // A claim on a line no machine keeps walks over.
+  const pimClaim = R.understudyFile(ctx, pim, l2!.id);
+  check(!!pimClaim, "Branch 19 files on the line nobody keeps");
+  const fx2 = ctx.state.fixtures.find((f) => f.id === pimClaim?.fixtureId);
+  while (fx2 && !fx2.result) world.soundWhistle();
+  check(!!fx2 && (fx2.result?.winner === fx2.a.id || !R.unkept(fx2.b)), `with no machine stood, the claim walks over (${fx2?.result?.summary})`);
 }
 
 console.log(failures ? `FAILED: ${failures}` : "ok");

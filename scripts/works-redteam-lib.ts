@@ -1,7 +1,9 @@
 /**
- * Shared by the red-team scripts (scripts/works-redteam-*.ts): a world, a valuation, and one scripted policy for each
- * place, each of which spends no more than the charge it is handed. The policies are the ones scripts/works-economy-check.ts
- * measures the economy with, so the red team's baselines are that script's residents. Nothing here edits the game.
+ * Shared by the red-team scripts (scripts/works-redteam-*.ts): a world, a reload through the save, a valuation, and one
+ * scripted policy for each place. Under the day sheet (docs/works-book/src/visit.md) a machine does one job a shift: a
+ * trade policy fills the resident's open boxes with postings, which cost no charge and are settled at their whistles in
+ * the order of call. Visits in person (below, the Offices, the yard) spend no more than the charge they are handed.
+ * Nothing here edits the game.
  */
 import { World, newWorld } from "../works/core/world";
 import { GOODS, type Ctx } from "../works/core/types";
@@ -25,17 +27,23 @@ console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ").slice
 console.warn = () => {};
 export const restoreConsole = () => { console.error = origError; };
 
-export function mk(seed = 1961): World { const w = new World(newWorld(seed)); w.use(SYSTEMS); return w; }
+export function mk(seed = 1961, people?: number): World { const w = new World(newWorld(seed, "you", people)); w.use(SYSTEMS); return w; }
+/** The page loaded again from its save: a fresh World from the JSON, every system's init run again, as the page does. */
+export const reload = (w: World): World => { const c = new World(JSON.parse(JSON.stringify(w.state))); c.use(SYSTEMS); return c; };
 
-export interface Worth { credits: number; goods: number; crates: number; brass: number; tape: number; articles: number; stakes: number; total: number }
-/** Credits, the store at the gate's buying price, articles at their valuation and open Tote stakes. Brass and tape are counted apart. */
+export interface Worth { credits: number; goods: number; crates: number; brass: number; tape: number; articles: number; kept: number; stakes: number; total: number }
+/**
+ * Credits, the store at the gate's buying price, articles that may still be sold, and open Tote stakes. Brass and tape
+ * are counted apart, and so are articles kept over an Audit (they stay on the mantelpiece and cannot be sold).
+ */
 export function worth(ctx: Ctx): Worth {
   const st = ctx.state, p = st.player, ts = TR.slice(ctx);
   let goods = 0, crates = 0;
   for (const g of GOODS) { const n = p.store[g] ?? 0; crates += n; goods += n * TR.gatePay(st, ts, g); }
-  const articles = p.articles.reduce((n, a) => n + a.worth, 0);
+  const articles = p.articles.filter((a) => !a.kept).reduce((n, a) => n + a.worth, 0);
+  const kept = p.articles.filter((a) => a.kept).reduce((n, a) => n + a.worth, 0);
   const stakes = TM.slice(ctx).slips.filter((s) => s.who === "you" && s.status === "open").reduce((n, s) => n + s.stake, 0);
-  return { credits: p.credits, goods, crates, brass: p.brass, tape: p.punchTape, articles, stakes, total: p.credits + goods + articles + stakes };
+  return { credits: p.credits, goods, crates, brass: p.brass, tape: p.punchTape, articles, kept, stakes, total: p.credits + goods + articles + stakes };
 }
 
 export type Policy = (w: World) => void;
@@ -47,31 +55,43 @@ export function capped(w: World, cap: number, policy: Policy): number {
   return have - p.charge;
 }
 
-// ---------------------------------------------------------------- trade
-const go = (w: World, spec: TR.RunSpec): boolean => TR.sendRun(w.ctx, spec, "you").ok;
-/** The best run a charge on the board, until the charge is gone. */
-export const tradeSkilled: Policy = (w) => {
-  for (let k = 0; k < 12; k++) {
-    const best = TR.bestRuns(w.ctx, 6).find((r) => r.q.charge <= w.state.player.charge);
-    if (!best || !go(w, best.spec)) break;
-  }
-};
-/** Haul what your crew's lines have left on their docks, a hold at a time, to whichever bin or gate pays most for it. */
+// ---------------------------------------------------------------- the day sheet
+/** The resident's boxes still open. */
+export const openBoxes = (ctx: Ctx, who = "you"): number[] => ctx.boxes().filter((at) => !ctx.posting(who, at));
+/** An offer that pays credits for the posting: a Company ticket, a crew's crates carried off its dock to a sale, a neighbour's want for credits. */
+export function paysCredits(o: TR.Offer): boolean {
+  if (o.asker === "town" || o.posting.kind === "guard") return false;
+  if (o.posting.kind === "crew") { const to = String(o.posting.data?.to ?? ""); return String(o.posting.data?.from ?? "").startsWith("dock:") && to !== "store" && !(o.text.includes("feeding")); }
+  if (o.posting.kind === "want") return o.posting.data?.favour === undefined && !o.text.includes("for a favour");
+  return true;
+}
+/**
+ * Fill open boxes with the offer `choose` picks from what is open now: every open box, or (`nextOnly`) only the next
+ * whistle's, as a resident who looks in at every whistle does. Returns the postings made.
+ */
+export function fillBoxes(w: World, choose: (ctx: Ctx) => TR.Offer | undefined, who = "you", nextOnly = false): number {
+  let n = 0;
+  const boxes = nextOnly ? openBoxes(w.ctx, who).filter((at) => at === w.ctx.boxes()[0]) : openBoxes(w.ctx, who);
+  for (const at of boxes) { const o = choose(w.ctx); if (o && TR.postOffer(w.ctx, who, at, o).ok) n++; }
+  return n;
+}
+/** The best-paid offer on the whole board: what "a posting a box chosen for pay" means. */
+export const bestPaid = (ctx: Ctx): TR.Offer | undefined => TR.wholeBoard(ctx).filter(paysCredits).sort((a, b) => b.pay - a.pay)[0];
+/** The Company's offer as the sheet prints it first: the top row, pressed without reading. */
+export const companyFirst = (ctx: Ctx): TR.Offer | undefined => TR.companyOffers(ctx)[0];
+/** A posting a box chosen for pay, the next box only, at every whistle: the keen resident. Costs no charge. */
+export const tradeSkilled: Policy = (w) => { fillBoxes(w, bestPaid, "you", true); };
+/** A posting a box chosen for pay in every open box, three whistles ahead: one reading for three boxes. */
+export const tradeAhead: Policy = (w) => { fillBoxes(w, bestPaid); };
+/** The top row of the Company's offers in every open box. */
+export const tradeFirst: Policy = (w) => { fillBoxes(w, companyFirst); };
+/** The next box: a posting that carries the crew's own crates off its docks, the best-paid, or else the best-paid of anything. */
 export const haulDocks: Policy = (w) => {
-  const ctx = w.ctx, st = w.state, ts = TR.slice(ctx);
-  for (const l of st.lines) {
-    if (l.holder !== st.player.crewId) continue;
-    for (let k = 0; k < 12 && (ts.lines[l.id]?.dock ?? 0) >= TR.HOLD; k++) {
-      const from = `dock:${l.id}`;
-      const best = TR.candidateSpecs(ctx, "you").filter((s) => s.from === from && s.to !== "store").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec) }))
-        .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge).sort((a, b) => b.q.net / b.q.charge - a.q.net / a.q.charge)[0];
-      if (!best || !go(w, best.spec)) return;
-    }
-  }
+  fillBoxes(w, (ctx) => TR.crewOffers(ctx, "you").filter((o) => String(o.posting.data?.from ?? "").startsWith("dock:") && o.pay > 0).sort((a, b) => b.pay - a.pay)[0] ?? bestPaid(ctx), "you", true);
 };
 
 // ---------------------------------------------------------------- the yard
-/** Keep up to `claims` claims of your own filed, on the line with the best trial-fight chance, and haul your docks. */
+/** Keep up to `claims` claims of your own filed, on the line with the best trial-fight chance, and fill the boxes for pay. */
 export function linesPolicy(claims: number): Policy {
   return (w) => {
     const ctx = w.ctx, st = w.state;
@@ -203,6 +223,8 @@ export function deepAll(deepest = 0, judge: FaceJudge = alone): Policy {
   const one = deepPolicy(deepest, true, 1, judge);
   return (w) => { for (let k = 0; k < 4; k++) { const before = w.state.player.charge; one(w); if (w.state.player.charge === before) break; } };
 }
+/** One descent a visit, as the book means a visit below: the machine goes with you and the next box is spent. */
+export function deepOnce(deepest = 0, judge: FaceJudge = alone): Policy { return deepPolicy(deepest, true, 1, judge); }
 
 // ---------------------------------------------------------------- the Tote (no charge): 50 cr where 200 trials beat the price by 8 in 100
 export const toteValue: Policy = (w) => {
@@ -221,5 +243,11 @@ export const toteValue: Policy = (w) => {
 
 export const pad = (x: unknown, n: number) => String(x).padStart(n);
 export const cr = (n: number) => `${Math.round(n).toLocaleString("en-GB")} cr`;
-/** One line of a red-team report: PROVED or HELD, a short id, and the numbers. */
-export function line(proved: boolean, id: string, text: string): void { console.log(`${proved ? "PROVED" : "HELD  "} ${id.padEnd(22)} ${text}`); }
+export type Verdict = "PROVED" | "HELD" | "GONE";
+/** One line of a red-team report: PROVED (the fault is there), HELD (the rule stood) or GONE (the mechanism is gone), a short id, and the numbers. */
+export function line(proved: boolean | Verdict, id: string, text: string): void {
+  const v: Verdict = proved === true ? "PROVED" : proved === false ? "HELD" : proved;
+  console.log(`${v.padEnd(6)} ${id.padEnd(22)} ${text}`);
+}
+/** The seed to run at: --seed N, or 1961. */
+export function seedArg(): number { const a = process.argv.slice(2), i = a.indexOf("--seed"); return (i >= 0 ? Number(a[i + 1]) : 0) || 1961; }

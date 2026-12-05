@@ -25,24 +25,26 @@ export function letter(st: WorldState): Sheet[] {
     {
       head: "YOUR MACHINE",
       body: [
-        `You are issued ${bot.name}, a ${bot.kind} built to 60 points and run on its rule tree. It hauls on your runs, stands guard on your claims and defends any line your crew holds at that line's weekly hearing.`,
-        "Only the machine and its rules go into a hearing. Kit, tickets and articles stay in your locker.",
+        `You are issued ${bot.name}, a ${bot.kind} built to 60 points and run on its rule tree. It does one job a shift: a hold of two crates for the Company, your crew, a neighbour or the town, or a hearing, or a visit below or to the Offices with you.`,
+        "Only the machine and its rules go into a hearing, and only on its owner's press. Kit, tickets and articles stay in your locker.",
       ],
     },
     {
-      head: "THE WHISTLE AND YOUR CHARGE",
+      head: "THE WHISTLE, THE DAY SHEET AND YOUR CHARGE",
       body: [
-        "The Works sounds three whistles a day: 06.00, 14.00 and 22.00. Nothing moves between whistles. When you have done what you came to do, sound it.",
-        `Each whistle issues ${st.player.chargePerShift} charge. The bank holds ${st.player.chargeMax}, a full day's worth, and anything over that is not carried. Every job states its charge before you start it. A shift's charge covers one of these: a descent of a few faces, a visit to the Offices, three or four runs, or a claim and a watch.`,
+        "The Works sounds three whistles a day: 06.00, 14.00 and 22.00. Nothing moves between whistles. Every posting in the town is settled at its whistle.",
+        "Your day sheet has a box for each of the next three whistles. Put a posting in a box and the machine does that job at that whistle. A posting costs no charge. Visit three times a day and fill one box at a time, or once and fill three.",
+        `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials and fittings at the bench, the 12 charge of a claim. Each whistle issues ${st.player.chargePerShift} and the bank holds ${st.player.chargeMax}.`,
         "Nothing is paid for turning up, and a missed day costs that day's work and no more.",
       ],
     },
     {
       head: "WHERE TO LOOK",
       body: [
-        "The docket lists what you could do next, by tonight, this week and this era, each line with its pay and its charge. Lines marked in the margin are close to done or have changed since you last looked.",
-        "After each whistle the Shift Report heads the docket: your doings first, then your crew's, the town's and the Company's.",
-        "Your Induction card lists eight first jobs, one or two in each place, each paying a small sum once. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
+        "The docket opens on the day sheet. Under the open box are three offers of work, one from the Company, one from the town and one from your crew or a neighbour. They are not sorted by pay.",
+        "After each whistle the Shift Report says what your posting did, then one line for each offer you passed over.",
+        "Neighbours write to each other on printed slips and with two stamps, OBLIGED and COMMENDED. Press any name to open that resident's card.",
+        "Your Induction card lists eight first jobs, one or two in each place. Each pays 40 cr once, and your first claim's fee is refunded. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
         "By Order. Personnel Department.",
         signed
           ? "Signed and filed. The name stands on the books and is not changed."

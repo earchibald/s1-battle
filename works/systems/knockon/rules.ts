@@ -13,7 +13,7 @@ import {
 } from "../../core/types";
 import { CLASSES, KINDS, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import {
-  FILE_POINTS, FIRSTS, FIRST_IN_TOWN_CREDITS, HORIZONS, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, MARK_NAMES, MARK_NOTICE_SHIFTS,
+  BOUNTY, FILE_POINTS, FIRSTS, FIRST_IN_TOWN_CREDITS, FIRST_PAY, KILL_PLATE_WORTH, HORIZONS, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, MARK_NAMES, MARK_NOTICE_SHIFTS,
   MARK_WIN, MAX_ABROAD, PARTY_BOUNTY, PARTY_CRATES, PARTY_NAME, SEAM_STRAYS, THREE_SHIFTS, WANTS,
   companySetting, freshState, lower, mainOfHorizon, mainOfLevel, settingDef,
   type Effect, type KnockonState, type MainState, type PlaceId, type SettingDef, type StrayNote,
@@ -484,19 +484,19 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
     text = `Your first time below ${HORIZONS[Number(arg) - 1] ?? "a new horizon"}. 2 brass, and your pit check is stamped.`;
   } else if (id === "official") {
     const him = name || "the pit official";
-    p.articles.push({ id: `key-e${ctx.state.clock.era}-L${arg}`, name: `${cap(him)}'s key`, worth: 20, from: "the Deep", docket: `Taken from ${him} on Level ${arg}, ${ctx.when()}.` });
+    p.articles.push({ id: `key-e${ctx.state.clock.era}-L${arg}`, name: `${cap(him)}'s key`, worth: FIRST_PAY.key, from: "the Deep", docket: `Taken from ${him} on Level ${arg}, ${ctx.when()}.` });
     text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth 20 cr).`;
   } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the post"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
   else if (id === "strongroom") {
     p.punchTape += 2;
     ctx.state.flags[`knockon.files.${arg}`] = true;
     text = `Your first time into the ${arg} strongroom. 2 punch tape, and the department's files are yours to read for the era.`;
-  } else if (id === "line") { ctx.addCredits(300, "First line taken"); text = "Your first line taken this era. The Company returns its transfer fee: 300 cr."; }
+  } else if (id === "line") { ctx.addCredits(FIRST_PAY.line, "First line taken"); text = `Your first line taken this era. The Company returns a tenth of its transfer fee: ${FIRST_PAY.line} cr.`; }
   // A resident's first run and first crates on the wall are on the Induction card, which pays them once in a life. The
   // era's allowance for them starts with the resident's second era, so the same deed is never paid twice.
   else if ((id === "run" || id === "wall") && inductionEra(ctx)) text = "";
-  else if (id === "run") { ctx.addCredits(100, "First run sold"); text = "Your first run sold this era. A carman's first-load allowance: 100 cr."; }
-  else if (id === "wall") { ctx.addCredits(100, "First crates on the wall"); text = "Your first crates on the wall this era. 100 cr against the Clerk's receipt."; }
+  else if (id === "run") { ctx.addCredits(FIRST_PAY.run, "First run sold"); text = `Your first run sold this era. A carman's first-load allowance: ${FIRST_PAY.run} cr.`; }
+  else if (id === "wall") { ctx.addCredits(FIRST_PAY.wall, "First crates on the wall"); text = `Your first crates on the wall this era. ${FIRST_PAY.wall} cr against the Clerk's receipt.`; }
   if (text) say(ctx, text, def.place);
   return true;
 }
@@ -513,7 +513,7 @@ function noteFor(ctx: Ctx, s: KnockonState, y: Stray): StrayNote {
   }
   return n;
 }
-function baseBounty(grade: string): number { return 30 + 15 * classIdx(grade); }
+function baseBounty(grade: string): number { return BOUNTY.base + BOUNTY.perClass * classIdx(grade); }
 function levelUnder(district: string): number {
   const ds = ["7", "12", "17", "23"], i = ds.indexOf(district);
   return 2 + 3 * (i < 0 ? 0 : i);
@@ -635,7 +635,7 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
     if (fresh || note.wokenAt === shift) continue; // it walks from the next shift
     if (y.level > 0) {
       y.level -= 1;
-      y.bounty = Math.min(400, y.bounty + 4);
+      y.bounty = Math.min(BOUNTY.most, y.bounty + BOUNTY.walking);
       if (y.level === 0) { note.topAt = shift; den(ctx, s, y, note, true); }
       else if (y.level % 3 === 0) ctx.notice(`${y.name} has reached Level ${y.level}, walking up toward ${crewLabel(ctx, y.wokenBy)}. Bounty ${y.bounty} cr.`, { cause: note.who ? `woken by ${whoOf(ctx, note.who)}` : note.party ? "Head Office" : "the open shutters", place: "deep", kind: "board" });
     } else if (!y.lineId) {
@@ -646,7 +646,7 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
       const line = st.lines.find((l) => l.id === y.lineId), ours = line?.holder === st.player.crewId;
       // The Company raises a bounty on a stray that eats a neighbour's line. At the waker's own crew's line it does not:
       // a crew that lets its own stray sit there is not owed a better price for clearing it later.
-      if (!note.party && !(y.wokenBy && line?.holder === y.wokenBy)) y.bounty = Math.min(400, y.bounty + 8);
+      if (!note.party && !(y.wokenBy && line?.holder === y.wokenBy)) y.bounty = Math.min(BOUNTY.most, y.bounty + BOUNTY.denned);
       const eaten = hoardCount(y);
       if (eaten > 0 && ctx.whistle() === 0 && (ours || ctx.day() === 0)) {
         const full = eaten >= HOARD_FULL ? ` Its hoard holds no more than a dock: what it eats now is spoilt.` : "";
@@ -816,7 +816,7 @@ function runMark(ctx: Ctx, s: KnockonState, i: number): void {
       if (holderWon) {
         mk.outcome = `${crewLabel(ctx, mk.crewId)} saw off Head Office's claim on Line ${mk.lineId} and took a Class ${fx.a.grade ?? "?"} kill plate.`;
         if (mk.crewId === st.player.crewId) {
-          st.player.articles.push({ id: `plate-e${st.clock.era}-s${shift}`, name: `Kill plate, Class ${fx.a.grade ?? "?"}`, worth: 60, from: "Head Office", docket: `Taken from HEAD OFFICE ${mk.lineId} at its own claim, ${ctx.when()}.` });
+          st.player.articles.push({ id: `plate-e${st.clock.era}-s${shift}`, name: `Kill plate, Class ${fx.a.grade ?? "?"}`, worth: KILL_PLATE_WORTH, from: "Head Office", docket: `Taken from HEAD OFFICE ${mk.lineId} at its own claim, ${ctx.when()}.` });
         }
         ctx.enter("Saw off a Head Office claim", crewLabel(ctx, mk.crewId), { place: "lines" });
       } else if (companyWon) mk.outcome = `Head Office's unit won its claim on Line ${mk.lineId}. The reward on ${crewLabel(ctx, mk.crewId)}'s lines is doubled to ${MARK2_REWARD * 2} cr.`;
@@ -1206,7 +1206,7 @@ export function setupDemo(ctx: Ctx): void {
   for (const n of ["LAST ORDERS", "SHORT WEIGHT"]) s.strays[n]!.wokenAt = now(ctx) - 1;
   walkStrays(ctx, s);
   const denned = st.strays.find((y) => y.name === "SHORT WEIGHT");
-  if (denned) { denned.hoard = { plate: 9, cells: 5 }; denned.bounty += 24; }
+  if (denned) { denned.hoard = { plate: 9, cells: 5 }; denned.bounty += 3 * BOUNTY.denned; }
   // Head Office's first mark, already landed and on its way up.
   s.head.file = Math.max(s.head.file, MARK_AT[0]! + 1);
   const mk = s.head.marks[0]!;

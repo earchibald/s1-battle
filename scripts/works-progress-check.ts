@@ -46,21 +46,21 @@ const rich = (w: World) => { w.state.player.brass = 200; w.state.player.punchTap
 head("The catalogue");
 {
   for (const tr of P.OPERATOR) check(P.ladder(tr).length >= 3, `${P.trade(tr).name}: ${P.ladder(tr).length} tickets`);
-  check(!P.ticket("foreman.runs.3"), "the Runs branch's third ticket (Schedules) is withdrawn, as the book has it");
-  check(P.TICKETS.filter((t) => t.trade === "foreman" && t.branch === "runs").length === 2, "the Runs branch holds Same run and Conditions");
+  check(!P.TICKETS.some((t) => t.branch === "runs") && !P.BRANCHES.some((b) => b.id === "runs"), "the Runs branch is withdrawn whole: the day sheet's boxes do its work (visit.md)");
   check(P.TICKETS.every((t) => !!t.fitted || !!t.wants), "every ticket says how it works today or which place must read it");
   const viaMod = P.TICKETS.filter((t) => (t.mods ?? []).length), viaKit = P.TICKETS.filter((t) => t.kit);
   check(viaMod.length >= 3, `tickets wired through a modifier a place already reads: ${viaMod.map((t) => t.id).join(", ")}`);
   for (const tr of P.OPERATOR) check(P.ladder(tr).some((t) => t.rung === 1 && (t.fitted || t.mods || t.kit)), `${P.trade(tr).name} I works in the prototype today (${P.ladder(tr)[0]!.fitted ?? ""})`);
   check(viaKit.every((t) => t.kit!.grade && t.kit!.place), `kit issued on ${viaKit.length} tickets, each with a grade and a place`);
-  check(P.TICKETS.filter((t) => t.given).map((t) => t.id).join() === "foreman.runs.1", "everyone is given Same run and nothing else");
+  check(!P.TICKETS.some((t) => t.given), "no ticket is issued without its practical now that Same run is gone");
+  const unseen = P.TICKETS.filter((t) => t.order && /each whistle|at the whistle/i.test(`${t.opens} ${t.fitted ?? ""}`) && !/never/i.test(`${t.opens} ${t.fitted ?? ""}`));
+  check(!unseen.length, `no order acts at a whistle with nobody there${unseen.length ? `: ${unseen.map((t) => t.id).join(", ")}` : ""}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 head("The examiner: pass and fail on the right deeds, fees paid once");
 {
   const w = mk(); w.soundWhistle(); const ctx = w.ctx, p = w.state.player;
-  check(p.tickets.includes("foreman.runs.1"), "Same run is on the book from the letter of engagement");
   p.brass = 10;
   check(P.enter(ctx, "lampman.1") === null && p.brass === 8, "entering for Lampman I takes its fee, 2 brass");
   check(P.enter(ctx, "lampman.1") !== null && p.brass === 8, "a second entry for the same practical is refused and costs nothing");
@@ -97,10 +97,13 @@ head("The examiner: pass and fail on the right deeds, fees paid once");
   check(P.enter(ctx, "foreman.town.2") !== null, "with no tape, the Wall order's fee cannot be paid");
   p.punchTape = 9;
   check(P.enter(ctx, "foreman.town.2") === null && p.punchTape === 4, "the Wall order's practical is entered for 5 tape");
-  P.observe(ctx, { k: "placed", crates: 5 });
-  check(!p.tickets.includes("foreman.town.2"), "five crates at one visit fail it");
-  P.observe(ctx, { k: "placed", crates: 6 });
-  check(p.tickets.includes("foreman.town.2"), "six pass it");
+  P.observe(ctx, { k: "placed", crates: 2 });
+  P.observe(ctx, { k: "placed", crates: 2 });
+  check(!p.tickets.includes("foreman.town.2"), `crates placed by hand at two whistles fail it (it wants ${P.WALL_PRACTICAL})`);
+  P.observe(ctx, { k: "placed", crates: 2, byHand: false });
+  check(!p.tickets.includes("foreman.town.2"), "crates placed at the whistle by nobody's hand do not count");
+  P.observe(ctx, { k: "placed", crates: 2 });
+  check(p.tickets.includes("foreman.town.2"), "a third by hand passes it");
 
   p.punchTape = 20;
   check(P.enter(ctx, "foreman.bench.1") === null, "Trials entered");
@@ -111,11 +114,6 @@ head("The examiner: pass and fail on the right deeds, fees paid once");
   check(!p.tickets.includes("foreman.bench.1"), "a hearing lost fails it");
   P.observe(ctx, { k: "hearing", byHand: false, defence: true, won: true, cls: 0, line: "7-A" });
   check(p.tickets.includes("foreman.bench.1"), "a bench bout by hand, then a line held at its hearing at the whistle, pass it");
-  check(P.enter(ctx, "foreman.runs.2") === null, "Conditions entered (Same run is held from the start)");
-  P.observe(ctx, { k: "run", crates: 20, credits: 760 });
-  check(!p.tickets.includes("foreman.runs.2"), "Conditions: 20 crates for 760 cr fail it");
-  P.observe(ctx, { k: "run", crates: 20, credits: 800 });
-  check(p.tickets.includes("foreman.runs.2"), "Conditions: 20 crates for 800 cr pass it");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -176,7 +174,8 @@ head("The book carries three trades");
   check(P.setBook(ctx, "fitter", false) === null && !flags(w)[TICKET.flag("fitter.1")] && !p.kit.some((k) => k.id === "ticket-fitter.1"), "leaving Fitter at home clears its flag and takes the patcher back");
   check(p.tickets.includes("fitter.1"), "the ticket itself is kept");
   check(P.setBook(ctx, "signalman", true) === null && flags(w)[TICKET.flag("signalman.1")] === true && p.kit.some((k) => k.id === "ticket-signalman.1"), "carrying Signalman sets its flag and issues the bell");
-  check(P.setBook(ctx, "foreman", true) !== null && flags(w)[TICKET.flag("foreman.runs.1")] === true, "the Foreman's tickets are held beside the book and always in force");
+  hand(w, ["foreman.bench.1"]);
+  check(P.setBook(ctx, "foreman", true) !== null && flags(w)[TICKET.flag("foreman.bench.1")] === true, "the Foreman's tickets are held beside the book and always in force");
   R.slice(ctx).descent = { id: 1 } as never;
   check(P.setBook(ctx, "lampman", false) !== null, "the book cannot be changed below");
   R.slice(ctx).descent = null;
@@ -187,7 +186,6 @@ head("Three tape readers, the run book's order among them");
 {
   const w = mk(); w.soundWhistle(); const ctx = w.ctx, s = P.slice(ctx);
   hand(w, ["foreman.bench.1", "foreman.town.1", "foreman.town.2", "foreman.deep.1"]);
-  check(P.canLoad(ctx, "foreman.runs.1").ok === false, "Same run is set in the run book, not here");
   check(P.canLoad(ctx, "foreman.bench.2").ok === false, "an order whose ticket is not held cannot be loaded");
   for (const id of ["foreman.bench.1", "foreman.town.1", "foreman.town.2"]) P.loadOrder(ctx, id);
   check(s.readers.length === 3 && P.loadOrder(ctx, "foreman.deep.1") !== null, "three load; a fourth is refused");
@@ -198,12 +196,10 @@ head("Three tape readers, the run book's order among them");
   check(flags(w)[TICKET.setting("foreman.town.2", "good")] === "plate", "a setting off the form is ignored");
   P.unloadOrder(ctx, "foreman.town.2");
   check(!(TICKET.order("foreman.town.2") in flags(w)) && !(TICKET.setting("foreman.town.2", "good") in flags(w)), "taking it off clears both flags");
-  P.loadOrder(ctx, "foreman.deep.1");
+  check(P.loadOrder(ctx, "foreman.deep.1") === null && P.readersUsed(ctx) === 3, "with one off, another loads in its place");
   const tr = (w.state.places.trade ??= {}) as Record<string, unknown>, had = tr.standing;
   tr.standing = { spec: {}, set: 0, sent: 0, held: "" };
-  check(P.readersUsed(ctx) === 4 && P.canLoad(ctx, "foreman.town.2").ok === false, "the run book's saved run takes a reader");
-  P.onWhistle(ctx);
-  check(P.readersUsed(ctx) === 3 && !s.readers.includes("foreman.deep.1") && !flags(w)[TICKET.order("foreman.deep.1")], "with four turning, the last loaded comes off at the whistle");
+  check(P.readersUsed(ctx) === 3, "nothing outside the ticket office takes a reader now that the run book's order is gone");
   tr.standing = had ?? null;
 }
 
@@ -217,14 +213,131 @@ head("Trials on standing order");
   w.state.fixtures.push(fx);
   p.charge = 30;
   P.onWhistle(ctx);
-  check(p.charge === 27 && ran.length === 1 && s.orderLog.length === 1, `one trial run for ${P.TRIAL_CHARGE} charge: "${s.orderLog[0]?.text.slice(0, 90)}..."`);
-  P.onWhistle(ctx);
+  check(p.charge === 30 && ran.length === 0, "at the whistle, with nobody there, no trial runs and no charge is spent");
+  P.visitTrials(ctx);
+  check(p.charge === 27 && ran.length === 1 && s.orderLog.length === 1, `when the person looks in, one trial runs for ${P.TRIAL_CHARGE} charge: "${s.orderLog[0]?.text.slice(0, 90)}..."`);
+  P.visitTrials(ctx);
   check(ran.length === 1 && p.charge === 27, "a claim is trialled once");
   w.state.fixtures.push({ ...fx, id: "check-claim-2" });
   p.charge = 2;
-  P.onWhistle(ctx);
+  P.visitTrials(ctx);
   check(ran.length === 1 && p.charge === 2 && s.orderLog.at(-1)!.text.startsWith("Held"), "short of charge, the order holds and spends nothing");
   w.state.fixtures = w.state.fixtures.filter((f) => f.by !== "check");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+head("A plate, a pattern, an entry: spent on a neighbour, never against one");
+{
+  const w = mk(1961); w.soundWhistle(); const ctx = w.ctx, p = w.state.player, s = P.slice(ctx);
+  const others = w.state.residents.filter((r) => !r.isPlayer);
+  const mate = others.find((r) => r.crewId === p.crewId)!, stranger = others.find((r) => r.crewId !== p.crewId)!;
+  // Deeds in the log, as a place would post them.
+  ctx.notice(`${mate.name} placed 3 crates on the Baths.`, { cause: mate.name, place: "town" });
+  ctx.notice(`${stranger.name} took Line 12-B from the Company.`, { cause: stranger.name, place: "lines" });
+  ctx.notice(`${p.name} stamped it COMMENDED: something`, { cause: p.name, place: "goals" });
+  const dm = P.deeds(ctx, { who: mate.id })[0]!, ds = P.deeds(ctx, { who: stranger.id })[0]!;
+  check(!!dm && !!ds && P.deeds(ctx, { who: "you" }).length === 0, "deeds are read from the log by the resident named as cause; a stamp is not a deed");
+  p.brass = 1;
+  check(P.castPlate(ctx, "you", mate.id, dm.key) !== null && s.plates.length === 0, `a plate wants ${P.PLATE_BRASS} brass`);
+  p.brass = 10;
+  check(P.castPlate(ctx, "you", "you", dm.key) !== null, "a plate is not cast for yourself");
+  check(P.castPlate(ctx, "you", mate.id, ds.key) !== null, "a plate is for a deed the named resident did");
+  check(P.castPlate(ctx, "you", mate.id, dm.key) === null && p.brass === 8 && P.mantelpiece(ctx, mate.id).length === 1, `a plate cast for ${mate.name}, ${P.PLATE_BRASS} brass, on their mantelpiece`);
+  check(w.state.notices.some((n) => n.text.includes(`cast a brass plate for ${mate.name}`) && n.text.includes("both names")), "the notice names both and the deed");
+  check(P.castPlate(ctx, "you", stranger.id, ds.key) !== null && p.brass === 8, "a second plate in the same week is refused");
+  for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
+  ctx.notice(`${mate.name} cleared the stray GRUB.`, { cause: mate.name, place: "lines" });
+  const dm2 = P.deeds(ctx, { who: mate.id })[0]!;
+  const why = P.castPlate(ctx, "you", mate.id, dm2.key);
+  check(why !== null && /once an era/i.test(why), `a crew-mate has one plate from you an era: "${why}"`);
+  ctx.notice(`${stranger.name} won the Tote's Saturday card.`, { cause: stranger.name, place: "tote" });
+  check(P.castPlate(ctx, "you", stranger.id, P.deeds(ctx, { who: stranger.id })[0]!.key) === null, "a week on, a plate for a resident of another crew is cast");
+  // An understudy casts one for the person: it goes on the mantelpiece as a kept article the hatch will not buy.
+  ctx.notice(`${p.name} placed 2 crates on the Baths.`, { cause: p.name, place: "town" });
+  const rb = P.resBook(ctx, stranger.id); rb.brass = 6;
+  check(P.castPlate(ctx, stranger.id, "you", P.deeds(ctx, { who: "you" })[0]!.key) === null && rb.brass === 6 - P.PLATE_BRASS, `${stranger.name} casts a plate for the person from brass of their own`);
+  const art = p.articles.find((a) => a.id.startsWith("plate-"));
+  check(!!art && art.kept !== undefined && art.docket.includes(stranger.name) && art.docket.includes(p.name), `the plate is an article on the person's mantelpiece: "${art?.docket.slice(0, 80)}..."`);
+  check(art !== undefined && N.sell(ctx, art.id) === false && p.articles.includes(art), "the Offices hatch does not buy it");
+
+  // A pattern.
+  p.punchTape = 0;
+  check(P.givePattern(ctx, "you", stranger.id) !== null, `a pattern wants ${P.PATTERN_TAPE} tape`);
+  p.punchTape = 3;
+  (p.bot as { build?: unknown }).build = { marker: "the person's sheet", parts: [1, 2, 3] };
+  check(P.givePattern(ctx, "you", stranger.id) === null && p.punchTape === 2, "a pattern of the person's machine cut for a neighbour, 1 tape");
+  const pt = P.patternsHeld(ctx, stranger.id)[0]!;
+  check(JSON.stringify(pt.machine.build) === JSON.stringify(p.bot.build) && pt.card.length > 0, `it copies the build and the rule card (${pt.card.length} lines)`);
+  (p.bot.build as { parts: number[] }).parts.push(4);
+  check((pt.machine.build as { parts: number[] }).parts.length === 3, "it is a copy as the machine stood: a later refit does not reach it");
+  P.givePattern(ctx, "you", stranger.id);
+  check(P.patternsHeld(ctx, stranger.id).filter((x) => x.from === "you").length === 1, "a later pattern from the same giver replaces the earlier");
+  delete (p.bot as { build?: unknown }).build;
+
+  // An entry.
+  const t = P.entryFor(ctx, mate.id)!;
+  check(!!t && t.rung <= P.ENTRY_RUNGS && !!t.fee.brass && !t.fee.tape, `${mate.name}'s entry would be for ${t ? P.short(t) : "nothing"}, a brass fee`);
+  p.brass = (t.fee.brass ?? 0) + 5;
+  const before = p.brass;
+  check(P.payEntry(ctx, "you", mate.id) === null && p.brass === before - (t.fee.brass ?? 0) && P.resBook(ctx, mate.id).entry?.by === "you", `the person pays ${P.feeText(t.fee)} and enters ${mate.name}`);
+  check(P.payEntry(ctx, "you", stranger.id) !== null, "a second entry in the same week is refused");
+  P.strike(ctx, mate.id, t);
+  check(P.resBook(ctx, mate.id).by?.[t.id] === p.name && w.state.notices.some((n) => n.text.includes(`Entered by ${p.name}`)), `${mate.name}'s ticket records "entered by ${p.name}"`);
+  // An understudy enters the person.
+  const ps = s.slots.filter(Boolean).length;
+  P.resBook(ctx, stranger.id).brass = 20; p.brass = 0;
+  const yt = P.entryFor(ctx, "you");
+  check(ps === 0 && !!yt && P.payEntry(ctx, stranger.id, "you") === null && s.slots.some((e) => e?.by === stranger.id), `${stranger.name} enters the person for ${yt ? P.short(yt) : "?"}`);
+  if (yt) {
+    const good = yt.id === "lampman.1" ? { k: "up" as const, how: "rang", start: 1, deepest: 1, level: 1, faces: 1, seen: 10 } : null;
+    if (!good) P.strike(ctx, "you", yt); else P.observe(ctx, good);
+    check(s.passed[yt.id]?.by === stranger.name && w.state.notices.some((n) => n.text.startsWith("TICKET STRUCK") && n.text.includes(`Entered by ${stranger.name}`)), `the person's ticket records "entered by ${stranger.name}"`);
+  }
+
+  // Asked for from another screen, by event.
+  const heard: Record<string, unknown>[] = []; ctx.on(P.GIVEN_EV, (x) => heard.push(x));
+  p.punchTape = 1;
+  ctx.emit(P.GIVE_EV, { from: "you", to: mate.id, kind: "pattern" });
+  ctx.emit(P.GIVE_EV, { from: "you", to: mate.id, kind: "pattern" });
+  check(heard.length === 2 && heard[0]!.ok === true && heard[1]!.ok === false && typeof heard[1]!.why === "string", `the neighbour's card can ask by event: done, then refused ("${heard[1]?.why}")`);
+  ctx.emit(P.GIVE_EV, { from: stranger.id, to: mate.id, kind: "pattern" });
+  check(heard.length === 2, "an understudy cannot be made to give by event: it gives only at its own whistle");
+
+  // The person's trial against a pattern they hold: one bench bout, nothing posted.
+  P.slice(ctx).patterns["you"] = [{ id: "pt-check", from: stranger.id, to: "you", era: 1, shift: 0, machine: { name: "DOORSTOP", kind: "ram" }, card: ["a ram"], trials: 0 }];
+  p.charge = 10; const fx0 = w.state.fixtures.length;
+  const tr = P.trialPattern(ctx, "pt-check");
+  check(typeof tr !== "string" && p.charge === 10 - P.TRIAL_CHARGE && w.state.fixtures.length === fx0, `a trial at the bench against a held pattern, ${P.TRIAL_CHARGE} charge, no fixture posted: "${typeof tr === "string" ? tr : tr.text}"`);
+}
+
+head("Gifts in a headless era: limits, presence, and no pattern ever fielded");
+for (const people of QUICK ? [24] : [24, 6]) {
+  const w = new World(newWorld(42, "you", people)); w.use(SYSTEMS); const ctx = w.ctx, s = P.slice(ctx);
+  const absent: string[] = [], tickets: string[] = [];
+  ctx.on(P.GIVEN_EV, (g) => { if (g.ok && g.from !== "you" && !ctx.present(g.from)) absent.push(`${g.kind} by ${g.from}`); });
+  ctx.on(EV.ticket, (x) => { if (x.who !== "you" && !ctx.present(x.who)) tickets.push(x.who); });
+  // A pattern held by everybody, with a build no machine has, to see whether any hearing ever carries it.
+  for (const r of w.state.residents) if (!r.isPlayer) s.patterns[r.id] = [{ id: `mark-${r.id}`, from: "you", to: r.id, era: 1, shift: 0, machine: { name: "MARKER", kind: "saw", build: { marker: `pattern-${r.id}` } }, card: [], trials: 0 }];
+  const carried: string[] = [];
+  const scan = () => {
+    for (const f of w.state.fixtures) for (const x of [f.a, f.b]) {
+      const held = s.patterns[x.owner ?? ""] ?? [];
+      if (x.build !== undefined && held.some((pt) => pt.from !== x.owner && pt.machine.build !== undefined && JSON.stringify(pt.machine.build) === JSON.stringify(x.build))) carried.push(`${f.title} ${x.name}`);
+      if (/\(pattern\)|MARKER/.test(x.name)) carried.push(`${f.title} ${x.name}`);
+    }
+  };
+  for (let i = 0; i < SHIFTS_PER_ERA; i++) { w.soundWhistle(); scan(); }
+  const byWeek: Record<string, number> = {}, mates: Record<string, number> = {};
+  for (const g of s.gifts) {
+    if (g.kind !== "pattern") { const k = `${g.kind}:${g.from}:${g.era}:${Math.floor(g.shift / SHIFTS_PER_WEEK)}`; byWeek[k] = (byWeek[k] ?? 0) + 1; }
+    if (g.kind === "plate" && P.crewMates(ctx, g.from, g.to)) { const k = `${g.from}>${g.to}:${g.era}`; mates[k] = (mates[k] ?? 0) + 1; }
+  }
+  const n = (k: string) => s.gifts.filter((g) => g.kind === k).length;
+  check(Object.values(byWeek).every((x) => x === 1), `people ${people}: a plate and an entry at most once a week from each giver (${n("plate")} plates, ${n("entry")} entries, ${n("pattern")} patterns in the era)`);
+  check(Object.values(mates).every((x) => x === 1), `people ${people}: never a second plate for the same crew-mate in an era`);
+  check(!absent.length && !tickets.length, `people ${people}: every understudy's gift and ticket fell at a whistle it looked in${absent.length + tickets.length ? `: ${[...absent, ...tickets].slice(0, 3).join("; ")}` : ""}`);
+  check(!carried.length, `people ${people}: no fixture in the era carried a pattern's build${carried.length ? `: ${carried.slice(0, 3).join("; ")}` : ""}`);
+  check(s.gifts.every((g) => g.from !== g.to && (g.from === "you" || !!ctx.resident(g.from)) && (g.to === "you" || !!ctx.resident(g.to))), `people ${people}: every gift is between two residents of the town`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -234,6 +347,11 @@ head("Tickets survive the Audit");
   hand(w, ["lampman.1", "fitter.1", "signalman.1", "signalman.2", "foreman.bench.1", "foreman.town.1"]);
   for (const tr of ["lampman", "fitter", "signalman"] as const) P.setBook(ctx, tr, true);
   P.loadOrder(ctx, "foreman.bench.1"); P.loadOrder(ctx, "foreman.town.1");
+  const giver = w.state.residents.find((r) => !r.isPlayer)!;
+  ctx.notice(`${p.name} placed 2 crates on the Baths.`, { cause: p.name, place: "town" });
+  P.resBook(ctx, giver.id).brass = 4;
+  P.castPlate(ctx, giver.id, "you", P.deeds(ctx, { who: "you" })[0]!.key);
+  p.punchTape = 1; P.givePattern(ctx, "you", giver.id);
   let audits = 0; ctx.on(EV.audit, () => audits++);
   const before = [...p.tickets].sort().join();
   let resBefore = 0;
@@ -249,6 +367,7 @@ head("Tickets survive the Audit");
   check(p.kit.some((k) => k.id === "ticket-fitter.1") && p.kit.some((k) => k.id === "ticket-signalman.1"), "the issued kit is still in the locker");
   check(s.readers.length === 0 && !flags(w)[TICKET.order("foreman.bench.1")], "the tape readers are reissued empty, and their flags clear");
   check(w.state.notices.some((n) => n.text.startsWith("The ticket office at the Audit")), "the ticket office posts what stood");
+  check(p.articles.some((a) => a.id.startsWith("plate-") && a.kept !== undefined) && P.mantelpiece(ctx, "you").length >= 1 && P.patternsHeld(ctx, giver.id).some((x) => x.from === "you"), "a plate on the mantelpiece and a pattern given stand through the Audit");
   const resAfter = Object.values(s.res).reduce((a, r) => a + r.held.length, 0);
   check(resAfter >= resBefore && resBefore > 0, `the simulated residents keep theirs too (${resBefore} before, ${resAfter} after)`);
 }
@@ -332,12 +451,17 @@ head("Reading the Deep: a keen resident in weeks 1 and 2");
     const w = mk(seed); const ctx = w.ctx, p = w.state.player;
     const struck: string[] = [];
     ctx.on(EV.ticket, (x) => { if (x.who === "you") struck.push(`${x.ticket} at ${ctx.when().replace(/^Era 1, /, "")}`); });
-    let descents = 0, toTwo = 0;
+    let descents = 0, toTwo = 0, brassUp = 0;
+    // This reads the examiner, not the Deep's pay: the three first fees are staked so that the reading is what is tested.
+    // What the descents brought up is printed below; under the visit's pay it is about a brass in six descents on Level 1.
+    p.brass = 6;
     for (let i = 0; i < 2 * SHIFTS_PER_WEEK && struck.length < 3; i++) {
       for (const id of ["lampman.1", "fitter.1", "signalman.1"]) if (!p.tickets.includes(id) && P.canEnter(ctx, id).ok) P.enter(ctx, id);
       const sitting = P.slice(ctx).slots.filter(Boolean).map((e) => e!.id);
       if (p.charge >= 20 && !R.canStart(ctx, 1)) {
+        const b0 = p.brass;
         practicalDescent(ctx, sitting.includes("lampman.1") ? { seen: 10, faces: 2 } : { seen: 5, faces: 2 });
+        brassUp += Math.max(0, p.brass - b0);
         descents++;
         if (struck.length === 2 && !toTwo) toTwo = descents;
       }
@@ -347,6 +471,7 @@ head("Reading the Deep: a keen resident in weeks 1 and 2");
     check(trades.size >= 2 && toTwo > 0, `seed ${seed}: tickets in ${trades.size} trades within two weeks, the second in descent ${toTwo}: ${struck.join("; ")}`);
     const left = P.slice(ctx).slots.filter(Boolean).map((e) => `${e!.id} best ${e!.best?.got.join(", ")}`).join("; ");
     check(struck.length === 3, `seed ${seed}: all three Level 1 practicals read from the Deep's descent and slip are passed, in ${descents} descents${left ? `. Still entered: ${left}` : ""}`);
+    console.log(`  seed ${seed}: the descents brought up ${brassUp} brass`);
   }
   // Shot-firer I: a unit down the trap on Level 1, from refuge B, by an operator giving orders as the screen takes them.
   const w = mk(7); const ctx = w.ctx, p = w.state.player;
@@ -411,8 +536,8 @@ head("Reading the Offices, the yard, the sidings and the Tote");
 
 // ---------------------------------------------------------------------------------------------------------------------
 head("The town's tickets in a headless era, and determinism");
-function era(seed: number, weeks: number): { at: Record<number, number[]>; json: string } {
-  const w = mk(seed); const at: Record<number, number[]> = {};
+function era(seed: number, weeks: number, people = 24): { at: Record<number, number[]>; json: string } {
+  const w = new World(newWorld(seed, "you", people)); w.use(SYSTEMS); const at: Record<number, number[]> = {};
   for (let wk = 1; wk <= weeks; wk++) {
     for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
     at[wk] = Object.values(P.slice(w.ctx).res).map((r) => r.held.length);
@@ -428,6 +553,10 @@ function era(seed: number, weeks: number): { at: Record<number, number[]>; json:
   }
   const w4 = sum(a.at[4]!), w8 = sum(a.at[8]!);
   console.log(`  seed 1961: week 4 ${w4} tickets (${a.at[4]!.filter((n) => n > 0).length} of 23 residents hold one), week 8 ${w8} (${a.at[8]!.filter((n) => n > 0).length} of 23, most ${Math.max(...a.at[8]!)})`);
+  for (const seed of QUICK ? [] : [1961, 7, 42]) {
+    const b = era(seed, 4, 6);
+    console.log(`  seed ${seed}, a town of 6: week 4 ${sum(b.at[4]!)} tickets among 5 understudies`);
+  }
   check(w4 >= 8 && w4 <= 60, `simulated residents hold ${w4} tickets by week 4`);
   check(w8 > w4 && w8 <= 100, `and ${w8} by week 8`);
   const again = era(1961, 8);

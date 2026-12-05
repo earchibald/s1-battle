@@ -13,7 +13,7 @@ import { World, newWorld } from "../works/core/world";
 import { EV, MOD } from "../works/core/keys";
 import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type WorldState } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
-import { MAINS, MAIN_IDS, MARK_AT, MARK_FROM, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
+import { FIRST_PAY, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
 import {
   EV_TURN, canTurn, countRows, digest, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
 } from "../works/systems/knockon/rules";
@@ -283,7 +283,7 @@ function mainsInvariant(ctx: Ctx, at: string): void {
     const c2 = st.player.credits, paid0 = paidByKnockon();
     if (!s2.firsts.includes("run")) {
       ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 0, road: "test" });
-      eq(st.player.credits - c2, 100, "from Era 2 the era's first run pays its 100 cr allowance");
+      eq(st.player.credits - c2, FIRST_PAY.run, `from Era 2 the era's first run pays its ${FIRST_PAY.run} cr allowance, a tenth of the old 100`);
       eq(paidByKnockon(), paid0 + 1, "and the Shift Report says so");
     }
   }
@@ -375,9 +375,9 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   world.soundWhistle();
   ok(y.bounty > b0, "the bounty rises while it is abroad");
   eq(y.bounty, bDen, "denned at its waker's own crew's line, its bounty stands still");
-  st.strays.push({ name: "TEA LEAF", kind: "saw", grade: "C", wokenBy: lead, level: 0, lineId: st.lines[2]!.id, hoard: {}, bounty: 60 });
+  st.strays.push({ name: "TEA LEAF", kind: "saw", grade: "C", wokenBy: lead, level: 0, lineId: st.lines[2]!.id, hoard: {}, bounty: 6 });
   world.soundWhistle(); world.soundWhistle();
-  ok((st.strays.find((x) => x.name === "TEA LEAF")?.bounty ?? 0) > 60, "denned at another crew's line, its bounty rises");
+  ok((st.strays.find((x) => x.name === "TEA LEAF")?.bounty ?? 0) > 6, "denned at another crew's line, its bounty rises");
   st.strays = st.strays.filter((x) => x.name !== "TEA LEAF");
   // A second stray woken by the player's crew dens on the player's crew's line and reaches the docket.
   st.strays.push({ name: "SHORT WEIGHT", kind: "saw", grade: "C", wokenBy: mine, level: 1, hoard: {}, bounty: 0 });
@@ -447,7 +447,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ok(st.fixtures.some((f) => f.id === m2.fixtureId && f.by === "knockon"), "the Company's own claim is on the calendar");
   const cr2 = st.player.credits;
   ctx.emit(EV.lineTaken, { lineId: st.lines[1]!.id, crewId: mine, fromCrewId: lead, who: "you" });
-  ok(st.player.credits >= cr2 + 80, "a line taken from the leading crew pays the reward");
+  ok(st.player.credits >= cr2 + MARK2_REWARD && MARK2_REWARD === 80, `a line taken from the leading crew pays the reward, at the Company's tenth (${MARK2_REWARD} cr)`);
   for (let n = 0; n < 4; n++) world.soundWhistle();
   ok(st.fixtures.find((f) => f.id === m2.fixtureId)?.result, "the claim is heard and its result filed");
   s.head.file = MARK_AT[2]!;
@@ -601,11 +601,18 @@ if (!only) {
   while (ws.state.clock.shift < MARCH_FROM + 2) ws.soundWhistle();
   const cs = ws.ctx, ss = ws.state, as = ss.places.audit as AuditState;
   // A claim whose entry is not yet sealed (the yard seals an Audit entry a whistle before it is heard).
-  const target = auditClaims(cs).find((f) => { const l = auditLine(cs, f); return !!l?.holder && l.holder !== ss.player.crewId && f.shift - ss.clock.shift >= 2; });
-  ok(target, "a Company claim stands against another crew's line");
+  const claims = auditClaims(cs).filter((f) => { const l = auditLine(cs, f); return !!l?.holder && l.holder !== ss.player.crewId && f.shift - ss.clock.shift >= 2; });
+  ok(claims.length > 0, "a Company claim stands against another crew's line");
+  ss.player.charge = 20;
+  // The yard lets a stand-in replace a keeper only where its form against the Audit's unit is the higher (neighbours.md).
+  const target = claims.find((f) => canStand(cs, f, "bench").ok);
+  if (!target) {
+    const why = claims.map((f) => canStand(cs, f, "bench").why);
+    ok(why.every((w) => /stands better/.test(w)), `where no stand is open, it is because the neighbour's keeper stands better (${why.join("; ")})`);
+    console.log(`  | no claim to stand for: ${why.length} neighbours' keepers stand better than the bench machine`);
+  }
   if (target) {
     const line = auditLine(cs, target)!, crewId = line.holder!, bId = target.b.id;
-    ss.player.charge = 20;
     ok(canStand(cs, target, "bench").ok && canStand(cs, target, "bench").charge === STAND_CHARGE, `standing for a neighbour costs ${STAND_CHARGE} charge`);
     ok(!canStand(cs, target, "shed").ok, "an empty shed stands nobody");
     ok(standFor(cs, target.id, "bench").ok, "the resident stands the bench machine for it");

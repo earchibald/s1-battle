@@ -76,7 +76,7 @@ export function drawKitSamples(el: HTMLElement): void {
     ),
 
     sample("Paper: a docket slip, and a board of them", "h('div.paper', ...)  h('div.board', paper, paper, ...)",
-      h("div.paper", "NOTICE TO HANDS. The pit door on Floor 14-C has seized open. Maintenance has been\nnotified (Ref. 1971/804). Keep clear of the rim.  By Order.\n\n", h("span.stamp", "Noted"), "   ", h("span.stamp.stamp-good", "Obliged"), "   ", h("span.stamp.stamp-note", "Commended")),
+      h("div.paper", "NOTICE TO HANDS. The pit door on Floor 14-C has seized open. Maintenance has been\nnotified (Ref. 1971/804). Keep clear of the rim.  By Order.\n\n", h("span.stamp", "Filed"), "   ", h("span.stamp.stamp-good", "Obliged"), "   ", h("span.stamp.stamp-note", "Commended")),
       h("div.board",
         h("div.paper", "FROM THE CHIEF CLERK. Entry to the Drawing Office after 17.30 requires Form 12-C countersigned in ink. Pencil is not ink."),
         h("div.paper", "COOLANT MAIN, BAY 11. A flange has gone on the overhead return. No claim will be entertained for wet windings.\n", tag("hooter", "bad")),

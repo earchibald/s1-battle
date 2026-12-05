@@ -10,9 +10,10 @@ import {
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
 import {
-  ASK_KINDS, COMMENDED_A_WEEK, boutsBetween, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
+  ASK_KINDS, COMMENDED_A_WEEK, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
 } from "./neighbours";
+import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
 
 /**
  * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
@@ -36,7 +37,14 @@ export interface ReportItem {
   for?: string;
 }
 export interface Snap { credits: number; brass: number; tape: number; crates: number; charge: number }
-export interface Report { era: number; shift: number; items: ReportItem[]; prev: Snap; now: Snap; stampedBack?: boolean; /** Monday 06.00 only: the week in the town. */ week?: { t: string; who?: string }[] }
+export interface Report {
+  era: number; shift: number; items: ReportItem[]; prev: Snap; now: Snap;
+  /** Monday 06.00 only: the week in the town. */ week?: { t: string; who?: string }[];
+  /** What the person's posting for this whistle was (the place's own notice says what it did). */
+  yours?: string;
+  /** One plain line for each offer on the day sheet that was passed over. */
+  passed?: string[];
+}
 /** Stamps counted by kind. Lower case, so that another system reads `stamps[id].given.obliged` without this file's types. */
 export interface Exchanged { obliged: number; commended: number }
 /** What has passed between you and one neighbour in stamps, since the town began. The Audit does not clear it. */
@@ -99,7 +107,7 @@ export interface GoalsSlice {
   stamps: Record<string, StampBook>;
   /**
    * Every stamp put, one entry each, oldest first, the last 120 kept: `{ to, from, kind, era, shift }`. `to` and `from`
-   * are resident ids ("you" for the player); `kind` is "NOTED" | "OBLIGED" | "COMMENDED"; `shift` is the shift of the
+   * are resident ids ("you" for the player); `kind` is "OBLIGED" | "COMMENDED"; `shift` is the shift of the
    * era it was put in. Other systems may read it (`state.places.goals.stampLog`); only this one writes it.
    */
   stampLog: StampEntry[];
@@ -113,6 +121,10 @@ export interface GoalsSlice {
   seen: string[];
   seenAt: number;
   demo?: boolean;
+  /** The absolute whistle of the person's first visit: the Induction card runs from it, not from the calendar. */
+  firstVisit?: number;
+  /** What the day sheet offered for each box, kept until its whistle for the report's PASSED lines. */
+  offers?: Record<string, OfferNote[]>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -322,6 +334,16 @@ export function buildReport(ctx: Ctx): Report {
     if (forId && by) recordDone(ctx, { key, by, for: forId, text: n.text, abs: absShift(st, era, n.shift) });
     items.push({ t: n.text, c: k.c, p: n.place, k: n.kind, g: k.g, key, who: k.who, ...(forId ? { for: forId } : {}) });
   }
+  // The day sheet: what the posting for this whistle did, and what went without. Trade's own notice of your posting is
+  // that same YOURS line: it is said once, as YOURS, and what it says was passed goes under PASSED.
+  const settled = settleOffers(ctx, nowAbs(st));
+  const bot = st.player.bot.name;
+  const echo = items.findIndex((it) => it.p === "trade" && it.g === "yours" && it.t.startsWith(`${bot} `) && settled.yours.startsWith(`${bot} `));
+  if (echo >= 0) {
+    const pass = items[echo]!.t.split(" Passed: ")[1];
+    if (pass) settled.passed.push(...pass.split(/(?<=\.) (?=The \S+ short ticket)/));
+    items.splice(echo, 1);
+  }
   items.sort((a, b) => GROUP_ORDER.indexOf(a.g) - GROUP_ORDER.indexOf(b.g));
   // A long report keeps every hooter and every line of yours and your crew's; the town and the Company are trimmed.
   const kept: ReportItem[] = [];
@@ -333,6 +355,8 @@ export function buildReport(ctx: Ctx): Report {
   }
   const now = snap(st);
   const rep: Report = { era: st.clock.era, shift: st.clock.shift, items: kept, prev: s.snap ?? now, now };
+  rep.yours = settled.yours;
+  if (settled.passed.length) rep.passed = settled.passed;
   if (st.clock.shift % SHIFTS_PER_WEEK === 0 && (st.clock.shift > 0 || st.clock.era > 1)) { const wk = weekInTown(st); if (wk.length) rep.week = wk; }
   s.reports.push(rep);
   if (s.reports.length > 8) s.reports.splice(0, s.reports.length - 8);
@@ -684,6 +708,8 @@ export const INDUCTION: InductionRow[] = [
     about: "The streets meet on the last Sunday of each fortnight to found chairs and public works by charter. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
+/** What a row pays, as the card prints it: "40 cr, once", or for the first claim "its 300 cr fee refunded, once". */
+export const rowPay = (r: InductionRow) => (r.id === "claim" ? `its ${r.pay} cr fee refunded, once` : `${r.pay} cr, once`);
 export function inductionDone(s: GoalsSlice): number { return INDUCTION.filter((r) => s.ind[r.id] !== undefined).length; }
 
 /** Tick an Induction row and pay it, once. Returns true if it was ticked now. */
@@ -826,6 +852,8 @@ export function subscribe(ctx: Ctx): void {
     buildReport(ctx);
     understudiesAct(ctx, yourRecentDeeds(ctx), (to, from, kind, key, text) => understudyStamp(ctx, to, from, kind, key, text));
     watchLamp(ctx);
+    // The offers for the next open box are noted now, as the sheet will show them, for the next report's PASSED lines.
+    noteOffers(ctx, offers(ctx));
   });
 }
 /** At the start of each whistle, before the places: slips whose time has come lapse, old pegs come down. */
@@ -886,7 +914,7 @@ export function ownLines(ctx: Ctx): GLine[] {
   const spare = mw.budget - mw.points;
   if (spare >= BENCH_SPARE) {
     out.push({
-      span: "tonight", src: "goals",
+      span: "yours", src: "goals",
       text: `${st.player.bot.name} has ${spare} of its ${mw.budget} points unspent on the bench. Fit them before your crew's next hearing.`,
       pay: "a stronger machine wherever yours stands", charge: 0, go: { place: "lines", sub: "bench" },
     });
@@ -900,14 +928,14 @@ export function ownLines(ctx: Ctx): GLine[] {
     out.push({
       span: "week", src: "goals",
       text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${undone[0]!.title}. Not yet: no main is open to the town's turns. The first opens when any resident throws the inset on Level 3.`,
-      pay: `${undone[0]!.pay} cr, once`, go: { place: "knockon", sub: "mains" }, charge: 0,
+      pay: rowPay(undone[0]!), go: { place: "knockon", sub: "mains" }, charge: 0,
     });
   }
   if (next) {
     out.push({
       span: "tonight", src: "goals",
       text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${next.title}.`,
-      pay: `${next.pay} cr, once`, mark: inductionDone(s) === INDUCTION.length - 1, go: next.sub ? { place: next.place, sub: next.sub } : { place: next.place },
+      pay: rowPay(next), mark: inductionDone(s) === INDUCTION.length - 1, go: next.sub ? { place: next.place, sub: next.sub } : { place: next.place },
       charge: USUAL[next.place]?.charge, about: true, worth: next.pay + (USUAL[next.place]?.worth ?? 0),
     });
   }
@@ -1534,7 +1562,8 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const p = person(ctx, id), t = p.t;
   const keeper = P.lines?.keepers?.[r.crewId] as { name: string; kind: string } | undefined;
   const stands = !!keeper && !!p.machine && keeper.name === p.machine.name;
-  const machine = p.machine ? `${machineWords(ctx, r.id, p.machine).text}.${stands ? ` It stands for ${crew?.name ?? "the crew"} at hearings.` : ""}` : "None seen on the calendar yet.";
+  const seenM = p.machine ?? machineFor(ctx, r.id);
+  const machine = seenM ? `${machineWords(ctx, r.id, seenM).text}.${stands ? ` It stands for ${crew?.name ?? "the crew"} at hearings.` : ""}` : "None seen on the calendar yet.";
   const all = st.register.filter((e) => e.era === era && named(e.who, r.name));
   // "First to throw the inset on Level 1 (third, Week 1, Tue 06.00)": the place is said only when it is not the first.
   const entries = all.slice(-4).reverse().map((e) => `${e.what} (${e.record ? "a record, " : e.rank === 2 ? "second, " : e.rank === 3 ? "third, " : ""}${weekWhen(e.shift)})`);
@@ -1551,7 +1580,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const holds: string[] = [];
   const held = st.lines.filter((l) => l.holder === r.crewId);
   holds.push(held.length ? `${crew?.name ?? "The crew"} holds ${held.map((l) => `Line ${l.id} (${l.good})`).join(", ")}.` : `${crew?.name ?? "The crew"} holds no line.`);
-  const favours: any[] = Array.isArray(P.trade?.favours) ? P.trade.favours.filter((f: any) => f && !f.paid) : [];
+  const favours: any[] = Array.isArray(P.trade?.favours) ? P.trade.favours.filter((f: any) => f && !f.paid && !f.lapsed) : [];
   const fHeld = favours.filter((f) => f.heldBy === r.id).length;
   if (fHeld) holds.push(`${plural(fHeld, "favour")} in the ledger at the gate.`);
   if (all.length) holds.push(`${plural(all.length, "line")} in the Register this era.`);
@@ -1581,23 +1610,23 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   }
   const given: string[] = [];
   const pats = N.patterns.filter((x) => (x.from === "you" && x.to === r.id) || (x.from === r.id && x.to === "you"));
-  for (const x of pats.slice(-2)) given.push(x.from === "you" ? `${cap(r.name)} holds your pattern of ${x.name}.` : `You hold ${them} pattern of ${x.name}.`);
+  for (const x of pats.slice(-2)) given.push(x.from === "you" ? `${r.name} holds your pattern of ${x.name}.` : `You hold ${them} pattern of ${x.name}.`);
   const handed = N.clock.holders.filter((h) => (h.from === "you" && h.who === r.id) || (h.from === r.id && h.who === "you"));
-  for (const h of handed.slice(-1)) given.push(h.from === "you" ? `You handed ${r.name} the carriage clock.` : `${cap(r.name)} handed you the carriage clock.`);
+  for (const h of handed.slice(-1)) given.push(h.from === "you" ? `You handed ${r.name} the carriage clock.` : `${r.name} handed you the carriage clock.`);
   if (given.length) row("Given", given.join(" "));
-  const owesYou = favours.filter((f) => f.heldBy === "you" && (f.owedBy === r.id || f.owedBy === r.crewId)).length;
-  const youOwe = favours.filter((f) => f.heldBy === r.id && (f.owedBy === "you" || f.owedBy === st.player.crewId)).length;
-  row("Owed", owesYou || youOwe ? [owesYou ? `${cap(r.name)} owes you ${plural(owesYou, "favour")}.` : "", youOwe ? `You owe ${r.name} ${plural(youOwe, "favour")}.` : ""].filter(Boolean).join(" ") : "Nothing either way.");
+  const owesYou = favours.filter((f) => f.heldBy === "you" && f.owedBy === r.id).length;
+  const youOwe = favours.filter((f) => f.heldBy === r.id && f.owedBy === "you").length;
+  row("Owed", owesYou || youOwe ? [owesYou ? `${r.name} owes you ${plural(owesYou, "favour")}.` : "", youOwe ? `You owe ${r.name} ${plural(youOwe, "favour")}.` : ""].filter(Boolean).join(" ") : "Nothing either way.");
   const book = slice(ctx).stamps[r.id];
   const say = (e: Exchanged) => STAMPS.filter((k) => (e[stampKey(k)] ?? 0) > 0).map((k) => `${e[stampKey(k)]} ${cap(k.toLowerCase())}`).join(", ");
-  const stampsSaid = [book && sumOf(book.given) ? `Yours on ${them} deeds: ${say(book.given)}.` : "", book && sumOf(book.got) ? `${cap(them)} on yours: ${say(book.got)}.` : ""].filter(Boolean);
+  const stampsSaid = [book && sumOf(book.given) ? `Yours on ${them} deeds: ${say(book.given)}.` : "", book && sumOf(book.got) ? `${them} on yours: ${say(book.got)}.` : ""].filter(Boolean);
   if (stampsSaid.length) row("Stamps", stampsSaid.join(" "));
   // Slips open between you. A lapsed one is not said, nor one sent to a shut door.
   const yourOpen = openFrom(N, "you").filter((x) => x.to === r.id), theirOpen = openTo(N, "you").filter((x) => x.from === r.id);
   const answered = N.slips.filter((x) => x.status === "done" && ((x.from === "you" && x.to === r.id) || (x.from === r.id && x.to === "you")));
   const slipSaid = [
     ...yourOpen.map((x) => `Yours to ${r.name} is open to ${dayHour(st, x.until)}: ${x.text.split("\n")[0]}`),
-    ...theirOpen.map((x) => `${cap(them)} to you is open to ${dayHour(st, x.until)}: ${x.text.split("\n")[0]}`),
+    ...theirOpen.map((x) => `${them} to you is open to ${dayHour(st, x.until)}: ${x.text.split("\n")[0]}`),
     answered.length ? `${plural(answered.length, "slip")} answered between you.` : "",
   ].filter(Boolean);
   if (slipSaid.length) row("Slips", slipSaid.join(" "));
@@ -1678,7 +1707,7 @@ export function reportView(st: WorldState, rep: Report): ReportView {
   // Said already by a hooter: the same hand on the same matter.
   const echo = (it: ReportItem) => hooters.some((hz) => { const re = TOPICS.find((x) => x.test(hz.t)); return !!re && re.test(it.t) && (it.who ? it.who === hz.who : !hz.who || hz.t.includes(it.c)); });
   const left = rep.items.filter((it) => it.g !== "hooter" && !aboutYou(it) && !echo(it));
-  const dull = !rep.week && !touches.length && !hooters.length;
+  const dull = !rep.week && !touches.length && !hooters.length && !rep.passed?.length;
   const byWho = new Map<string, ReportItem[]>();
   for (const it of left) if (it.who) byWho.set(it.who, [...(byWho.get(it.who) ?? []), it]);
   const all: (PersonNews & { best: number; score: number })[] = [...byWho.entries()].map(([who, list]) => {

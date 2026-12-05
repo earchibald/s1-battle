@@ -23,7 +23,7 @@ export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   ctx.emit(EV.placed, { who: "you", crates: 12, schemeId: "tramshed" });
 
   // The Induction card: five of eight.
-  ctx.emit(EV.runSold, { who: "you", good: "windings", crates: 9, credits: 108, road: "7-A to 17-C" });
+  ctx.emit(EV.wantFilled, { who: "you", wantId: "demo.want", crewId: outsiders[0]?.crewId ?? "crew1" });
   ctx.emit(EV.inset, { who: "you", level: 1 });
   ctx.emit(EV.visit, { who: "you", pay: 40, charge: 18, shownOut: false });
   ctx.emit("tote.placed", { who: "you", stake: 20 });
@@ -38,8 +38,8 @@ export function applyDemo(ctx: Ctx, whistle?: () => void): void {
 
   // The shift's notices, from everyone, then the whistle that reports them.
   ctx.notice(`Line 7-A hearing at 14.00: the Company files a Class B grabber against ${st.player.bot.name}.`, { kind: "hooter", cause: "The Company", place: "lines" });
-  ctx.notice(`${st.player.name} hauled 9 crates of windings from 7-A to the 17-C bin. 108 cr.`, { cause: st.player.name, place: "trade" });
-  ctx.notice(`${crewmates[0] ?? "mara"} sold a run of 14 cells at the 17-A bin for 168 cr.`, { cause: crewmates[0] ?? "mara", place: "trade" });
+  ctx.notice(`${st.player.name} carried 2 windings for Branch 19 on their want. 54 cr.`, { cause: st.player.name, place: "trade" });
+  ctx.notice(`${crewmates[0] ?? "mara"} carried 2 cells off the 7-A dock to the 17-A bin. 50 cr.`, { cause: crewmates[0] ?? "mara", place: "trade" });
   ctx.notice(`${crewmates[1] ?? "ox"} threw the inset on Level 2. Counted for the town: 3 of 24.`, { cause: crewmates[1] ?? "ox", place: "deep" });
   ctx.notice(`${outsiders[0]?.name ?? "dot"} placed 6 crates of plate on the Tram Shed. Footings full.`, { cause: outsiders[0]?.name ?? "dot", place: "town", kind: "board" });
   ctx.notice(`${st.crews[2]?.name ?? "Branch 19"} took Line 12-B from GANGER 12B at its hearing, 41 s.`, { cause: st.crews[2]?.name ?? "Branch 19", place: "lines", kind: "board" });
@@ -49,8 +49,8 @@ export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   if (whistle) whistle();
   // One stamp come in, as a resident would leave it.
   const by = outsiders[5]?.name ?? "pim";
-  const text = `${st.player.name} hauled 9 crates of windings from 7-A to the 17-C bin. 108 cr.`;
-  ctx.notice(`${by} stamped it OBLIGED: ${text}`, { cause: by, place: "goals" });
-  s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: by, stamp: "OBLIGED", text });
-  if (outsiders[5]) stampBook(ctx, outsiders[5].id).got.obliged++;
+  const text = `${st.player.name} carried 2 windings for Branch 19 on their want. 54 cr.`;
+  ctx.notice(`${by} stamped it COMMENDED: ${text}`, { cause: by, place: "goals" });
+  s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: by, stamp: "COMMENDED", text });
+  if (outsiders[5]) stampBook(ctx, outsiders[5].id).got.commended++;
 }

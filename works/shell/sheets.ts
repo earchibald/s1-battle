@@ -44,7 +44,7 @@ export function howThisWorks(world: World): void {
     h("h4", "Charge"),
     h("p", `Most work in a place costs charge, and each place posts its price. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. Whatever would go over the bank at the whistle is lost, so spend it before you sound. Nothing is taken while you are away. The clock stops and the bank keeps what is in it.`),
     h("h4", "The other residents"),
-    h("p", `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews. In this prototype the other ${others} are simulated. At each whistle they haul, build, go down, file claims and back fights according to their habits, and the Shift Report names them. They write only on printed forms and with the three stamps: NOTED, OBLIGED and COMMENDED.`),
+    h("p", `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews. In this prototype the other ${others} are simulated. At each whistle they haul, build, go down, file claims and back fights according to their habits, and the Shift Report names them. They write only on printed forms and slips, and with two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.`),
     h("h4", "The docket"),
     h("p", "After every whistle you are shown the docket: what happened while you were on shift, and what you could aim at next. Each line states its pay and its charge."),
     h("h4", "Keys"),

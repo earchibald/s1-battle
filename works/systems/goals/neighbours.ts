@@ -28,7 +28,9 @@ export const CLOCK_OFFER_WHISTLES = 6;
 /** Punch tape it costs the person to cut a pattern of their card for a neighbour who asked for it. */
 export const PATTERN_TAPE = 1;
 /** How much each list in the slice keeps. */
-const KEEP = { slips: 60, bouts: 40, done: 80, news: 12, patterns: 24 };
+const KEEP = { slips: 20, bouts: 40, done: 40, news: 12, patterns: 24 };
+/** A deed's print is kept to this length in the list of deeds done for someone. */
+const DONE_TEXT = 140;
 
 /** How an understudy answers a slip at a whistle it looks in: the chance it does the thing, and the chance it leaves it. */
 const ANSWER_CHANCE: Record<AskKind, number> = { stand: 0.7, crates: 0.3, signature: 0.5, cage: 0.5, card: 0.4, bout: 0.6 };
@@ -446,9 +448,10 @@ function lostProperty(ctx: Ctx, rnd: () => number): void {
   const st = ctx.state, c = nb(ctx).clock;
   if (c.holder !== "lost" || c.offer) return;
   const can = clockEligible(ctx);
-  const firstTime = !c.holders.length && can.some((r) => r.id === "you");
+  // `since` is nought until Lost Property first sends it out; while it waits there, it marks the last sending.
+  const firstTime = !c.holders.length && c.since === 0 && can.some((r) => r.id === "you");
   const to = firstTime ? "you" : pick(rnd, can.filter((r) => r.id !== "you" && ctx.present(r.id)))?.id;
-  if (to) c.offer = { from: "lost", to, sent: abs(st), until: abs(st) + CLOCK_OFFER_WHISTLES };
+  if (to) { c.offer = { from: "lost", to, sent: abs(st), until: abs(st) + CLOCK_OFFER_WHISTLES }; c.since = Math.max(1, abs(st)); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -460,7 +463,7 @@ const AGAINST = /\b(filed (on|against)|against|beat|took Line|lost|claims?)\b/i;
 export function recordDone(ctx: Ctx, d: DoneFor): void {
   const n = nb(ctx);
   if (n.done.some((x) => x.key === d.key && x.for === d.for)) return;
-  n.done.push(d);
+  n.done.push(d.text.length > DONE_TEXT ? { ...d, text: `${d.text.slice(0, DONE_TEXT - 3)}...` } : d);
   prune(n.done, KEEP.done);
 }
 /**
@@ -513,7 +516,7 @@ export function watchLamp(ctx: Ctx): ReturnReport | null {
     return null;
   }
   if (n.away === null) return null;
-  const from = n.away, to = abs(st);
+  const from = Math.max(0, n.away), to = abs(st);
   n.away = null;
   const lines = n.done.filter((d) => d.abs >= from && forYou(st, d)).slice(-10);
   n.returned = { from, to, lines };

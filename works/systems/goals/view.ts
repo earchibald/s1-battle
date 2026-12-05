@@ -4,12 +4,16 @@ import { bar, button, h, note, toast } from "../../ui/kit";
 import { applyDemo } from "./demo";
 import { letter } from "./letter";
 import {
-  AMB_PAY_TAPE, INDUCTION, STAMPS, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
+  AMB_PAY_TAPE, INDUCTION, STAMPS, rowPay, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
   SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, pending, pickAmbition, putStamp,
   registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
   brief, machineWords, neighbours, reportView, residentCard, tonightCards, weekStrip,
-  weekWhen, whose, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
+  weekWhen, whose, auditJob, auditOn, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
 } from "./rules";
+import { nb, openTo, watchLamp } from "./neighbours";
+import {
+  NEIGHBOURS_CSS, clockEl, clockSummary, crewLamps, daySheet, pegBoardEl, pegSummary, plateEl, returnReport, sendFromCard, slipsBody, slipsSummary, stampBtn,
+} from "./neighbours-view";
 
 // Transient UI state (not world state).
 let lastSub: string | undefined = "\u0000";
@@ -83,18 +87,23 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   // The report leads only when it has news about you. Monday's, with the week in it, and one with a hooter come
   // straight after tonight's jobs. A dull shift's report is two lines at the foot.
   const lv = last ? reportView(st, last) : null;
-  const lead = !!lv && lv.touches.length > 0;
+  const lead = !!lv && (lv.touches.length > 0 || !!last?.passed?.length);
   const after = !lead && !!lv && !lv.dull;
+  // The person back after their lamp went out: who did what for them, with OBLIGED beside each line.
+  watchLamp(ctx);
+  const back = returnReport(ctx, (t) => names(ctx, t));
+  if (back) el.append(back);
+  // In weeks 7 and 8 the Audit's most urgent job comes before the sheet.
+  const audit = auditOn(st) ? auditJob(by) : undefined;
+  if (audit) {
+    const parts = audit.text.split(/(?<=\.) /);
+    el.append(h("div.g-jobs.g-audit-job", jobCard(ctx, { line: audit, head: parts[0]!.replace(/\.$/, ""), more: parts.slice(1).join(" "), kicker: "THE AUDIT", urgent: true }, true)));
+  }
+  // THE DAY SHEET: three boxes and three offers, one from each asker, never sorted by pay.
+  el.append(daySheet(ctx, ext, (t) => names(ctx, t)));
+  const cards: TonightCard[] = audit ? [{ line: audit, head: "", more: "" }] : [];
+  // Then the Shift Report, when it has news of you: YOURS, what was passed over, the rest.
   if (lead) el.append(drawReport(ctx, s.reports, true));
-
-  // TONIGHT
-  const cards = tonightCards(ctx, by);
-  const spent = !cards.some((c) => (c.line.charge ?? 0) > 0);
-  el.append(h("section.g-tonight",
-    h("div.g-tonight-head", h("h3", "Tonight"),
-      h("span.g-tonight-charge", h("b", `${p.charge} charge`), " in hand.", h("span.g-wide", ` ${p.chargePerShift} arrives at each whistle; the bank holds ${p.chargeMax}.`), h("span.g-narrow", ` ${p.chargePerShift} more at each whistle.`),
-        spent ? " Not enough for a paying job: these cost none." : "")),
-    cards.length ? h("div.g-jobs", cards.map((c, i) => jobCard(ctx, c, i === 0))) : h("div.g-empty", "Nothing on tonight. The next whistle brings more.")));
 
   // YOURS, the ambition, the Induction card: one line each, opening to the whole of it.
   const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
@@ -118,8 +127,17 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const n = inductionDone(s);
   const nextRow = INDUCTION.find((r) => s.ind[r.id] === undefined);
   rows.append(fold("ind", [h("span.g-k", "INDUCTION"), h("span.g-pips", INDUCTION.map((r) => h(`i${s.ind[r.id] !== undefined ? ".on" : ""}`))),
-    h("span.g-row-sum", s.inducted ? "Stamped INDUCTED. All eight rows signed off." : `${n} of ${INDUCTION.length}. ${nextRow ? `Next: ${nextRow.title.charAt(0).toLowerCase()}${nextRow.title.slice(1)}, ${nextRow.pay} cr once.` : ""}`)],
+    h("span.g-row-sum", s.inducted ? "Stamped INDUCTED. All eight rows signed off." : `${n} of ${INDUCTION.length}. ${nextRow ? `Next: ${nextRow.title.charAt(0).toLowerCase()}${nextRow.title.slice(1)}, ${rowPay(nextRow)}.` : ""}`)],
     () => [drawInduction(ctx, s)]));
+  // Neighbours: slips, the crew's lamps, the peg board at the pit head, the carriage clock.
+  const nm = (t: string) => names(ctx, t);
+  const N = nb(ctx), waiting = openTo(N, "you").length + (N.clock.offer?.to === "you" ? 1 : 0);
+  rows.append(fold("slips", [h("span.g-k", "SLIPS"), h("span.g-row-sum", slipsSummary(ctx)), waiting ? h("span.g-new", `${waiting} for you`) : null], () => slipsBody(ctx, nm), waiting > 0));
+  const lamps = crewLamps(ctx);
+  rows.append(fold("crew", [h("span.g-k", "YOUR CREW"), h("span.g-row-sum", lamps.summary)],
+    () => lamps.rows.length ? lamps.rows.map((r) => h("div.g-stand", nameBtn(ctx, r.id, r.name), `: ${r.text}.`)) : [h("div.g-empty", "Nobody else lives in your street.")]));
+  rows.append(fold("pegs", [h("span.g-k", "PEG BOARD"), h("span.g-row-sum", pegSummary(ctx))], () => [pegBoardEl(ctx, nm)]));
+  rows.append(fold("clock", [h("span.g-k", "THE CLOCK"), h("span.g-row-sum", clockSummary(ctx))], () => [clockEl(ctx, nm)]));
   el.append(rows);
 
   if (after) el.append(drawReport(ctx, s.reports, false));
@@ -225,24 +243,30 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
     ...c.era.map((t) => [t]),
     ...(c.entries.length ? [[h("span.g-who-when", "Register"), `${c.entries.join("; ")}${c.moreEntries ? `; and ${c.moreEntries} more` : ""}.`]] : []),
   ];
+  // BETWEEN YOU leads: what stands between the reader and them, which no other reader sees.
+  const between = h("div.g-who-sec.g-who-first",
+    h("div.g-who-sec-head", h("span.g-k", "BETWEEN YOU"), h("span.g-dim", "seen by the two of you. The Audit does not clear it.")),
+    h("div.g-who-between", c.betweenRows.map((x) => [h("span.g-k", x.k), h("span", ...names(ctx, x.t))])));
   return h("div.g-who-wrap",
     h("section.g-who",
       h("div.g-who-co", `PERSONNEL | RESIDENT'S CARD | ${st.town.name.toUpperCase()}`),
-      h("div.g-who-head", h("div.g-who-name", c.r.name), c.commended ? h("span.g-stamp.g-stamp-commended", { title: "Entered by you this era" }, c.commended > 1 ? `COMMENDED x${c.commended}` : "COMMENDED") : null,
+      h("div.g-who-head", h("div.g-who-name", c.r.name), h("span.g-who-lamp", c.lamp), c.commended ? h("span.g-stamp.g-stamp-commended", { title: "Entered by you this era" }, c.commended > 1 ? `COMMENDED x${c.commended}` : "COMMENDED") : null,
         c.mate ? h("span.g-who-mate", "YOUR CREW") : null),
-      c.known ? h("div.g-who-known", h("span.g-k", "KNOWN FOR"), c.known) : null,
+      between,
       h("div.g-who-facts",
+        h("div", h("span.g-k", "MACHINE"), c.machine),
+        c.known ? h("div", h("span.g-k", "KNOWN FOR"), c.known) : null,
         h("div", h("span.g-k", "CREW"), `${c.crew}, ${c.r.street}`),
         h("div", h("span.g-k", "TRADE"), c.trade),
-        h("div", h("span.g-k", "MACHINE"), c.machine)),
-      sec("BETWEEN YOU", c.between.map((t) => [t]), `Nothing yet. No favour either way, no stamp, no fight between your machines.`),
+        h("div", h("span.g-k", "ON THE DOOR"), c.plate ?? "Nothing fixed.")),
       c.standing.length ? sec("AMONG YOUR NEIGHBOURS", c.standing.map((t) => [...names(ctx, t)]), "") : null,
       sec("FIGHTS AND SLIPS", c.fights.map((t) => [...names(ctx, t)]), "No fight of theirs in the form book and no slip at the Tote this era."),
-      sec(`ERA ${st.clock.era}`, era, "Nothing counted under this name yet."),
+      sec(`THIS ERA`, era, "Nothing counted under this name yet."),
       c.deeds.length ? sec("LATELY", c.deeds.map((d) => [h("span.g-who-when", d.when), ...names(ctx, d.t)]), "") : null,
       c.past.length ? sec("BEFORE", c.past.map((t) => [t]), "") : null,
       sec("HOLDS", c.holds.map((t) => [t]), ""),
-      h("div.g-who-foot", "Stamp a line of theirs in the Shift Report or on the notice board. A Commended is entered here for the era.")),
+      sendFromCard(ctx, id),
+      h("div.g-who-foot", "OBLIGED goes on a deed done for you or your crew; COMMENDED, three a week, on any deed in the log. A stamp buys nothing.")),
     h("div.row", button("Back to the docket", () => turnTo(ctx), { tone: "go" }), button("Notice board", () => turnTo(ctx, "board"))));
 }
 
@@ -259,6 +283,7 @@ function standing(ctx: Ctx, s: ReturnType<typeof slice>, ext: DocketLine[], mach
   // Fights on the calendar with your crew's machines in them. A hearing the yard lists below is not said twice.
   const fights = pending(ctx, ext);
   if (fights.length) out.push(h("div.g-stand", h("span.g-k", "FIGHTS DUE"), names(ctx, `${fights.slice(0, 3).join("; ")}${fights.length > 3 ? `; and ${fights.length - 3} more` : ""}. `), fights.length === 1 ? "It is fought at its whistle without you; the Tote takes stakes on it." : "They are fought at their whistle without you; the Tote takes stakes on them."));
+  out.push(plateEl(ctx));
   const recent = s.cameIn.filter((c) => c.era === st.clock.era && st.clock.shift - c.shift <= 21).slice(-3).reverse();
   if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), " ", names(ctx, c.who), ` stamped "${toYou(st, c.text)}" (${shortWhen(c.shift)})`]))));
   return out;
@@ -295,7 +320,7 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   const posted = `${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} posted`;
   const head = h("div.g-report-head",
     h("b", `SHIFT REPORT | ${when}`),
-    h("span.g-report-sum", `${v.touches.length ? `${v.touches.length} about you` : "nothing about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
+    h("span.g-report-sum", `${rep.yours ? `your posting${rep.passed?.length ? `, ${rep.passed.length} passed over` : ""}, ` : ""}${v.touches.length ? `${v.touches.length} about you` : "nothing else about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
     h("span.g-report-nav.g-nav-small",
       h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= reports.length - 1, onclick: () => { reportBack++; ctx.redraw(); } }, "Earlier"),
       h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportBack--; ctx.redraw(); } }, "Later"),
@@ -305,9 +330,12 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   const d = (label: string, a: number, b: number, unit = "") => { if (a !== b) delta.push(`${label} ${a}${unit} to ${b}${unit}`); };
   d("credits", rep.prev.credits, rep.now.credits, " cr"); d("crates", rep.prev.crates, rep.now.crates); d("brass", rep.prev.brass, rep.now.brass); d("punch tape", rep.prev.tape, rep.now.tape);
   const p = st.player;
-  const spilled = rep.prev.charge >= p.chargeMax && rep.now.charge >= p.chargeMax;
+  const spilled = false; // The spill warning went with the posting (visit.md): charge is spent in person.
   if (v.dull) return dullReport(ctx, rep, v, when, delta, spilled ? p.chargePerShift : 0, reports.length, lead);
   const body = h("div.g-report-body");
+  // What the posting did leads; then one plain line on each offer passed over, without comment.
+  if (rep.yours) body.append(h("div.g-group.g-group-yours", h("div.g-pair", h("span.g-pair-k", "YOURS"), h("div.g-row-t", rep.yours))));
+  if (rep.passed?.length) body.append(h("div.g-group.g-group-passed", h("div.g-pair", h("span.g-pair-k", "PASSED"), h("div", rep.passed.map((t) => h("div.g-row-t", names(ctx, t)))))));
   if (delta.length) body.append(h("div.g-delta", `Since the whistle before: ${delta.join(", ")}.`));
   if (spilled) body.append(h("div.g-delta.g-spill", `The bank was full at the whistle: ${p.chargePerShift} charge spilled.`));
   if (rep.week?.length) body.append(h("div.g-group.g-group-week",
@@ -375,12 +403,11 @@ function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: stri
   const cause = plain || (yours && isYou(st, it.c)) || it.t.startsWith(`${it.c} `) || it.t.includes(it.c) ? null : h("span.g-cause", " (", names(ctx, shownWho(st, it.c)), ")");
   return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : names(ctx, it.t.replace(/(^|[.:] )you /g, "$1You ")), cause), stampsFor(ctx, it));
 }
+/** OBLIGED where the deed was done for you or your crew; COMMENDED while you have one left this week. */
 function stampsFor(ctx: Ctx, it: { key: string; who?: string }): HTMLElement | null {
   if (!it.who) return null;
-  const put = slice(ctx).put[it.key] ?? [];
-  return h("div.g-stamps", STAMPS.map((sp: Stamp) => put.includes(sp)
-    ? h(`span.g-stamp.g-stamp-${sp.toLowerCase()}`, { title: "You stamped this" }, sp)
-    : h("button.g-stamp-btn", { type: "button", title: `Stamp it ${sp}. A stamp pays nothing; it goes on their docket with your name.`, onclick: () => { if (putStamp(ctx, it, sp)) { toast(`Stamped ${sp}.`); ctx.redraw(); } } }, sp)));
+  const btns = STAMPS.map((sp: Stamp) => stampBtn(ctx, it, sp)).filter((x): x is HTMLElement => !!x);
+  return btns.length ? h("div.g-stamps", btns) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -429,7 +456,7 @@ function drawInduction(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
     body.append(h(`div.g-ind-row${at !== undefined ? ".done" : ""}`,
       h("span.g-box", at !== undefined ? "x" : ""),
       h("div.g-ind-t", h("b", r.title), h("div.g-meta", r.about)),
-      h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : `${r.pay} cr once`, at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
+      h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : rowPay(r), at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
       at === undefined ? button(`Go to ${placeName(r.place)}`, () => ctx.go(r.place, r.sub), { title: `Go to ${placeName(r.place)}` }) : h("span"),
     ));
   }
@@ -796,7 +823,13 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
   .g-cards { grid-template-columns: minmax(0, 1fr); }
   .g-letter { padding: 18px 16px 12px; font-size: 13px; }
 }`;
-  document.head.append(h("style", { id: "goals-css" }, css));
+  document.head.append(h("style", { id: "goals-css" }, css + NEIGHBOURS_CSS + `
+.g-pair { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 8px; align-items: baseline; }
+.g-pair-k { font-size: 11.5px; letter-spacing: 0.12em; color: #6c6650; }
+.g-group-passed .g-row-t { color: #3d4a40; }
+.g-who-first { border-top: 2px solid var(--paper-ink); }
+.g-who-sec-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 2px; }
+.g-audit-job { margin-bottom: 10px; }`));
 }
 
 export type { ReportItem };

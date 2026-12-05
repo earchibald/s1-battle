@@ -44,11 +44,13 @@ export function changes(world: World, before: Snapshot): { rows: [string, string
   if (audited) rows.push(["Audit", `Era ${before.era} is closed. Credits are back to ${fmt.credits(p.credits)} and the store is empty.`]);
 
   const gained = p.charge - before.charge, spilled = Math.max(0, before.chargePerShift - gained);
+  // Charge is spent in person; the ticket says where the bank stands and never counts what went over it, which was a
+  // prompt to press something (visit.md).
   rows.push(["Charge", spilled === 0
     ? `${before.charge} to ${p.charge}, ${gained} in.`
     : gained <= 0
-      ? `${p.charge}, the bank was full: all ${before.chargePerShift} went over it.`
-      : `${before.charge} to ${p.charge}: ${gained} in, ${spilled} over the bank.`]);
+      ? `${p.charge}. The bank is full.`
+      : `${before.charge} to ${p.charge}. The bank is full.`]);
   if (gained) lit.push("charge");
 
   let moved = 0;
@@ -101,7 +103,7 @@ export function showTicket(when: string, rows: [string, string][], quiet: boolea
     setTimeout(() => el.remove(), 260);
   };
   const el = h("section", { id: "shift-ticket", role: "status", "aria-label": "The shift that passed" },
-    h("div.st-head", h("span.st-tag", "Whistle"), h("span.st-when", when), button("Noted", close, { title: "Put the ticket away" })),
+    h("div.st-head", h("span.st-tag", "Whistle"), h("span.st-when", when), button("Put it away", close, { title: "Put the ticket away" })),
     quiet ? h("p.st-quiet", "A quiet shift for you.") : null,
     h("dl.st-rows", rows.map(([k, v]) => [h("dt", k), h("dd", v)])),
     h("div.st-fuse", { "aria-hidden": "true" }, h("span.st-fuse-fill")),

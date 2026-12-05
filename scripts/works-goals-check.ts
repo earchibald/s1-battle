@@ -17,6 +17,13 @@ import {
 } from "../works/systems/goals/rules";
 import { bench, garage } from "../works/engine/index";
 import { applyDemo } from "../works/systems/goals/demo";
+import { CLAIM_FEE_REFUND, INDUCTION_ROW_PAY, auditJob, auditOn } from "../works/systems/goals/rules";
+import { STARTING_PURSE } from "../works/core/types";
+import {
+  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
+} from "../works/systems/goals/neighbours";
+import { ASKERS, offers, openBox } from "../works/systems/goals/sheet";
+import { threeOffers } from "../works/places/trade/rules";
 
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -27,7 +34,7 @@ let errors = 0;
 let foreign = 0;
 // Errors raised in goals code fail the check; errors from other systems (being written alongside) are counted apart.
 console.error = (...a: unknown[]) => { const txt = a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : String(x))).join(" "); if (/systems\/goals/.test(txt)) errors++; else foreign++; origError(...a); };
-const sumGot = (sl: ReturnType<typeof slice>) => Object.values(sl.stamps).reduce((a, b) => a + b.got.noted + b.got.obliged + b.got.commended, 0);
+const sumGot = (sl: ReturnType<typeof slice>) => Object.values(sl.stamps).reduce((a, b) => a + b.got.obliged + b.got.commended, 0);
 function ok(cond: unknown, what: string): void {
   if (cond) passes++;
   else { failures++; origError(`FAIL: ${what}`); }
@@ -47,7 +54,7 @@ const yourCrew = st.crews.find((c) => c.id === st.player.crewId)!;
 ok(st.tutorial.step === 0, "a new game starts with the letter due (tutorial.step 0)");
 ok(s.reports.length === 0, "no Shift Report before the first whistle");
 ok(ownLines(ctx).some((l) => l.span === "era" && /Pick your ambition/.test(l.text)), "the docket asks for an ambition");
-ok(ownLines(ctx).some((l) => l.span === "tonight" && /Induction/.test(l.text) && /cr, once/.test(l.pay ?? "")), "the docket names an Induction row with its pay");
+ok(ownLines(ctx).some((l) => l.span === "tonight" && /Induction/.test(l.text) && /cr(,| fee refunded,) once/.test(l.pay ?? "")), "the docket names an Induction row with its pay");
 whistle();
 ok(s.reports.length === 1, "one Shift Report after one whistle");
 
@@ -80,23 +87,26 @@ ok(!s.reports[s.reports.length - 1]!.items.some((i) => i.t.startsWith("CHECK")),
 // --- Stamps: once each per notice, only on another resident's deed.
 const townItem = rep.items.find((i) => i.t === "CHECK town line")!;
 const yourItem = rep.items.find((i) => i.t === "CHECK your line")!;
-ok(putStamp(ctx, townItem, "COMMENDED"), "you can stamp another resident's notice");
+ok(putStamp(ctx, townItem, "COMMENDED"), "you can commend another resident's deed in the log");
 ok(!putStamp(ctx, townItem, "COMMENDED"), "the same stamp cannot go on twice");
-ok(putStamp(ctx, townItem, "NOTED"), "a different stamp can");
-ok(!putStamp(ctx, yourItem, "NOTED"), "you cannot stamp your own deed");
-ok(s.stamps[outsider.id]!.given.commended === 1 && s.stamps[outsider.id]!.given.noted === 1, "the stamps given to a resident are counted by kind");
+ok(!putStamp(ctx, townItem, "OBLIGED"), "OBLIGED cannot go on a deed that was not done for you or your crew");
+ok(!putStamp(ctx, townItem, "NOTED" as any), "there is no NOTED stamp");
+ok(!putStamp(ctx, yourItem, "COMMENDED"), "you cannot stamp your own deed");
+ok(s.stamps[outsider.id]!.given.commended === 1 && s.stamps[outsider.id]!.given.obliged === 0 && !("noted" in s.stamps[outsider.id]!.given), "the stamps given to a resident are counted by kind, two kinds");
 
 // --- Induction: each row ticks once and pays once.
 let inducted = 0;
 const realAdd = ctx.addCredits;
 ctx.addCredits = (n, why) => { if (/^Induction/.test(why)) inducted += n; realAdd(n, why); };
 const before = inducted;
-ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 50, road: "7-A to 12-B" });
-ctx.emit(EV.runSold, { who: "you", good: "plate", crates: 4, credits: 50, road: "7-A to 12-B" });
-ctx.emit(EV.runSold, { who: outsider.id, good: "plate", crates: 4, credits: 50, road: "7-A to 12-B" });
-const run = INDUCTION.find((r) => r.id === "run")!;
-ok(inducted - before === run.pay, `selling a run pays the Induction row once (${inducted - before} vs ${run.pay})`);
-ok(s.ind.run !== undefined, "the run row is ticked");
+ctx.emit(EV.wantFilled, { who: "you", wantId: "w1", crewId: otherCrew.id });
+ctx.emit(EV.wantFilled, { who: "you", wantId: "w2", crewId: otherCrew.id });
+ctx.emit(EV.wantFilled, { who: outsider.id, wantId: "w3", crewId: yourCrew.id });
+const run = INDUCTION.find((r) => r.id === "want")!;
+ok(inducted - before === run.pay && run.pay === INDUCTION_ROW_PAY, `carrying on a neighbour's want pays the Induction row once (${inducted - before} vs ${run.pay})`);
+ok(s.ind.want !== undefined, "the want row is ticked");
+ok(INDUCTION_TOTAL + STARTING_PURSE === 680, `the purse and the card come to about a week's pay, 680 cr (${INDUCTION_TOTAL + STARTING_PURSE})`);
+ok(INDUCTION.find((r) => r.id === "claim")!.pay === CLAIM_FEE_REFUND && INDUCTION.filter((r) => r.id !== "claim").every((r) => r.pay === INDUCTION_ROW_PAY), "40 cr a row, and the first claim's fee refunded");
 ctx.emit(EV.inset, { who: "you", level: 2 });
 ok(s.ind.inset === undefined, "an inset on level 2 does not tick the Level 1 row");
 ctx.emit(EV.inset, { who: "you", level: 1 });
@@ -110,7 +120,7 @@ ctx.emit("knockon.turn", { who: "you", main: "pumps", setting: "levels" });
 ctx.emit("lines.claim", { who: "you", lineId: "7-A" });
 ok(!s.inducted && inductionDone(s) === 7, `seven rows done before the meeting (${inductionDone(s)})`);
 ctx.emit("town.meeting", { who: "you" });
-const paidLater = INDUCTION.filter((r) => !["run", "inset"].includes(r.id)).reduce((a, r) => a + r.pay, 0);
+const paidLater = INDUCTION.filter((r) => !["want", "inset"].includes(r.id)).reduce((a, r) => a + r.pay, 0);
 ok(inducted - mid === paidLater, `the other six rows paid ${paidLater} (got ${inducted - mid})`);
 ok(s.inducted && st.tutorial.done, "all eight rows stamp the card INDUCTED and close the tutorial");
 ok(st.player.articles.some((a) => /Induction card/.test(a.name)), "the stamped card goes on the mantelpiece");
@@ -164,7 +174,8 @@ ok(s.amb.kept.includes("topout"), "topping out in the lead keeps it");
 const came = s.cameIn.length;
 for (let i = 0; i < 30; i++) { ctx.notice(`${st.player.name} hauled 3 crates of cells, shift ${i}.`, { cause: st.player.name, place: "trade" }); whistle(); }
 ok(s.cameIn.length > came, `residents stamped some of your deeds (${s.cameIn.length - came} in 30 shifts)`);
-ok(st.notices.some((n) => / stamped it (NOTED|OBLIGED|COMMENDED): /.test(n.text)), "a stamp shows as a small notice");
+ok(st.notices.some((n) => / stamped it (OBLIGED|COMMENDED): /.test(n.text)), "a stamp shows as a small notice");
+ok(!st.notices.some((n) => /NOTED/.test(n.text)), "no notice says NOTED");
 
 // --- The docket, headless.
 const by = assemble(ctx, [], null);
@@ -202,7 +213,7 @@ ok(s.amb.era === st.clock.era && s.amb.pick === null && s.amb.offered.length ===
 ok(st.notices.some((n) => /Ambition lapsed at the Audit/.test(n.text)), "the unfinished ambition lapsed with a notice");
 ok(s.reports.length <= 8, "reports are pruned");
 ok(JSON.stringify(JSON.parse(JSON.stringify(st))) === JSON.stringify(st), "state survives JSON");
-ok(JSON.stringify(s).length < 40_000, `the slice stays small (${JSON.stringify(s).length} bytes)`);
+ok(JSON.stringify(s).length < 64_000, `the slice stays small, with the slips, bouts and deeds of an era (${JSON.stringify(s).length} bytes)`);
 
 // --- The demo state, headless.
 const w2 = new World(newWorld(seed + 1));
@@ -221,10 +232,14 @@ const w3 = new World(newWorld(seed));
 w3.use(SYSTEMS);
 const c3 = w3.ctx, st3 = w3.state, s3 = slice(c3);
 // Every report of the fortnight is read as it is made (only the last eight are kept).
-let dull = 0, lively = 0, lost = 0, longest = 0;
+let dull = 0, lively = 0, lost = 0, longest = 0, passedLines = 0, dullWithPassed = 0;
 for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
   w3.soundWhistle();
   const rep = s3.reports[s3.reports.length - 1]!;
+  passedLines += rep.passed?.length ?? 0;
+  if (rep.passed?.length && reportView(st3, rep).dull) dullWithPassed++;
+  // A shift with offers passed over is news about you. Read every other report without them, to see the town's own news.
+  if (i % 2 === 0) delete rep.passed;
   const v = reportView(st3, rep);
   const n = v.touches.length + v.hooters.length + v.people.reduce((a, p) => a + p.items.length, 0) + (v.town ? 1 : 0) + v.rest.length;
   if (n !== rep.items.length) lost++;
@@ -232,17 +247,19 @@ for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
   if (v.dull) { dull++; if (rows > 1) lost++; } else { lively++; longest = Math.max(longest, rows - v.touches.length - v.hooters.length); }
 }
 ok(lost === 0, "the report read by person loses no line, and a dull shift is said in one");
-ok(dull >= 5 && lively >= 5, `a fortnight has dull shifts and lively ones (${dull} dull, ${lively} lively)`);
+ok(dull >= 3 && lively >= 5, `a fortnight has dull shifts and lively ones (${dull} dull, ${lively} lively)`);
+ok(passedLines >= 2 * SHIFTS_PER_WEEK && dullWithPassed === 0, `an idle fortnight passes over offers at every whistle, and that is never a quiet report (${passedLines} lines)`);
 ok(longest <= 4, `a lively report names three neighbours and one town line at most (${longest})`);
 const mon = s3.reports[s3.reports.length - 1]!;
 ok(mon.shift % SHIFTS_PER_WEEK === 0 && !!mon.week && mon.week.length >= 1 && mon.week.length <= 4, `Monday's report carries the week in the town, four lines at most (${mon.week?.length})`);
 ok(s3.reports.filter((r) => r.week).length === 1, "of the eight reports kept, only Monday 06.00's carries the week");
 const by3 = assemble(c3, (c3 as any).docket?.() ?? [], null);
-const cards3 = tonightCards(c3, by3);
-ok(cards3.length >= 1 && cards3.length <= 3, `tonight leads with one to three jobs (${cards3.length})`);
-ok(cards3.every((c) => (c.line.charge ?? 0) <= st3.player.charge), "every job on tonight's cards is within the charge in hand");
-ok(new Set(cards3.map((c) => `${c.line.go!.place}/${c.kicker ?? ""}`)).size === cards3.length, "tonight's cards are one to a place");
-ok(!cards3.some((c) => c.urgent), "no Audit card before week 7");
+void by3;
+// The day sheet: three offers for the open box, one from each asker that has work open, never sorted by pay.
+const off3 = offers(c3, (c3 as any).docket?.() ?? []);
+ok(off3.length >= 2 && new Set(off3.map((o) => o.asker)).size === off3.length, `the sheet makes one offer an asker (${off3.map((o) => o.asker).join(", ")})`);
+ok(off3.every((o, i) => i === 0 || ASKERS.indexOf(off3[i - 1]!.asker) < ASKERS.indexOf(o.asker)), "in the part's order: the Company, the town, the crew or a neighbour");
+ok(!auditJob(by3) || !auditOn(st3), "no Audit job before week 7");
 const strip3 = weekStrip(c3);
 ok(strip3.length >= 2 && strip3.every((d, i) => i === 0 || d.shift >= strip3[i - 1]!.shift), "the week's dated things are in time order");
 ok(!strip3.some((d) => d.gates), "no count to the gates before the Audit is posted");
@@ -258,16 +275,19 @@ ok(cards.filter((c) => !/None seen/.test(c.machine)).length >= 4, "machines seen
 // Stamps: the count exchanged with each resident is kept in a plain shape for other systems to read.
 const item3 = s3.reports.flatMap((r) => r.items).find((it) => it.who)!;
 ok(!!item3 && putStamp(c3, item3, "COMMENDED") && residentCard(c3, item3.who!)!.commended === 1, "a Commended is entered on the neighbour's card for the era");
-ok(putStamp(c3, item3, "OBLIGED"), "an Obliged goes on the same line");
+ok(!putStamp(c3, item3, "OBLIGED"), "an Obliged does not go on a deed not done for you");
+recordDone(c3, { key: item3.key, by: item3.who!, for: "you", text: item3.t, abs: c3.now() });
+ok(putStamp(c3, item3, "OBLIGED"), "it goes on once the deed was done for you");
 const book3 = (st3.places as any).goals.stamps[item3.who!];
-ok(book3.given.commended === 1 && book3.given.obliged === 1 && book3.given.noted === 0 && book3.got.noted === 0, "state.places.goals.stamps[id] is { given: {noted, obliged, commended}, got: {...} }");
+ok(book3.given.commended === 1 && book3.given.obliged === 1 && !("noted" in book3.given), "state.places.goals.stamps[id] is { given: {obliged, commended}, got: {...} }");
 ok(residentCard(c3, item3.who!)!.between.some((t) => /1 Obliged, 1 Commended/.test(t)), "the card says what stamps stand between you");
 // The log other systems read: one plain entry a stamp, { to, from, kind, era, shift }, both ways.
 const log3 = (st3.places as any).goals.stampLog as { to: string; from: string; kind: string; era: number; shift: number }[];
 const mine3 = log3.filter((e) => e.from === "you" && e.to === item3.who);
 ok(mine3.length === 2 && mine3.map((e) => e.kind).join() === "COMMENDED,OBLIGED" && mine3.every((e) => e.era === st3.clock.era && e.shift === st3.clock.shift), "state.places.goals.stampLog has { to, from, kind, era, shift } for each stamp you put");
 const back3 = log3.filter((e) => e.to === "you");
-ok(back3.length === sumGot(s3) && back3.every((e) => nb.some((r) => r.id === e.from) && ["NOTED", "OBLIGED", "COMMENDED"].includes(e.kind)), `and for each stamp a neighbour put on yours (${back3.length})`);
+ok(back3.length === sumGot(s3) && back3.every((e) => nb.some((r) => r.id === e.from) && ["OBLIGED", "COMMENDED"].includes(e.kind)), `and for each stamp a neighbour put on yours (${back3.length})`);
+ok(!log3.some((e) => e.kind === "NOTED"), "no NOTED anywhere in stampLog");
 ok(log3.length <= 120 && JSON.stringify(log3).length < 12_000, "the log is kept short");
 // Each card reads as a person: what they are known for is seldom shared, they stand somewhere among the neighbours,
 // and their fights and slips are said.
@@ -285,7 +305,7 @@ st3.fixtures = st3.fixtures.filter((f) => f.id !== "check.met");
 recordMet(c3);
 const metCard = residentCard(c3, rival.id)!;
 ok(s3.people[rival.id]!.met.fights === 1 && s3.people[rival.id]!.met.won === 1, "a fight between you and a neighbour is counted once and kept");
-ok(metCard.between.some((t) => /1 fight .* your side won it/.test(t)), `the card says who won (${metCard.between.join(" | ")})`);
+ok(metCard.between.some((t) => /^Hearings: 1\. Line CHECK, .*: your TIN OPENER beat .*CHECK RIVAL in 30 s\./.test(t)), `the card says who won (${metCard.between.join(" | ")})`);
 // Points left on the bench are a job for tonight.
 const kind3 = st3.player.bot.kind as any;
 const thin = garage.stockBuild(kind3) as any;
@@ -293,7 +313,7 @@ for (const k of Object.keys(thin.levels)) if (thin.levels[k] > 0) thin.levels[k]
 bench.fit("you", kind3, thin);
 const benchLine = ownLines(c3).find((l) => l.go?.sub === "bench");
 ok(!!benchLine && /points unspent on the bench/.test(benchLine.text), `points unspent on the bench go on the docket (${benchLine?.text})`);
-ok(tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null)).some((c) => c.kicker === "THE BENCH"), "and are one of tonight's cards");
+ok(benchLine?.span === "yours", "under YOURS");
 const fittedWords = machineWords(c3, "you", st3.player.bot).text;
 ok(fittedWords.startsWith(`${st3.player.bot.name}, `) && /own pattern, \d+ of 60 points/.test(fittedWords), `the docket names the build you fitted, as the bench describes it (${fittedWords})`);
 ok(fittedWords === c3.engine.brief({ ...c3.engine.stock(st3.player.bot.kind as any, { owner: "you", name: st3.player.bot.name }) }), "in the engine's own words (briefOf)");
@@ -316,8 +336,120 @@ const knownEra1 = nb.filter((r) => s3.people[r.id] && knownFor(s3.people[r.id]!.
 for (let i = st3.clock.shift; i < SHIFTS_PER_ERA + 2; i++) w3.soundWhistle();
 const cardsEra2 = nb.map((r) => residentCard(c3, r.id)!);
 ok(knownEra1 >= 18 && cardsEra2.filter((c) => c.past.some((t) => /^Era 1: /.test(t))).length >= 18, "at the Audit each neighbour's era is put by as one line");
-ok(JSON.stringify(s3).length < 60_000, `with 23 neighbours counted the slice stays small (${JSON.stringify(s3).length} bytes)`);
+ok(JSON.stringify(s3).length < 80_000, `with 23 neighbours counted the slice stays small (${JSON.stringify(s3).length} bytes)`);
 ok(JSON.stringify(JSON.parse(JSON.stringify(st3))) === JSON.stringify(st3), "the third town survives JSON");
+
+// --- Neighbours (neighbours.md): slips, doors, bouts, the clock, pegs, the lamp and the return report, the PASSED lines.
+for (const people of [6, 24]) {
+  const w = new World(newWorld(seed + 7, "you", people));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state, N = nbOf(c);
+  const tag = `(${people} people)`;
+  const others = sw.residents.filter((r) => r.id !== "you");
+  const mate = others.find((r) => r.crewId === sw.player.crewId)!, far = others.find((r) => r.crewId !== sw.player.crewId)!;
+  const answered = new Map<string, string[]>();
+  const answers: { id: string; who: string; kind: string }[] = [];
+  let absent = 0;
+  c.on(EV.answered, (p) => { answered.set(String(p.id), [...(answered.get(String(p.id)) ?? []), String(p.answer)]); });
+  c.on(EV.answer, (p) => { answers.push({ id: String(p.id), who: String(p.who), kind: String(p.kind) }); if (p.who !== "you" && !c.present(String(p.who))) absent++; });
+  // The send limits: two open at a time, one to any one neighbour; a stand to a crew-mate only.
+  const a1 = sendAsk(c, { from: "you", to: far.id, kind: "bout" });
+  ok(typeof a1 !== "string", `a bout is sent to a neighbour ${tag}`);
+  ok(typeof sendAsk(c, { from: "you", to: far.id, kind: "cage" }) === "string", `a second slip to the same neighbour is refused ${tag}`);
+  ok(typeof sendAsk(c, { from: "you", to: far.id, kind: "stand" }) === "string" && cannotSend(c, "you", mate.id, "stand") === null, `a stand goes to a crew-mate only ${tag}`);
+  const a2 = sendAsk(c, { from: "you", to: mate.id, kind: "card" });
+  const third = others.find((r) => r.id !== far.id && r.id !== mate.id)!;
+  ok(typeof a2 !== "string" && typeof sendAsk(c, { from: "you", to: third.id, kind: "bout" }) === "string", `a third open slip is refused: ${ASKS_OPEN_MAX} at a time ${tag}`);
+  // A place's ask that breaks the limits is answered at once as lapsed.
+  c.emit(EV.ask, { id: "check.stand.far", from: far.id, to: "you", kind: "stand", text: "Stand TIN OPENER for the claim on Line CHECK.", until: c.now() + 9, ref: "fx" });
+  ok(answered.get("check.stand.far")?.[0] === "lapsed" && !N.slips.some((x) => x.id === "check.stand.far"), `a stand asked across crews is refused and answered lapsed ${tag}`);
+  c.emit(EV.ask, { id: "check.stand.mate", from: mate.id, to: "you", kind: "stand", text: "Stand TIN OPENER for the claim on Line CHECK.\nIf you leave it, SLOW COACH fights.", until: c.now() + 9, ref: "fx" });
+  const stand = N.slips.find((x) => x.id === "check.stand.mate")!;
+  ok(!!stand && stand.until === c.now() + 9, `a stand from a crew-mate stands until the whistle the yard gives ${tag}`);
+  // The day sheet: an ask to you is the crew's offer.
+  const off = offers(c, c.docket());
+  ok(off.find((o) => o.asker === "crew")?.slip?.id === stand.id, `an ask to you is the crew-or-neighbour offer ${tag}`);
+  // Three distinct askers whenever each has work open: counted at every whistle of a week, against trade's own offers.
+  const askersOpen = () => { const t = threeOffers(c, "you"); return [!!t.company, !!t.town, !!t.crew || openTo(N, "you").length > 0].filter(Boolean).length; };
+  ok(off.length === askersOpen() && new Set(off.map((x) => x.asker)).size === off.length, `one offer from each asker with work open (${off.map((o) => o.label).join(", ")}) ${tag}`);
+  // A shut door: their slips lapse unseen and they are not told.
+  setDoor(c, "you", third.id, true);
+  const hidden = sendAsk(c, { from: third.id, to: "you", kind: "bout" }) as Slip;
+  ok(typeof hidden !== "string" && !openTo(N, "you").some((x) => x.id === hidden.id), `a slip from behind a shut door is not seen ${tag}`);
+  // Answer one: a bout is run with the engine and goes on the card under BETWEEN YOU.
+  const boutIn = sendAsk(c, { from: mate.id === far.id ? third.id : far.id, to: "you", kind: "bout" });
+  const boutSlip = typeof boutIn === "string" ? null : boutIn;
+  ok(!!boutSlip && answerSlip(c, boutSlip.id, "you") === null && N.bouts.length === 1, `a bout accepted is fought ${tag}`);
+  ok(answered.get(boutSlip!.id)?.[0] === "done" && answers.some((x) => x.id === boutSlip!.id && x.kind === "bout"), `EV.answer then EV.answered done ${tag}`);
+  ok(residentCard(c, boutSlip!.from)!.betweenRows.some((x) => x.k === "Bouts" && /^1\. .*: (your|.*'s) .* (beat|drew)/.test(x.t)), `the bout is on their card under BETWEEN YOU (${residentCard(c, boutSlip!.from)!.betweenRows.map((x) => x.k).join(",")}) ${tag}`);
+  ok(!sw.notices.some((n) => /bout/i.test(n.text)), `nothing about the bout is posted where the town reads it ${tag}`);
+  ok(leaveSlip(c, stand.id, "you") && answered.get(stand.id)?.[0] === "left", `a stand left is answered left, for the yard ${tag}`);
+  // Pegs.
+  ok(hangPeg(c, "you", c.now() + 7, "below") !== null && hangPeg(c, "you", c.now() + 2, "below") === null, `a peg goes against one of the next six whistles ${tag}`);
+  // The clock: Lost Property offers it to you first.
+  w.soundWhistle();
+  ok(N.clock.offer?.from === "lost" && N.clock.offer.to === "you", `Lost Property offers the clock to you first ${tag}`);
+  ok(takeClock(c, "you") && N.clock.holder === "you", `you take it ${tag}`);
+  ok(offerClock(c, "you", far.id) === null && refuseClock(c, far.id) && N.clock.holder === "you", `it may be refused ${tag}`);
+  ok(offerClock(c, "you", far.id) === null && takeClock(c, far.id) && N.clock.holder === far.id, `handed on ${tag}`);
+  ok(!clockEligible(c).some((r) => r.id === "you") && offerClock(c, far.id, "you") !== null, `and never back to you this era ${tag}`);
+  // Your own slips: what comes back says only that they lapsed.
+  const mine = [a1, a2].filter((x): x is Slip => typeof x !== "string");
+  // The return report: the lamp goes out, a crew-mate does something for you, you come back.
+  sw.lamps.you = c.now() - 30;
+  w.soundWhistle();
+  ok(N.away !== null, `your lamp out is noticed ${tag}`);
+  recordDone(c, { key: "check.fetched", by: mate.id, for: "you", text: `${mate.name} fetched your share of the 7-C dock.`, abs: c.now() });
+  c.seen("you");
+  // The offers for the next box are noted at each whistle; at that whistle each untaken one is a PASSED line.
+  const box = openBox(c)!;
+  const noted = (slice(c).offers ?? {})[String(box)]?.length ?? 0;
+  w.soundWhistle();
+  const rep = slice(c).reports[slice(c).reports.length - 1]!;
+  ok(box === c.now() && noted >= 1 && rep.passed?.length === noted && /did no work/.test(rep.yours ?? ""), `one PASSED line for each offer not taken (${rep.passed?.length} of ${noted}) ${tag}`);
+  ok(N.returned?.lines.some((d) => d.key === "check.fetched") === true, `the return report names who did what ${tag}`);
+  ok(putStamp(c, { key: "check.fetched", who: mate.id }, "OBLIGED"), `OBLIGED goes beside its line ${tag}`);
+  // A posting taken from an offer is no PASSED line.
+  const box2 = openBox(c)!;
+  (slice(c).offers ??= {})[String(box2)] = [{ asker: "company", label: "THE COMPANY", text: "CHECK ticket", kind: "company", ref: "t1" }, { asker: "town", label: "THE TOWN", text: "CHECK train", kind: "town", ref: "tr" }];
+  c.post("you", box2, { kind: "company", by: "check", label: "Company, CHECK", ref: "t1" });
+  while (c.now() < box2) w.soundWhistle();
+  const rep2 = slice(c).reports[slice(c).reports.length - 1]!;
+  ok(rep2.passed?.length === 1 && /CHECK train/.test(rep2.passed[0]!) && /Company, CHECK/.test(rep2.yours ?? ""), `the offer taken is YOURS and the other is PASSED ${tag}`);
+  // Run three weeks: every slip ends answered or lapsed, limits hold, understudies act only when present.
+  let over = 0, pairs = 0, short = 0, dup = 0, three = 0;
+  for (let i = 0; i < 3 * SHIFTS_PER_WEEK; i++) {
+    w.soundWhistle();
+    const o = offers(c);
+    if (o.length !== askersOpen()) short++;
+    if (new Set(o.map((x) => x.asker)).size !== o.length) dup++;
+    if (o.length === 3) three++;
+    for (const r of sw.residents) {
+      const open = N.slips.filter((x) => x.status === "open" && x.from === r.id);
+      if (open.length > ASKS_OPEN_MAX) over++;
+      if (new Set(open.map((x) => x.to)).size !== open.length) pairs++;
+    }
+  }
+  ok(short === 0 && dup === 0 && three > 0, `three distinct askers whenever each has work open, at every whistle of three weeks (${three} whistles with all three; ${short} short, ${dup} doubled) ${tag}`);
+  const now = c.now();
+  ok(N.slips.every((x) => x.status !== "open" || x.until > now), `every slip past its time has lapsed ${tag}`);
+  ok(N.slips.filter((x) => x.status !== "open").every((x) => (answered.get(x.id) ?? []).length === 1), `every closed slip was answered or lapsed exactly once ${tag}`);
+  ok(mine.every((x) => x.status !== "open") && N.news.every((x) => /answered your slip|lapsed/.test(x.text)), `what you are told of your slips is that they were answered or lapsed ${tag}`);
+  ok(over === 0 && pairs === 0, `nobody had more than ${ASKS_OPEN_MAX} open, or two open to one neighbour (${over}, ${pairs}) ${tag}`);
+  ok(absent === 0, `an understudy answers only at a whistle it looks in (${absent}) ${tag}`);
+  ok(N.slips.some((x) => x.from !== "you" && x.by === "goals"), `understudies send slips under the same limits (${N.slips.filter((x) => x.from !== "you").length}) ${tag}`);
+  ok(!(sw.places as any).goals.stampLog.some((e: any) => e.kind === "NOTED"), `no NOTED in stampLog ${tag}`);
+  void ASK_WHISTLES;
+}
+// The clock over whole eras: never to the same resident twice in an era.
+for (const people of [3, 6, 12, 24]) {
+  const w = new World(newWorld(seed + 11, "you", people));
+  w.use(SYSTEMS);
+  for (let i = 0; i < SHIFTS_PER_ERA + 30; i++) w.soundWhistle();
+  const hs = nbOf(w.ctx).clock.holders;
+  const twice = hs.some((x, i) => hs.findIndex((y) => y.era === x.era && y.who === x.who) !== i);
+  ok(!twice && hs.length >= 1, `the clock went to ${hs.length} holders and never to anyone twice in an era (${people} people)`);
+}
 
 console.log(`goals check: ${passes} passed, ${failures} failed, ${errors} console errors from goals, ${foreign} from other systems; ${ctx.when()}`);
 process.exit(failures || errors ? 1 : 0);

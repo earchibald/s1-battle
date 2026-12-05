@@ -56,7 +56,7 @@ const AUDIT_HOOT = /^(The Audit|The Company has filed against your crew|The last
   w.use(SYSTEMS);
   const ctx = w.ctx, st = w.state, au = () => st.places.audit as AuditState, yard = () => st.places.lines as YardSlice;
   const jobs: Record<Job, number> = { own: 0, stand: 0, stood: 0, retake: 0, turn: 0, count: 0, none: 0 };
-  let stands = 0, retakes = 0, firstCard = 0, lastWord = 0, listed = 0, generic = 0, goingIn = -1;
+  let stands = 0, retakes = 0, relieved = 0, firstCard = 0, lastWord = 0, listed = 0, generic = 0, goingIn = -1;
   while (st.clock.shift < SHIFTS_PER_ERA - 1) {
     w.soundWhistle();
     const n = st.clock.shift;
@@ -88,6 +88,7 @@ const AUDIT_HOOT = /^(The Audit|The Company has filed against your crew|The last
     if (cards[0] === card && card && fromOf(card.line) === "audit") firstCard++;
     const job = classify(card?.line.text);
     jobs[job]++;
+    if (process.env.AUDIT_TRACE) origError(`  trace ${n}: ${job} held ${st.lines.filter((l) => l.holder).length} (yours ${st.lines.filter((l) => l.holder === st.player.crewId).length}) charge ${st.player.charge}: ${card?.line.text.slice(0, 90)}`);
     // In the march a claim on a Company line is offered once, as the Audit's: taking it back for the town.
     if (docket.some((l) => fromOf(l) !== "audit" && l.go?.place === "lines" && /a claim costs/.test(l.text))) generic++;
 
@@ -107,6 +108,12 @@ const AUDIT_HOOT = /^(The Audit|The Company has filed against your crew|The last
       const before = st.player.charge;
       if (fileClaim(ctx, lineId).ok) { retakes++; eq(st.player.charge, before - (card!.line.charge ?? 0), `shift ${n}: the claim costs the charge the card says`); }
     }
+    // On a crew line kept by a mate's machine, the card may say the resident's own does better: they put it in.
+    const ownId = card?.line.text.match(/^The Audit claims your crew's Line (\S+?),/)?.[1];
+    if (job === "own" && ownId && /put it in its place$/.test(card!.line.text)) {
+      const fx = auditClaims(ctx).find((f) => auditLine(ctx, f)?.id === ownId);
+      if (fx && standFor(ctx, fx.id).ok) { relieved++; eq(fx.b.owner, "you", `shift ${n}: the resident's machine stands for the crew's line`); }
+    }
     if (job === "turn") ok(giveVote(ctx, "you", leading(au()).def.id), `shift ${n}: the resident gives a turn from the card`);
     if (n >= VOTE_FROM - 1 && n < VOTE_FROM) ok(!canVote(ctx).ok, "the resolution is not open in week 7");
   }
@@ -116,7 +123,9 @@ const AUDIT_HOOT = /^(The Audit|The Company has filed against your crew|The last
   eq(lastWord, marchN, "the Audit's hooter lines are the last of every whistle");
   eq(generic, 0, "the yard offers no claim of its own in the march: a Company line is offered as the Audit's");
   const doing = marchN - jobs.count - jobs.none - jobs.stood;
-  ok(doing >= Math.ceil(marchN * 0.6), `the Audit's card is a job to do on most whistles, not the count (${doing} of ${marchN}: ${JSON.stringify(jobs)})`);
+  // Half, where it was 60% before neighbours.md: a resident now stands only where their machine is the better against
+  // the unit, keeps only their own crew's lines, and in the last days the town holds a line or two and there is less to do.
+  ok(doing >= Math.ceil(marchN * 0.5), `the Audit's card is a job to do on half the whistles or more, not the count (${doing} of ${marchN}: ${JSON.stringify(jobs)})`);
   ok(jobs.turn >= 1 && !!au().votes.you, "the resident's turn on the resolution came from the card");
   ok(stands + retakes >= 3, `the resident stood for neighbours or took lines back (${stands} stands, ${retakes} claims)`);
 
@@ -128,7 +137,7 @@ const AUDIT_HOOT = /^(The Audit|The Company has filed against your crew|The last
   eq(pic?.claims.filed, fig.filed, "and the Company's claims as filed");
   eq(st.fixtures.filter((f) => f.by === "audit").length, 0, "no Company claim is carried over the gates");
   eq(ctx.mod(MOD.auditMarch, 0), 0, "the march is over in the new era");
-  console.log(`  | seed ${seed}, a resident on the Audit's card: ${JSON.stringify(fig)}; cards ${JSON.stringify(jobs)}; ${stands} stands, ${retakes} claims`);
+  console.log(`  | seed ${seed}, a resident on the Audit's card: ${JSON.stringify(fig)}; cards ${JSON.stringify(jobs)}; ${stands} stands, ${retakes} claims, ${relieved} crew lines kept with the resident's own machine`);
 }
 
 /* ------------------------------------------------------------------ B: determinism */

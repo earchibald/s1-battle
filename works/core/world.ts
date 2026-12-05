@@ -13,7 +13,15 @@ import {
 /** An absolute whistle count across eras, for the lamp. */
 export const absShift = (era: number, shift: number): number => (era - 1) * SHIFTS_PER_ERA + shift;
 /** A fraction in [0, 1) from a string, for schedules that must not use a stream. */
-const frac = (s: string): number => hashStr(s) / 4294967296;
+const frac = (s: string): number => {
+  // FNV leaves strings that differ only in their last character close together in the high bits, so finish with
+  // murmur3's mix: without it an understudy was away for weeks on end (town3's finding).
+  let h = hashStr(s);
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
 /** Chance an understudy is away for a whole week (its lamp goes out after three days of it). */
 export const AWAY_WEEK = 1 / 8;
 /**
@@ -120,6 +128,9 @@ export function newWorld(seed = 1961, playerName = "you", people: number = PEOPL
     // Everyone who moves in is seen on the first morning.
     lamps: Object.fromEntries(residents.map((r) => [r.id, 0])),
     sheets: {},
+    // Every understudy moves in with a newcomer's purse, as the person does, and an empty store.
+    purses: Object.fromEntries(residents.filter((r) => !r.isPlayer).map((r) => [r.id, STARTING_PURSE])),
+    stores: {},
     town: { name: "Gatehouse", chest: 4000, streets: STREETS },
     mods: [], flags: {}, notices: [], register: [], counts: {}, lines, fixtures: [], strays: [], places: {}, tutorial: { step: 0, done: false },
   };
@@ -176,6 +187,42 @@ export class World {
         if (!(n >= 0) || Math.floor(n) !== n) return false;
         if ((self.state.player.store[g] ?? 0) < n) return false;
         self.state.player.store[g] -= n;
+        return true;
+      },
+      purse(who) {
+        if (who === "you") return self.state.player.credits;
+        return self.ctx.resident(who) ? (self.state.purses ??= {})[who] ?? 0 : 0;
+      },
+      credit(who, n, why) {
+        if (who === "you") { self.ctx.addCredits(n, why); return; }
+        if (!(n > 0) || !self.ctx.resident(who)) return;
+        const p = (self.state.purses ??= {});
+        p[who] = (p[who] ?? 0) + Math.round(n);
+      },
+      debit(who, n, why) {
+        if (who === "you") return self.ctx.spendCredits(n, why);
+        if (!(n >= 0) || !self.ctx.resident(who)) return false;
+        const p = (self.state.purses ??= {});
+        if ((p[who] ?? 0) < n) return false;
+        p[who] = (p[who] ?? 0) - Math.round(n);
+        return true;
+      },
+      held(who, g) {
+        if (who === "you") return self.state.player.store[g] ?? 0;
+        return self.state.stores?.[who]?.[g] ?? 0;
+      },
+      stock(who, g, n) {
+        if (who === "you") { self.ctx.addGoods(g, n); return; }
+        if (!(n > 0) || !self.ctx.resident(who)) return;
+        const s = ((self.state.stores ??= {})[who] ??= {});
+        s[g] = (s[g] ?? 0) + Math.floor(n);
+      },
+      unstock(who, g, n) {
+        if (who === "you") return self.ctx.takeGoods(g, n);
+        if (!(n >= 0) || Math.floor(n) !== n) return false;
+        const s = self.state.stores?.[who];
+        if ((s?.[g] ?? 0) < n) return false;
+        s![g] = (s![g] ?? 0) - n;
         return true;
       },
       notice(text, opts = {}) {
@@ -295,6 +342,9 @@ export class World {
       st.clock.shift = 0;
       st.player.credits = STARTING_PURSE;
       for (const g of GOODS) st.player.store[g] = 0;
+      // Every understudy's purse and store are cleared as the person's are.
+      st.purses = Object.fromEntries(st.residents.filter((r) => !r.isPlayer).map((r) => [r.id, STARTING_PURSE]));
+      st.stores = {};
       st.counts = {};
       // The Register keeps this era and the two before it.
       st.register = st.register.filter((e) => e.era >= st.clock.era - 2);
