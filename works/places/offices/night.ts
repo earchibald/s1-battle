@@ -81,7 +81,11 @@ export function sl(ctx: Ctx): Slice {
 // ---- tonight
 
 export function basementOpen(ctx: Ctx): boolean { return ctx.mod(MOD.basementDry, 0) > 0 || ctx.week() >= 6; }
-export function rotaDept(ctx: Ctx, shift?: number): Dept { return ROTA[(ctx.week(shift) - 1) % ROTA.length]!; }
+/** The department open in the week of a shift. A new era starts the clock again, so the shift before shift 0 is the old era's last week. */
+export function rotaDept(ctx: Ctx, shift?: number): Dept {
+  const w = ctx.week(shift) - 1;
+  return ROTA[((w % ROTA.length) + ROTA.length) % ROTA.length]!;
+}
 export function openTonight(ctx: Ctx): Dept[] { return basementOpen(ctx) ? [rotaDept(ctx), BASEMENT] : [rotaDept(ctx)]; }
 export interface Condition { on: boolean; label: string; text: string }
 /** What the mains have done to the Offices tonight. */
@@ -352,7 +356,7 @@ export function whistle(ctx: Ctx): void {
 // ---- the docket
 
 /** What a careful caller alone brings out, from scripts/works-offices-check.ts. Printed on the briefing sheet and the docket. */
-export const TYPICAL = { pay: 500, charge: 21, perCharge: 25 };
+export const TYPICAL = { pay: 500, charge: 21, perCharge: 30 };
 
 export function docket(ctx: Ctx): DocketLine[] {
   const S = sl(ctx), out: DocketLine[] = [], dept = rotaDept(ctx), p = me(ctx);

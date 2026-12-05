@@ -633,7 +633,7 @@ export function unitsText(f: FaceSt): string {
 export interface Sight { charted: Set<number>; frontier: Set<number>; lit: Set<number>; reach: number }
 export function sight(ctx: Ctx): Sight {
   const s = slice(ctx); const d = s.descent!; const plan = planOf(ctx, d.level);
-  const charted = new Set<number>([...(s.chart[d.level] ?? []), ...d.visit.seen]);
+  const charted = new Set<number>([...(s.chart[d.level] ?? []), ...d.visit.seen].filter((id) => id >= 0 && id < plan.chambers.length));
   const frontier = new Set<number>();
   for (const id of charted) for (const w of plan.chambers[id]!.ways) if (!charted.has(w)) frontier.add(w);
   const r = reach(ctx, d); const lit = new Set<number>([d.visit.at]);
@@ -1072,7 +1072,7 @@ export function whistle(ctx: Ctx): void {
   for (const r of st.residents) {
     if (r.isPlayer) continue;
     const delver = r.habit === "delver";
-    if (rnd() >= (delver ? 0.35 : 0.05)) continue;
+    if (rnd() >= (delver ? 0.35 : 0.04)) continue;
     const pr = (s.res[r.id] ??= { inset: 0, officials: [], bosses: [] });
     const crew = ctx.crew(r.crewId);
     const target = Math.min(pr.inset + 1, maxOpen);

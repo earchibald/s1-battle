@@ -40,6 +40,7 @@ export function crewLabel(ctx: Ctx, crewId: string): string { return ctx.crew(cr
 /** "len of Branch 12" */
 export function whoOf(ctx: Ctx, id: string): string {
   const r = ctx.resident(id);
+  if (r?.isPlayer && r.name.toLowerCase() === "you") return "you";
   return r ? `${r.name} of ${crewLabel(ctx, r.crewId)}` : nameOf(ctx, id);
 }
 /** "Tuesday 14.00", with the week when it is not this one. */
@@ -75,14 +76,7 @@ export function addEffect(ctx: Ctx, s: KnockonState, e: EffectIn): Effect {
     id: `e${s.seq++}`, what: e.what, place: e.place, cause: e.cause, by: e.by ?? "", from: now(ctx), until: e.until,
     untilNote: e.untilNote ?? "", held: !!e.held, mods: e.mods ?? [], group: e.group,
   };
-  for (const [key, value] of eff.mods) {
-    if (key === MOD.freeCage) {
-      // One free level at a time: the modifier's value is the level, so two live ones would not add up to a level.
-      ctx.clearMod(MOD.freeCage);
-      for (const o of s.effects) o.mods = o.mods.filter(([k]) => k !== MOD.freeCage);
-    }
-    ctx.setMod(key, value, eff.cause, eff.until >= 0 && !eff.held ? eff.until : undefined);
-  }
+  for (const [key, value] of eff.mods) ctx.setMod(key, value, eff.cause, eff.until >= 0 && !eff.held ? eff.until : undefined);
   s.effects.push(eff);
   return eff;
 }
@@ -252,13 +246,17 @@ export function resolveMonday(ctx: Ctx, s: KnockonState): void {
   s.turnsWeek = ctx.week();
 }
 
-/** Someone reached a main in person and threw it: its other setting at once, for three shifts. One throw a crew a week. */
+/**
+ * Someone reached a main in person and threw it: its other setting at once, for three shifts. A crew has one throw a
+ * week on each main (the book says one a week in all; the Deep lets the player throw each lever once a week, and a
+ * lever that moved below and did nothing above would be worse than the looser rule).
+ */
 export function throwMain(ctx: Ctx, p: { who?: string; main?: string; setting?: string }): boolean {
   const s = S(ctx), id = p.main as MainId, who = String(p.who ?? "");
   if (!MAINS[id]) return false;
-  const m = s.mains[id], crewId = crewOf(ctx, who), week = ctx.week();
-  if (crewId && s.throws[crewId] === week) {
-    ctx.notice(`${crewLabel(ctx, crewId)} has had its throw this week. The lever on ${lower(MAINS[id].name)} is chained until Monday.`, { cause: whoOf(ctx, who), place: "deep" });
+  const m = s.mains[id], crewId = crewOf(ctx, who), week = ctx.week(), key = `${crewId}:${id}`;
+  if (crewId && s.throws[key] === week) {
+    ctx.notice(`${crewLabel(ctx, crewId)} has had its throw on ${lower(MAINS[id].name)} this week. The lever is chained until Monday.`, { cause: whoOf(ctx, who), place: "deep" });
     return false;
   }
   unlockMain(ctx, s, id, who, `${whoOf(ctx, who)} reached it in person.`);
@@ -267,7 +265,7 @@ export function throwMain(ctx: Ctx, p: { who?: string; main?: string; setting?: 
   if (!setting) setting = (settingDef(id, cur)?.company ? avail.find((x) => !x.company && !x.third) : companySetting(id))!.id;
   const shift = now(ctx);
   m.thrown = { setting, by: who, crewId, at: shift, until: shift + THREE_SHIFTS };
-  if (crewId) s.throws[crewId] = week;
+  if (crewId) s.throws[key] = week;
   applyMain(ctx, s, id);
   const fall = settingDef(id, m.order?.setting ?? m.voted)!.label;
   hooter(ctx, `${MAINS[id].name} thrown ${settingDef(id, setting)!.label} by ${whoOf(ctx, who)} at ${whenShort(ctx, shift)}, until ${whenShort(ctx, shift + THREE_SHIFTS)}. ${m.order ? "The mains order" : "Voted setting"}: ${fall}.`, whoOf(ctx, who));
@@ -292,8 +290,8 @@ function parseMainsTarget(target: unknown): { main: MainId; setting: string } | 
   return { main: main as MainId, setting };
 }
 /** A mains order stamped in the Offices holds one main at a setting for a week, whatever the vote says. */
-export function mainsOrder(ctx: Ctx, p: { who?: string; target?: unknown }): boolean {
-  const s = S(ctx), t = parseMainsTarget(p.target);
+export function mainsOrder(ctx: Ctx, p: { who?: string; target?: unknown; main?: string; setting?: string }): boolean {
+  const s = S(ctx), t = parseMainsTarget(p.main ? { main: p.main, setting: p.setting } : p.target);
   if (!t) return false;
   const m = s.mains[t.main], who = String(p.who ?? ""), shift = now(ctx);
   const setting = settingDef(t.main, t.setting) ? t.setting : effective(m);
@@ -375,7 +373,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
 
   if (kind === "inset") {
     const level = Number(arg);
-    if (share === "first") said = atOnce(`The cage rides to Level ${level} at no charge, for anyone.`, "deep", [[MOD.freeCage, level], [`${MOD.freeCage}.L${level}`, 1]]).what + " This lasts three shifts.";
+    if (share === "first") said = atOnce(`The cage rides to Level ${level} at no charge, for anyone.`, "deep", [[MOD.freeCage, level]]).what + " This lasts three shifts.";
     else if (share === "tenth") said = eraLong(`The cage runs express to Level ${level}: any resident may start a descent there.`, "deep", [[`deep.express.L${level}`, 1]]).what;
     else said = eraLong(`The Company has given up Level ${level}: its inhabitants stand a class lower for the rest of the era.`, "deep", [[`${MOD.deepClass}.L${level}`, -1]]).what;
   } else if (kind === "official") {
@@ -393,8 +391,8 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
   } else if (kind === "strongroom") {
     if (share === "first") {
       atOnce(`The watchman doubles his round in ${cap(arg)}, and every drawer on the floor below is unlocked while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
-      said = addEffect(ctx, s, { what: `${cap(arg)}'s files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
-    } else if (share === "tenth") said = eraLong(`${cap(arg)}'s files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
+      said = addEffect(ctx, s, { what: `The ${cap(arg)} files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
+    } else if (share === "tenth") said = eraLong(`The ${cap(arg)} files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
     else said = eraLong(`The Audit clerk has moved into ${cap(arg)}: the department is harder from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
   }
   if (!said) return;
@@ -452,7 +450,6 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
   } else if (id === "official") {
     const him = name || "the pit official";
     p.articles.push({ id: `key-e${ctx.state.clock.era}-L${arg}`, name: `${cap(him)}'s key`, worth: 20, from: "the Deep", docket: `Taken from ${him} on Level ${arg}, ${ctx.when()}.` });
-    ctx.state.flags[`knockon.key.L${arg}`] = true;
     text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth 20 cr).`;
   } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the boss"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
   else if (id === "strongroom") {
@@ -494,7 +491,8 @@ export function onStrayWoken(ctx: Ctx, p: { who?: string; name?: string; classLe
   s.strays[name] = { who, crewId, wokenAt: now(ctx), dennedAt: -1, recallAt: -1, party: false, pending: y ? null : { grade, level } };
   if (y && !(y.bounty > 0)) y.bounty = baseBounty(y.grade);
   const bounty = y?.bounty ?? baseBounty(grade);
-  hooter(ctx, `Bounty posted. ${name}, Class ${grade} stray, woken on Level ${level} by ${whoOf(ctx, who)}. It walks up a level a shift toward ${crewLabel(ctx, crewId)}'s lines. ${bounty} cr and whatever it eats to whoever clears it.`, whoOf(ctx, who), "deep");
+  // The Deep sounds the hooter for the waking itself; this is the pit-top board's line on where it is bound.
+  ctx.notice(`Bounty posted. ${name}, Class ${grade} stray, woken on Level ${level} by ${whoOf(ctx, who)}. It walks up a level a shift toward ${crewLabel(ctx, crewId)}'s lines and will den beside one. ${bounty} cr and whatever it eats to whoever clears it.`, { cause: whoOf(ctx, who), place: "deep", kind: "board" });
 }
 
 /** Whoever clears it takes the bounty and everything it has eaten. Pays only if the place that cleared it has not already. */
@@ -769,19 +767,21 @@ function markReward(ctx: Ctx, s: KnockonState, p: { crewId?: string; fromCrewId?
 
 /* ------------------------------------------------------------------ old hands and the era card */
 
-function openHatches(ctx: Ctx, s: KnockonState): void {
-  const shift = now(ctx);
-  for (const [id, hatch] of Object.entries(s.hatches)) {
-    if (hatch.applied || shift < hatch.opensAt) continue;
-    hatch.applied = true;
-    const lamp = /lamp/i.test(id), label = id.toUpperCase();
-    addEffect(ctx, s, {
-      what: lamp ? "The lamp room is open: every resident's lamp sees one spot farther, in the Deep and in the Offices." : `${label} keeps a hatch in town.`,
-      place: lamp ? "deep" : "town", cause: `${label} was brought up by ${whoOf(ctx, hatch.who)}`, by: hatch.who, until: -1,
-      mods: lamp ? [[MOD.lamp, 1]] : [[`town.hatch.${id}`, 1]], group: `hatch:${id}`,
-    });
-    hooter(ctx, `${label} has come up to the town, brought by ${whoOf(ctx, hatch.who)}. ${lamp ? "The lamp room is open: every lamp sees one spot farther." : "Its hatch is open."}`, whoOf(ctx, hatch.who), "town");
-  }
+/** The old hands and their hatches. The Deep opens the hatch and sets what it does; this is its row on the board. */
+const HATCHES: Record<string, { name: string; place: PlaceId; what: string }> = {
+  lampman: { name: "LAMPMAN No. 3", place: "deep", what: "The lamp room is open: every resident's lamp sees one spot farther, in the Deep and in the Offices." },
+  checkweigher: { name: "CHECKWEIGHER", place: "deep", what: "The weigh office is open: salvage is weighed true, a tenth more at the pit top." },
+  urn: { name: "THE URN", place: "deep", what: "The pit-top canteen is open: the winder's check costs 3 charge less." },
+  tallyclerk: { name: "TALLY CLERK", place: "town", what: "The Register's desk is open: it keeps a page for every resident." },
+  signwriter: { name: "THE SIGNWRITER", place: "town", what: "The paint shop is open: a resident who was first somewhere names it." },
+};
+/** An old hand's job closed: its hatch stands open for a week, with the name of whoever brought it up over the door. */
+function onOldHand(ctx: Ctx, p: { who?: string; id?: string }): void {
+  const s = S(ctx), who = String(p.who ?? ""), id = String(p.id ?? "");
+  if (!id) return;
+  const def = HATCHES[id] ?? { name: id.toUpperCase(), place: "town" as PlaceId, what: `${id.toUpperCase()} keeps a hatch open in town.` };
+  dropEffects(ctx, s, (e) => e.group === `hatch:${id}`);
+  addEffect(ctx, s, { what: def.what, place: def.place, cause: `${def.name} was brought up by ${whoOf(ctx, who)}`, by: who, until: now(ctx) + SHIFTS_PER_WEEK, group: `hatch:${id}` });
 }
 
 export interface History { held: MainId | null; shuttersWeeks: number; givenUp: number[] }
@@ -878,16 +878,7 @@ export function subscribe(ctx: Ctx): void {
   });
   ctx.on(EV.runSold, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "run"); });
   ctx.on(EV.placed, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "wall"); });
-  ctx.on(EV.oldHand, (p) => {
-    const s = S(ctx), who = String(p?.who ?? ""), id = String(p?.id ?? "");
-    if (!id || s.hatches[id]) return;
-    // It works for whoever closed its job alone for a week before it comes up to the town. With one player in the
-    // town, that is the same as opening at once when the player did it and a week later when someone else did.
-    const shift = now(ctx);
-    s.hatches[id] = { who, at: shift, opensAt: isYou(ctx, who) ? shift : shift + SHIFTS_PER_WEEK, applied: false };
-    if (isYou(ctx, who)) openHatches(ctx, s);
-    else ctx.notice(`${id.toUpperCase()}'s job was closed by ${whoOf(ctx, who)}. It works for them alone until ${whenShort(ctx, shift + SHIFTS_PER_WEEK)}, then comes up to the town.`, { cause: whoOf(ctx, who), place: "town", kind: "board" });
-  });
+  ctx.on(EV.oldHand, (p) => onOldHand(ctx, p ?? {}));
   ctx.on(EV.strayWoken, (p) => onStrayWoken(ctx, p ?? {}));
   ctx.on(EV.strayCleared, (p) => onStrayCleared(ctx, p ?? {}));
   ctx.on(EV.mainThrown, (p) => { throwMain(ctx, p ?? {}); });
@@ -900,7 +891,6 @@ export function onWhistle(ctx: Ctx): void {
   if (s.era !== ctx.state.clock.era) { s.era = ctx.state.clock.era; }
   pruneEffects(ctx, s);
   expireMains(ctx, s);
-  openHatches(ctx, s);
   simulateTurns(ctx, s);
   walkStrays(ctx, s);
   // On Mondays the Company reads who holds what and adds it to the file.
@@ -939,7 +929,8 @@ export function mainStanding(ctx: Ctx, id: MainId): { setting: string; how: stri
   if (m.thrown) return { setting: set.label, how: `Thrown by hand by ${whoOf(ctx, m.thrown.by)} at ${whenShort(ctx, m.thrown.at)}, until ${whenShort(ctx, m.thrown.until)}.`, voted };
   if (m.order) return { setting: set.label, how: `Held by a mains order stamped by ${whoOf(ctx, m.order.by)}, until ${whenShort(ctx, m.order.until)}.`, voted };
   if (!m.unlocked) return { setting: set.label, how: `With the Company. Opens to the town's vote when any resident throws the inset on Level ${MAINS[id].level}.`, voted };
-  return { setting: set.label, how: `Set by ${m.votedHow}. Opened to the town by ${whoOf(ctx, m.unlockedBy)}.`, voted };
+  const how = m.votedHow.startsWith("the Company") ? "Still at the Company's setting: no count has been taken." : `Set by ${m.votedHow}.`;
+  return { setting: set.label, how: `${how} Opened to the town by ${whoOf(ctx, m.unlockedBy)}.`, voted };
 }
 
 /** Where a Head Office mark stands, in a sentence. */
@@ -986,7 +977,7 @@ export function digest(ctx: Ctx): string[] {
   const counts = countRows(ctx).filter((c) => c.n > 0).map((c) => c.next ? `${c.label}: ${c.n} of ${c.next.need} for ${c.next.share === "tenth" ? "a tenth" : "half"} of the town.` : `${c.label}: closed at ${c.n}.`);
   counts.slice(0, 6).forEach((c, i) => out.push(`${pad(i ? "" : "COUNTS")}${c}`));
   if (!counts.length) out.push(`${pad("COUNTS")}Nothing counted yet this era.`);
-  const hatches = Object.entries(s.hatches).map(([id, hh]) => `${id.toUpperCase()} (brought up by ${nameOf(ctx, hh.who)})${hh.applied ? "" : `, for the town from ${whenShort(ctx, hh.opensAt)}`}`);
+  const hatches = s.effects.filter((e) => e.group.startsWith("hatch:")).map((e) => `${e.what.split(":")[0]!.replace(/ is open$/, "")}, open to ${whenShort(ctx, e.until)} (brought up by ${nameOf(ctx, e.by)})`);
   if (hatches.length) out.push(`${pad("HATCHES")}${hatches.join(". ")}.`);
   const abroad = strayRows(ctx).filter((y) => !y.party);
   abroad.forEach((y, i) => out.push(`${pad(i ? "" : "ABROAD")}${y.name}, Class ${y.grade} stray. ${y.woke}. ${y.where.split(". ")[0]!.replace(/\.$/, "")}.`));
@@ -995,17 +986,18 @@ export function digest(ctx: Ctx): string[] {
   const done = s.head.marks.filter((m) => m.state === "done").length;
   out.push(`${pad("HEAD OFFICE")}${live >= 0 ? `${["First", "Second", "Third"][live]} mark. ${markText(ctx, live)}` : `File at ${s.head.file}. ${done} of 3 marks answered; the next is at ${MARK_AT[Math.min(2, done)]}.`}`);
   s.card.forEach((c, i) => out.push(`${pad(i ? "" : "ERA CARD")}${c.text}`));
-  return out.flatMap((line) => wrap(line, 102, 13));
+  return out.flatMap((line) => wrap(line, 116, 13));
 }
 /** Break a line of the digest at a word, with the continuation under the text and not under the label. */
 function wrap(line: string, width: number, indent: number): string[] {
   if (line.length <= width) return [line];
-  const lead = line.slice(0, line.length - line.trimStart().length), gap = " ".repeat(Math.max(indent, lead.length));
-  const words = line.slice(indent).trimStart().split(" "), out: string[] = [];
-  let cur = line.slice(0, indent) + " ".repeat(Math.max(0, lead.length - indent));
-  for (const w of words) {
-    if (cur.trim() && cur.length + w.length + 1 > width) { out.push(cur.trimEnd()); cur = gap; }
-    cur += (cur.trim() ? " " : "") + w;
+  const body = line.slice(indent), lead = body.length - body.trimStart().length, gap = " ".repeat(indent + lead);
+  const out: string[] = [];
+  let cur = line.slice(0, indent + lead), empty = true;
+  for (const w of body.trimStart().split(" ")) {
+    if (!empty && cur.length + 1 + w.length > width) { out.push(cur); cur = gap; empty = true; }
+    cur += (empty ? "" : " ") + w;
+    empty = false;
   }
   out.push(cur);
   return out;

@@ -154,7 +154,9 @@ function deptPlan(s: Visit, p: Person | null): SVGElement {
       const dx = rx + rw, dy = ry + H / 2;
       if (r.door) {
         svg.append(sv("rect", { x: dx + 5, y: dy - 20, width: 8, height: 40, fill: "#e2694f" }));
-        svg.append(txt(dx + 9, ry + H + 27, E.hasKey(s, j) ? "door shut: its key is on your ring" : `door shut: force ${r.door.force}, key in room ${r.door.elsewhere ?? j}`, "ofc-s", { "text-anchor": j >= 5 ? "end" : "middle", fill: E.hasKey(s, j) ? "#7fd4a0" : "#e2694f" }));
+        const ly = ry + H + (j % 2 ? 27 : 39);
+        svg.append(sv("path", { d: `M${dx + 9} ${dy + 20} V${ly - 9}`, stroke: "#e2694f", "stroke-width": 1, opacity: 0.6 }));
+        svg.append(txt(dx + 9, ly, E.hasKey(s, j) ? "door shut: its key is on your ring" : `door shut: force ${r.door.force}, key in room ${r.door.elsewhere ?? j}`, "ofc-s", { "text-anchor": j >= 5 ? "end" : "middle", fill: E.hasKey(s, j) ? "#7fd4a0" : "#e2694f" }));
       } else svg.append(sv("path", { d: `M${dx} ${dy - 14} h${gap} M${dx} ${dy + 14} h${gap}`, stroke: "#3c5a4e", "stroke-width": 1.5 }));
     }
   }
@@ -321,7 +323,8 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
     const ox = gx - 22, oy = fy + 22;
     if (s.book) [2, 1, 0].forEach((c) => {
       const tx = cx(wm[c]!), half = sw * 0.42;
-      svg.append(sv("path", { d: `M${ox} ${oy} L${tx - half} ${fy + fh - 4} L${tx + half} ${fy + fh - 4} Z`, fill: "#f0d36a", opacity: c === 0 ? 0.28 : 0.07 }), c === 0 ? txt(tx, fy + fh - 34, "TORCH, BEAT 1", "ofc-s", { "text-anchor": "middle", fill: "#f0d36a" }) : null);
+      svg.append(sv("path", { d: `M${ox} ${oy} L${tx - half} ${fy + fh - 4} L${tx + half} ${fy + fh - 4} Z`, fill: "#f0d36a", opacity: c === 0 ? 0.28 : 0.07 }));
+      if (c === 0) svg.append(txt(tx, fy + fh - 34, "TORCH, BEAT 1", "ofc-s", { "text-anchor": "middle", fill: "#f0d36a" }));
     });
   }
   // Spots and what stands at each.

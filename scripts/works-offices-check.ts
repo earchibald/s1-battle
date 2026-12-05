@@ -254,14 +254,44 @@ for (const tender of Object.keys(PAPER)) {
   ok(callers.every((x) => !!x.cause), "every caller's notice names its cause");
   ok(seen.some((x) => x.startsWith("visit:r")) && seen.some((x) => x === "visit:you"), "visits are announced for the player and for residents");
   ok(N.rotaDept(ctx).id === "accounts", "week 4 opens Accounts");
+  ok(N.rotaDept(ctx, -1)?.id === "secretary" && N.rotaDept(ctx, 21 * 8)?.id === "enquiries", "the rota holds across the turn of an era");
   ctx.setMod("offices.basementDry", 1, "check");
   ok(N.openTonight(ctx).some((d) => d.basement), "a dry basement opens the Boiler House");
   S.outTray.push({ kind: "mainsOrder", from: "The Boiler House", shift: st.clock.shift });
   ok(N.postMemo(ctx, 0, N.memoTargets(ctx, "mainsOrder")[3]!).ok && seen.includes("memo:mainsOrder"), "a stamped form posts as a memo");
   const before = st.player.articles.length;
   if (before) { const c = st.player.credits, a = st.player.articles[0]!; N.sell(ctx, a.id); ok(st.player.credits === c + a.worth && st.player.articles.length === before - 1, "an article sells at the hatch for its valuation"); }
-  console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 9 weeks: ${(paid / spent).toFixed(1)} cr a charge, ${Math.round(paid / visitsDone)} cr and ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
+  console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 3 weeks: ${(paid / spent).toFixed(1)} cr a charge, ${Math.round(paid / visitsDone)} cr and ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
     + ` punch tape ${st.player.punchTape}, articles carried home ${before}, register entries ${st.register.length}, callers' notices ${callers.length}, state ${Math.round(JSON.stringify(st.places.offices).length / 1024)} KB.`);
+}
+
+// A visit played through the place's own calls, as the screen plays it: charge is taken as it is spent.
+for (const seed of [7, 8, 9, 10, 11, 12]) {
+  const world = new World(newWorld(seed));
+  world.use([offices]);
+  const ctx = world.ctx, S = N.sl(ctx), pl = world.state.player, charge0 = pl.charge, credits0 = pl.credits;
+  ok(N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok, "clocking in by the screen's call");
+  const s = S.night!.visit, p = s.people[0]!;
+  for (const r of s.rooms) r.door = null;
+  const wait = () => { let n = 0; while (N.me(ctx) && E.wmIn(s, p.room) && n++ < 5) N.playTurn(ctx, plan(hide)); };
+  const turn = () => {
+    const open = E.boxesOf(s.rooms[p.room]!).filter((b) => b.open && b.searched < b.layers.length).map((b) => ["search", b.name] as E.Act);
+    N.playTurn(ctx, { me: [open[0] ?? ["stay", null], open[1] ?? ["stay", null], ["hide", null]], bot: [0, "shield", "you"] });
+    N.free(ctx, "stow");
+  };
+  for (const j of [1, 2, 3]) { wait(); if (!N.me(ctx)) break; N.walk(ctx, j); wait(); if (N.me(ctx) && j !== 3) { turn(); turn(); } }
+  if (N.me(ctx)) {
+    ok(N.free(ctx, "clock").ok && p.boxes > E.CLOCK_ADDS - 1, "the landing clock adds boxes");
+    N.free(ctx, "tubeBest");
+    ok(!N.playTurn(ctx, { me: [["search", "no such thing"], ["stay", null], ["stay", null]], bot: null }).ok && p.turns === S.night!.card.split("T").length - 1, "a plan with a mistake is not played and costs nothing");
+    wait();
+    if (N.me(ctx)) ok(N.free(ctx, "leave").ok, "leaving by the second landing");
+  }
+  ok(!S.inside && S.debrief !== null, `seed ${seed}: the visit ended with a debrief`);
+  ok(charge0 - pl.charge === p.charge, `seed ${seed}: charge taken (${charge0 - pl.charge}) is the charge the rules count (${p.charge})`);
+  ok(S.night!.card.length === p.turns + p.walks, `seed ${seed}: the card on the screen has a box for every turn and walk`);
+  ok(pl.credits - credits0 === S.debrief!.credits && S.debrief!.pay === E.pay(p), `seed ${seed}: credits and pay agree with the rules`);
+  ok(S.log.length > 5 && S.log.every((l) => !/undefined|NaN|[·—]/.test(l)), `seed ${seed}: the night book reads cleanly`);
 }
 
 console.log(failures ? `\nFAILED: ${failures} checks` : "\nok");

@@ -3,11 +3,10 @@
  * the section through the twelve levels on the left, the level's plan on the right, and the fork under it.
  * Rules live in rules.ts; this file only draws and calls them.
  */
-import { CLASSES } from "../../engine/api";
 import { DEED } from "../../core/keys";
 import type { Ctx } from "../../core/types";
 import { bar, button, facts, grid, h, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
-import { BOSSES, BREAK_BRASS, HORIZONS, LEVELS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES, TUNE, bossOn, horizonOf, mainOn, officialOn } from "./data";
+import { BOSSES, BREAK_BRASS, HORIZONS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES, TUNE, bossOn, horizonOf, mainOn, officialOn } from "./data";
 import * as R from "./rules";
 
 let tab: "top" | "locker" = "top";
@@ -136,7 +135,7 @@ function sectionSvg(ctx: Ctx, onPick?: (level: number) => void): SVGElement {
       svg.append(s("rect", { class: "plate", x: 58, y: cy - 8, width: 15, height: 16, rx: 2 }), s("text", { class: "plate-t", x: 65.5, y: cy + 4, "text-anchor": "middle" }, R.classOf(ctx, level)));
       const marks: string[] = [];
       const thrown = (ctx.state.counts[DEED.inset(level)] ?? []).length;
-      if (thrown) marks.push(`${thrown}/${town} thrown`);
+      if (thrown) marks.push(`${thrown}/${town}`);
       const stray = ctx.state.strays.find((x) => x.level === level);
       const hand = OLD_HANDS.find((x) => x.level === level && R.hatchOpen(ctx, x.id));
       const o = officialOn(level), b = bossOn(level);
@@ -147,7 +146,7 @@ function sectionSvg(ctx: Ctx, onPick?: (level: number) => void): SVGElement {
     });
   });
   const yb = 28 + 4 * (HEAD + 3 * ROW + GAP) + 6;
-  svg.append(s("text", { x: 10, y: yb }, "lit: insets you have thrown"));
+  svg.append(s("text", { x: 10, y: yb }, `lit: your insets.  n/${town}: thrown in town`));
   svg.append(s("text", { x: 10, y: yb + 13 }, "plate: class posted. Below 12: no plan."));
   return svg;
 }
@@ -190,7 +189,6 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
   const CW = 108, CH = 88, X0 = 8, Y0 = 26, NW = 80, NH = 38;
   const W = X0 * 2 + plan.cols * CW, Ht = Y0 + plan.rows * CH + 4;
   const svg = s("svg", { class: "deep-svg", viewBox: `0 0 ${W} ${Ht}`, role: "img", "aria-label": `Plan of Level ${d.level}` });
-  const H = horizonOf(d.level);
   svg.append(s("text", { class: "t-h", x: 10, y: 17 }, `LEVEL ${d.level}  |  PLAN`));
   svg.append(s("text", { x: W - 10, y: 17, "text-anchor": "end" }, `${sg.charted.size}/${plan.chambers.length} charted  |  lamp shows ${sg.reach} ${sg.reach === 1 ? "chamber" : "chambers"} ahead`));
   const cx = (c: R.Chamber) => X0 + c.x * CW + CW / 2, cy = (c: R.Chamber) => Y0 + c.y * CH + 28;
@@ -205,7 +203,7 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
     const wet = plan.wet.includes(R.edgeKey(a.id, b.id)); const shut = wet && R.wetShut(ctx, plan, a.id, b.id);
     const cls = shut ? "road-shut" : wet ? "road-wet" : sg.charted.has(a.id) && sg.charted.has(b.id) ? "road" : "road-dim";
     svg.append(s("line", { class: cls, x1: cx(a), y1: cy(a), x2: cx(b), y2: cy(b) }));
-    if (wet) svg.append(s("text", { x: (cx(a) + cx(b)) / 2 + 6, y: (cy(a) + cy(b)) / 2 - 5, style: "fill:#6fb6d9" }, shut ? "under water" : "low tide"));
+    if (wet) svg.append(s("text", { x: (cx(a) + cx(b)) / 2 + 7, y: (cy(a) + cy(b)) / 2 + (a.x === b.x ? 14 : -6), "text-anchor": a.x === b.x ? "start" : "middle", style: "fill:#6fb6d9" }, shut ? "under water" : "low tide"));
   }
   const here = plan.chambers[v.at]!;
   for (const c of plan.chambers) {
@@ -243,7 +241,6 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
     }
     svg.append(g);
   }
-  void H;
   return svg;
 }
 
@@ -463,5 +460,4 @@ function drawLocker(el: HTMLElement, ctx: Ctx): void {
     panel("Stores hatch", table(["Stores issue", "Place", "What it does", "Price", ""], R.storesList(ctx).map((r) => [r.def.name, r.def.place, r.def.rule, `${r.price} brass`,
       button("Draw", () => fail(ctx, R.drawFromStores(ctx, r.def.key)), { disabled: !r.ok, title: r.why || undefined })])),
       note(`Stores issue more as your pit check is stamped below each horizon. Stamps: ${st.below.length}.`)));
-  void CLASSES; void LEVELS;
 }

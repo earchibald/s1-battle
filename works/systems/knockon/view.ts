@@ -46,6 +46,8 @@ const CSS = `
 .ko-mark p { margin: 0 0 3px; font-size: 13.5px; }
 .ko-fresh { color: var(--amber); font: 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; margin-left: 6px; }
 .ko-link { white-space: nowrap; }
+#ko-strays .panel-body, #ko-effects .panel-body { overflow-x: auto; }
+#ko-strays td { font-size: 13px; }
 .ko-card li { margin-bottom: 6px; }
 .ko-card ul { margin: 0; padding-left: 18px; }
 details.ko-more summary { cursor: pointer; font: 12px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; margin: 4px 0; }
@@ -162,10 +164,10 @@ function straysPanel(ctx: Ctx): HTMLElement {
   const rows = strayRows(ctx);
   return h("section.panel", { id: "ko-strays" }, h("h3.panel-title", "Abroad"), h("div.panel-body",
     note("A named stray met in the Deep and escaped is woken. It walks up a level a shift toward the lines of the crew that woke it and dens beside one. The line still runs; the stray takes half of each shift's output and keeps it. Whoever clears it takes the bounty and everything it has eaten."),
-    rows.length ? table(["Stray", "Where it is", "Whose doing", "Hoard", "Bounty", ""], rows.map((y) => [
+    rows.length ? table(["Stray", "Where it is", "Whose doing", "Hoard", "Bounty", "Go"], rows.map((y) => [
       h("span", h("strong", y.name), h("br"), y.party ? tag("Head Office", "bad") : tag(`Class ${y.grade}`, "note"), y.yours ? [" ", tag("yours to mind", "bad")] : null),
       y.where, y.woke, y.hoard, `${y.bounty} cr`,
-      link(ctx, y.place, y.place === "deep" ? "Meet it below" : "Clear it"),
+      link(ctx, y.place),
     ])) : note("No stray is abroad.")));
 }
 

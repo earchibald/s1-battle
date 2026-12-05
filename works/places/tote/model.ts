@@ -6,7 +6,7 @@ import { EV } from "../../core/keys";
 import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture } from "../../core/types";
 import type { ClassLetter, Fighter, Kind } from "../../engine/api";
 import {
-  addForm, clearAtAudit, formKey, earlyOpen, fixedResult, fracText, isUpcoming, newTote, offer, openMarket, place, punterBets, quote, rakeOf,
+  addForm, clearAtAudit, formKey, earlyOpen, fracText, isUpcoming, newTote, offer, openMarket, place, punterBets, quote, rakeOf,
   residentMachine, returnAt, settle, type Outcome, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type ToteState,
 } from "./rules";
 
@@ -114,7 +114,7 @@ export function postCard(ctx: Ctx): Fixture[] {
           if (gap < best) { best = gap; grade = g; }
         }
         b = ctx.engine.company(kind, grade, { id: `co-${id}`, name: unitName });
-        title = `Exhibition, the town ground: a Company unit`;
+        title = "Company exhibition, the town ground";
         stake = `No line rides on it. A Class ${grade} unit sent down by the Company to keep the keepers honest.`;
       } else {
         b = closest(a, [aId]);
@@ -167,7 +167,10 @@ function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
     const name = whoName(ctx, s.who);
     const what = s.legs.length > 1 ? `${s.legs.length === 2 ? "a double" : "a treble"}` : s.legs[0]!.label;
     if (s.who === "you") {
-      const verdict = s.status === "won" ? `came in: ${s.paid} cr returned on ${s.stake}` : s.status === "void" ? `void: ${s.stake} cr stake returned` : `lost: ${s.stake} cr staked`;
+      const oneSided = s.status === "void" && s.legs[0]!.price === null && t.done[s.legs[0]!.fid]?.o !== "void";
+      const verdict = s.status === "won" ? `came in: ${s.paid} cr returned on ${s.stake}`
+        : oneSided ? `is void, as nobody backed the other side of the pool: ${s.stake} cr back`
+        : s.status === "void" ? `is void (no result): ${s.stake} cr back` : `lost: ${s.stake} cr staked`;
       ctx.notice(`The Tote: your slip on ${what} ${verdict}.`, { place: ID, cause: "The Tote" });
     } else if (s.status === "won" && s.paid >= 100 && s.paid - s.stake >= 50) {
       ctx.notice(`${name} drew ${s.paid} cr from the Tote on ${what}.`, { place: ID, cause: name, kind: "board" });
@@ -196,7 +199,7 @@ export function settleAll(ctx: Ctx): Slip[] {
     chest += r.chest;
     out.push(...r.slips);
     delete t.markets[fid];
-    if (f && f.by === ID) ctx.notice(`Town ground: ${o === "void" ? `${f.a.name} and ${f.b.name} drew` : `${o === "a" ? f.a.name : f.b.name} beat ${o === "a" ? f.b.name : f.a.name}`} (${f.title}).`, { place: ID, kind: "board", cause: "The town ground" });
+    if (f && f.by === ID) ctx.notice(`${f.title}: ${o === "void" ? `${f.a.name} and ${f.b.name} drew` : `${o === "a" ? f.a.name : f.b.name} beat ${o === "a" ? f.b.name : f.a.name}`}.`, { place: ID, kind: "board", cause: "The town ground" });
   }
   if (chest > 0 && ctx.state.town) ctx.state.town.chest += chest;
   announce(ctx, t, out);
@@ -332,4 +335,3 @@ export function badge(ctx: Ctx): string | undefined {
   return n ? `${n} today` : undefined;
 }
 
-export { fixedResult };

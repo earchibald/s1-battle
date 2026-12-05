@@ -93,7 +93,7 @@ export interface Leg {
   price: Frac | null;
   /** The engine's chance for this side when the slip was struck (for the slip's stated chance). */
   p: number;
-  /** "Hearing, Line 9: TIN OPENER" for the slip's line. */
+  /** "TIN OPENER (Hearing, Line 9)" for the slip's line. */
   label: string;
 }
 export type SlipStatus = "open" | "won" | "lost" | "void" | "cleared";
@@ -241,7 +241,6 @@ export function settlePool(stakes: { key: string; side: Side; stake: number }[],
 /** Credits in and out of a purse: the player's (through ctx) or the punters' account. */
 export interface Purse { take(who: string, n: number): boolean; give(who: string, n: number): void }
 
-export interface FixtureView { fixture: Fixture; market: Market }
 export interface SlipRequest { who: string; legs: { fid: string; side: Side; pool?: boolean }[]; stake: number }
 
 export function isUpcoming(t: ToteState, f: Fixture, now: number, eraEnd: number): boolean {
@@ -319,7 +318,7 @@ export function place(t: ToteState, fixtures: Fixture[], purse: Purse, req: Slip
   t.bank.escrow += req.stake;
   const legs: Leg[] = req.legs.map((l, i) => {
     const f = fixtures.find((x) => x.id === l.fid)!;
-    return { fid: l.fid, side: l.side, price: q.prices[i] ?? null, p: sideChance(t.markets[l.fid]!, l.side), label: `${f.title}: ${nameOf(f, l.side)}` };
+    return { fid: l.fid, side: l.side, price: q.prices[i] ?? null, p: sideChance(t.markets[l.fid]!, l.side), label: `${nameOf(f, l.side)} (${f.title})` };
   });
   if (q.pool) {
     t.markets[legs[0]!.fid]!.pool[legs[0]!.side] += req.stake;

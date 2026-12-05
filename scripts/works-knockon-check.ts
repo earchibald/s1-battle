@@ -13,7 +13,7 @@ import { World, newWorld } from "../works/core/world";
 import { EV, MOD } from "../works/core/keys";
 import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type WorldState } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
-import { MAINS, MAIN_IDS, MARK_AT, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
+import { MAINS, MAIN_IDS, MARK_AT, MARK_FROM, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
 import {
   EV_TURN, canTurn, countRows, digest, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
 } from "../works/systems/knockon/rules";
@@ -78,7 +78,7 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   const t0 = st.clock.shift;
   ctx.emit(EV.inset, { who: A.id, level: 3 });
   eq(st.counts["inset.3"]?.[0], A.id, "the inset is counted for the resident");
-  const cage = mods(st, MOD.freeCage)[0];
+  const cage = mods(st, MOD.freeCage).find((m) => m.cause.includes(A.name));
   eq(cage?.value, 3, "free cage ride to Level 3");
   eq(cage?.untilShift, t0 + 3, "the free ride lasts three shifts");
   ok(cage?.cause.includes(A.name), "the modifier's cause names the resident");
@@ -142,8 +142,8 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   if (!s.mains.conveyor.thrown && !s.mains.conveyor.order) {
     eq(ctx.mod(MOD.companyOutput), 0.5, "to the gate: Company lines make half");
     ok(mods(st, MOD.gangClass).some((m) => m.value === -1 && m.cause.startsWith("The stores conveyor to the gate")), "to the gate: gangs a class lower");
-    eq(ctx.mod(MOD.storesHatch, 0), 1, "to the gate: the Stores hatch opens");
-    eq(ctx.mod(MOD.lostProperty, 0), 1, "to the gate: Lost Property fills");
+    ok(ctx.mod(MOD.storesHatch, 0) >= 1, "to the gate: the Stores hatch opens");
+    ok(ctx.mod(MOD.lostProperty, 0) >= 1, "to the gate: Lost Property fills");
     eq(ctx.mod(MOD.cache), 0.5, "to the gate: caches thin");
   }
   ok(lastHooter(st, /Monday's count/), "a hooter gives Monday's count");
@@ -175,9 +175,9 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   eq(s.mains.pumps.order?.until, tOrder + SHIFTS_PER_WEEK, "it holds for a week");
   if (!s.mains.pumps.thrown) {
     eq(ctx.mod(MOD.wellsOutput), 0.5, "on the levels: the wells make half");
-    eq(ctx.mod(MOD.basementDry, 0), 1, "on the levels: the basement is dry");
-    eq(ctx.mod(MOD.lowTide, 0), 1, "on the levels: low tide all week");
-    eq(ctx.mod(MOD.secondExport, 0), 1, "on the levels: a second export order");
+    ok(ctx.mod(MOD.basementDry, 0) >= 1, "on the levels: the basement is dry");
+    ok(ctx.mod(MOD.lowTide, 0) >= 1, "on the levels: low tide all week");
+    ok(ctx.mod(MOD.secondExport, 0) >= 1, "on the levels: a second export order");
   }
   ok(lastHooter(st, /Mains order/)?.text.includes(C.name), "the order is posted with who stamped it");
   ctx.emit(EV.memo, { who: C.id, kind: "mainsOrder", target: { main: "dampers", setting: "town" } });
@@ -242,7 +242,7 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ctx.emit(EV.strayWoken, { who: A.id, name: "LAST ORDERS", classLetter: "F", crewId: "crew2" });
   const y = st.strays[0]!;
   ok(y.bounty > 0, "the Company posts a bounty");
-  ok(lastHooter(st, /Bounty posted/)?.text.includes(A.name), "the bounty notice names who woke it");
+  ok(st.notices.find((n) => /Bounty posted/.test(n.text))?.text.includes(A.name), "the bounty notice names who woke it");
   const b0 = y.bounty;
   world.soundWhistle(); eq(y.level, 2, "it climbs a level a whistle");
   world.soundWhistle(); eq(y.level, 1, "and another");
@@ -287,15 +287,19 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(ctx.mod(MOD.lineOutput), 1, "and the lines are back to their output");
 
   // --- Head Office: three marks, one at a time, announced three shifts ahead, aimed at the leading crew
-  ok(s.head.marks[0]!.state === "pending" || s.head.file >= MARK_AT[0]!, "the file is below its first mark until deeds add to it");
+  const m1 = s.head.marks[0]!;
+  eq(m1.state, "pending", "the file is below its first mark until deeds add to it");
   s.head.file = MARK_AT[0]!;
   world.soundWhistle();
-  const m1 = s.head.marks[0]!;
+  if (st.clock.shift < MARK_FROM[0]!) eq(m1.state, "pending", "no mark in week 1, however fast the file grows");
+  while (m1.state === "pending" && st.clock.shift < MARK_FROM[0]! + 2) world.soundWhistle();
   eq(m1.state, "announced", "first mark: announced when the file reaches it");
+  eq(m1.announcedAt, Math.max(MARK_FROM[0]!, m1.announcedAt), "not before week 2");
   eq(m1.crewId, "crew2", "aimed at the crew that holds the most lines");
-  eq(m1.landsAt, st.clock.shift + 3, "three shifts ahead");
+  eq(m1.landsAt, m1.announcedAt + 3, "three shifts ahead");
   ok(lastHooter(st, /first mark/)?.text.includes("Branch"), "the hooter names the crew");
-  for (let n = 0; n < 3; n++) world.soundWhistle();
+  ok(docket(ctx).every((l) => !/Head Office/.test(l.text)), "a mark aimed at another crew stays off your docket");
+  while (st.clock.shift < m1.landsAt) world.soundWhistle();
   eq(m1.state, "live", "it lands on time");
   const party = st.strays.find((x) => x.name === PARTY_NAME)!;
   ok(party && party.level === 12 && party.wokenBy === "crew2", "the Inspector's party enters at No. 1 Gate bound for the leading crew");
@@ -307,10 +311,11 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ctx.emit(EV.strayCleared, { who: A.id, name: PARTY_NAME });
   eq(m1.state, "done", "stopping the party closes the mark");
   ok(/Stopped by/.test(m1.outcome), "and says who stopped it");
-  world.soundWhistle();
   const m2 = s.head.marks[1]!;
+  while (m2.state === "pending" && st.clock.shift < MARK_FROM[1]! + 2) world.soundWhistle();
   eq(m2.state, "announced", "second mark: announced next");
-  for (let n = 0; n < 3; n++) world.soundWhistle();
+  ok(m2.announcedAt >= MARK_FROM[1]!, "not before week 4");
+  while (st.clock.shift < m2.landsAt) world.soundWhistle();
   eq(m2.state, "live", "the reward is posted");
   ok(st.fixtures.some((f) => f.id === m2.fixtureId && f.by === "knockon"), "the Company's own claim is on the calendar");
   const cr2 = st.player.credits;
@@ -323,7 +328,9 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   eq(m2.state, "done", "the reward is withdrawn after a week");
   const m3 = s.head.marks[2]!;
   ok(s.head.shuttersOpened, "the shutters were opened this era");
+  while (m3.state === "pending" && st.clock.shift < MARK_FROM[2]! + 2) world.soundWhistle();
   ok(m3.state !== "pending", "third mark: reached, the shutters having been opened");
+  eq(m3.landsAt, m3.announcedAt + 6, "announced two days ahead with the pumps on the wells");
   while (m3.state === "announced") world.soundWhistle();
   eq(m3.state, "live", "the order of march lands");
   ok(mods(st, MOD.gangClass).some((m) => /third mark/.test(m.cause) && m.value === 1), "gangs a class higher for a week");

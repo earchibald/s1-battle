@@ -24,10 +24,13 @@ const pct = (p: number) => `${Math.round(p * 100)}%`;
 
 const CSS = `
 .tote-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
-@media (max-width: 960px) { .tote-wrap { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .tote-wrap { grid-template-columns: minmax(0, 1fr); } }
+.tote-wrap > * { min-width: 0; }
 .tote-tabs { display: flex; gap: 6px; margin: 8px 0 14px; flex-wrap: wrap; }
 .tote-tabs .btn.on { border-color: var(--amber); color: var(--amber); }
 .tote-board td { vertical-align: middle; }
+.tote-scroll { overflow-x: auto; max-width: 100%; }
+@media (max-width: 640px) { .tote-narrow-hide { display: none; } .tote-board td, .tote-board th { padding: 5px 4px; } }
 .tote-board tr.tote-first td { border-top: 1px solid var(--line); }
 .tote-board tr.tote-hl td { background: rgba(240, 182, 58, 0.08); }
 .tote-m { font: 500 13.5px var(--mono); }
@@ -103,19 +106,19 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
       const cls = `${i === 0 ? "tote-first" : ""} ${focus === f.id ? "tote-hl" : ""}`.trim();
       rows.push(h("tr", { class: cls },
         i === 0 ? h("td", { rowSpan: 2 }, h("div.tote-m", when(f.shift)), h("div.tote-sub", f.shift - n === 1 ? "next whistle" : `in ${f.shift - n} whistles`)) : null,
-        i === 0 ? h("td", { rowSpan: 2, style: { maxWidth: "260px" } }, h("div", f.title), h("div.tote-sub", f.stake)) : null,
+        i === 0 ? h("td", { rowSpan: 2, style: { maxWidth: "260px" } }, h("div", f.title), h("div.tote-sub.tote-narrow-hide", f.stake)) : null,
         h("td", machine(ctx, fighter)),
         h("td", formLine(t, formKey(fighter))),
         h("td", priceBtn),
         h("td", poolBtn, h("div.tote-sub", `${m.pool[side]} cr on${poolReturn(m, side, 10) ? `, 10 pays ${poolReturn(m, side, 10)}` : ""}`)),
-        i === 0 ? h("td", { rowSpan: 2 }, h("div.tote-sub", `Pool ${total} cr`), h("div.tote-sub", `Chance ${pct(sideChance(m, "a"))} : ${pct(sideChance(m, "b"))}`)) : null,
+        i === 0 ? h("td.tote-narrow-hide", { rowSpan: 2 }, h("div.tote-sub", `Pool ${total} cr`), h("div.tote-sub", `Chance ${pct(sideChance(m, "a"))} : ${pct(sideChance(m, "b"))}`)) : null,
       ));
     });
   }
   return panel("The board",
-    h("table.tbl.tote-board",
-      h("thead", h("tr", ["When", "Fight", "Machine", "Form", "Early price", "Pool", ""].map((x) => h("th", x)))),
-      h("tbody", rows)),
+    h("div.tote-scroll", h("table.tbl.tote-board",
+      h("thead", h("tr", ["When", "Fight", "Machine", "Form", "Early price", "Pool", ""].map((x, i) => h(i === 6 ? "th.tote-narrow-hide" : "th", x)))),
+      h("tbody", rows))),
     note(`Early prices are fixed when you take them and close at the whistle before the fight. The pool takes money until the bell. Form is the last five results the Tote has recorded, oldest first.`));
 }
 
@@ -292,7 +295,7 @@ function recordsTab(ctx: Ctx, t: ToteState): HTMLElement {
   const machines = Object.keys(t.form).slice(-16).reverse();
   return h("div",
     panel("Results", results.length
-      ? h("table.tbl", h("thead", h("tr", ["When", "Fight", "Machines", "Winner", "Early price at the close", "Pool", ""].map((x) => h("th", x)))), h("tbody", resRows))
+      ? h("div.tote-scroll", h("table.tbl", h("thead", h("tr", ["When", "Fight", "Machines", "Winner", "Early price at the close", "Pool", ""].map((x) => h("th", x)))), h("tbody", resRows)))
       : para("No results yet. The first bouts are fought at the next whistles.")),
     h("div.grid",
       panel(`The tipsters' table, Week ${t.week.n}`, tip.length

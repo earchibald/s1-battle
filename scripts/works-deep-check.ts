@@ -11,7 +11,7 @@ import { World, newWorld } from "../works/core/world";
 import { DEED, EV, MOD } from "../works/core/keys";
 import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { deep } from "../works/places/deep/index";
-import { HORIZONS, TUNE, horizonOf } from "../works/places/deep/data";
+import { TUNE } from "../works/places/deep/data";
 import * as R from "../works/places/deep/rules";
 
 const args = process.argv.slice(2);
@@ -349,6 +349,5 @@ console.log("\nSet pieces");
   check(R.badge(ctx) === undefined || typeof R.badge(ctx) === "string", "badge");
 }
 
-void HORIZONS; void horizonOf;
 console.log(failures ? `\nFAILED: ${failures}` : "\nok");
 process.exit(failures ? 1 : 0);

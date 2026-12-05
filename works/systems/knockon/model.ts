@@ -98,11 +98,12 @@ export const MAINS: Record<MainId, MainDef> = {
         { col: "floors", place: "trade", text: "Glass and steel lines (lenses, tool steel) make two thirds.", mods: [[MOD.glassSteelOutput, 0.67]] },
         { col: "town", place: "town", text: "Gas in the mains: a scheme's fit-out row needs a quarter fewer crates.", mods: [[MOD.fitOut, 0.75]] },
         { col: "offices", place: "offices", text: "The lights are on: your lamp sees one spot farther, and so does the watchman's.", mods: [[MOD.lamp, 1]] },
-        { col: "deep", place: "deep", text: "Your lamp sees one spot farther below as well." },
+        { col: "deep", place: "deep", text: "Hot plate in the Hot End heats a machine half as fast, and your lamp sees one spot farther below as well." },
       ] },
       { id: "banked", label: "banked", short: "banked", third: true, cells: [
         { col: "floors", place: "trade", text: "Glass and steel lines make seventeen parts in twenty.", mods: [[MOD.glassSteelOutput, 0.85]] },
         { col: "town", place: "town", text: "Some gas in the mains: a fit-out row needs a tenth fewer crates.", mods: [[MOD.fitOut, 0.9]] },
+        { col: "deep", place: "deep", text: "Hot plate in the Hot End heats a machine half as fast." },
       ] },
     ],
   },
@@ -286,7 +287,7 @@ export interface KnockonState {
   turnsWeek: number;
   /** Last Monday's result per main, for the screen. */
   lastVote: Record<string, { week: number; setting: string; tally: Record<string, number>; moved: boolean }>;
-  /** Crew id to the week it last threw a main by hand. */
+  /** "crewId:main" to the week that crew last threw that main by hand. */
   throws: Record<string, number>;
   effects: Effect[];
   /** Names learnt from events, keyed by deed ("official.2": "the Overman"). */
@@ -301,9 +302,7 @@ export interface KnockonState {
   gangerWeek: Record<string, number>;
   head: { file: number; marks: MarkState[]; shuttersOpened: boolean };
   card: CardLine[];
-  /** Old hands brought up: id to who and when the hatch opens to the town. */
-  hatches: Record<string, { who: string; at: number; opensAt: number; applied: boolean }>;
-  /** What this era did, kept for the next era's card. */
+  /** Counter for effect ids. */
   seq: number;
   /** False until the era's card is drawn and the Company's settings are in force. */
   started: boolean;
@@ -322,6 +321,6 @@ export function freshState(era: number): KnockonState {
     mains: { conveyor: freshMain("conveyor"), pumps: freshMain("pumps"), dampers: freshMain("dampers"), shutters: freshMain("shutters") },
     turns: {}, turnsWeek: 1, lastVote: {}, throws: {}, effects: [], names: {}, firsts: [], ambition: { weeks: 0, won: 0 },
     strays: {}, gangers: [], gangerWeek: {}, head: { file: 0, marks: [freshMark(), freshMark(), freshMark()], shuttersOpened: false },
-    card: [], hatches: {}, seq: 0, started: false, demo: false,
+    card: [], seq: 0, started: false, demo: false,
   };
 }
