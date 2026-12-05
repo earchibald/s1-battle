@@ -22,12 +22,16 @@ let signFault = "";
 let visit: { abs: number; seen: string[] | null } = { abs: -1, seen: null };
 
 const TABS: [string, string | undefined][] = [["Docket", undefined], ["Register", "register"], ["Notice board", "board"], ["Letter of engagement", "letter"]];
-const PLACE_NAME: Record<string, string> = { lines: "the yard", trade: "Trade", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Tote", knockon: "the State of the Works", goals: "the docket" };
+const PLACE_NAME: Record<string, string> = { lines: "the yard", trade: "Trade", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Tote", knockon: "the State of the Works", goals: "the docket", audit: "the Audit", progress: "the ticket office" };
+/** A place as print names it. A system this screen was written without is named by its own title. */
+let systemTitles: Record<string, string> = {};
+const placeName = (id: string) => PLACE_NAME[id] ?? systemTitles[id] ?? id;
 const GROUP_HEAD: Record<Group, string> = { hooter: "HOOTER", yours: "YOURS", crew: "YOUR CREW", town: "THE TOWN", company: "THE COMPANY" };
 
 export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   ensureStyle();
   const st = ctx.state, s = slice(ctx);
+  try { systemTitles = Object.fromEntries(ctx.systems().map((x) => [x.id, x.title])); } catch { systemTitles = {}; }
   if (sub !== lastSub) { lastSub = sub; reportBack = 0; sheet = 0; confirmGiveUp = false; }
 
   if (sub === "demo" && !s.demo) {
@@ -171,7 +175,7 @@ function fold(id: string, summary: (Node | null)[], body: () => Node[], openFirs
 const jobOpen: Record<string, boolean> = {};
 function jobCard(ctx: Ctx, c: TonightCard, first: boolean): HTMLElement {
   const l = c.line, go = l.go!;
-  const place = PLACE_NAME[go.place] ?? go.place;
+  const place = placeName(go.place);
   const dest = go.sub === "bench" ? "the bench" : go.place === "knockon" && go.sub === "audit" ? "the Audit" : place;
   const id = `${go.place}/${go.sub ?? ""}/${c.head}`;
   const extra = !!c.more || !!c.induction;
@@ -232,6 +236,8 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
         h("div", h("span.g-k", "TRADE"), c.trade),
         h("div", h("span.g-k", "MACHINE"), c.machine)),
       sec("BETWEEN YOU", c.between.map((t) => [t]), `Nothing yet. No favour either way, no stamp, no fight between your machines.`),
+      c.standing.length ? sec("AMONG YOUR NEIGHBOURS", c.standing.map((t) => [...names(ctx, t)]), "") : null,
+      sec("FIGHTS AND SLIPS", c.fights.map((t) => [...names(ctx, t)]), "No fight of theirs in the form book and no slip at the Tote this era."),
       sec(`ERA ${st.clock.era}`, era, "Nothing counted under this name yet."),
       c.deeds.length ? sec("LATELY", c.deeds.map((d) => [h("span.g-who-when", d.when), ...names(ctx, d.t)]), "") : null,
       c.past.length ? sec("BEFORE", c.past.map((t) => [t]), "") : null,
@@ -267,7 +273,7 @@ function drawLine(ctx: Ctx, l: GLine): HTMLElement {
   const short = l.charge !== undefined && l.charge > ctx.state.player.charge;
   const meta = [l.pay ? `pays ${l.pay}` : null, l.span === "tonight" || l.charge !== undefined ? chargeText(l) : null].filter(Boolean).join(" | ");
   const go = l.go;
-  const dest = go ? (go.sub === "bench" ? "the bench" : PLACE_NAME[go.place] ?? go.place) : "";
+  const dest = go ? (go.sub === "bench" ? "the bench" : placeName(go.place)) : "";
   return h(`div.g-line${l.mark ? ".marked" : ""}`,
     h("span.g-mark", l.mark ? ">" : ""),
     h("div.g-line-t", h("div", names(ctx, l.text)), meta ? h("div.g-meta", meta, short ? h("span.g-short", " | short of charge") : null) : null),
@@ -289,11 +295,10 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   const posted = `${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} posted`;
   const head = h("div.g-report-head",
     h("b", `SHIFT REPORT | ${when}`),
-    h("span.g-report-sum", v.dull ? `A quiet shift: nothing about you, nothing on the hooter. ${cap1(posted)}.`
-      : `${v.touches.length ? `${v.touches.length} about you` : "nothing about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
-    h("span.g-report-nav",
-      button("Earlier", () => { reportBack++; ctx.redraw(); }, { disabled: reportBack >= reports.length - 1 }),
-      button("Later", () => { reportBack--; ctx.redraw(); }, { disabled: reportBack === 0 }),
+    h("span.g-report-sum", `${v.touches.length ? `${v.touches.length} about you` : "nothing about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
+    h("span.g-report-nav.g-nav-small",
+      h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= reports.length - 1, onclick: () => { reportBack++; ctx.redraw(); } }, "Earlier"),
+      h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportBack--; ctx.redraw(); } }, "Later"),
     ));
   // What changed in your own holding. Charge arrives at every whistle and is said only when the bank was full and it spilled.
   const delta: string[] = [];
@@ -301,6 +306,7 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   d("credits", rep.prev.credits, rep.now.credits, " cr"); d("crates", rep.prev.crates, rep.now.crates); d("brass", rep.prev.brass, rep.now.brass); d("punch tape", rep.prev.tape, rep.now.tape);
   const p = st.player;
   const spilled = rep.prev.charge >= p.chargeMax && rep.now.charge >= p.chargeMax;
+  if (v.dull) return dullReport(ctx, rep, v, when, delta, spilled ? p.chargePerShift : 0, reports.length, lead);
   const body = h("div.g-report-body");
   if (delta.length) body.append(h("div.g-delta", `Since the whistle before: ${delta.join(", ")}.`));
   if (spilled) body.append(h("div.g-delta.g-spill", `The bank was full at the whistle: ${p.chargePerShift} charge spilled.`));
@@ -311,28 +317,56 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   // A hooter is read out by its head. The whole of it is on the notice board and on the hooter line above.
   if (v.hooters.length) body.append(h("div.g-group.g-group-hooter",
     h("div.g-group-head", GROUP_HEAD.hooter), v.hooters.map((it) => reportRow(ctx, { ...it, t: brief(it.t) }, true))));
-  const personRow = (pn: PersonNews) => h("div.g-row", h("div.g-row-t", nameBtn(ctx, pn.who, pn.name), h("span.g-cause", ` ${pn.crew}${pn.mate ? ", your crew" : ""}: `),
-    names(ctx, pn.deeds.join("; ")), pn.more ? `; and ${pn.more} more` : "", "."), stampsFor(ctx, pn.items[0]!));
-  if (v.dull) {
-    // One line: the best of a quiet shift.
-    if (v.people[0]) body.append(personRow(v.people[0]));
-    else if (v.town) body.append(reportRow(ctx, v.town));
-  } else {
-    if (v.people.length) body.append(h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), v.people.map(personRow)));
-    if (v.town) body.append(h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town)));
-  }
+  if (v.people.length) body.append(h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), v.people.map((pn) => personRow(ctx, pn))));
+  if (v.town) body.append(h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town)));
   if (!rep.items.length) body.append(note("Nothing was posted."));
-  if (v.rest.length) body.append(fold(`rest${reportBack}`, [h("span.g-row-sum", `${v.dull && !v.people.length && !v.town ? "Posted this shift" : "The rest of the shift"}: ${v.rest.length} ${v.rest.length === 1 ? "line" : "lines"}.`)], () => {
-    const out: Node[] = [];
-    for (const g of ["town", "company"] as Group[]) {
-      const items = v.rest.filter((i) => (g === "town" ? i.g !== "company" : i.g === "company"));
-      if (items.length) out.push(h(`div.g-group.g-group-${g}`, h("div.g-group-head", GROUP_HEAD[g]), items.map((it) => reportRow(ctx, it))));
-    }
-    return out;
-  }));
-  return h(`section.g-report${lead ? ".g-lead" : ""}${v.dull ? ".g-dull" : ""}`, head, body);
+  if (v.rest.length) body.append(fold(`rest${reportBack}`, [h("span.g-row-sum", `The rest of the shift: ${v.rest.length} ${v.rest.length === 1 ? "line" : "lines"}.`)], () => restGroups(ctx, v.rest)));
+  return h(`section.g-report${lead ? ".g-lead" : ""}`, head, body);
 }
 const cap1 = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
+function personRow(ctx: Ctx, pn: PersonNews, stamps = true): HTMLElement {
+  return h("div.g-row", h("div.g-row-t", nameBtn(ctx, pn.who, pn.name), h("span.g-cause", ` ${pn.crew}${pn.mate ? ", your crew" : ""}: `),
+    names(ctx, pn.deeds.join("; ")), pn.more ? `; and ${pn.more} more` : "", "."), stamps ? stampsFor(ctx, pn.items[0]!) : null);
+}
+function restGroups(ctx: Ctx, rest: ReportItem[]): Node[] {
+  const out: Node[] = [];
+  for (const g of ["town", "company"] as Group[]) {
+    const items = rest.filter((i) => (g === "town" ? i.g !== "company" : i.g === "company"));
+    if (items.length) out.push(h(`div.g-group.g-group-${g}`, h("div.g-group-head", GROUP_HEAD[g]), items.map((it) => reportRow(ctx, it))));
+  }
+  return out;
+}
+
+/** Which dull reports are opened out, by era and shift. */
+const dullOpen: Record<string, boolean> = {};
+/**
+ * A whistle with nothing in it for you and nothing on the hooter is two lines: the first says so, with anything that
+ * changed in your holding; the second is the one thing of most note in the town, and how many more were posted.
+ * Pressing "more" lays the whole shift out under it, with the stamps.
+ */
+function dullReport(ctx: Ctx, rep: Report, v: ReturnType<typeof reportView>, when: string, delta: string[], spilled: number, count: number, lead: boolean): HTMLElement {
+  const key = `${rep.era}.${rep.shift}`, isOpen = !!dullOpen[key];
+  const yours = [delta.length ? `${cap1(delta.join(", "))}.` : "", spilled ? `${spilled} charge spilled.` : ""].filter(Boolean).join(" ");
+  const nav = h("span.g-report-nav.g-nav-small",
+    h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= count - 1, onclick: () => { reportBack++; ctx.redraw(); } }, "Earlier"),
+    h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportBack--; ctx.redraw(); } }, "Later"));
+  // On a telephone the first line is the hour and the word, and the Earlier and Later buttons wait until it is opened.
+  const first = h("div.g-dull-1", h("b", h("span.g-wide", `SHIFT REPORT | ${when}`), h("span.g-narrow", `REPORT ${rep.era === ctx.state.clock.era ? shortWhen(rep.shift) : when}`)),
+    h("span.g-report-sum", h("span.g-wide", " Quiet. Nothing about you, nothing on the hooter."), h("span.g-narrow", " Quiet."), yours ? ` ${yours}` : ""), nav);
+  const best: PersonNews | ReportItem | null = v.people[0] ?? v.town ?? null;
+  const others = rep.items.length - (v.people[0] ? v.people[0].items.length : v.town ? 1 : 0);
+  const toggle = others > 0 || best ? h("button.g-dull-more", { type: "button", "aria-expanded": isOpen ? "true" : "false", onclick: () => { dullOpen[key] = !isOpen; ctx.redraw(); } },
+    isOpen ? "less" : others > 0 ? `${others} more` : "stamp") : null;
+  const line = isOpen ? h("span.g-dull-t", `The whole shift, ${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} as posted.`) : !best ? h("span.g-dull-t", rep.items.length ? `${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} posted, none of much note.` : "Nothing was posted.")
+    : "who" in best && "deeds" in best ? h("span.g-dull-t", nameBtn(ctx, best.who, best.name), ` ${best.deeds.join("; ")}${best.more ? `; and ${best.more} more` : ""}.`)
+      : h("span.g-dull-t", ...names(ctx, (best as ReportItem).t));
+  const second = h("div.g-dull-2", line, toggle);
+  const body = isOpen ? h("div.g-report-body",
+    v.people[0] ? h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), personRow(ctx, v.people[0])) : null,
+    v.town ? h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town)) : null,
+    ...restGroups(ctx, v.rest)) : null;
+  return h(`section.g-report.g-dull${lead ? ".g-lead" : ""}${isOpen ? ".open" : ""}`, first, second, body);
+}
 
 function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string; g?: Group }, plain = false): HTMLElement {
   // Under YOURS a notice of your own deed is read back to you ("You filed a claim"), and its cause, which is you, is
@@ -366,7 +400,7 @@ function drawAmbition(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
     body.append(bar(prog.done, prog.total, `${prog.done}/${prog.total} steps`), h("div.g-meta", prog.count));
     body.append(h("div.g-meta", `Pays ${ambPay(st, d)}. Takes ${d.days}.`));
     body.append(h("div.row",
-      button(`Go to ${PLACE_NAME[d.go.place] ?? d.go.place}`, () => ctx.go(d.go.place, d.go.sub), { tone: "go" }),
+      button(`Go to ${placeName(d.go.place)}`, () => ctx.go(d.go.place, d.go.sub), { tone: "go" }),
       confirmGiveUp
         ? [h("span.g-meta", "Giving it up loses its steps. Nothing already paid is taken back."), button("Give it up", () => { giveUpAmbition(ctx); confirmGiveUp = false; ctx.redraw(); }, { tone: "warn" }), button("Keep it", () => { confirmGiveUp = false; ctx.redraw(); })]
         : button("Give it up", () => { confirmGiveUp = true; ctx.redraw(); }, { tone: "warn" })));
@@ -396,7 +430,7 @@ function drawInduction(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
       h("span.g-box", at !== undefined ? "x" : ""),
       h("div.g-ind-t", h("b", r.title), h("div.g-meta", r.about)),
       h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : `${r.pay} cr once`, at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
-      at === undefined ? button(`Go to ${PLACE_NAME[r.place] ?? r.place}`, () => ctx.go(r.place, r.sub), { title: `Go to ${PLACE_NAME[r.place] ?? r.place}` }) : h("span"),
+      at === undefined ? button(`Go to ${placeName(r.place)}`, () => ctx.go(r.place, r.sub), { title: `Go to ${placeName(r.place)}` }) : h("span"),
     ));
   }
   card.append(body);
@@ -640,8 +674,17 @@ function ensureStyle(): void {
 .g-chip.gates { border-color: var(--red); border-left: 3px solid var(--red); background: rgba(200,70,50,0.12); max-width: 330px; }
 .g-chip.gates b { color: #ff9c86; font-size: 13px; }
 .g-delta.g-spill { color: #8a3a12; }
-.g-report.g-dull .g-report-head { padding: 6px 12px; }
-.g-report.g-dull .g-report-body { padding: 6px 12px 6px; }
+.g-nav-small { display: inline-flex; gap: 4px; }
+.g-nav-btn, .g-dull-more { font: 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: #5e6a5f; background: none; border: 1px solid #9a927a; border-radius: 2px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.g-nav-btn:hover:not(:disabled), .g-dull-more:hover { color: var(--paper-ink); border-color: var(--paper-ink); }
+.g-nav-btn:disabled { opacity: 0.4; cursor: default; }
+.g-dull-1, .g-dull-2 { display: flex; align-items: baseline; gap: 8px; padding: 5px 12px; font: 13px/1.4 var(--mono); }
+.g-dull-1 { border-bottom: 1px dashed #d3ccb3; }
+.g-dull-1 .g-report-sum { flex: 1; min-width: 0; }
+.g-dull-1 .g-report-nav { margin-left: auto; }
+.g-dull-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #3d4a40; }
+.g-dull-more { flex: none; }
+.g-report.g-dull .g-report-body { border-top: 1px dashed #d3ccb3; }
 .g-who-known { font: 600 15px/1.35 var(--sans); margin: 4px 0 8px; }
 .g-who-known .g-k { font-weight: 400; }
 .g-rows { border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); margin-bottom: 14px; }
@@ -685,6 +728,7 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
 .g-who-mate { font: 700 11px var(--mono); letter-spacing: 0.1em; border: 1px solid var(--paper-ink); padding: 0 6px; }
 .g-who .g-k { color: #6c6650; }
 .g-who-facts { margin: 6px 0 10px; }
+.g-who-facts > div, .g-who-known { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; }
 .g-who-sec { border-top: 1px dashed #9a927a; padding: 8px 0; }
 .g-who-line { padding: 1px 0; }
 .g-who-when { color: #6c6650; margin-right: 8px; }
@@ -720,8 +764,25 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
   .g-job.open .g-job-head { display: block; }
   .g-job.open .g-job-pay { white-space: normal; }
   .g-job.open .g-job-more, .g-job.open .g-job-ind { display: block; }
-  details.g-fold > summary { padding: 7px 10px; }
-  .g-row-sum { min-width: 0; flex-basis: 60%; }
+  /* A row on a telephone: its name in a narrow column, the one-line summary beside it, the cue at the right. */
+  details.g-fold > summary { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; align-items: baseline; gap: 2px 8px; padding: 6px 10px; font-size: 13px; line-height: 1.35; }
+  details.g-fold > summary > .g-k { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; font-size: 10.5px; }
+  details.g-fold > summary > .g-row-sum, details.g-fold > summary > .g-pips { grid-column: 2; min-width: 0; }
+  details.g-fold > summary > .g-new { grid-column: 2; justify-self: start; }
+  details.g-fold > summary > .g-fold-cue { grid-column: 3; grid-row: 1; font-size: 10px; padding: 0 4px; }
+  .g-report details.g-fold > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .g-report details.g-fold > summary > .g-row-sum { grid-column: 1; }
+  .g-report details.g-fold > summary > .g-fold-cue { grid-column: 2; }
+  .g-report-head { gap: 4px 10px; padding: 7px 10px; }
+  .g-report-head .g-report-sum { flex-basis: 100%; order: 3; }
+  .g-report-nav { margin-left: auto; }
+  .g-report-body { padding: 6px 10px 8px; font-size: 12.5px; }
+  .g-dull-1, .g-dull-2 { padding: 5px 10px; font-size: 12.5px; }
+  .g-dull-1 .g-report-sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-dull:not(.open) .g-dull-1 .g-report-nav { display: none; }
+  .g-row .g-stamps { align-self: flex-start; }
+  .g-stamp-btn { font-size: 9.5px; }
+  .g-week > .g-k { padding-top: 0; }
   .g-band { grid-template-columns: 1fr; }
   .g-band-label { border-right: none; border-bottom: 1px dashed var(--line); padding: 6px 10px; }
   .g-band-body { padding: 4px 8px 8px; }
@@ -734,7 +795,6 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
   .g-ind-row > .btn { white-space: normal; text-align: left; }
   .g-cards { grid-template-columns: minmax(0, 1fr); }
   .g-letter { padding: 18px 16px 12px; font-size: 13px; }
-  .g-report-nav { margin-left: 0; }
 }`;
   document.head.append(h("style", { id: "goals-css" }, css));
 }

@@ -41,7 +41,7 @@ const D = (id: string, name: string, floor: string, head: string, filed: string,
 /** One department a week, so there is a new strongroom to open every Monday. */
 export const ROTA: Dept[] = [
   D("enquiries", "Enquiries", "Ground floor", "the Head Commissionaire", "The visitors' book, Lost Property dockets and the out-tray for memos.",
-    ["visitors' book page", "lost property docket", "routing slip", "sign table"], ["stocktake"], ["long-case clock", "bound visitors' book", "Company crest"], 0.95),
+    ["visitors' book page", "lost property docket", "routing slip", "sign table"], ["stocktake"], ["long-case clock", "bound visitors' book", "Company crest"], 0.93),
   D("post", "The Post Room", "Ground floor", "the Postmaster", "Routing slips for every hall, and the franking ledger.",
     ["routing slip", "franking ledger page", "postal order stub", "sign table"], ["stocktake"], ["sorting-frame nameboard", "great post ledger", "letter scales"]),
   D("timekeeper", "The Timekeeper's Office", "First floor", "the Timekeeper", "Timetables of the lines and of the tides.",
@@ -509,7 +509,8 @@ export function advise3(s: Visit, p: Person, dept: Dept): string[] {
     const m = E.missing(s, j, b);
     if (!b.open && m.length === 1 && (b.by.length || b.stamped || j === 6)) out.push(`The seal on the ${b.name} in room ${j} was left one short: it still wanted ${m[0]}.` + (b.wage ? ` Its wage packet of ${b.wage} cr stayed inside.` : "") + " The store off room 2 keeps stamps.");
   }
-  if (s.stats.knocks > 0) out.push(`A machine knocked you flat ${s.stats.knocks === 1 ? "once" : `${s.stats.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. The rounds are posted: keep off the marked spot, or have the tender hold the machine.`);
+  if (s.stats.knocks > 0) out.push(`A machine knocked you flat ${s.stats.knocks === 1 ? "once" : `${s.stats.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. ` +
+    (dept.floor === "First floor" ? "Nothing is posted on this floor: read a machine's record in the room before working near it, a beat well spent, or bring a tender with a lamp of 3." : "The rounds are posted: keep off the marked spot, or have the tender hold the machine."));
   if (!shown && p.boxes >= 3) {
     const left = E.pending(s).filter((l) => !l.endsWith("nothing left"))[0];
     out.push(`You left with ${p.boxes} boxes unused, each one a turn.` + (left ? ` Still there: ${left}.` : ""));
@@ -598,7 +599,7 @@ function folioIn(ctx: Ctx, dept: Dept, who: string, you: boolean): string[] {
 /** Sell something carried home from the Offices at the gatehouse hatch, for its valuation. */
 export function sell(ctx: Ctx, id: string): boolean {
   const pl = ctx.state.player, i = pl.articles.findIndex((a) => a.id === id);
-  if (i < 0) return false;
+  if (i < 0 || pl.articles[i]!.kept) return false;
   const [a] = pl.articles.splice(i, 1);
   ctx.addCredits(a!.worth, "Offices: sold at the hatch");
   return true;

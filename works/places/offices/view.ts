@@ -589,12 +589,25 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     return b;
   };
   const pencil = () => { if (!careful) return; draft.me = [...careful.plan.me]; draft.bot = careful.plan.bot ? [...careful.plan.bot] as BotAct : null; sel = 0; redraw(); };
+  // A search with nowhere to put what it finds puts it on the floor: say so, and offer to leave the cheapest thing carried.
+  const finds = showCareful && careful ? careful.plan.me.filter((a) => a[0] === "search") : [];
+  const space = E.HANDS - E.held(p) + (p.tender.frame - p.tender.load.length);
+  const srAt = showCareful && careful ? careful.plan.me.findIndex((a) => a[0] === "search" && a[1] === "strongroom") : -1;
+  const findsFirst = srAt > 0 && careful!.plan.me.slice(0, srAt).some((a) => a[0] === "search" || a[0] === "take");
+  const bothHands = srAt >= 0 && (E.held(p) > 0 || findsFirst);
+  // For the prize anything in hand may go; to make room for a drawer, only what is worth less than a drawer usually holds.
+  const cheapest = (space === 0 ? [...p.hands, ...p.tender.load] : p.hands).filter((a) => a.hands === 1 && (bothHands || a.value < 50)).sort((x, y) => x.value - y.value)[0];
+  const makeRoom = finds.length && (space === 0 || bothHands)
+    ? h("span", bothHands ? `The prize takes both hands, and ${E.held(p) > 0 ? "yours are not empty" : "this turn finds something before it"}: search the strongroom with nothing in hand, or the prize goes on the floor.`
+      : "Hands and tender are full: what a search finds goes on the floor.",
+      cheapest ? button(`Leave the ${cheapest.name} (${cheapest.value} cr) here`, () => { const d = N.free(ctx, "drop", `#${cheapest.id}`); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { title: "Put it down on this spot. It stays in the room, and anyone may pick it up." }) : null)
+    : null;
   const carefulLine = careful === null ? null
     : !showCareful ? h("div.ofc-careful", h("b", "A careful caller"), "would not spend a box on this room now: nothing in reach is worth one. Walk on, or back to a lift.")
     : h("div.ofc-careful", h("b", wmHere && !careful.worth ? "With the watchman in the room a careful caller would" : "A careful caller would"),
       careful.plan.me.map((a, c) => h("span", `${c + 1} ${actText(a, room, p)}`)),
       careful.plan.bot ? h("span", `tender, beat ${careful.plan.bot[0] + 1}: ${botText(careful.plan.bot, p, room)}`) : null,
-      button("Pencil it in", pencil, { title: "Fill the three beats and the tender's act with these. You can change any of them before you play the turn." }));
+      button("Pencil it in", pencil, { title: "Fill the three beats and the tender's act with these. You can change any of them before you play the turn." }), makeRoom);
   const groupRows = GROUPS.map(([g, label]) => {
     const mine = opts.filter((o) => o.group === g);
     if (!mine.length && g !== "hide") return null;
@@ -773,7 +786,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
       return h("div", { style: { font: "12.5px var(--mono)" } }, `${got ? "[x]" : "[ ]"} ${d.name}, ${d.floor.toLowerCase()}${got ? `: ${got.who === pl.name ? "yours" : got.who}` : open.some((o) => o.id === id) ? ": open tonight" : ""}`); }),
     h("div", { style: { font: "12.5px var(--mono)", marginTop: "6px" } }, bf.open ? `The Board floor is open. ${N.resolutionLine(ctx)}` : `${mn.have.length} of ${N.MINUTES.length} in. The Board floor is shut.`)));
   const mine = pl.articles.filter((a) => a.id.startsWith("ofc-"));
-  if (mine.length) side.push(panel("Carried home from the Offices", mine.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, a.docket), button(`Sell at the hatch: ${a.worth} cr`, () => { N.sell(ctx, a.id); ctx.redraw(); })))));
+  if (mine.length) side.push(panel("Carried home from the Offices", mine.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, a.docket), a.kept ? h("span", { style: { font: "12.5px var(--mono)" } }, `Kept through the Audit of Era ${a.kept}. The hatch does not buy it.`) : button(`Sell at the hatch: ${a.worth} cr`, () => { N.sell(ctx, a.id); ctx.redraw(); })))));
   side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. Clerks go most nights.")));
   if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Pay", "Charge", "A charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.pay} cr`, String(v.charge), (v.pay / Math.max(1, v.charge)).toFixed(0), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
   el.append(h("div.grid", side));
@@ -796,7 +809,7 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   if (d.wages) rows.push(h("tr", h("td", "wage packets"), h("td", "paid on the seal"), h("td", "credited"), h("td.num", String(d.wages))));
   sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Valued"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.pay} cr`)))) : h("div", "Nothing."));
   if (d.advice?.length) sheet.append(h("h4", "Another time"), ...d.advice.map((a, i) => h("div", `${i + 1}. ${a}`)));
-  if (d.files?.length) sheet.append(h("h4", "Pending files"), ...d.files.map((a) => h("div", a)));
+  if (d.files?.length) sheet.append(h("h4", "The town's papers: pending files, the Minutes, the resolution"), ...d.files.map((a) => h("div", a)));
   if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${a.value})`).join(", ") + `: ${d.fell.reduce((n, a) => n + a.value, 0)} cr that stayed behind.`));
   sheet.append(h("h4", "What it paid"),
     h("div", `${d.credits} cr credited` + (d.pay - d.credits > 0 ? `, and ${d.pay - d.credits} cr of articles held (carried home, or in the out-tray).` : ".") + (d.tape ? ` Punch tape: ${d.tape}.` : "")),

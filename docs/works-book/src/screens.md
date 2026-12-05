@@ -213,7 +213,7 @@ In the real screen the arena's 3D view fills the dark panel. The row beneath it 
 <div class="mock"><svg viewBox="0 0 720 220" role="img" aria-label="Wireframe of the betting slip, shut as a one-line strip and opened out into four rows">
 <text class="t-dim" x="14" y="18">SHUT, ON THE YARD: YOUR NEXT HEARING AND ITS PRICE</text>
 <rect class="m-dark" x="0" y="26" width="720" height="30"/>
-<text class="t-term-hi" x="14" y="46">SLIP ▲</text><text class="t-term" x="74" y="46">14.00 Line 9 | TIN OPENER 8/13, 20 on</text><text class="t-term-dim" x="360" y="46">│ 3 open</text>
+<text class="t-term-hi" x="14" y="46">SLIP ▲</text><text class="t-term" x="74" y="46">14.00 Line 9 | TIN OPENER 8/13, 200 on</text><text class="t-term-dim" x="360" y="46">│ 3 open</text>
 <text class="t-dim" x="14" y="80">OPEN: A BET MOVES DOWN THE ROWS</text>
 <rect class="m-dark" x="0" y="88" width="720" height="132"/>
 <text class="t-term-hi" x="14" y="110">OPEN</text>
@@ -221,23 +221,23 @@ In the real screen the arena's 3D view fills the dark panel. The row beneath it 
 <rect class="m-none s-term" x="370" y="96" width="150" height="22" rx="3"/><text class="t-term" x="378" y="111">Sat bout | class F</text>
 <rect class="m-hi" x="630" y="96" width="76" height="22" rx="3"/><text class="t-lamp" x="644" y="111">BACK</text>
 <text class="t-term-hi" x="14" y="140">CLOSED</text>
-<rect class="m-none s-term" x="110" y="126" width="250" height="22" rx="3"/><text class="t-term" x="118" y="141">14.00 Line 9 | TIN OPENER 8/13, 20 on</text>
+<rect class="m-none s-term" x="110" y="126" width="250" height="22" rx="3"/><text class="t-term" x="118" y="141">14.00 Line 9 | TIN OPENER 8/13, 200 on</text>
 <text class="t-term-hi" x="14" y="170">RUNNING</text>
 <rect class="m-sig" x="110" y="156" width="250" height="22" rx="3"/><text class="t-term" x="118" y="171">06.00 Line 2 | playing now</text>
 <text class="t-term-dim" x="372" y="171">watch | the sweep is open to those present</text>
 <text class="t-term-hi" x="14" y="200">SETTLED</text>
-<rect class="m-none s-term" x="110" y="186" width="250" height="22" rx="3"/><text class="t-term" x="118" y="201">06.00 Line 2 | paid 8/13 | +34</text>
+<rect class="m-none s-term" x="110" y="186" width="250" height="22" rx="3"/><text class="t-term" x="118" y="201">06.00 Line 2 | paid 8/13 | +123</text>
 <text class="t-term-dim" x="372" y="201">replay | sealed-entry price was 2/5</text>
 </svg><p class="cap">The slip is a single line when shut. Opened, it has four rows, and a bet moves down them.</p></div>
 :::
 
 ## What the prototype drew
 
-Every screen in this part now exists in the prototype, built to these mock-ups by the agents who built the rules and looked at only in screenshots and by scripted testers {new}. Nobody has used one. The mock-ups above are left as drawn, except that their hours and charge now read as the prototype's clock does {changed}: whistles at 06.00, 14.00 and 22.00, and a charge bank of 81. This table says where the built screen departs from them.
+Every screen in this part now exists in the prototype, built to these mock-ups by the agents who built the rules and looked at only in screenshots and by scripted testers {new}. Nobody has used one. The mock-ups above are left as drawn, except that their hours, charge and stakes now read as the prototype's do {changed}: whistles at 06.00, 14.00 and 22.00, a charge bank of 81, and a stake of 200 cr where the slip showed 20 before prices were raised tenfold. This table says where the built screen departs from them.
 
 | Screen | Built as mocked | Departs |
 |---|---|---|
-| The frame | A top strip, the places as tabs, a panel for the place | There is no clock to count down. The resident sounds the whistle from a button on the strip and one press is one shift, so the strip shows the day's three whistles as lamps, the week as pips, the charge, the purse and the crew. There are eight tabs, not six: the docket and the State of the Works each have one. The slip does not run along the bottom; it is on the Tote's screen only. |
+| The frame | A top strip, the places as tabs, a panel for the place | There is no clock to count down. The resident sounds the whistle from a button on the strip and one press is one shift, so the strip shows the day's three whistles as lamps, the week as pips, the charge, the purse and the crew. There are eight tabs, not six: the docket and the State of the Works each have one. The slip was at first a panel on the Tote's screen only, and since this afternoon it runs along the bottom of every other screen as drawn {changed}. |
 | The yard | The lines board, the hearings and their results | The docket is a tab of its own, and each whistle lands the resident on it with the Shift Report. |
 | The bench {new} | A sheet of ten parts and the techniques within 60 points, the rule tree edited one rule at a time, fifty unwatched trials that give a figure out of 100 beside the fitted build's | It was fitted after the morning's tests, on the yard as the book has it. One watched trial plays as a bout and lists which rules fired. Fitting a changed sheet costs 6 charge, and the fifty trials cost none. The mock in this part shows the bar and no sheet. |
 | The docket {new} | No mock. The book drew it as four blocks of text. | Three sizes of thing. Tonight's two or three jobs are cards, each with its charge, its pay and a button to the place. Under them are one-line rows that open: YOURS, AMBITION, INDUCTION, and MORE for every other line. A strip of the week's dated things runs between. In weeks 7 and 8 the first card is the Audit's. |
@@ -248,7 +248,7 @@ Every screen in this part now exists in the prototype, built to these mock-ups b
 | A run | The works plan with junctions and who holds them | The run is a form that quotes charge, cost, tolls and pay before it is sent. Nothing moves along the plan. |
 | The wall | The scheme close up, slot by slot in street colours | Added: the whole wall as an elevation of three terraces, with built schemes drawn as buildings and unbuilt plots pegged out by name. A crate does not drop in. There is no town picture, no house to enter and no Grandstand showing the arena. |
 | An Offices turn | The department as a plan, the room's spots, a timetable of three beats, the time card | Added: a briefing sheet before clocking in, which a first visit folds down to a short strip after a scripted tester met it as a wall of text. |
-| The slip | A slip built from prices on the board, with doubles and trebles | It is a panel on the Tote's screen, not a strip that opens out. |
+| The slip | A slip built from prices on the board, with doubles and trebles | A strip along the bottom that opens out, as drawn {changed}. It leads with your next fight and its price on the yard and the docket and is a count of open bets elsewhere. Its rows are named open, closed, fought and paid. |
 
 The pattern in the first table of this part holds for the wall, the Offices and both fights. A run still ends in a line of text, which is the fault the pattern was written to remove.
 

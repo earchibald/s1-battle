@@ -5,7 +5,7 @@
  *   ?auto=N      play N beats with the rule-of-thumb operator, then hand over (a headless screenshot shows it)
  *   ?freeze=K    with auto: give one more scripted order and stop the picture K ticks into it
  *   ?seed=N  ?refuge=A|B  ?lamp=stores|deputy|presentation  ?pair=1  ?kind=saw  ?unit=saw  ?grade=G  ?points=80
- *   ?weld=2  ?fusee=2  ?withdraw=1  ?floor=aisle
+ *   ?weld=2  ?fusee=2  ?withdraw=1  ?floor=aisle  ?name=THE DEPUTY (a post: the unit fights as that official or boss)
  */
 import "../../../ui/works.css";
 import { engine } from "../../../engine/index";
@@ -25,7 +25,7 @@ const unit = (id: string, name: string, k: Kind, points: number): Fighter =>
   grade ? { ...engine.company(k, grade, { id, name }), points } : { ...engine.stock(k, { id, name, points, owner: "company" }) };
 const units: Fighter[] = q.get("pair")
   ? [unit("u1", "Trammer", unitKind, num("points", 40)), unit("u2", "Putter", "hammer", num("points", 40))]
-  : [unit("u1", "Ganger", unitKind, num("points", grade ? 60 : 80))];
+  : [unit("u1", q.get("name") ?? "Ganger", unitKind, num("points", grade ? 60 : 80))];
 
 const cfg: FaceConfig = {
   seed: num("seed", 5003),

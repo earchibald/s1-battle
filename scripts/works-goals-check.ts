@@ -27,6 +27,7 @@ let errors = 0;
 let foreign = 0;
 // Errors raised in goals code fail the check; errors from other systems (being written alongside) are counted apart.
 console.error = (...a: unknown[]) => { const txt = a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : String(x))).join(" "); if (/systems\/goals/.test(txt)) errors++; else foreign++; origError(...a); };
+const sumGot = (sl: ReturnType<typeof slice>) => Object.values(sl.stamps).reduce((a, b) => a + b.got.noted + b.got.obliged + b.got.commended, 0);
 function ok(cond: unknown, what: string): void {
   if (cond) passes++;
   else { failures++; origError(`FAIL: ${what}`); }
@@ -174,6 +175,16 @@ ok(by.era.some((l) => /The Audit closes/.test(l.text)), "the era band counts dow
 const ext = assemble(ctx, [{ span: "tonight", text: "A run to 17-C, 7 charge", pay: "140 cr", go: { place: "trade" } }], null);
 ok(ext.tonight.some((l) => l.text.startsWith("A run to 17-C") && l.charge === 7) && !ext.tonight.some((l) => l.src === "docket" && l.go?.place === "trade"),
   "a place's own line replaces the lines read off state for that place, with its charge parsed");
+// Lines from systems this screen was written without are shown, in their band or, for a band it does not know, the era's.
+const strange = assemble(ctx, [
+  { span: "week", text: "CHECK a practical is open to you", pay: "a ticket", go: { place: "progress", sub: "fitter" }, from: "progress" } as any,
+  { span: "yours", text: "CHECK entered for a ticket", pay: "a ticket", go: { place: "progress" }, from: "progress" } as any,
+  { span: "someday", text: "CHECK a band nobody named", pay: "nothing", from: "newthing" } as any,
+], null);
+ok(strange.week.some((l) => l.text === "CHECK a practical is open to you") && strange.yours.some((l) => l.text === "CHECK entered for a ticket"), "lines from a system the docket does not know are shown in their band");
+ok(strange.era.some((l) => l.text === "CHECK a band nobody named"), "and a line in a band it does not know goes under the era");
+const strangeTonight = assemble(ctx, [{ span: "tonight", text: "CHECK a job from elsewhere", pay: "900 cr", charge: 1, worth: 9000, go: { place: "newthing" }, from: "newthing" } as any], null);
+ok(tonightCards(ctx, strangeTonight).some((c) => c.line.text === "CHECK a job from elsewhere"), "and can be one of tonight's cards");
 ok(typeof markedCount(ctx) === "number", "the badge counts marked lines headless");
 ok(Array.isArray(goals.docket?.(ctx)), "docket() returns lines");
 
@@ -251,11 +262,25 @@ ok(putStamp(c3, item3, "OBLIGED"), "an Obliged goes on the same line");
 const book3 = (st3.places as any).goals.stamps[item3.who!];
 ok(book3.given.commended === 1 && book3.given.obliged === 1 && book3.given.noted === 0 && book3.got.noted === 0, "state.places.goals.stamps[id] is { given: {noted, obliged, commended}, got: {...} }");
 ok(residentCard(c3, item3.who!)!.between.some((t) => /1 Obliged, 1 Commended/.test(t)), "the card says what stamps stand between you");
+// The log other systems read: one plain entry a stamp, { to, from, kind, era, shift }, both ways.
+const log3 = (st3.places as any).goals.stampLog as { to: string; from: string; kind: string; era: number; shift: number }[];
+const mine3 = log3.filter((e) => e.from === "you" && e.to === item3.who);
+ok(mine3.length === 2 && mine3.map((e) => e.kind).join() === "COMMENDED,OBLIGED" && mine3.every((e) => e.era === st3.clock.era && e.shift === st3.clock.shift), "state.places.goals.stampLog has { to, from, kind, era, shift } for each stamp you put");
+const back3 = log3.filter((e) => e.to === "you");
+ok(back3.length === sumGot(s3) && back3.every((e) => nb.some((r) => r.id === e.from) && ["NOTED", "OBLIGED", "COMMENDED"].includes(e.kind)), `and for each stamp a neighbour put on yours (${back3.length})`);
+ok(log3.length <= 120 && JSON.stringify(log3).length < 12_000, "the log is kept short");
+// Each card reads as a person: what they are known for is seldom shared, they stand somewhere among the neighbours,
+// and their fights and slips are said.
+const knownSet = new Set(cards.map((c) => c.known).filter(Boolean));
+ok(knownSet.size >= 17, `what neighbours are known for is mostly their own (${knownSet.size} different among ${cards.filter((c) => c.known).length})`);
+ok(cards.filter((c) => c.standing.length || /than any of your neighbours|second only to|as many as|level with|as deep as|as often as|as much as/.test(c.known ?? "")).length >= 8, `several stand first or second among the neighbours at something (${cards.filter((c) => c.standing.length).length})`);
+ok(cards.filter((c) => c.fights.length > 0).length >= 18, `most cards say their fights and slips (${cards.filter((c) => c.fights.length > 0).length})`);
+ok(cards.every((c) => c.fights.every((t) => /\.$/.test(t) && !/undefined|NaN/.test(t))), "fights and slips lines are whole sentences");
 // A fight with your crew's machine on one side and a neighbour's on the other is kept after the calendar forgets it.
 const rival = nb.find((r) => r.crewId !== st3.player.crewId)!;
 st3.fixtures.push({ id: "check.met", shift: st3.clock.shift, title: "Hearing, Line CHECK", by: "check", seed: 1, stake: "", a: { id: "check-a", name: "CHECK RIVAL", kind: "ram", points: 60, brain: "tree", owner: rival.id }, b: { id: "check-b", name: "TIN OPENER", kind: "saw", points: 60, brain: "tree", owner: "you" }, result: { winner: "check-b", seconds: 30, summary: "" } });
 recordMet(c3); recordMet(c3);
-ok(/CHECK RIVAL, a ram on the stock pattern/.test(residentCard(c3, rival.id)!.machine), `a machine seen on the calendar is named on its owner's card with its build (${residentCard(c3, rival.id)!.machine})`);
+ok(/^CHECK RIVAL, [a-z ]+, stock pattern, \d+ of 60 points/.test(residentCard(c3, rival.id)!.machine), `a machine seen on the calendar is named on its owner's card with its build (${residentCard(c3, rival.id)!.machine})`);
 st3.fixtures = st3.fixtures.filter((f) => f.id !== "check.met");
 recordMet(c3);
 const metCard = residentCard(c3, rival.id)!;
@@ -269,7 +294,9 @@ bench.fit("you", kind3, thin);
 const benchLine = ownLines(c3).find((l) => l.go?.sub === "bench");
 ok(!!benchLine && /points unspent on the bench/.test(benchLine.text), `points unspent on the bench go on the docket (${benchLine?.text})`);
 ok(tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null)).some((c) => c.kicker === "THE BENCH"), "and are one of tonight's cards");
-ok(/your own pattern/.test(machineWords(c3, "you", st3.player.bot).text), "the docket names the build you fitted");
+const fittedWords = machineWords(c3, "you", st3.player.bot).text;
+ok(fittedWords.startsWith(`${st3.player.bot.name}, `) && /own pattern, \d+ of 60 points/.test(fittedWords), `the docket names the build you fitted, as the bench describes it (${fittedWords})`);
+ok(fittedWords === c3.engine.brief({ ...c3.engine.stock(st3.player.bot.kind as any, { owner: "you", name: st3.player.bot.name }) }), "in the engine's own words (briefOf)");
 bench.fit("you", kind3, null);
 ok(!ownLines(c3).some((l) => l.go?.sub === "bench"), "the stock saw, two points under its allowance, has no bench job");
 
@@ -280,6 +307,7 @@ const cards7 = tonightCards(c3, by7);
 ok(cards7.length <= 3 && !!cards7[0]?.urgent && (cards7[0].line as any).from === "audit", `in week 7 the first of tonight's cards is the Audit's most urgent job (${cards7[0]?.head})`);
 const strip7 = weekStrip(c3);
 ok(!!strip7[0]?.gates && strip7[0].when === `${SHIFTS_PER_ERA - st3.clock.shift} whistles`, `the week's strip opens with the count to the gates (${strip7[0]?.when})`);
+ok(c3.mod("audit.march", 0) < 1 || !strip7.some((d) => /hearing: your crew keeps it/.test(d.what)), "while the Audit marches the strip shows no weekly hearings, which stand down");
 for (let i = st3.clock.shift; i < 7 * SHIFTS_PER_WEEK + 9; i++) w3.soundWhistle();
 const cards8 = tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null));
 ok(!!cards8[0]?.urgent, `and in week 8 (${cards8[0]?.head})`);

@@ -691,10 +691,11 @@ export function startDescent(ctx: Ctx, level: number, opts: { free?: boolean } =
 /** Arrive on a level (by the cage or the shaft): note the horizon, set the cab down. */
 function landOn(ctx: Ctx, d: Descent, chamber: number): void {
   const s = slice(ctx);
-  const under = horizonOf(d.level).n - 1;
-  if (under >= 1 && !s.below.includes(under)) {
+  // Every horizon above is stamped, so that a cage running express to a lower horizon stamps the ones it rode past.
+  for (let under = 1; under < horizonOf(d.level).n; under++) {
+    if (s.below.includes(under)) continue;
     s.below.push(under);
-    say(d, `Below ${HORIZONS[under - 1]!.name} for the first time. Your pit check is stamped.`);
+    say(d, `Below ${HORIZONS[under - 1]!.name.replace(/^The /, "the ")} for the first time. Your pit check is stamped.`);
     ctx.emit(EV.horizon, { who: "you", horizon: under, entered: under + 1, level: d.level });
   }
   d.deepest = Math.max(d.deepest, d.level); s.stats.deepest = Math.max(s.stats.deepest, d.level);
@@ -866,6 +867,8 @@ export function faceConfig(ctx: Ctx): FaceConfig | null {
     floor: horizonOf(d.level).floor,
     level: d.level,
     canWithdraw,
+    // The ticket office's privileges at the face (the Spotter's lamp, the governor), read by key in face/.
+    flags: ctx.state.flags,
   };
 }
 /** Settle a face without an operator: the machine fights each unit in turn on its own. Used headless and as a fallback. */
@@ -1096,7 +1099,10 @@ export function actions(ctx: Ctx): Act[] {
   }
   if (c.kind === "refuge") {
     if (!carryEmpty(d.carried)) out.push({ id: "bank", label: "Bank what you carry", pays: "It comes up whatever happens to the machine.", tone: "go" });
-    if (!d.visit.mended.includes(c.id) && d.condition < 1) out.push({ id: "mend", label: `Mend at the bench (+${pct(TUNE.refugeMend)})`, pays: "Once for each refuge on a descent." });
+    // The Fitter's second ticket (Bench hand): a bench mends twice on a visit for the holder.
+    const benchHand = !!ctx.state.flags["ticket.fitter.2"];
+    const mends = d.visit.mended.filter((x) => x === c.id).length;
+    if (mends < (benchHand ? 2 : 1) && d.condition < 1) out.push({ id: "mend", label: `Mend at the bench (+${pct(TUNE.refugeMend)})`, pays: benchHand ? `Twice for each refuge on a visit, on your Fitter's ticket. ${mends ? "Once more here." : "Two here."}` : "Once for each refuge on a visit." });
   }
   if (c.kind === "cache") {
     const taken = s.cachesTaken[cacheKey(d.level, c.id)] === week;
@@ -1183,7 +1189,7 @@ export function articleHeld(ctx: Ctx, id: string): boolean {
 function cachePays(ctx: Ctx, level: number, c: Chamber): string {
   const H = horizonOf(level); const thin = H.n === 1 && ctx.mod(MOD.cache, 1) < 1; const named = isNamed(ctx, level, c);
   const art = named ? articleOf(ctx, level) : null;
-  return `${thin ? "Thin this week (the conveyor is to the gate): two to four" : named ? "Eight to twelve" : "Five to eight"} crates of ${H.goods.map((g) => GOOD_LABEL[g]).join(", ")}, ${H.n > 1 ? `${cacheScrap(level, named)} cr of scrap, ` : ""}a little brass, ${named ? `a ${H.n === 2 ? "Works-modified" : "Pattern-shop"} piece of kit or better${art && !articleHeld(ctx, art.id) ? `, and for the mantelpiece the ${art.name.split(",")[0]!.toLowerCase()}` : ""}` : "now and then kit"}.`;
+  return `${thin ? "Thin this week (the conveyor is to the gate): three or four" : named ? "Nine to thirteen" : "Six to nine"} crates of ${H.goods.map((g) => GOOD_LABEL[g]).join(", ")}, ${H.n > 1 ? `${cacheScrap(level, named)} cr of scrap, ` : ""}a little brass, ${named ? `a ${H.n === 2 ? "Works-modified" : "Pattern-shop"} piece of kit or better${art && !articleHeld(ctx, art.id) ? `, and for the mantelpiece the ${art.name.split(",")[0]!.toLowerCase()}` : ""}` : "now and then kit"}.`;
 }
 export function act(ctx: Ctx, id: string): string | null {
   const s = slice(ctx); const d = s.descent;
@@ -1213,7 +1219,7 @@ export function act(ctx: Ctx, id: string): string | null {
     case "cache": {
       const hold = cacheHold(ctx, d, c);
       s.cachesTaken[cacheKey(d.level, c.id)] = ctx.week();
-      addCarry(d.carried, hold); say(d, `The ${c.name} gave up: ${carryText(hold)}.`);
+      addCarry(d.carried, hold); say(d, `${cap(/^the /i.test(c.name) ? c.name : `the ${c.name}`)} gave up: ${carryText(hold)}.`);
       return null;
     }
     case "shaft": {

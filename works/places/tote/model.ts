@@ -9,7 +9,7 @@ import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine
 import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
 import {
   RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isUpcoming, legName, logit, markOf, net, newTote,
-  offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, settle, sigmoid, stamp, voidOpen,
+  offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
   type Desk, type How, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState, type Verdict,
 } from "./rules";
 
@@ -86,28 +86,63 @@ function lift(ctx: Ctx, f: Fighter): number {
   if (c <= F) return 0;
   return ((ctx.engine.classInfo(CLASSES[c]!).elo - ctx.engine.classInfo("F").elo) * Math.LN10) / 400;
 }
-/** The book's chance that `a` wins, from the catalogue and the certificates. It does not read a record, and it cannot read an entry. */
+/** The machine as the public last saw it fight, or null if it never has. A Company unit is always as its plate says. */
+function seenOf(ctx: Ctx, f: Fighter): Fighter | null {
+  if (isCompany(f)) return null;
+  const seen = slice(ctx).form[formKey(f)]?.seen;
+  return seen ? { ...seen, id: f.id } : null;
+}
+/** What the book prices a side as: the machine as last fought in public, or as issued (the catalogue). Never the entry. */
+const shownOf = (ctx: Ctx, f: Fighter): Fighter => seenOf(ctx, f) ?? catalogue(ctx, f);
+/**
+ * The book's chance that `a` wins: trial fights between the two machines as each last fought in public, a machine never
+ * seen being taken as issued and moved by its certificate. It cannot read an entry.
+ */
 export function publicChance(ctx: Ctx, f: Fixture): number {
   let p = 0.5;
-  try { p = ctx.engine.winChance(catalogue(ctx, f.a), catalogue(ctx, f.b)); } catch (e) { console.warn("tote: winChance failed", e); }
-  return clampP(sigmoid(logit(clampP(p, 0.02)) + lift(ctx, f.a) - lift(ctx, f.b)), 0.02);
+  try { p = ctx.engine.winChance(shownOf(ctx, f.a), shownOf(ctx, f.b)); } catch (e) { console.warn("tote: winChance failed", e); }
+  const liftOf = (x: Fighter) => (seenOf(ctx, x) ? 0 : lift(ctx, x));
+  return clampP(sigmoid(logit(clampP(p, 0.02)) + liftOf(f.a) - liftOf(f.b)), 0.02);
 }
 export function publicWords(ctx: Ctx, f: Fighter): string {
   if (isCompany(f)) return `a Class ${f.grade ?? "?"} ${f.kind} as posted`;
+  const fm = slice(ctx).form[formKey(f)];
+  if (fm?.seen) return `${f.name} as it fought ${when(fm.last)}`;
   const c = certOf(ctx, f);
-  return `a ${f.kind}${c >= 0 ? ` certified to Class ${CLASSES[c]}` : ""}`;
+  return `a ${f.kind} as issued${c >= 0 ? `, certified to Class ${CLASSES[c]}` : ""}`;
 }
 const basisOf = (ctx: Ctx, f: Fixture) => `${publicWords(ctx, f.a)} against ${publicWords(ctx, f.b)}`;
 
 /** Open a market on every fixture that has none, and keep every open market's public chance up with the public facts. */
 export function openMarkets(ctx: Ctx): void {
   const t = slice(ctx);
+  const opened: Fixture[] = [];
   for (const f of ctx.state.fixtures ?? []) {
     if (!isUpcoming(t, f, now(ctx), ERA_END)) continue;
     const p = publicChance(ctx, f), basis = basisOf(ctx, f);
     const m = t.markets[f.id];
-    if (!m) t.markets[f.id] = openMarket(f.id, p, basis);
+    if (!m) { t.markets[f.id] = openMarket(f.id, p, basis); opened.push(f); }
     else { m.pA = p; m.basis = basis; }
+  }
+  standingBets(ctx, opened);
+}
+
+/** The Foreman's first town ticket loads a standing bet: a stake on the resident's own machine in every fight it stands in. */
+export const STANDING = "order.foreman.town.1";
+function standingBets(ctx: Ctx, opened: Fixture[]): void {
+  const flags = ctx.state.flags ?? {};
+  if (!flags[STANDING] || !opened.length) return;
+  const stake = Math.min(RULES.fightLimit, Math.floor(Number(flags[`${STANDING}.stake`]) || 0));
+  if (stake < 1) return;
+  for (const f of opened) {
+    const side: Side | null = f.a.owner === "you" ? "a" : f.b.owner === "you" ? "b" : null;
+    if (!side || (f.a.owner === "you" && f.b.owner === "you")) continue;
+    const m = slice(ctx).markets[f.id]!;
+    const early = earlyOpen(f, now(ctx)) && !!offer(m, side);
+    const res = placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side, pool: !early }], stake }, true);
+    const mine = side === "a" ? f.a.name : f.b.name;
+    if (res.ok) ctx.notice(`The Tote: your standing bet put ${stake} cr on ${mine}, ${f.title}, ${when(f.shift)}, at ${early ? fracText(res.slip!.legs[0]!.price!) : "the pool"}.`, { place: ID, cause: "Your standing bet" });
+    else ctx.notice(`The Tote did not take your standing bet on ${mine}, ${f.title}. ${res.why ?? ""}`.trim(), { place: ID, cause: "Your standing bet" });
   }
 }
 
@@ -210,7 +245,7 @@ export function postCard(ctx: Ctx): Fixture[] {
         title = saturday ? `Saturday card, bout ${i + 1}` : "Exhibition, the town ground";
         stake = saturday ? "No line rides on it. Fought before the Saturday crowd." : "No line rides on it.";
       }
-      // The seed here is a placeholder: the tape gives the fight its seed, and gives it again each time the tape moves.
+      // No seed: the bout's seed is drawn from the tape at its bell (fightCard), and not before.
       const fx: Fixture = { id, shift, title, by: ID, a, b, seed: 0, stake };
       ctx.state.fixtures.push(fx);
       posted.push(fx);
@@ -239,8 +274,14 @@ function refreshEntries(ctx: Ctx): void {
 /** Fight the Tote's own bouts that are due. Returns the reports, by fixture id. */
 export function fightCard(ctx: Ctx): Map<string, FightReport> {
   const out = new Map<string, FightReport>();
-  for (const f of ctx.state.fixtures ?? []) {
-    if (f.by !== ID || f.result || f.shift > now(ctx)) continue;
+  const due = (ctx.state.fixtures ?? []).filter((f) => f.by === ID && !f.result && f.shift <= now(ctx));
+  if (!due.length) return out;
+  // The bell: the tape takes in the town as every place before the Tote left it at this whistle, and each bout's seed
+  // is drawn from that. Until now the bout had no seed to read.
+  const t = slice(ctx);
+  advance(t, `bell:${digest(ctx)}`);
+  for (const f of due) {
+    f.seed = seedOf(t, f.id);
     const r = fightReport(f.a, f.b, f.seed);
     f.result = { winner: r.winner === "a" ? f.a.id : r.winner === "b" ? f.b.id : null, seconds: r.seconds, summary: r.summary };
     out.set(f.id, r);
@@ -405,14 +446,15 @@ export function onAudit(ctx: Ctx): void {
 
 // ---------------------------------------------------------------- place a slip (used by the screen and the check)
 
-export function placeSlip(ctx: Ctx, req: SlipRequest) {
+export function placeSlip(ctx: Ctx, req: SlipRequest, standing = false) {
   const t = slice(ctx);
   const res = place(t, desk(ctx), req);
   if (res.ok) {
     // The slip is in the tape: every fight not yet fought now has another seed.
     stampAll(ctx);
-    // The Induction card listens for this, so "Put on a slip" ticks and pays as the slip is taken.
-    if (req.who === "you") ctx.emit("tote.placed", { who: "you", stake: req.stake, slipId: res.slip!.id });
+    // The Induction card listens for this, so "Put on a slip" ticks and pays as the slip is taken. A standing bet is
+    // not a slip put on by hand, so it says nothing.
+    if (req.who === "you" && !standing) ctx.emit(EV.totePlaced, { who: "you", stake: req.stake, slipId: res.slip!.id });
   }
   return res;
 }

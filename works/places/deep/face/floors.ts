@@ -33,9 +33,10 @@ export interface FloorDef {
   starts?: { own: Spot; units: Spot[] };
   /**
    * The floor itself is live. In beat `from` and every `every`th beat after it, `at` seconds in, it discharges once and
-   * stalls for `stall` seconds every machine on the ground whose middle is not over the mat.
+   * stalls for `stall` seconds every machine that is driving faster than `still` metres a second. A machine standing
+   * still is passed over.
    */
-  live?: { from: number; every: number; at: number; stall: number; mat: { x: number; y: number; hx: number; hy: number } };
+  live?: { from: number; every: number; at: number; stall: number; still: number };
   /**
    * A cutter raised by a lever takes the first machine onto its slot and holds it there until the beat is over, cutting
    * this share of that machine's full condition a second. It touches nothing else that beat.
@@ -55,7 +56,7 @@ export const FLOORS: Record<FloorKey, FloorDef> = {
       B: { plant: ["pit", "kick", "plates"], spot: { x: 0, y: 4.0 }, toMe: "under the refuge" },
     },
     charges: {},
-    edge: 1,
+    edge: 0.9,
   },
   bench: {
     name: "saw bench",
@@ -68,30 +69,30 @@ export const FLOORS: Record<FloorKey, FloorDef> = {
     },
     charges: { cutw: 3, cute: 3 },
     starts: { own: { x: -2.4, y: 0 }, units: [{ x: 8.2, y: 0 }, { x: 8.2, y: -1.9 }] },
-    edge: 1,
+    edge: 1.2,
   },
   trap: {
     name: "trapdoor road",
-    ask: "A road seven metres wide that ends on the trapdoor, with the kick plate halfway along it. The pit lever works three times and the kick plate twice. A unit that goes down pays nothing.",
+    ask: "A road seven metres wide that ends on the trapdoor, with the kick plate halfway along it. The pit lever works more than once, and the kick plate too: the count is on each lever. A unit that goes down pays nothing.",
     ground: { x0: -3.4, x1: 3.4, y0: -1.8, y1: 10 },
     refuges: {
       B: { plant: ["pit", "kick"], spot: { x: 0, y: -0.7 }, toMe: "to the foot of the road" },
     },
     charges: { pit: 3, kick: 2 },
     starts: { own: { x: 0, y: -0.7 }, units: [{ x: 0, y: 4.4 }, { x: 1.9, y: 4.4 }] },
-    edge: 1,
+    edge: 1.2,
   },
   switch: {
     name: "switch room",
-    ask: "A room five metres by seven with a live floor and no levers. On every second beat, a second and a half in, the floor discharges and stalls for three seconds every machine that is not on the rubber mat. \"To me\" brings yours to the mat.",
+    ask: "A room five metres by seven with a live floor and no levers. On every second beat, a second and a half in, the floor discharges and stalls for three seconds every machine that is driving. A machine standing still is passed over. Hold is the call for that beat.",
     ground: { x0: -10, x1: -4.5, y0: -10, y1: -3.2 },
     refuges: {
-      A: { plant: [], spot: { x: -8.7, y: -8.7 }, toMe: "onto the rubber mat" },
+      A: { plant: [], spot: { x: -7.3, y: -8.4 }, toMe: "under the refuge window" },
     },
     charges: {},
-    live: { from: 2, every: 2, at: 1.4, stall: 3, mat: { x: -8.7, y: -8.7, hx: 1.0, hy: 1.0 } },
-    starts: { own: { x: -8.6, y: -8.2 }, units: [{ x: -5.6, y: -4.4 }, { x: -5.6, y: -8.6 }] },
-    edge: 1,
+    live: { from: 2, every: 2, at: 1.4, stall: 3, still: 0.8 },
+    starts: { own: { x: -8.4, y: -8.2 }, units: [{ x: -5.8, y: -4.6 }, { x: -5.8, y: -8.4 }] },
+    edge: 0.9,
   },
 };
 
@@ -104,12 +105,14 @@ export function floorFor(level: number, seed: number): FloorKey {
 }
 
 /**
- * The condition a Company unit carries at a face, as a multiple of its build's, by class. Measured with the issue saw
- * against one unit (scripts/works-face-check.ts prints the spread): the low classes drive badly enough that a machine
- * left alone beats them at even condition, so they are plated up the most, and the top classes carry a little less
- * than their build.
+ * The condition a Company unit carries at a face, as a multiple of its build's, by class. Set so that the issue saw
+ * against one unit of the level's class, with the rule-of-thumb operator, wins about two faces in three at every level
+ * (scripts/works-face-check.ts prints the table; 60 fights a level gave 57 to 70 in 100 over the twelve levels). The low
+ * classes drive badly enough that a machine left alone beats them at even condition, so they are plated up the most.
+ * Each floor's own `edge` evens the floors out: the cutters and the trapdoor give an operator more than the open floor
+ * and the switch room do.
  */
-export const EDGE: Record<string, number> = { A: 3.1, B: 2.3, C: 2.0, D: 1.9, E: 1.35, F: 1.15, G: 0.92, H: 0.85, I: 0.8 };
+export const EDGE: Record<string, number> = { A: 4.4, B: 3.2, C: 3.2, D: 2.7, E: 1.8, F: 1.45, G: 1.3, H: 1.3, I: 1.15 };
 /** Two units together are a much harder face than their classes say: each carries this share of what it would alone. */
 export const EDGE_PAIR = 0.25;
 
@@ -139,7 +142,7 @@ export interface PieceDef {
 
 export const PIECES: Record<PieceKey, PieceDef> = {
   deputy: {
-    match: "DEPUTY", rank: "official", floor: "bench", half: 0.55, byBeat: 8, edge: 1,
+    match: "DEPUTY", rank: "official", floor: "bench", half: 0.55, byBeat: 8, edge: 0.85,
     one: "% fights as posted until he rings for his inspection.",
     two: "The inspection: both cutters are up on every second beat, on his order. They cut him as they cut any machine.",
     turn: "% rings for his inspection. From the beat after next both cutters are up on every second beat, on his order.",
@@ -151,34 +154,34 @@ export const PIECES: Record<PieceKey, PieceDef> = {
     turn: "% has had enough. From the beat after next he comes down off the high ground and charges on every beat.",
   },
   onsetter: {
-    match: "ONSETTER", rank: "official", floor: "trap", half: 0.55, byBeat: 9, edge: 1,
+    match: "ONSETTER", rank: "official", floor: "trap", half: 0.55, byBeat: 9, edge: 1.1,
     one: "% rings three on every third beat. On his ring the kick plate is live and throws the first machine onto it at the trapdoor.",
     two: "He rings on every second beat. On his ring the kick plate is live and the trapdoor stands open.",
     turn: "% changes the signal. From the beat after next he rings on every second beat, and on his ring the trapdoor stands open.",
   },
   storekeeper: {
-    match: "STOREKEEPER", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 1,
+    match: "STOREKEEPER", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 2.1,
     one: "Nothing is issued without a chit: the weld gun and the fusees stay in the cab.",
     two: "The kit is issued. What he grips he carries to the pit.",
     turn: "% is coming round the counter. From the beat after next the kit is yours again, and what he grips he carries to the pit.",
   },
   pumpman: {
-    match: "PUMPMAN", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 1,
+    match: "PUMPMAN", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 0.7,
     one: "% keeps the tide: the water comes on four metres a beat, and it does not slow him.",
     two: "The sluice is open: sixteen metres of water whenever the pumps are off, and the pump lever holds two beats. The water does not slow him.",
     turn: "% goes to the sluice. From the beat after next the water stands at sixteen metres whenever the pumps are off, and the pump lever holds two beats.",
   },
   furnace: {
-    match: "FURNACE MASTER", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 1,
+    match: "FURNACE MASTER", rank: "boss", floor: "aisle", half: 0.5, byBeat: 9, edge: 1.35,
     one: "% has the burners lit on every second beat. They do not burn him.",
     two: "The burners are lit on every beat. A beat he begins within three metres of them mends him 5 in 100.",
     turn: "% opens the dampers. From the beat after next the burners are lit on every beat, and he mends at the fire.",
   },
   item: {
-    match: "PLANT ITEM", rank: "boss", floor: "trap", charges: { pit: 4, kick: 2 }, half: 0.5, byBeat: 5, edge: 1,
+    match: "PLANT ITEM", rank: "boss", floor: "trap", charges: { pit: 4, kick: 2 }, half: 0.5, byBeat: 5, edge: 2.3,
     one: "Stores hold no card for it: the lamp reads nothing of it.",
-    two: "It answers the shutter bell: when the pit lever is thrown it goes to the trapdoor and stands on it through the following beat. The lamp reads nothing of it.",
-    turn: "The shutter bell is wired in. From the beat after next % answers it: throw the pit lever and it goes to the trapdoor and stands on it through the following beat.",
+    two: "It answers the shutter bell: when the pit lever is thrown it makes for the trapdoor at once and stands on it until the following beat is over. The lamp reads nothing of it.",
+    turn: "The shutter bell is wired in. From the beat after next % answers it: throw the pit lever and it makes for the trapdoor and stands on it until the following beat is over.",
   },
 };
 

@@ -2,11 +2,12 @@
  * The form book: what the public knows of a machine, and how a fight went. DOM-free.
  *
  * WHAT IS PUBLIC   A machine's name, owner and crew; its kind as entered on the docket; a Company unit's posted class;
- *                  a resident machine's certificate; and every fight it has fought in public, with how each ended and
- *                  what the floor did to it.
- * WHAT IS SEALED   The build: the 60 points and the rule tree, and any change to them since the machine last fought.
- *                  Nothing in this file or in the price reads a build. After the bell the entries are open, and the
- *                  board says what a price made from them would have been.
+ *                  a resident machine's certificate; every fight it has fought in public, with how each ended and
+ *                  what the floor did to it; and the entry it fought with, which is open once the bell has gone.
+ * WHAT IS SEALED   The entry for a fight still to come: the 60 points and the rule tree as they stand, and any change
+ *                  to them since the machine last fought. The price reads the machine as it last fought in public
+ *                  (`seen`), never as it stands. After the bell the board says what a price made from the entries
+ *                  as fought would have been.
  *
  * A fight is reported by stepping the engine's own Bout a tick at a time (the fight runFight gives, tick for tick) and
  * reading its events, so the report says who went into the pit and when without parsing any prose.
@@ -98,6 +99,7 @@ export function noteFight(t: ToteState, a: Fighter, b: Fighter, shift: number, r
     fm.kind = me.kind;
     if (me.grade) fm.grade = me.grade; else delete fm.grade;
     fm.mark = markOf(me);
+    fm.seen = JSON.parse(JSON.stringify(me)) as Fighter;
     fm.last = shift;
     fm.rows.push({ s: shift, r: res, h: r.how, t: Math.round(res === "L" && mine.outAt ? mine.outAt : res === "W" && theirs.outAt ? theirs.outAt : r.seconds), o: oppLabel(other), e });
     if (fm.rows.length > 5) fm.rows.splice(0, fm.rows.length - 5);

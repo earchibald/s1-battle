@@ -162,6 +162,8 @@ export interface FaceSetup {
   piece?: PieceKey | null;
   /** Every unit's condition multiplied by this, in place of what its class and the floor give. */
   edge?: number;
+  /** The foreman's governor: at the head of each beat with the machine under this percent, a weld charge is spent. 0 or left out: none. */
+  govern?: number;
 }
 
 const HAZARD_WEAPONS: HitWeapon[] = ["saws", "vent", "shock"];
@@ -311,6 +313,10 @@ export class Face {
   cutHeld: string[][] = [[], []];
   /** Fight time until which the machine is coming to its mark on a "to me". */
   toMeUntil = -1;
+  /** Fight time of the live floor's last discharge, for the picture. */
+  shockedAt = -1;
+  /** The governor's threshold, a share of full condition: 0 for none. */
+  govern = 0;
   tally = { ownToUnit: 0, unitToOwn: 0, plantToUnit: 0, plantToOwn: 0, cycleToUnit: 0, cycleToOwn: 0 };
 
   constructor(setup: FaceSetup) {
@@ -338,6 +344,7 @@ export class Face {
     this.refuge = refs[setup.refuge] ? setup.refuge : ((Object.keys(refs) as RefugeKey[])[0] ?? setup.refuge);
     this.reach = FUSEE_REACH + (setup.reachBonus ?? 0);
     this.welds = Math.max(0, Math.floor(setup.tools.weld));
+    this.govern = Math.max(0, Math.min(100, setup.govern ?? 0)) / 100;
     this.fusees = Math.max(0, Math.floor(setup.tools.fusee));
     const perms = permutations(cast.length);
     const seats = perms[seed % perms.length]!;
@@ -435,9 +442,10 @@ export class Face {
   private get seat(): FloorRefuge {
     return FLOORS[this.floor].refuges[this.refuge]!;
   }
-  /** The plant in reach of the refuge on this floor. */
+  /** The plant in reach of the refuge on this floor. A post may have the levers locked off. */
   get plant(): PlantKey[] {
-    return this.seat.plant;
+    const lock = this.piece ? PIECES[this.piece].charges : undefined;
+    return lock ? this.seat.plant.filter((k) => lock[k] !== 0) : this.seat.plant;
   }
   /** Where "to me" brings the machine on this floor. */
   get spot(): Spot {
@@ -525,12 +533,28 @@ export class Face {
   phaseIn(done: number): 1 | 2 {
     return this.phase === 2 || done >= this.turnAt ? 2 : 1;
   }
-  /** The plant the floor's own timer has live in the beat played after `done` beats. */
-  floorPlan(done: number): PlantKey[] {
-    const t = FLOORS[this.floor].timer;
-    if (!t) return [];
+  /** Does a live floor discharge in the beat played after `done` beats? */
+  dischargeIn(done: number): boolean {
+    const L = FLOORS[this.floor].live;
     const n = done + 1;
-    return n >= t.from && (n - t.from) % t.every === 0 ? [t.plant] : [];
+    return !!L && n >= L.from && (n - L.from) % L.every === 0;
+  }
+  /** The live floor's discharge: every machine that is driving is stalled, and one standing still is passed over. */
+  private discharge(rep: BeatReport, tick: SimEvent[]) {
+    const L = FLOORS[this.floor].live!;
+    const w = this.world;
+    const ctx: WeaponContext = { bots: w.bots, time: w.fightTime, emit: (e) => { this.note(rep, e, "cycle"); tick.push(e); }, rng: () => w.rng.next() };
+    this.shockedAt = w.fightTime;
+    for (const b of w.bots) {
+      if (!b.alive || b.airborne) continue;
+      if (Math.hypot(b.vel.x, b.vel.y) < L.still) {
+        rep.marks.push(`spared:${b.id}:cycle`);
+        continue;
+      }
+      if (b.holding) releaseHold(ctx, b, "stunned");
+      b.stunFor(L.stall);
+      rep.marks.push(`shocked:${b.id}:cycle`);
+    }
   }
   /** The plant the post has worked in the beat played after `done` beats. */
   postPlan(done: number): PlantKey[] {
@@ -556,12 +580,12 @@ export class Face {
     if (this.piece === "deputy" && plan.length) return `${who} has both cutters up next beat.`;
     if (this.piece === "onsetter" && plan.length) return plan.includes("pit") ? `${who} rings: next beat the kick plate is live and the trapdoor stands open.` : `${who} rings three: the kick plate is live next beat.`;
     if (this.piece === "furnace" && plan.length) return `${who} has the burners lit next beat.`;
-    if (this.piece === "item" && this.answering(this.beats)) return `${who} answers the bell: next beat it goes to the trapdoor and stands on it.`;
+    if (this.piece === "item" && this.answering(this.beats)) return `${who} is answering the bell: it stands on the trapdoor through the coming beat.`;
     return "";
   }
-  /** Plant Item 4/S, in the beat played after `done` beats: is it answering the shutter bell? */
+  /** Plant Item 4/S, in the beat played after `done` beats: is it answering the shutter bell? From the beat the lever is thrown to the end of the next. */
   answering(done: number): boolean {
-    return this.piece === "item" && done === this.bellFrom && this.bot(1).alive;
+    return this.piece === "item" && (done === this.bellFrom || done === this.bellFrom - 1) && this.bot(1).alive;
   }
   /** The lamp reads nothing of this machine. */
   lampBlind(i: number): boolean {
@@ -577,6 +601,11 @@ export class Face {
       driveTo(b, HIGH_GROUND);
     } else if (this.piece === "item" && this.answering(this.beats)) {
       driveTo(b, ARENA.pit.center);
+    } else if ((this.piece === "onsetter" || this.piece === "item") && this.phase === 1) {
+      // A post on the trapdoor road knows its own trapdoor: in its first manner it keeps clear of it, on the road side.
+      const P = ARENA.pit;
+      const clear = P.half + 0.5;
+      if (Math.abs(b.p.x - P.center.x) < clear && Math.abs(b.p.y - P.center.y) < clear) driveTo(b, { x: clamp(b.p.x, -2, 2), y: P.center.y - clear - 0.6 });
     }
     void w;
   }
@@ -584,7 +613,7 @@ export class Face {
   /** What the post does at the top of a beat. */
   private postBegin(rep: BeatReport) {
     if (this.piece && this.phase === 1 && this.beats >= this.turnAt) this.phase = 2;
-    this.auto = [...this.floorPlan(this.beats).map((k): [PlantKey, Source] => [k, "cycle"]), ...this.postPlan(this.beats).map((k): [PlantKey, Source] => [k, "post"])];
+    this.auto = this.postPlan(this.beats).map((k): [PlantKey, Source] => [k, "post"]);
     if (this.auto.some(([k]) => k === "kick")) this.kickArmed = true;
     if (this.auto.some(([k]) => k === "plates")) this.plateArmed = [true, true];
     if (!this.piece) return;
@@ -778,11 +807,17 @@ export class Face {
     }
     this.postBegin(rep);
 
+    const L = FLOORS[this.floor].live;
+    let toFire = !!L && this.dischargeIn(this.beats);
     for (let k = 0; k < BEAT_TICKS && !this.settle(); k++) {
       const tick: SimEvent[] = [];
       for (const e of this.d.step()) {
         this.note(rep, e, "cycle");
         tick.push(e);
+      }
+      if (toFire && w.phase === "fighting" && w.fightTime - rep.t0 >= L!.at) {
+        toFire = false;
+        this.discharge(rep, tick);
       }
       if (w.phase === "fighting" && (this.live.length || this.auto.length)) this.plantTick(rep, tick);
       this.fence();
@@ -797,12 +832,28 @@ export class Face {
     this.lamp = o.lamp;
     this.settle();
     this.postEnd(rep);
+    this.governor(rep);
     rep.t1 = w.fightTime;
     for (let i = 0; i < n; i++) {
       rep.hp1.push(this.bot(i).hp);
       rep.pos1.push({ ...this.bot(i).p });
     }
     return rep;
+  }
+
+  /**
+   * The foreman's governor, at the head of the coming beat: with the machine under its threshold and a weld charge in
+   * the gun, one charge is spent on it before the order is taken. The Storekeeper's counter stops it as it stops the gun.
+   */
+  private governor(rep: BeatReport) {
+    const own = this.own;
+    if (!this.govern || this.outcome || !own.alive || this.welds <= 0 || own.hpFrac >= this.govern) return;
+    if (this.piece === "storekeeper" && this.phaseIn(this.beats) === 1 && this.bot(1).alive) return;
+    const full = own.def.stats.hp;
+    const before = own.hp;
+    own.hp = Math.min(full, own.hp + this.horizon.weldFrac * full);
+    this.welds--;
+    rep.notes.push(`The governor spent a weld charge at ${Math.round((before / full) * 100)}%: about ${Math.round(own.hp - before)} mended.`);
   }
 
   /** Signal the winder: the cab is pulled out and the face is left. */
@@ -862,11 +913,10 @@ export class Face {
     const w = this.world;
     const t = w.fightTime;
     const credit = (b: Bot, window: number): Bot | null => b.heldBy ?? (t - b.lastHitAt < window ? w.bot(b.lastHitBy ?? "") ?? null : null);
-    // Plant on a post's order comes live two seconds into its beat, and the floor's own at its own second: time for
-    // one call to be obeyed.
+    // Plant on a post's order comes live two seconds into its beat: time for one call to be obeyed.
     const F = FLOORS[this.floor];
-    const sec = t - rep.t0;
-    const work: [PlantKey, Source][] = [...this.live.map((k): [PlantKey, Source] => [k, "plant"]), ...this.auto.filter(([k, s]) => !this.live.includes(k) && sec >= (s === "cycle" ? F.timer?.at ?? 0 : AUTO_AFTER))];
+    const late = t - rep.t0 >= AUTO_AFTER;
+    const work: [PlantKey, Source][] = [...this.live.map((k): [PlantKey, Source] => [k, "plant"]), ...(late ? this.auto.filter(([k]) => !this.live.includes(k)) : [])];
     for (const [k, src] of work) {
       const emit = (e: SimEvent) => {
         this.note(rep, e, src);
@@ -967,12 +1017,10 @@ export class Face {
           for (const b of on) {
             const by = credit(b, 3);
             emit({ type: "trapped", trap: "shock", bot: b.id, by: by?.id ?? null, at: { ...b.p } });
-            b.stunFor(F.stall ?? S.stun);
+            b.stunFor(S.stun);
             applyDamage(ctx, b, by, S.damage, "shock", b.p, 1);
           }
         }
-        // The floor's own timer discharges once and is done.
-        if (src === "cycle") this.plateArmed = [false, false];
       }
     }
   }

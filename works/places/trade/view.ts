@@ -3,14 +3,15 @@ import { GOODS, GOOD_LABEL, type Ctx, type Good, type WorksLine } from "../../co
 import { bar, button, facts, grid, h, note, panel, table, tag, toast } from "../../ui/kit";
 import {
   BIN_CAP, CHARGE_BASE, DOCK_CAP, FAVOURS_HELD_MAX, FAVOURS_OWED_PER_MEMBER, GUARD_CHARGE, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SERVICE_LABEL, STEP, TOLL, WELLS_CAP,
-  HIST, OWN_LOAD, SHORT_PREMIUMS, STOCKED_CUT, FEED, backtest, binCratePay, binState, candidateSpecs, crateWays, guardable, payChance, serviceWorth, stampedNeighbours, wallGoods, wantAt, wantPrice,
+  HIST, OWN_LOAD, SHORT_PREMIUMS, STOCKED_CUT, FEED, READERS, WANT_OVER, backtest, conditionRate, roadKey, sameRun, setSameRun, standingVerdict, steered, binCratePay, binState, candidateSpecs, crateWays, guardable, payChance, serviceWorth, stampedNeighbours, wallGoods, wantAt, wantPrice,
   FAVOUR_FOR_YOU, FAVOUR_PER_STAMP, STAMPS_COUNTED,
   alight, boardWants, callIn, callText, crewName, districts, doJob, fareCauses, gateBuy, gatePay, heldBy, homeDistrict, jobText, junctions, owedBy, payOwed,
   postFavourWant, quoteRun, rate, ratesEarly, runWorth, sendRun, setOff, setupDemo, slice, specLabel, srcLabel, standingBy, storeBonus, storeCap, storeTotal, wellsDistrict, whoName,
   type RunSpec, type Service, type TradeSlice,
 } from "./rules";
 
-let form: RunSpec = { from: "store", good: "plate", crates: HOLD, to: "gate" };
+const WORDS = ["none", "one", "two", "three", "four", "five", "six"];
+let form: RunSpec ={ from: "store", good: "plate", crates: HOLD, to: "gate" };
 let lastSub: string | undefined = "\u0000";
 const callPick: Record<string, Service> = {};
 const wallPick: Record<string, Good> = {};
@@ -205,7 +206,7 @@ function alternatives(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     const why: Record<string, number> = {};
     for (const r of bt.rows) if (!r.go) { const k = r.why.split(". ")[0]!.replace(/\.$/, ""); why[k] = (why[k] ?? 0) + 1; }
     const held = Object.entries(why).map(([k, n]) => `${k}${n > 1 ? ` (${n} whistles)` : ""}`).join("; ");
-    stand = h("div", h("b", "As a standing order: "), `at the last ${bt.n} ${bt.n === 1 ? "whistle" : "whistles"}, after the town's hauliers had been, it would have gone ${bt.went} ${bt.went === 1 ? "time" : "times"}`,
+    stand = h("div", h("b", "As your Same run: "), `pressed at ${bt.n === 1 ? "the last whistle" : `each of the last ${bt.n} whistles`}, after the town's hauliers had been, it would have gone ${bt.went} ${bt.went === 1 ? "time" : "times"}`,
       bt.went ? ` for ${bt.net} cr and ${bt.charge} charge at today's rates (${(bt.net / Math.max(1, bt.charge)).toFixed(1)} cr a charge)` : "",
       bt.went < bt.n ? `. Held ${bt.n - bt.went}: ${held}.` : ".");
   }
@@ -232,7 +233,9 @@ function runForm(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     if (!RECIPE[l.good].includes(form.good)) continue;
     const q = quoteRun(ctx, { ...form, to: `bin:${l.id}` }, "you");
     const have = s.lines[l.id]?.bin[form.good] ?? 0;
-    const what = l.holder === null ? `Company, ${binState(have)} at ${have} of ${BIN_CAP}, ${binCratePay(rate(s, l.district, form.good), s.premium, have)} cr` : l.holder === me ? "your line, feeds it" : q.ok || q.wantId ? `${crewName(ctx, l.holder)} want` : `${crewName(ctx, l.holder)}, no want`;
+    // A Company bin's price for this load as quoted: your own crates are bought at the bare rate, a traced load earns the premium.
+    const unit = q.ok && q.crates ? Math.round(q.pay / q.crates) : binCratePay(rate(s, l.district, form.good), s.premium, have);
+    const what = l.holder === null ? `Company, ${binState(have)} at ${have} of ${BIN_CAP}, ${unit} cr` : l.holder === me ? "your line, feeds it" : q.ok || q.wantId ? `${crewName(ctx, l.holder)} want` : `${crewName(ctx, l.holder)}, no want`;
     tos.push([`bin:${l.id}`, `Bin ${l.id} ${GOOD_LABEL[l.good]} (${what})`, l.holder !== null && l.holder !== me && !q.wantId]);
   }
   if (!tos.some(([v, , dis]) => v === form.to && !dis)) form.to = "gate";
@@ -258,13 +261,17 @@ function runForm(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     ? note("A run buys crates at the gate, the wells or a dock (or takes them from your store), carries them, and sells them at a bin or the gate. The board of wants lists the runs that pay best for the charge: press Load on one to fill this form, read the quote, then Send.")
     : null;
   const inBook = s.book.some((b) => JSON.stringify(b) === JSON.stringify(form));
+  const byHand = steered(s, form);
+  const isSame = !!s.standing && roadKey(s.standing.spec) === roadKey(form) && s.standing.spec.crates === form.crates;
+  const handNote = "Carry this run by hand once first: a run is saved only after it has been steered.";
   return h("div", firstRun, f, quote,
     h("div.row",
       button("Send", () => { const r = sendRun(ctx, form, "you"); toast(r.ok ? `Sent: ${r.label}. Net ${r.net} cr.` : r.why ?? "Refused", r.ok ? "good" : "bad"); redo(); }, { tone: "go", disabled: !q.ok || !!short }),
-      button("Save to run book", () => { s.book.unshift({ ...form }); if (s.book.length > 4) s.book.length = 4; redo(); }, { disabled: inBook || !!q.why && !q.ok && q.why.startsWith("Pick") }),
-      button("Make it the standing order", () => { s.standing = { spec: { ...form }, set: st.clock.shift, sent: 0, held: "" }; toast("Standing order set. It goes at every whistle while the charge and crates are there."); redo(); }, { disabled: !q.ok }),
+      button("Save to run book", () => { s.book.unshift({ ...form }); if (s.book.length > 4) s.book.length = 4; redo(); }, { disabled: inBook || !byHand, title: byHand ? "Keep it in your crew's book of four" : handNote }),
+      button("Make it your Same run", () => { const e = setSameRun(ctx, form); toast(e ?? "Saved as your Same run. It goes when you press it in the run book, and not before.", e ? "bad" : "good"); redo(); }, { disabled: !byHand || isSame, title: byHand ? "The Foreman's first ticket: this run, sent again with one press" : handNote }),
     ),
-    note(`A Company bin pays by what it holds: under ${FEED} crates its line makes half and it pays ${SHORT_PREMIUMS} premiums a crate, under ${2 * FEED} the rate and one premium, above that ${STOCKED_CUT} cr under the rate. It pays the bare rate for a load from its own district. A crew's want opens high and falls each whistle to the bare rate at its deadline.`),
+    q.ok && !byHand ? note("Send this run by hand once and it can go in the run book, or be made your Same run.") : null,
+    note(`A Company bin pays by what it holds: under ${FEED} crates its line makes half and it pays ${SHORT_PREMIUMS} premiums a crate, under ${2 * FEED} the rate and one premium, above that ${STOCKED_CUT} cr under the rate. The premium is haulage money for the Company's own goods: it pays it on a load bought off a Company dock, at the gate or at the wells, and buys your crew's own crates, or any out of your store, at the bare rate. It pays the bare rate for a load from its own district. A crew's want opens at a Company bin's price and ${WANT_OVER} cr over, a premium more while its bin is under a shift's feed, and falls each whistle to the bare rate at its deadline.`),
     note(`A hauler carries a hold of ${HOLD}. Junction tolls are ${TOLL} cr a crate on a junction another crew holds. A toll taken at a junction your crew holds is paid into the town's chest; your crew keeps the tally.`),
   );
 }
@@ -339,27 +346,60 @@ function gatePanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
 function runBook(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const st = ctx.state;
   const so = s.standing;
-  const soQ = so ? quoteRun(ctx, so.spec, "you") : null;
-  const standing = so && soQ ? h("div.tr-quote",
-    h("div", h("b", "Standing order: "), specLabel(ctx, so.spec)),
-    h("div", `Goes at every whistle while the charge and crates are there. It costs ${soQ.charge || "its"} charge a whistle, out of the ${st.player.chargePerShift} that arrive, and it is spent before you look in.`),
-    h("div", `Today: ${soQ.ok ? `${soQ.crates} crates, net ${soQ.net} cr` : soQ.why}. Sent ${so.sent} times since ${ctx.when(so.set)}, for ${so.earned ?? 0} cr.${so.missed ? ` Held ${so.missed} ${so.missed === 1 ? "whistle" : "whistles"}${so.lost ? `, ${so.lost} cr not earned` : ""}.` : ""}`),
-    so.held ? h("div.tr-red", `Held at the last whistle. ${so.held}`) : null,
-    so.held ? h("div", "A held order spends no charge. Point it at a bin that empties faster or a dock that fills faster, from the form.") : null,
-    h("div.row", button("Cancel standing order", () => { s.standing = null; redo(); }, { tone: "warn" })),
-  ) : note("No standing order. Make one from the run form or a saved run: one saved run sent for you at each whistle.");
+  const standing = so ? sameRunCard(ctx, s, redo) : note(`No Same run. Send a run by hand, then make it your Same run from the form or from a saved run below: the Foreman's first ticket, which everyone holds. It is sent again with one press, at the charge it costs by hand, and takes one of your ${WORDS[READERS] ?? READERS} tape readers.`);
   const saved = s.book.map((spec, i) => {
     const q = quoteRun(ctx, spec, "you");
+    const byHand = steered(s, spec), isSame = !!so && roadKey(so.spec) === roadKey(spec) && so.spec.crates === spec.crates;
     return [specLabel(ctx, spec), q.ok ? `${q.net} cr for ${q.charge}` : h("span.tr-dim", q.why ?? ""),
       h("span", button("Send", () => { const r = sendRun(ctx, spec, "you"); toast(r.ok ? `Sent: ${r.label}. Net ${r.net} cr.` : r.why ?? "Refused", r.ok ? "good" : "bad"); redo(); }, { tone: "go", disabled: !q.ok || st.player.charge < q.charge }),
-        button("Make standing", () => { s.standing = { spec: { ...spec }, set: st.clock.shift, sent: 0, held: "" }; redo(); }),
+        button(isSame ? "Same run" : "Make Same run", () => { const e = setSameRun(ctx, spec); toast(e ?? "Saved as your Same run.", e ? "bad" : "good"); redo(); }, { disabled: isSame || !byHand, title: byHand ? "" : "Carry it by hand once first" }),
         button("Edit", () => { form = { ...spec }; redo(); }),
         button("Strike", () => { s.book.splice(i, 1); redo(); }))];
   });
-  const last = s.runs.slice(0, 8).map((r) => [ctx.when(r.shift).split(", ").slice(1).join(", "), h("span", r.label + (r.standing ? " (standing)" : ""), r.why ? h("div.tr-dim", r.why) : null), String(r.charge), r.exp === undefined ? "" : String(r.exp), `${r.net}`]);
+  const last = s.runs.slice(0, 8).map((r) => {
+    // A road carried by hand can be made Same run from here, whatever today's board says of it.
+    const make = r.spec && !r.standing && steered(s, r.spec) && !(so && roadKey(so.spec) === roadKey(r.spec))
+      ? button("Make Same run", () => { const e = setSameRun(ctx, r.spec!); toast(e ?? "Saved as your Same run.", e ? "bad" : "good"); redo(); }) : null;
+    return [ctx.when(r.shift).split(", ").slice(1).join(", "), h("span", r.label + (r.standing ? " (Same run)" : ""), r.why ? h("div.tr-dim", r.why) : null, make), String(r.charge), r.exp === undefined ? "" : String(r.exp), `${r.net}`];
+  });
   return h("div", standing,
     h("h4", "Saved runs"), saved.length ? table(["Run", "Today", ""], saved) : note("None saved. Save a run from the form; your book keeps four."),
     h("h4", "Last runs"), last.length ? table(["When", "Run", "Charge", "Posted", "Paid"], last) : note("No runs yet."));
+}
+
+/**
+ * Same run: the saved run, what the board pays it today, and one press to send it again. Nothing goes at the whistle;
+ * the resident reads the line and presses, or leaves it.
+ */
+function sameRunCard(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
+  const st = ctx.state, so = s.standing!;
+  const v = standingVerdict(ctx, so.spec), q = v.q;
+  const floor = conditionRate(st);
+  const unit = q.ok && q.crates ? Math.floor(q.pay / q.crates) : 0;
+  const shortCharge = v.go && st.player.charge < q.charge;
+  const today = v.go
+    ? `Today: ${q.crates} crates, ${q.buy ? `bought for ${q.buy} cr, ` : ""}net ${q.net} cr for ${q.charge} charge, ${q.perCharge.toFixed(1)} cr a charge.`
+    : `Today it would hold. ${v.why}`;
+  const when = (shift: number) => ctx.when(shift).split(", ").slice(2).join(" ");
+  const record = so.sent || so.missed
+    ? `Since ${ctx.when(so.set).split(", ").slice(1).join(", ")}: sent ${so.sent} ${so.sent === 1 ? "time" : "times"} for ${so.earned ?? 0} cr${so.last !== undefined ? `, last on ${when(so.last)}` : ""}.${so.missed ? ` Held at ${so.missed} ${so.missed === 1 ? "press" : "presses"}${so.lost ? `, where a full hold at the posted rate would have made ${so.lost} cr` : ""}.` : ""}`
+    : `Set ${ctx.when(so.set).split(", ").slice(1).join(", ")}. Not yet pressed.`;
+  const lastHeld = so.held && so.heldAt === st.clock.shift ? h("div.tr-red", `Held at your last press. ${so.held} It spent no charge.`) : null;
+  return h("div.tr-quote",
+    h("div", h("b", "SAME RUN  "), specLabel(ctx, so.spec)),
+    h("div", h("b", today)),
+    floor ? h("div", `Condition, the Foreman's second ticket: it sells at ${floor} cr a crate or better.${v.go ? ` Today it sells at ${unit}.` : ""}`) : null,
+    h("div", record),
+    lastHeld,
+    h("div.row",
+      button(v.go ? `Send it again, ${q.charge} charge` : "Send it again", () => {
+        const r = sameRun(ctx);
+        toast(r.ok && r.q ? `Sent again: ${r.q.label}. Net ${r.q.net} cr.` : r.why, r.ok ? "good" : "bad");
+        redo();
+      }, { tone: "go", disabled: shortCharge, title: shortCharge ? `It needs ${q.charge} charge; you have ${st.player.charge}` : "" }),
+      button("Take it off the reader", () => { s.standing = null; redo(); }, { tone: "warn" })),
+    h("div", `The Foreman's first ticket. It goes when you press it and at no other time, at the charge it costs by hand, and it takes one of your ${WORDS[READERS] ?? READERS} tape readers. If today's board does not suit it, leave it.`),
+  );
 }
 
 // ---------------------------------------------------------------- favours
@@ -406,8 +446,8 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     h("h4", "Jobs posted at the gate"), jobs.length || favWants.length ? table(["Crew", "Job", "Until", ""], [...jobs, ...favWants]) : note("No jobs posted."),
     ask.length ? h("div", h("h4", "Ask for help"), h("div.row", ask)) : null,
     h("h4", "Stamps and favours"),
-    note(friends.length ? `Obliged and Commended stamps exchanged: ${friends.map((x) => `${x.name} (${crewName(ctx, x.crewId)}) ${x.n}`).join(", ")}.` : "You have exchanged no Obliged or Commended stamps with anyone yet. A stamp is put on a neighbour's line in the Shift Report, at the Docket."),
-    note(`A resident fills an ask of yours when your crew's favour is worth more to them than the load costs. A stranger reckons it at ${FAVOUR_FOR_YOU} cr, which covers a load from their own crew's dock and seldom one they must buy. Each stamp exchanged with that resident adds ${FAVOUR_PER_STAMP} cr, up to ${STAMPS_COUNTED} stamps, and they read your ask at the whistle it is posted, not two whistles later. A crew that owes you pays ten in a hundred sooner a whistle for each stamp exchanged with the member who sees to it.`),
+    note(friends.length ? `Stamps exchanged: ${friends.map((x) => `${x.name} (${crewName(ctx, x.crewId)}) ${[x.n ? `${x.n} Obliged or Commended` : "", x.noted ? `${x.noted} Noted` : ""].filter(Boolean).join(", ")}`).join("; ")}.` : "You have exchanged no stamps with anyone yet. A stamp is put on a neighbour's line in the Shift Report, at the Docket."),
+    note(`A resident fills an ask of yours when your crew's favour is worth more to them than the load costs. A stranger reckons it at ${FAVOUR_FOR_YOU} cr, which covers a load from their own crew's dock and seldom one they must buy. Each Obliged or Commended stamp exchanged with that resident adds ${FAVOUR_PER_STAMP} cr, up to ${WORDS[STAMPS_COUNTED] ?? STAMPS_COUNTED} stamps. Anyone you have exchanged a stamp with, Noted included, reads your ask at the whistle it is posted, not two whistles later. A crew that owes you pays ten in a hundred sooner a whistle for each Obliged or Commended stamp exchanged with the member who sees to it.`),
     guardable(st).length ? note(`A stray is denned at ${guardable(st).join(" and ")}: a guard called in keeps it off for three shifts.`) : null,
     h("h4", "The ledger"), ledger.length ? h("div", ledger) : note("Empty."),
     note("A favour is a debt of work, recorded at the gate. A crew owes at most two for each member and a resident holds at most five. A called favour must be paid within a week; a missed one stands in red and the crew may post no wants for favours until it is paid. Favours survive the Audit."),

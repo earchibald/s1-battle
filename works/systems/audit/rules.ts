@@ -29,7 +29,7 @@ export function claimsAt(shift: number): number { return shift >= VOTE_FROM ? TU
 
 export interface ResolutionDef { id: "saturday" | "notice" | "train"; name: string; does: string; wired: string }
 export const RESOLUTIONS: ResolutionDef[] = [
-  { id: "saturday", name: "A fourth whistle on Saturdays", does: "A second issue of charge at Saturday 22.00, and every held line makes a fourth shift's output over Saturday's three whistles, every week of the era.", wired: "In force: the charge for a resident, the output for every crew's lines." },
+  { id: "saturday", name: "A fourth whistle on Saturdays", does: "A second issue of charge at Saturday 22.00, and every held line makes a fourth shift's output over Saturday's three whistles, every week of the era.", wired: "In force: the charge for a resident, the output for every crew's lines, and a second turn at 22.00 for the town's residents at the wall, the sidings and the board." },
   { id: "notice", name: "A longer notice before the Audit", does: "The Audit is posted on Monday of week 6, a week sooner. The Company still starts up from the gate in week 7.", wired: "In force." },
   { id: "train", name: "A second scarce good on the train", does: "The goods train takes a second export order on Tuesdays, every week of the era.", wired: "In force through the town's second export order." },
 ];
@@ -75,16 +75,25 @@ export interface AuditState {
   drafts: string[];
   /** Claims a resident's machine stood for on another crew's line: held and lost. */
   stood: { held: number; lost: number };
+  /** Hooter lines held back until the end of the whistle, so that the Audit's word is the newest on the strip. */
+  say: { rank: number; text: string; cause: string; place: string }[];
+}
+/** Queue a hooter line. The higher the rank, the later it sounds, and the strip shows the latest first. */
+function hoot(s: AuditState, rank: number, text: string, cause: string, place = "knockon"): void { s.say.push({ rank, text, cause, place }); }
+/** Sound what the Audit has to say this whistle. State of the Works calls it last of all; alone, the Audit calls it itself. */
+export function soundAudit(ctx: Ctx): void {
+  const s = A(ctx);
+  for (const x of s.say.splice(0).sort((a, b) => a.rank - b.rank)) ctx.notice(x.text, { kind: "hooter", cause: x.cause, place: x.place });
 }
 function fresh(era: number): AuditState {
   return {
     era, posted: false, goingIn: {}, filed: 0, held: 0, lost: 0, voided: 0, cursor: 0, votes: {}, deeds: {}, wall: { crates: 0, topped: [] }, chairs: [],
-    inForce: null, pictures: [], told: -1, heard: [], drafts: [], stood: { held: 0, lost: 0 },
+    inForce: null, pictures: [], told: -1, heard: [], drafts: [], stood: { held: 0, lost: 0 }, say: [],
   };
 }
 export function A(ctx: Ctx): AuditState {
   const s = ctx.place<AuditState>(ID, () => fresh(ctx.state.clock.era));
-  s.heard ??= []; s.drafts ??= []; s.stood ??= { held: 0, lost: 0 };
+  s.heard ??= []; s.drafts ??= []; s.stood ??= { held: 0, lost: 0 }; s.say ??= [];
   return s;
 }
 
@@ -93,6 +102,8 @@ const crewName = (ctx: Ctx, id: string | null) => (id ? ctx.crew(id)?.name ?? id
 const nameOf = (ctx: Ctx, id: string) => ctx.resident(id)?.name ?? id;
 export const heldLines = (ctx: Ctx): WorksLine[] => ctx.state.lines.filter((l) => l.holder);
 export const whistlesLeft = (ctx: Ctx) => SHIFTS_PER_ERA - now(ctx);
+/** "12 whistles to the gates", or "1 whistle". */
+export const toGates = (ctx: Ctx) => `${whistlesLeft(ctx)} ${whistlesLeft(ctx) === 1 ? "whistle" : "whistles"} to the gates`;
 export function resolutionDef(id: string | undefined): ResolutionDef | undefined { return RESOLUTIONS.find((r) => r.id === id); }
 export function inForce(ctx: Ctx, id: ResolutionDef["id"]): boolean { return A(ctx).inForce?.id === id; }
 /** The shift at which the Audit is posted this era. */
@@ -152,7 +163,7 @@ function post(ctx: Ctx, s: AuditState): void {
   for (const l of heldLines(ctx)) s.goingIn[l.holder!] = (s.goingIn[l.holder!] ?? 0) + 1;
   const n = heldLines(ctx).length;
   const start = ctx.when(MARCH_FROM).split(", ").slice(1).join(", ");
-  ctx.notice(`The Audit is posted. ${whistlesLeft(ctx)} whistles to the gates. Company units come up from No. 1 Gate from ${start} and file against a held line at every whistle. The town holds ${n} of ${ctx.state.lines.length} lines.`, { kind: "hooter", cause: "The Company", place: "knockon" });
+  hoot(s, 6, `The Audit is posted. ${whistlesLeft(ctx)} whistles to the gates. Company units come up from No. 1 Gate from ${start} and file against a held line at every whistle. The town holds ${n} of ${ctx.state.lines.length} lines.`, "The Company");
   ctx.emit(EV.auditPosted, { era: ctx.state.clock.era, marchFrom: MARCH_FROM, held: n });
   ctx.notice("Notice of Audit. Cleared at the gates: credits and crates. Kept: tickets, kit, articles and what the town built. Every crew in town answers the same claims until then.", { kind: "board", cause: "The Company", place: "knockon" });
 }
@@ -180,7 +191,8 @@ function fightDue(ctx: Ctx, s: AuditState): void {
       s.lost++;
       line.holder = null;
       delete line.heldSince;
-      ctx.notice(`The Audit, Line ${line.id}: ${fx.a.name} (Class ${cls}) took the line back from ${stoodBy.replace(/,$/, "")}. The town holds ${heldLines(ctx).length} of ${ctx.state.lines.length}.`, { cause: "The Company", place: "lines", kind: mine || standIn ? "hooter" : "board" });
+      // A line lost is the whole town's loss, and every crew hears it.
+      hoot(s, mine || standIn ? 4 : 2, `The Audit, Line ${line.id}: ${fx.a.name} (Class ${cls}) took the line back from ${stoodBy.replace(/,$/, "")}. The town holds ${heldLines(ctx).length} of ${ctx.state.lines.length}.`, "The Company", "lines");
       ctx.emit(EV.lineTaken, { lineId: line.id, crewId: "company", fromCrewId: crewId, who: "company" });
     } else {
       s.held++;
@@ -188,12 +200,23 @@ function fightDue(ctx: Ctx, s: AuditState): void {
         deed(s, "you", `Stood ${keeper.name} for ${crewName(ctx, crewId)} at Line ${line.id} and held it against a Class ${cls} unit of the Audit`, 68 + CLASSES.indexOf(fx.a.grade ?? "A"));
         ctx.enter("First to stand for another crew's line against the Audit and hold it", `${me.name} (for ${crewName(ctx, crewId)})`, { place: "lines" });
       } else deed(s, keeper.owner, `Held Line ${line.id} against a Class ${cls} unit of the Audit`, 60 + CLASSES.indexOf(fx.a.grade ?? "A"));
-      ctx.notice(`The Audit, Line ${line.id}: ${stoodBy} held the line against ${fx.a.name} (Class ${cls}). The town holds ${heldLines(ctx).length} of ${ctx.state.lines.length}.`, { cause: nameOf(ctx, keeper.owner ?? crewId), place: "lines", kind: mine || standIn ? "hooter" : "board" });
+      const heldText = `The Audit, Line ${line.id}: ${stoodBy} held the line against ${fx.a.name} (Class ${cls}). The town holds ${heldLines(ctx).length} of ${ctx.state.lines.length}.`;
+      if (mine || standIn) hoot(s, 4, heldText, nameOf(ctx, keeper.owner ?? crewId), "lines");
+      else ctx.notice(heldText, { cause: nameOf(ctx, keeper.owner ?? crewId), place: "lines", kind: "board" });
       ctx.enter("First to hold a line against the Audit", `${nameOf(ctx, keeper.owner ?? crewId)} (${crewName(ctx, crewId)})`, { place: "lines" });
     }
   }
 }
 
+/** The held lines the Company files against next, in the order of march, passing over any with a claim standing. */
+export function nextInMarch(ctx: Ctx, k: number): WorksLine[] {
+  const s = A(ctx), order = marchOrder(ctx), open = new Set(auditFixtures(ctx).filter((f) => !f.result).map(fxLine)), out: WorksLine[] = [];
+  for (let i = 0; i < order.length && out.length < k; i++) {
+    const l = order[(s.cursor + i) % order.length]!;
+    if (l.holder && !open.has(l.id)) out.push(l);
+  }
+  return out;
+}
 /** File this whistle's claim against the next held line in the order of march. */
 function file(ctx: Ctx, s: AuditState): void {
   const n = now(ctx), at = n + CLAIM_AHEAD;
@@ -216,7 +239,7 @@ function file(ctx: Ctx, s: AuditState): void {
       id: `au${ctx.state.clock.era}.${line.id}.${at}`, shift: at, title: `The Audit, Line ${line.id}`, by: ID, a, b: keeperOf(ctx, line.holder!),
       seed: ctx.seedFor(`audit.fx.${line.id}.${at}`), stake: `Line ${line.id} (${GOOD_LABEL[line.good]}): the Company claims from ${crewName(ctx, line.holder)}`,
     });
-    if (line.holder === ctx.state.player.crewId) ctx.notice(`The Company has filed against your crew's Line ${line.id}: a Class ${grade} unit, heard ${ctx.when(at).split(", ").slice(2).join(", ")}.`, { cause: "The Company", place: "lines", kind: "hooter" });
+    if (line.holder === ctx.state.player.crewId) hoot(s, 3, `The Company has filed against your crew's Line ${line.id}: a Class ${grade} unit, heard ${ctx.when(at).split(", ").slice(2).join(", ")}.`, "The Company", "lines");
   }
 }
 
@@ -355,20 +378,23 @@ export function onWhistle(ctx: Ctx): void {
   if (st.clock.era > 1 && s.told < 0) {
     s.told = n;
     const r = resolutionDef(s.inForce?.id);
-    ctx.notice(`Era ${st.clock.era} opens.${r ? ` In force by the town's resolution: ${r.name}.` : ""} Carried over: tickets, kit, articles and what the town built. Cleared: credits and crates.${r ? ` ${r.does}` : ""}`, { kind: "hooter", cause: r ? `Resolution of Era ${s.inForce!.passedIn}` : "The Company", place: "knockon" });
+    hoot(s, 7, `Era ${st.clock.era} opens.${r ? ` In force by the town's resolution: ${r.name}.` : ""} Carried over: tickets, kit, articles and what the town built. Cleared: credits and crates.${r ? ` ${r.does}` : ""}`, r ? `Resolution of Era ${s.inForce!.passedIn}` : "The Company");
   }
   if (!s.posted && n >= postAt(ctx)) post(ctx, s);
-  if (n < MARCH_FROM) return;
-  ctx.setMod(MOD.auditMarch, 1, "The Audit");
-  fightDue(ctx, s);
-  file(ctx, s);
-  if (n >= VOTE_FROM) simulateVotes(ctx, s);
-  // The town's crews are told together, at each morning whistle, what the town still holds.
-  if (n % SHIFTS_PER_DAY === 0) {
-    const lead = n >= VOTE_FROM && Object.keys(s.votes).length ? ` The resolution stands at ${RESOLUTIONS.map((r) => `${r.name}, ${tally(s)[r.id]}`).join("; ")}.` : "";
-    ctx.notice(`The Audit, to every crew. The town holds ${heldLines(ctx).length} of ${st.lines.length} lines. Company units stand at Class ${unitClass(ctx)}. ${whistlesLeft(ctx)} whistles to the gates.${lead}`, { kind: "hooter", cause: "The Company", place: "knockon" });
+  if (n >= MARCH_FROM) {
+    ctx.setMod(MOD.auditMarch, 1, "The Audit");
+    fightDue(ctx, s);
+    file(ctx, s);
+    if (n >= VOTE_FROM) simulateVotes(ctx, s);
+    // The town's crews are told together, at each morning whistle, what the town still holds.
+    if (n % SHIFTS_PER_DAY === 0) {
+      const lead = n >= VOTE_FROM && Object.keys(s.votes).length ? ` The resolution stands at ${RESOLUTIONS.map((r) => `${r.name}, ${tally(s)[r.id]}`).join("; ")}.` : "";
+      hoot(s, 1, `The Audit, to every crew. The town holds ${heldLines(ctx).length} of ${st.lines.length} lines. Company units stand at Class ${unitClass(ctx)}. ${whistlesLeft(ctx)} whistles to the gates.${lead}`, "The Company");
+    }
+    if (n === SHIFTS_PER_ERA - 1) hoot(s, 8, `The last whistle of Era ${st.clock.era}. The town stands on ${heldLines(ctx).length} of ${st.lines.length} lines. The gates shut at the next whistle.`, "The Company");
   }
-  if (n === SHIFTS_PER_ERA - 1) ctx.notice(`The last whistle of Era ${st.clock.era}. The town stands on ${heldLines(ctx).length} of ${st.lines.length} lines. The gates shut at the next whistle.`, { kind: "hooter", cause: "The Company", place: "knockon" });
+  // With State of the Works in play it sounds these at the end of the whistle; alone, the Audit sounds them now.
+  if (!st.places.knockon) soundAudit(ctx);
 }
 
 export function docket(ctx: Ctx): DocketLine[] {
@@ -384,7 +410,9 @@ export function docket(ctx: Ctx): DocketLine[] {
     out.push({ span: "era", mark: true, text: `The Audit is posted. ${whistlesLeft(ctx)} whistles to the gates. The Company starts up from No. 1 Gate on Monday of week 7. The town holds ${held} of ${total} lines.`, pay: "Kept at the gates: tickets, kit, articles, what the town built", go: { place: "knockon", sub: "audit" } });
     return out;
   }
-  out.push({ span: "week", mark: true, text: `The Audit. ${whistlesLeft(ctx)} whistles to the gates. The town holds ${held} of ${total} lines. Company units stand at Class ${unitClass(ctx)}.`, pay: "Each line held at the gates is entered in the Register with its crew by name", go: { place: "knockon", sub: "audit" } });
+  // The count is the era's band: the strip over the docket leads with it, so any job the Audit has comes before it.
+  const queue = nextInMarch(ctx, 3);
+  out.push({ span: "era", mark: true, text: `The Audit. ${toGates(ctx)}. The town holds ${held} of ${total} lines. Company units stand at Class ${unitClass(ctx)}.${queue.length ? ` Next in the order of march: ${queue.map((l) => `Line ${l.id} (${crewName(ctx, l.holder)})`).join(", ")}.` : ""}`, pay: "Each line held at the gates is entered in the Register with its crew by name", go: { place: "knockon", sub: "audit" } });
   const next = auditFixtures(ctx).filter((f) => !f.result && st.lines.find((l) => l.id === fxLine(f))?.holder === mine).sort((a, b) => a.shift - b.shift)[0];
   // With the yard in play this line is the yard's, with the form and where to stand a machine.
   if (next && !st.places.lines) out.push({ span: "tonight", mark: true, text: `The Company claims your crew's Line ${fxLine(next)}: ${next.a.name}, Class ${next.a.grade ?? "?"}, heard ${ctx.when(next.shift).split(", ").slice(2).join(", ")}. ${next.b.name} stands for the line.`, pay: "Hold it and the line stays the town's", go: { place: "lines" } });

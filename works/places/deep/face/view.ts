@@ -8,7 +8,7 @@ import { button, h } from "../../../ui/kit";
 import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
 import { advise, pickLesson, type Advice } from "./lesson";
 import { fightLesson, ruleOfThumb, type Operator, type SavedBeat } from "./operators";
-import { BEAT_SECONDS, CALL_SECONDS, FLOORS, Face, MAX_BEATS, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, floorFor, levelOf, inArea, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
+import { BEAT_SECONDS, CALL_SECONDS, FLOORS, Face, MAX_BEATS, PIECES, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, floorFor, levelOf, inArea, pieceOf, standingOn, zoneWord, type ActKey, type BeatReport, type FloorKey, type Order, type PlantKey, type RefugeKey } from "./rules";
 import type { FaceConfig, FaceOutcome } from "./types";
 import { beatWords, clock, conditionWord, cycleWords, forecast, resultWords, type Forecast } from "./words";
 
@@ -97,11 +97,15 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     // A new operator's first face: one unit, one refuge, and the fight in which the first order is plainly right.
     const lesson = !!cfg.firstTime && cfg.units.length === 1 && opts.auto === undefined;
     const level = levelOf(cfg);
-    // The floor is fixed by the level and the seed. A first face is always the racking aisle.
-    const floorKey = cfg.firstTime ? "aisle" as const : cfg.faceFloor ?? floorFor(level, cfg.seed);
-    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus, floor: floorKey, level, ...(cfg.firstTime ? { edge: 1 } : {}) };
+    // A pit official or a horizon's boss is a set piece on its own floor. Otherwise the floor is fixed by the level and
+    // the seed, and a first face is always the open floor.
+    const piece = cfg.firstTime ? null : pieceOf(cfg.units[0]?.name ?? "");
+    const floorKey: FloorKey = cfg.firstTime ? "aisle" : cfg.faceFloor ?? (piece ? PIECES[piece].floor : floorFor(level, cfg.seed));
+    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus, floor: floorKey, level, piece, govern: cfg.flags?.["order.foreman.deep.1"] ? Number(cfg.flags["order.foreman.deep.1.below"] ?? 0) : 0, ...(cfg.firstTime ? { edge: 1 } : {}) };
     if (lesson) setup.seed = pickLesson(setup).seed;
     const face = new Face(setup);
+    /** The refuges that look onto this floor. With one only there is no choice before the bell. */
+    const seats = Object.keys(FLOORS[face.floor].refuges) as RefugeKey[];
     let advice: Advice | null = null;
     const fighterIds = [cfg.player.id, ...cfg.units.map((u) => u.id)];
     const two = face.ids.length > 2;
@@ -109,7 +113,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     const idOf = (id: string) => face.ids.indexOf(id);
 
     type Phase = "refuge" | "order" | "play" | "over";
-    let phase: Phase = cfg.refuge || lesson || opts.auto !== undefined ? "order" : "refuge";
+    let phase: Phase = cfg.refuge || lesson || opts.auto !== undefined || seats.length < 2 ? "order" : "refuge";
     let lampAim = face.lamp;
     let reading: Forecast | null = null;
     let extra: Forecast | null = null;
@@ -160,7 +164,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       if (f.grade) {
         try { cls = engine.classInfo(f.grade).label; } catch { cls = `Class ${f.grade}`; }
       }
-      return [f.kind, cls, i > 0 && !f.grade && f.points !== 60 ? `${f.points} points` : "", i > 0 && face.edge > 1 ? "on its own ground, plated up" : i > 0 && face.edge < 1 ? "stripped for the level" : ""].filter(Boolean).join(", ");
+      return [f.kind, cls, i > 0 && !f.grade && f.points !== 60 ? `${f.points} points` : "", i > 0 && face.edges[i]! > 1 ? "on its own ground, plated up" : i > 0 && face.edges[i]! < 1 ? "stripped for the level" : ""].filter(Boolean).join(", ");
     };
 
     function overlayNow(paused: boolean): Overlay {
@@ -179,7 +183,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         pathOf: reading?.about ?? face.lamp,
         plant: refuge ? keys.map((key, i) => ({ key, hot: String(i + 1), spent: face.spent.includes(key) })) : [],
         caption:
-          phase === "refuge" ? "Before the bell. Choose a refuge." : phase === "order" ? `Beat ${face.beats + 1}: the floor waits on your order` : phase === "play" ? `Beat ${face.beats}. ${said}` : "The fight is over",
+          phase === "refuge" ? "Before the bell. Choose a refuge." : phase === "order" ? `Beat ${face.beats + 1}: the floor waits on your order${face.dischargeIn(face.beats) ? `. It discharges ${FLOORS[face.floor].live!.at} s in` : ""}` : phase === "play" ? `Beat ${face.beats}. ${said}` : "The fight is over",
         paused,
       };
     }
@@ -216,7 +220,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       setClock(face.world.fightTime);
 
       machBox = machinesBox();
-      side.replaceChildren(machBox, ...(phase === "refuge" ? [refugeBox()] : phase === "over" ? [] : [lampBox(), ...(lesson ? [firstBox()] : []), ordersBox()]));
+      side.replaceChildren(machBox, ...(phase === "refuge" ? [refugeBox(), ...(face.post ? [postBox()] : [])] : phase === "over" ? [] : [...(face.post ? [postBox()] : []), lampBox(), ...(lesson ? [firstBox()] : []), ordersBox()]));
       logBox.replaceChildren(
         h("div.face-cap", "Beat report"),
         ...(log.length ? log.slice(0, 4).map((l) => h("p", h("b", l.head), l.text)) : [h("p", phase === "refuge" ? "The bell has not gone." : "The bell has gone. Nothing has happened yet.")]),
@@ -280,15 +284,17 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const pick = (k: RefugeKey) => () => chooseRefuge(k);
       const card = (k: RefugeKey) => {
         const r = REFUGES[k];
+        const plant = FLOORS[face.floor].refuges[k]?.plant ?? [];
         return h("div.face-cell", { style: { maxWidth: "none" } },
           button(`Park in refuge ${k}`, pick(k), { tone: "go" }),
-          h("div.face-sub", `Key ${k}. The ${r.name}. Works the ${r.plant.map((p) => PLANT_NAME[p]).join(", ")}.`));
+          h("div.face-sub", `Key ${k}. The ${r.name}. ${plant.length ? `Works the ${plant.map((p) => PLANT_NAME[p]).join(", ")}.` : "No levers."}`));
       };
       return h("div.face-box",
         h("div.face-cap", "Before the bell: ", h("b", "the refuge")),
         h("p.face-read", "Your machine drives itself. You sit in a refuge at the edge of the floor with a lamp, a little kit and the levers for some of the chamber's plant. You cannot change refuge once the bell has gone."),
         h("p.face-dim", `A fusee reaches ${face.reach} m from the middle of the refuge's wall. "To me" brings your machine to the floor under it.`),
-        h("div.face-choice", { style: { marginTop: "8px" } }, card("A"), card("B")),
+        face.floor !== "aisle" ? h("p.face-dim", FLOORS[face.floor].ask) : null,
+        h("div.face-choice", { style: { marginTop: "8px" } }, ...seats.map(card)),
         h("p.face-dim", { style: { marginTop: "8px" } }, `Kit carried: weld gun ${face.welds}, fusees ${face.fusees}, ${LAMP_NAME[cfg.lamp].toLowerCase()}. Tools are counted across the whole descent.`),
       );
     }
@@ -299,9 +305,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       box.append(h("div.face-cap", `${LAMP_NAME[cfg.lamp]} on `, h("b", face.name(i)), phase === "order" ? ": the coming beat" : ""));
       if (phase === "over") box.append(h("p.face-dim", "Nothing more to read."));
       else if (phase === "play") box.append(h("p.face-dim", "The beat is running. The lamp reads again when the floor stops."));
-      else if (!reading) box.append(h("p.face-read", `Nothing to read: ${face.name(i)} is out.`));
+      else if (!reading) box.append(h("p.face-read", face.lampBlind(i) ? `Stores hold no card for ${face.name(i)}: the lamp reads nothing of it. Lamp your own machine to read that.` : `Nothing to read: ${face.name(i)} is out.`));
       else {
         box.append(h("p.face-read", reading.text));
+        // Lampman's ticket 4b: the lamp names what the machine is going for.
+        if (cfg.flags?.["ticket.lampman.4b"] && reading.target) box.append(h("p.face-read", h("b", "Its target: "), `${reading.target}.`));
         if (cfg.lamp !== "stores" && !dark) box.append(h("p.face-read", h("b", `Floor timer on ${face.name(0)}: `), reading.floor));
         if (cfg.lamp === "presentation") {
           if (extra) box.append(h("p.face-read", h("b", "One call read: "), extra.text));
@@ -317,6 +325,19 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       // The Old Workings have no lighting: the lamp reads the lamped machine and nothing of the floor's timer.
       if (phase === "order") box.append(h("p.face-dim", `${reading ? "The dotted line on the floor is its track. " : ""}${dark ? "No lighting on this level: the lamp does not reach the floor's own timer. Count it from the beat reports." : `Floor's own timer, coming beat: ${cycleWords(face)}.`}`));
       return box;
+    }
+
+    /** A pit official or a boss: the manner it is in, and the change it has given notice of. */
+    function postBox(): HTMLElement {
+      const P = face.post!;
+      // Between beats the manner shown is the coming beat's.
+      const two = phase === "order" ? face.phaseIn(face.beats) === 2 : face.phase === 2;
+      const due = !two && face.turnAt !== Infinity;
+      return h("div.face-box",
+        h("div.face-cap", P.rank === "official" ? "Pit official: " : "The horizon's post: ", h("b", face.name(1)), two ? ", second manner" : ", first manner"),
+        h("p.face-read", face.postWords(two ? P.two : P.one)),
+        due ? h("p.face-read", h("b", `From beat ${face.turnAt + 1}: `), face.postWords(P.two)) : null,
+        !two && !due ? h("p.face-dim", `The manner changes at ${Math.round(P.half * 100)}% condition or at beat ${P.byBeat}, whichever is first, with a beat's notice in the report.`) : null);
     }
 
     /** A new operator's first face: what a beat is, what the lamp is for, and the order to try this beat. */
@@ -358,8 +379,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const tip = (act: ActKey) => lesson && advice?.act === act;
       const calls = h("div.face-row",
         cell("Press", "P", `go at ${target}`, give("press"), { tip: tip("press") }),
-        cell("To me", "T", face.floor === "aisle" ? `under refuge ${face.refuge}` : FLOORS[face.floor].toMe, give("tome"), { tip: tip("tome") }),
-        cell("Hold", "H", "stop and face it", give("hold"), { tip: tip("hold") }),
+        cell("To me", "T", face.floor === "aisle" ? `under refuge ${face.refuge}` : face.toMeWords, give("tome"), { tip: tip("tome") }),
+        cell("Hold", "H", face.dischargeIn(face.beats) ? "stand still: the floor discharges" : "stop and face it", give("hold"), { tip: tip("hold") }),
       );
       if (two) calls.append(cell("Switch target", "X", face.unitsAlive().length > 1 ? `go at ${face.name(face.unitsAlive().find((i) => i !== face.markIndex()) ?? 1)}` : "no second unit", give("switch"), { disabled: !!why("switch") }));
       box.append(calls);
@@ -380,7 +401,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       }
 
       // Plant.
-      box.append(h("div.face-rowcap", face.floor === "aisle" ? "Plant: once a fight, live for the beat, on any machine there" : `Plant on the ${FLOORS[face.floor].name}: live for the beat, on any machine there`));
+      box.append(h("div.face-rowcap", face.floor === "aisle" ? "Plant: once a fight, live for the beat, on any machine there" : face.plant.length ? `Plant on the ${FLOORS[face.floor].name}: live for the beat, on any machine there` : `The ${FLOORS[face.floor].name}: no levers`));
       if (face.floor !== "aisle") box.append(h("p.face-dim", FLOORS[face.floor].ask));
       const plantRow = h("div.face-row");
       face.plant.forEach((k: PlantKey, n) => {
@@ -413,13 +434,13 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         face.lamp = face.bot(0).alive && !face.unitsAlive().length ? 0 : face.markIndex();
         lampAim = face.lamp;
       }
-      reading = forecast(face, face.lamp, "wait");
+      reading = face.lampBlind(face.lamp) ? null : forecast(face, face.lamp, "wait");
       extra = null;
       advice = lesson && !face.outcome ? advise(face) : null;
     }
 
     function chooseRefuge(k: RefugeKey) {
-      if (phase !== "refuge") return;
+      if (phase !== "refuge" || !seats.includes(k)) return;
       face.refuge = k;
       phase = "order";
       readLamp();

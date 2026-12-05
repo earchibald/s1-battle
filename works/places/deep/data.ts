@@ -204,8 +204,12 @@ export const TUNE = {
   patcherMend: 0.35,
   hotPlate: 0.06,
   salvageBase: 55, salvagePerLevel: 2,
-  depthPay: [1, 1.8, 3.4, 6], // salvage multiplied by horizon: what a face, an official, a post or a stray pays below the Old Stores
-  cacheScrap: 40,      // credits of scrap in a cache for each horizon below the first (the sump store holds double)
+  // Salvage multiplied by horizon: what a face, an official, a post or a stray pays below the Old Stores. Set so that a
+  // descent that comes up earns credits and goods a charge rising from the Old Stores to about a good hauler's rate in
+  // the Hot End and the Old Workings (trade 22 to 29 cr a charge), and never double it. A machine sent alone is wrecked
+  // so often below Level 6 that depth pays it less than the Old Stores: depth pays whoever brings the machine home.
+  depthPay: [1, 1.4, 1.9, 2.2],
+  cacheScrap: 20,      // credits of scrap in a cache for each horizon below the first (a named cache holds double)
   hotFace: 1.5,        // a face won on hot plate pays this much more salvage
   plantCell: 1,        // cells to work the sluice or turn the damper wheel
   namedHold: 1.5,      // a named cache holds this many times an ordinary one's crates, and double the scrap

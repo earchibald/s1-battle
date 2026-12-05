@@ -15,6 +15,7 @@ import { SYSTEMS } from "../works/systems";
 import { lines } from "../works/places/lines/index";
 import * as R from "../works/places/lines/rules";
 import * as Bench from "../works/places/lines/bench";
+import * as EB from "../works/engine/bench";
 
 const args = process.argv.slice(2);
 const seeds = (args.includes("--seeds") ? args[args.indexOf("--seeds") + 1]! : "1961,7,42").split(",").map(Number);
@@ -198,6 +199,71 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   for (let i = 0; i < 6; i++) world.soundWhistle();
   check(JSON.stringify(ctx.state.player.bot.build) === JSON.stringify(d), "the fitted build survives the whistles");
   console.log(`bench: stock form ${Math.round(stockOdds * 100)}%, stripped build ${Math.round(weakOdds * 100)}% against a Class E saw; one form cell of an own build sampled in ${cellMs} ms`);
+
+  // The one-line brief names the fitted build against the stock pattern.
+  const brief = ctx.engine.brief(R.playerFighter(ctx));
+  check(/own pattern, \d+ of 60 points: \w+, .*(built up|cut back)/.test(brief), `the brief names the fitted build: ${brief}`);
+  console.log(`  ${brief}`);
+
+  // The record fills itself: the watched trial is on it, and so is a hearing the machine fought, without anyone writing it.
+  check(Bench.recordOf(ctx, "bench").some((e) => e.what === "trial"), "a watched trial is entered on the machine's record");
+  const easyLine = [...ctx.state.lines].filter((l) => !l.holder).sort((x, y) => R.classIdx(x.gang.grade) - R.classIdx(y.gang.grade))[0]!;
+  ctx.state.player.charge = 81;
+  ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
+  const filed = R.fileClaim(ctx, easyLine.id, "bench");
+  check(filed.ok, `a claim is filed to be fought (${filed.why})`);
+  for (let i = 0; i < 24 && !R.slice(ctx).board.some((b) => b.yours && b.lineId === easyLine.id); i++) world.soundWhistle();
+  world.soundWhistle();
+  const heard = Bench.recordOf(ctx, "bench").find((e) => e.what === "hearing" && e.lineId === easyLine.id);
+  check(!!heard && heard.stood === "claimant", `the hearing on Line ${easyLine.id} is on the record by itself`);
+  check(/At hearings won \d+, lost \d+/.test(Bench.formLine(ctx, "bench")), `the form line: ${Bench.formLine(ctx, "bench")}`);
+  if (heard) console.log(`  ${Bench.entryWords(heard)} | ${Bench.formLine(ctx, "bench")}`);
+
+  // The shed machine: bought with brass, built on its own sheet, fitted without touching the bench machine, kept through a rename.
+  ctx.state.player.brass = 8;
+  check(R.buyShed(ctx, "hammer", "second fiddle") && ctx.state.player.brass === 0, "the shed machine costs 8 brass");
+  const benchBuild = JSON.stringify(ctx.state.player.bot.build);
+  const sd = Bench.benchDraft(ctx, "shed");
+  check(sd.kind === "hammer" && JSON.stringify(sd) === JSON.stringify(Bench.fittedBuild(ctx, "shed")), "the shed's sheet starts as its stock pattern");
+  const shedSheet = EB.stockBench("ram");
+  shedSheet.levels.frame = Math.min(5, shedSheet.levels.frame + 1);
+  while (EB.benchCost(shedSheet).total > 60) { const k = (Object.keys(shedSheet.levels) as (keyof typeof shedSheet.levels)[]).find((x) => x !== "frame" && shedSheet.levels[x] > 0)!; shedSheet.levels[k]--; }
+  Bench.setDraft(ctx, shedSheet, "shed");
+  ctx.state.player.charge = 81;
+  const sf = Bench.fitBuild(ctx, shedSheet, "shed");
+  check(sf.ok && ctx.state.player.charge === 81 - Bench.FIT_CHARGE, `the shed machine is fitted for its charge (${sf.why.join(" ")})`);
+  check(R.playerFighter(ctx, "shed").kind === "ram" && JSON.stringify(R.playerFighter(ctx, "shed").build) === JSON.stringify(shedSheet), "the shed machine fights as fitted");
+  check(JSON.stringify(ctx.state.player.bot.build) === benchBuild, "and the bench machine is untouched");
+  R.setShed(ctx, "ram", "odd job");
+  check(R.machineOf(ctx, "shed").name === "ODD JOB" && JSON.stringify(R.playerFighter(ctx, "shed").build) === JSON.stringify(shedSheet), "a rename keeps the shed's build");
+  check(Bench.tryOut(ctx, shedSheet, ctx.engine.company("saw", "A"), "shed")?.a.kind === "ram" && Bench.recordOf(ctx, "shed").length === 1, "a trial of the shed machine goes on the shed's record");
+  // A claim filed with the shed machine is fought by it and entered on its record, not the bench machine's.
+  const shedLine = [...ctx.state.lines].filter((l) => !l.holder && R.canFile(ctx, l).ok).sort((x, y) => R.classIdx(x.gang.grade) - R.classIdx(y.gang.grade))[0];
+  if (shedLine) {
+    ctx.state.player.charge = 81;
+    ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
+    check(R.fileClaim(ctx, shedLine.id, "shed").ok, "a claim is filed with the shed machine");
+    const benchBefore = Bench.recordOf(ctx, "bench").length;
+    for (let i = 0; i < 24 && !Bench.recordOf(ctx, "shed").some((e) => e.what === "hearing"); i++) world.soundWhistle();
+    const sh = Bench.recordOf(ctx, "shed").find((e) => e.what === "hearing");
+    check(!!sh && sh.lineId === shedLine.id && Bench.recordOf(ctx, "bench").filter((e) => e.lineId === shedLine.id).length === 0 && Bench.recordOf(ctx, "bench").length >= benchBefore, `the shed machine's hearing on Line ${shedLine.id} is on the shed's record`);
+    if (sh) console.log(`  shed: ${Bench.entryWords(sh)} | ${Bench.formLine(ctx, "shed")}`);
+  } else check(false, "a line to file on with the shed machine");
+
+  // The Keeper list: with the order loaded, the shed machine stands against the kinds it names.
+  const mine = ctx.state.lines.find((l) => l.holder === ctx.state.player.crewId) ?? easyLine;
+  mine.holder = ctx.state.player.crewId;
+  R.slice(ctx).keeperIs = "bench";
+  R.slice(ctx).claims.push({ id: "check.kl", lineId: mine.id, crewId: "company", who: "company", grade: "C", hearing: R.hearingAfter(mine, ctx.state.clock.shift), filed: ctx.state.clock.shift });
+  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, "without the order the bench machine stands");
+  ctx.state.flags["order.foreman.bench.2"] = true;
+  ctx.state.flags["order.foreman.bench.2.shed"] = mine.gang.kind;
+  check(R.holderEntry(ctx, mine).name === "ODD JOB", `with the Keeper list naming ${mine.gang.kind}, the shed machine stands against a ${mine.gang.kind}`);
+  ctx.state.flags["order.foreman.bench.2.shed"] = ctx.engine.kinds.find((k) => k !== mine.gang.kind)!;
+  check(R.holderEntry(ctx, mine).name === ctx.state.player.bot.name, "and the bench machine against a kind the list does not name");
+  R.slice(ctx).claims = R.slice(ctx).claims.filter((c) => c.id !== "check.kl");
+  delete ctx.state.flags["order.foreman.bench.2"]; delete ctx.state.flags["order.foreman.bench.2.shed"];
+  check(JSON.stringify(JSON.parse(JSON.stringify(R.slice(ctx)))) === JSON.stringify(R.slice(ctx)), "the record and the shed's sheet are plain JSON");
 }
 
 console.log(failures ? `FAILED: ${failures}` : "ok");

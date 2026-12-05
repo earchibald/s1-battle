@@ -1,5 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;900&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap");
 /*
+ * The fonts are loaded by works.html, without holding up the first paint; the frame's colours are inlined there too.
  * The Works prototype: the look. OWNED BY THE SHELL AGENT.
  * The design book's palette: dark bottle green, bone paper, amber signal. A condensed poster face for headings,
  * a typewriter face for paperwork, a plain monospace for figures.
@@ -67,12 +67,20 @@ p { margin: 0 0 10px; max-width: 74ch; }
 strong, b { font-weight: 600; }
 .note { color: var(--dim); font-size: 13.5px; border-left: 4px solid var(--lamp); padding: 1px 0 1px 10px; }
 ::selection { background: var(--lamp); color: var(--lamp-ink); }
+/* Focus is always shown for the keyboard, in amber (darker amber on paper). A heading or the place itself, given focus
+   by the shell when the resident moves to a place, is not a control and takes no ring. */
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+[tabindex="-1"]:focus, #place:focus { outline: none; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: 10px; top: -80px; z-index: 100; background: var(--lamp); color: var(--lamp-ink); font: 600 13px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 10px 14px; border-radius: 2px; text-decoration: none; }
+.skip:focus { top: 10px; outline: 2px solid var(--lamp-ink); outline-offset: 2px; }
 
 /* ---------------------------------------------------------------- the top strip */
 #strip { position: sticky; top: 0; z-index: 20; background: var(--enamel-deep); color: var(--enamel-ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 #strip .strip-row { display: flex; align-items: stretch; flex-wrap: wrap; padding: 0 16px; max-width: 1480px; margin: 0 auto; }
 #strip .cell { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 9px 14px; border-left: 1px solid rgba(242, 246, 236, 0.16); min-width: 0; }
-#strip .cell:first-child { border-left: 0; padding-left: 0; }
+#strip .strip-row > .cell:first-child { border-left: 0; padding-left: 0; }
+#strip .purse-row { display: contents; }
 #strip .cell-label { font: 600 10px/1 var(--mono); letter-spacing: 0.13em; text-transform: uppercase; color: var(--enamel-dim); white-space: nowrap; }
 #strip .cell-value { font: 500 14px/1.15 var(--mono); color: var(--enamel-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 #strip .brand { flex-direction: row; align-items: center; gap: 12px; }
@@ -108,11 +116,15 @@ strong, b { font-weight: 600; }
 #strip .whistle-cell { margin-left: auto; flex-direction: column; align-items: stretch; gap: 5px; padding-right: 0; border-left: 0; }
 #strip .btn.whistle { font-size: 14px; padding: 11px 16px 10px; box-shadow: 0 3px 0 var(--lamp-deep), 0 0 0 1px rgba(0, 0, 0, 0.25); }
 #strip .btn.whistle:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--lamp-deep); }
-#strip .btn.whistle .kbd { margin-left: 8px; }
+#strip .btn.whistle .kbd { margin-left: 10px; font-size: 10px; padding: 2px 4px 1px; vertical-align: 0.1em; opacity: 0.6; }
 .whistle-note { font: 500 10.5px/1.25 var(--mono); color: var(--lamp); max-width: 230px; }
 .whistle-note.quiet { color: var(--enamel-dim); }
 #strip.ticked .clock-cell { animation: tick 0.9s ease-out; }
 @keyframes tick { 0% { background: rgba(240, 185, 58, 0.35); } 100% { background: transparent; } }
+/* a figure that moved at the whistle is lit for a moment */
+#strip.ticked .cell.changed { animation: tick 2.2s ease-out; }
+#strip.ticked .cell.changed .cell-value, #strip.ticked .cell.changed .gauge-num { animation: lit 2.6s ease-out; }
+@keyframes lit { 0%, 45% { color: var(--lamp-hi); text-shadow: 0 0 8px rgba(240, 185, 58, 0.7); } 100% { color: inherit; text-shadow: none; } }
 
 /* the hooter line */
 .hooter { display: flex; align-items: center; gap: 12px; background: var(--lamp); color: var(--lamp-ink); font: 500 13px/1.35 var(--mono); padding: 5px 16px; min-height: 31px; border-top: 1px solid var(--lamp-deep); }
@@ -132,7 +144,30 @@ strong, b { font-weight: 600; }
 #nav .navtab:focus-visible { outline: 2px solid var(--lamp); outline-offset: -3px; }
 #nav .navtab.on { background: var(--bg); color: var(--ink); border-color: var(--ink); margin-bottom: -3px; padding-bottom: 12px; position: relative; }
 #nav .navtab .key { font-size: 10px; opacity: 0.55; margin-right: 7px; font-weight: 500; }
+#nav .navtab .icon, #nav .navtab .short { display: none; }
 #nav .badge { background: var(--lamp); color: var(--lamp-ink); font: 700 10.5px/1 var(--mono); letter-spacing: 0.02em; padding: 3px 5px 2px; border-radius: 2px; margin-left: 8px; text-transform: none; }
+/* a tab whose count changed at the last whistle, until it is visited */
+#nav .navtab.fresh .badge { box-shadow: 0 0 0 2px var(--enamel-deep), 0 0 0 3.5px var(--lamp), 0 0 10px rgba(240, 185, 58, 0.7); }
+
+/* the whistle's ticket: what changed for you, out of the strip for a few seconds */
+#shift-ticket {
+  position: fixed; right: 16px; top: var(--ticket-top, 150px); z-index: 66; width: min(420px, calc(100vw - 24px));
+  background: var(--bone-2); color: var(--bone-ink); border-left: 6px solid var(--lamp-deep); border-radius: 0 0 3px 3px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); animation: ticket-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+#shift-ticket.going { animation: ticket-out 0.26s ease-in forwards; }
+#shift-ticket .st-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 7px 12px; border-bottom: 1px dashed var(--bone-rule); }
+#shift-ticket .st-tag { font: 800 15px/1 var(--head); letter-spacing: 0.14em; text-transform: uppercase; background: var(--bone-ink); color: var(--bone-2); padding: 4px 7px 3px; }
+#shift-ticket .st-when { flex: 1; font: 600 12.5px/1.2 var(--mono); letter-spacing: 0.04em; }
+#shift-ticket .st-head .btn { font-size: 10.5px; padding: 4px 7px 3px; }
+#shift-ticket .st-quiet { margin: 8px 12px 0; font: italic 13px/1.4 var(--type); color: var(--bone-dim); }
+#shift-ticket .st-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 9px 12px 11px; }
+#shift-ticket dt { font: 600 10px/1.75 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--bone-dim); }
+#shift-ticket dd { margin: 0; font: 13.5px/1.4 var(--type); font-variant-numeric: tabular-nums; }
+#shift-ticket .st-fuse { height: 3px; background: var(--bone-rule); }
+#shift-ticket .st-fuse-fill { display: block; height: 100%; width: 100%; background: var(--lamp-deep); transition: width 0.1s linear; }
+@keyframes ticket-in { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ticket-out { to { transform: translateY(-10px); opacity: 0; } }
 
 /* the whistle: a CSS hooter across the page, under a second */
 #blast { position: fixed; inset: 0; z-index: 80; pointer-events: none; animation: blast-wash 0.82s ease-out forwards; }
@@ -158,6 +193,7 @@ strong, b { font-weight: 600; }
 #foot { background: var(--enamel-deep); color: var(--enamel-dim); border-top: 3px solid var(--ink); font: 12px/1.5 var(--mono); }
 #foot .foot-row { max-width: 1480px; margin: 0 auto; padding: 14px 16px 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 #foot .foot-line { margin-right: auto; color: var(--enamel-ink); }
+#foot .foot-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; }
 #foot .btn { font-size: 11px; padding: 6px 8px; }
 #foot .seed { font-variant-numeric: tabular-nums; }
 
@@ -252,7 +288,7 @@ strong, b { font-weight: 600; }
 .tbl.ledger tbody tr:last-child td { border-bottom: 3px double var(--line); }
 
 /* paper: anything set on bone redefines the ink colours */
-.screen, .paper, #toasts .toast {
+.screen, .paper, #toasts .toast, #shift-ticket {
   --ground: var(--bone); --ink: var(--bone-ink); --dim: var(--bone-dim); --line: var(--bone-rule); --line-faint: rgba(31, 38, 32, 0.1);
   --lamp: #9a6a00; --signal: #b0380f; --good: #2d6b4a; color-scheme: light;
 }
@@ -373,46 +409,112 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
 .fault .panel-title::before { background: var(--signal); }
 .sheet-text p { font-size: 14.5px; }
 .sheet-text h4:first-child { margin-top: 0; }
+.sheet-text details { margin-top: 12px; }
+.sheet-text details textarea { margin-top: 8px; font-size: 12px; }
+.sheet-text .filename { font: 12px/1.3 var(--mono); overflow-wrap: anywhere; }
+.import-verdict { font: 13px/1.45 var(--mono); margin: 10px 0 4px; min-height: 2.9em; }
+.dropzone { border: 2px dashed transparent; border-radius: 3px; margin: -8px; padding: 8px; transition: border-color 0.12s, background-color 0.12s; }
+.dropzone.over { border-color: var(--lamp); background: rgba(240, 185, 58, 0.06); }
 .kit-samples section.kit-sample { margin: 0 0 26px; }
 .kit-samples .kit-code { font: 12px var(--mono); color: var(--dim); margin: 0 0 8px; }
 
 /* ---------------------------------------------------------------- narrower screens */
-@media (max-width: 1180px) {
+.whistle-note .short { display: none; }
+/* Under a wide screen the strip is pulled in a little (narrower gauge, the crew by name only), which keeps the whistle
+   on the strip's one row down to about 1260 px; below that it takes a row of its own. */
+@media (min-width: 701px) and (max-width: 1420px) {
+  #strip .cell { padding-left: 10px; padding-right: 10px; }
+  #strip .gauge { width: 112px; }
+  #strip .crew .members { display: none; }
+  #strip .crew .cell-value { max-width: 120px; }
+  #strip .btn.whistle { font-size: 13px; padding: 10px 12px 9px; }
+  .whistle-note { max-width: 210px; }
+}
+@media (max-width: 1260px) {
   #strip .whistle-cell { margin-left: 0; flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; padding: 0 0 10px; }
-  .whistle-note { max-width: 420px; font-size: 11.5px; }
+  .whistle-note { max-width: 600px; font-size: 11.5px; }
   #strip .cell:nth-child(n) { border-left: 0; }
-  #strip .cell + .cell:not(.whistle-cell) { border-left: 1px solid rgba(242, 246, 236, 0.16); }
+  #strip .cell + .cell:not(.whistle-cell), #strip .purse-row > .cell { border-left: 1px solid rgba(242, 246, 236, 0.16); }
+}
+/* Nine places do not fit as full names under about 1320 px: the tabs take the Company's shorthand. */
+@media (max-width: 1320px) {
+  #nav .navtab .name { display: none; }
+  #nav .navtab .short { display: inline; }
+  #nav .navtab { padding-left: 11px; padding-right: 11px; }
+}
+@media (max-width: 900px) {
+  #nav .navrow { gap: 3px; }
+  #nav .navtab { padding-left: 8px; padding-right: 8px; font-size: 11.5px; letter-spacing: 0.04em; }
+  #nav .navtab .key { display: none; }
+  #nav .badge { margin-left: 5px; max-width: 7ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; padding: 3px 4px 2px; }
+}
+@media (hover: none) {
+  #strip .btn.whistle .kbd, #nav .navtab .key { display: none; }
 }
 @media (max-width: 700px) {
-  body { font-size: 14.5px; }
+  :root { --navbar-h: 56px; --foot-safe: env(safe-area-inset-bottom, 0px); }
+  body { font-size: 14.5px; padding-bottom: calc(var(--navbar-h) + var(--foot-safe)); }
   #strip { position: static; }
   #strip .strip-row { padding: 0 12px; gap: 0 14px; }
   #strip .cell, #strip .cell + .cell:not(.whistle-cell) { border-left: 0; padding: 7px 0; }
-  #strip .brand { flex: 1 1 100%; justify-content: space-between; padding: 10px 0 4px; }
+  #strip .brand { flex: 1 1 100%; justify-content: space-between; }
   #strip .clock-cell { flex: 1 1 100%; border-top: 1px solid rgba(242, 246, 236, 0.14); }
   #strip .clock-line { justify-content: space-between; }
   #strip .clock { font-size: 13.5px; white-space: normal; }
   #strip .charge-cell { flex: 1 1 100%; }
   #strip .gauge { flex: 1; width: auto; }
-  #strip .whistle-cell { flex-direction: column; align-items: stretch; gap: 4px; padding: 2px 0 10px; }
-  #strip .btn.whistle { width: 100%; padding: 9px 12px 8px; }
+  #strip .whistle-cell { flex-direction: column; align-items: stretch; gap: 4px; padding: 2px 0 9px; }
+  #strip .btn.whistle { width: 100%; padding: 10px 12px 9px; }
+  #strip .btn.whistle .kbd { display: none; }
   .whistle-note { max-width: none; }
+  .whistle-note .long { display: none; }
+  .whistle-note .short { display: inline; }
   /* A telephone's first screen is short, and the strip does not follow the page down it: the strip is kept to thin
-     rows (name and town on one line, the charge gauge beside its label), and says nothing when it has nothing to say. */
-  #strip .brand { padding: 7px 0 3px; }
+     rows (name and town on one line, the charge gauge beside its label, the purse on one line), and says nothing when
+     it has nothing to say. The places are a bar of marks along the foot of the screen, under the thumb. */
+  #strip .brand { padding: 7px 0 2px; }
   #strip .brand-text { flex-direction: row; align-items: baseline; gap: 10px; }
   #strip .title { font-size: 23px; }
-  #strip .clock-cell { padding: 6px 0 5px; }
-  #strip .charge-cell { flex-direction: row; align-items: center; gap: 10px; padding: 3px 0 4px; }
+  #strip .clock-cell { padding: 5px 0 4px; gap: 3px; }
+  #strip .charge-cell { flex-direction: row; align-items: center; gap: 10px; padding: 2px 0 3px; }
   #strip .charge-cell .gauge-line { flex: 1; }
-  #strip .purse, #strip .crew { padding: 4px 0 6px; gap: 3px; }
+  #strip .purse-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 3px 0 7px; }
+  #strip .purse-row > .cell, #strip .purse-row > .cell + .cell { border-left: 0; padding: 0; flex-direction: row; align-items: baseline; gap: 6px; }
+  #strip .purse-row .crew { margin-left: auto; }
+  #strip .crew .members { display: none; }
   .whistle-note.quiet, .hooter.quiet { display: none; }
   .hooter { padding: 5px 12px; gap: 8px; font-size: 12.5px; }
+  .hooter-tag { font-size: 12.5px; padding: 3px 6px 2px; }
   .hooter-text { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hooter-meta { display: none; }
-  #nav .navrow { padding: 7px 12px 0; flex-wrap: nowrap; }
-  #nav .navtab { padding: 9px 10px; font-size: 12px; }
-  #nav .navtab .key { display: none; }
+  #nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; border-bottom: 0; border-top: 2px solid var(--ink);
+    padding-bottom: var(--foot-safe); box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+  }
+  #nav .navrow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 0; overflow: visible; }
+  #nav .navtab {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0;
+    height: var(--navbar-h); padding: 5px 1px 4px; border: 0; border-radius: 0; color: var(--enamel-dim);
+  }
+  #nav .navtab:hover { border: 0; }
+  #nav .navtab.on { margin: 0; padding-bottom: 4px; background: var(--bg); color: var(--lamp); box-shadow: inset 0 3px 0 var(--lamp); }
+  #nav .navtab .icon { display: block; line-height: 0; }
+  #nav .navtab .icon svg { width: 22px; height: 22px; }
+  #nav .navtab .short { display: block; max-width: 100%; overflow: hidden; font: 700 11.5px/1 var(--head); letter-spacing: 0.05em; text-transform: uppercase; }
+  /* the count becomes a lamp on the mark; its words stay for a screen reader */
+  #nav .badge { position: absolute; top: 6px; left: calc(50% + 7px); width: 9px; height: 9px; max-width: none; padding: 0; margin: 0; border-radius: 50%; font-size: 0; line-height: 0; overflow: hidden; color: transparent; box-shadow: 0 0 0 2px var(--enamel-deep); }
+  #nav .navtab.on .badge { box-shadow: 0 0 0 2px var(--bg); }
+  #nav .navtab:focus-visible { outline-offset: -4px; }
+  html body #tote-strip { bottom: calc(var(--navbar-h) + var(--foot-safe)); }
+  html body.tote-strip-on { padding-bottom: calc(var(--navbar-h) + var(--foot-safe) + 34px); }
+  html body #toasts { bottom: calc(var(--navbar-h) + var(--foot-safe) + 12px); }
+  html body.tote-strip-on #toasts { bottom: calc(var(--navbar-h) + var(--foot-safe) + 46px); }
+  #shift-ticket { top: auto; left: 12px; right: 12px; width: auto; bottom: calc(var(--navbar-h) + var(--foot-safe) + 10px); border-radius: 3px; }
+  body.tote-strip-on #shift-ticket { bottom: calc(var(--navbar-h) + var(--foot-safe) + 44px); }
+  #shift-ticket .st-rows { gap: 2px 10px; padding: 7px 10px 9px; }
+  #shift-ticket dd { font-size: 13px; }
+  @keyframes ticket-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes ticket-out { to { transform: translateY(10px); opacity: 0; } }
   #place { padding: 16px 12px 48px; }
   :where(#place, .modal-body) h2 { font-size: 36px; }
   :where(#place, .modal-body) h3 { font-size: 21px; }
@@ -431,6 +533,11 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   #blast .blast-word { font-size: 44px; }
   #blast .blast-band { flex-direction: column; gap: 4px; height: 96px; }
   #foot .foot-line { flex: 1 1 100%; }
+  .modal-wrap { padding: 12px 8px 24px; }
+}
+@media (max-width: 380px) {
+  #strip .purse-row { gap: 2px 12px; }
+  #strip .crew .cell-label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }

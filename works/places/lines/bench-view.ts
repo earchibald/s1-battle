@@ -8,10 +8,10 @@ import {
 } from "../../engine/bench";
 import { button, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
 import {
-  FIT_CHARGE, SERIES_N, againstLabel, benchDraft, demoDraft, draftFighter, fitBuild, fittedBuild, keepFifty, keeperOf, lastFifty, lastTrial, sameBuild, setDraft,
-  sparringCrews, startFifty, tryOut, type Fifty, type Trial,
+  FIT_CHARGE, SERIES_N, againstLabel, benchDraft, demoDraft, draftFighter, entryWords, fitBuild, fittedBuild, formLine, inHand, keepFifty, keeperOf, lastFifty, lastTrial,
+  recordOf, sameBuild, setDraft, sparringCrews, startFifty, takeInHand, tryOut, type Fifty, type Trial,
 } from "./bench";
-import { KIND_NOTE, PRACTICE_CHARGE, mmss } from "./rules";
+import { KIND_NOTE, PRACTICE_CHARGE, SHED_BRASS, hourLabel, machineOf, mmss, slice, type Machine } from "./rules";
 
 type Rule = BenchBuild["logic"]["rules"][number];
 type Cond = Rule["when"][number];
@@ -39,7 +39,7 @@ export function whenIdle(fn: () => void): () => void {
 /** Draw the bench into `el`. Returns a cleanup. `demo` loads a half-edited build once. */
 export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
   const eng = ctx.engine;
-  if (demo && !demoDone) { demoDone = true; setDraft(ctx, demoDraft()); editing = 1; }
+  if (demo && !demoDone) { demoDone = true; takeInHand(ctx, "bench"); setDraft(ctx, demoDraft()); editing = 1; }
   const root = h("div");
   el.append(root);
   let handle: { stop(): void } | null = null;
@@ -55,18 +55,33 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
   const paint = () => {
     stop();
     root.replaceChildren();
-    const d = benchDraft(ctx);
+    const m = inHand(ctx);
+    const mach = machineOf(ctx, m);
+    const d = benchDraft(ctx, m);
     // Every later paint follows a change to the sheet: keep it with the game.
     if (!first) ctx.save();
     first = false;
-    const fitted = fittedBuild(ctx);
+    const fitted = fittedBuild(ctx, m);
     const changed = !sameBuild(d, fitted);
     const cost = benchCost(d);
     const v = validateBench(d);
     const left = BENCH_BUDGET - cost.total;
 
+    // ---------------------------------------------------------------- which machine, and its record
+    const sl = slice(ctx);
+    const sheetOf = (x: Machine) => (sameBuild(benchDraft(ctx, x), fittedBuild(ctx, x)) ? "" : ", sheet changed");
+    root.append(panel(`Sheet in hand: ${mach.name}`,
+      sl.shed
+        ? row(h("span", "Work on "),
+          ...(["bench", "shed"] as Machine[]).map((x) => button(`${machineOf(ctx, x).name} (${x === "bench" ? "bench machine" : "from the shed"}${sheetOf(x)})`,
+            () => { takeInHand(ctx, x); editing = -1; paint(); }, { tone: x === m ? "go" : "plain" })),
+          h("span.dim", ` ${machineOf(ctx, sl.keeperIs).name} stands as keeper for your lines.`))
+        : note(`One machine. A second for the shed costs ${SHED_BRASS} brass (below); it is built here on the same 60 points and can be filed with or stood as keeper.`),
+      recordPanel(ctx, m),
+    ));
+
     // ---------------------------------------------------------------- parts and techniques
-    const presets = row(h("span", "Stock patterns: "), ...eng.kinds.map((k) => button(k, () => { setDraft(ctx, stockBench(k)); editing = -1; paint(); }, { tone: d.kind === k ? "go" : "plain", title: KIND_NOTE[k] ?? "" })));
+    const presets = row(h("span", "Stock patterns: "), ...eng.kinds.map((k) => button(k, () => { setDraft(ctx, stockBench(k), m); editing = -1; paint(); }, { tone: d.kind === k ? "go" : "plain", title: KIND_NOTE[k] ?? "" })));
     const partRows = benchParts().map((p) => {
       const lv = d.levels[p.key] ?? 0;
       const up = lv < BENCH_MAX_LEVEL ? BENCH_LEVEL_COST[lv + 1]! - BENCH_LEVEL_COST[lv]! : 0;
@@ -92,7 +107,7 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     const total = h("p", h("b", `${cost.total} of ${BENCH_BUDGET} points spent`), ` (${cost.parts} on parts, ${cost.techniques} on techniques). `,
       left >= 0 ? tag(`${left} to spend`, left ? "note" : "good") : tag(`${-left} over the allowance`, "bad"));
     const stage = h("div.replay", { style: { minHeight: "200px", width: "100%" } });
-    root.append(panel(`Parts and techniques: ${ctx.state.player.bot.name}, ${d.kind}`,
+    root.append(panel(`Parts and techniques: ${mach.name}, ${d.kind}`,
       presets, total,
       grid(
         h("div", table(["Part", "Does", "Level", "Points", "Next"], partRows)),
@@ -102,7 +117,7 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       table(["Technique", "Does", "Points", "", ""], techRows),
       note("A technique is something a rule may order the machine to do. One no rule orders is points spent on nothing."),
     ));
-    try { handle = eng.mountReplay(stage, [draftFighter(ctx, d)], 1, { portrait: true }); }
+    try { handle = eng.mountReplay(stage, [draftFighter(ctx, d, m)], 1, { portrait: true }); }
     catch (e) { stage.textContent = `The drawing would not run: ${String(e)}`; }
 
     // ---------------------------------------------------------------- the rule tree
@@ -138,20 +153,22 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     ));
 
     // ---------------------------------------------------------------- fitting
-    root.append(panel("Fit this build",
-      !changed ? para(tag("fitted", "good"), " This is the build your machine carries now.")
-        : v.ok ? para(tag("legal for a hearing", "good"), ` ${cost.total} of ${BENCH_BUDGET} points. Not yet fitted: your machine still carries the old build.`)
+    root.append(panel(`Fit this build to ${mach.name}`,
+      !changed ? para(tag("fitted", "good"), ` This is the build ${mach.name} carries now.`)
+        : v.ok ? para(tag("legal for a hearing", "good"), ` ${cost.total} of ${BENCH_BUDGET} points. Not yet fitted: ${mach.name} still carries the old build.`)
           : h("div", para(tag("not legal for a hearing", "bad")), screen(v.reasons, { title: "REFUSED BY THE YARD CLERK" })),
       row(
-        button(`Fit this build (${FIT_CHARGE} charge)`, () => {
-          const r = fitBuild(ctx, d);
+        button(`Fit this build to ${mach.name} (${FIT_CHARGE} charge)`, () => {
+          const r = fitBuild(ctx, d, m);
           if (!r.ok) { toast(r.why[0] ?? "Refused.", "bad"); return; }
-          toast(`${ctx.state.player.bot.name} refitted. Its certificate starts again.`, "good");
+          toast(`${mach.name} refitted. Its certificate starts again.`, "good");
           ctx.redraw();
         }, { tone: "go", disabled: !changed || !v.ok || ctx.state.player.charge < FIT_CHARGE }),
-        button("Put it back as fitted", () => { setDraft(ctx, fittedBuild(ctx)); editing = -1; paint(); }, { disabled: !changed }),
+        button("Put it back as fitted", () => { setDraft(ctx, fittedBuild(ctx, m), m); editing = -1; paint(); }, { disabled: !changed }),
       ),
-      note(`A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The fitted build is the one that fights: at every hearing whose docket is still open, at a face in the Deep, and as keeper of your lines. An entry already sealed fights as it was sealed.`),
+      note(m === "bench"
+        ? `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The bench machine's fitted build is the one that fights: at every hearing whose docket is still open, at a face in the Deep, and as keeper of your lines unless the shed machine stands. An entry already sealed fights as it was sealed.`
+        : `A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The shed machine fights only at the yard: on a claim filed with it, as keeper when you stand it, and where a keeper list sends it against a kind of challenger. An entry already sealed fights as it was sealed.`),
     ));
 
     // ---------------------------------------------------------------- trials
@@ -169,12 +186,12 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     const fifty = lastFifty(ctx), one = lastTrial(ctx);
     const fiftyBtn = button(`${SERIES_N} trials, unwatched (no charge)`, () => {
       const opp = opponent();
-      const job = startFifty(ctx, d, opp);
+      const job = startFifty(ctx, d, opp, m);
       if (!job) return;
       cancelJob?.();
       fiftyBtn.disabled = true;
       progress.hidden = false;
-      const fitMe = changed ? draftFighter(ctx, fitted) : null;
+      const fitMe = changed ? draftFighter(ctx, fitted, m) : null;
       const tick = () => {
         cancelJob = null;
         if (!job.done) {
@@ -189,7 +206,7 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
           fittedP = eng.chanceSlice(fitMe, opp, SERIES_N, 14);
           if (fittedP === null) { progress.textContent = "And the same trials for the build now fitted."; cancelJob = whenIdle(tick); return; }
         }
-        keepFifty(ctx, d, job, fittedP);
+        keepFifty(ctx, d, job, fittedP, m);
         paint();
       };
       cancelJob = whenIdle(tick);
@@ -197,20 +214,34 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     root.append(panel("Trials",
       row(h("label", "Against ", oppSel), h("label", " kind, for a Company unit ", kindSel), fiftyBtn,
         button(`Watch one trial (${PRACTICE_CHARGE} charge)`, () => {
-          const t = tryOut(ctx, d, opponent());
+          const t = tryOut(ctx, d, opponent(), m);
           if (!t) { toast(`Needs ${PRACTICE_CHARGE} charge.`, "bad"); return; }
-          if (t.certified) toast(`${ctx.state.player.bot.name} is certified to Class ${t.certified}.`, "good");
+          if (t.certified) toast(`${mach.name} is certified to Class ${t.certified}.`, "good");
           ctx.redraw();
           watchTrial(ctx, t);
         }, { tone: "go", disabled: !v.ok || ctx.state.player.charge < PRACTICE_CHARGE })),
       progress,
       note(`Both are fought by the build on the sheet, fitted or not, so a change can be tried before the charge is spent on fitting it. ${SERIES_N} unwatched trials give a figure and a table to set against the fitted build. One watched trial shows a single bout. A watched win over a Company class by the fitted build certifies the machine to that class.`),
-      fifty && fifty.sheet === JSON.stringify(d) ? fiftyTable(d, fifty, changed) : fifty ? note("The last fifty trials were run on a different sheet. Run them again for this one.") : null,
-      one ? trialTable(ctx, one) : null,
+      fifty && fifty.sheet === JSON.stringify(d) && (fifty.m ?? "bench") === m ? fiftyTable(d, fifty, changed) : fifty ? note("The last fifty trials were run on a different sheet. Run them again for this one.") : null,
+      one && (one.m ?? "bench") === m ? trialTable(ctx, one) : null,
     ));
   };
   paint();
   return stop;
+}
+
+/** A machine's record, as the yard keeps it: hearings, strays and watched trials, newest first. */
+function recordPanel(ctx: Ctx, m: Machine): HTMLElement {
+  const rec = recordOf(ctx, m);
+  const shown = rec.slice(0, 8);
+  const mark = (r: string) => tag(r === "won" ? "won" : r === "lost" ? "lost" : "no decision", r === "won" ? "good" : r === "lost" ? "bad" : "dim");
+  return h("div",
+    para(h("b", "Form: "), formLine(ctx, m)),
+    shown.length
+      ? table(["When", "", "Bout", "Lasted"], shown.map((e) => [hourLabel(ctx, e.shift), mark(e.result), entryWords(e), mmss(e.seconds)]))
+      : null,
+    note(`The yard enters every hearing, stray and watched trial this machine fights, without being asked${rec.length > shown.length ? `; ${rec.length - shown.length} older entries are on file` : ""}. The last fifty trials of the build it carries are entered beside them.`),
+  );
 }
 
 /** The standing order at the head of the card: which machine to go for when there is more than one. */

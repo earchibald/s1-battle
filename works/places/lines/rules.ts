@@ -225,7 +225,12 @@ export function crewFighter(ctx: Ctx, crewId: string): Fighter {
 /** Who stands for the line at a hearing now: the gang's unit of its posted class, or the holding crew's keeper. */
 export function holderEntry(ctx: Ctx, line: WorksLine): Fighter {
   if (!line.holder) return gangFighter(ctx, line, postedClass(ctx, line));
-  if (line.holder === ctx.state.player.crewId) return playerFighter(ctx, slice(ctx).keeperIs);
+  if (line.holder === ctx.state.player.crewId) {
+    // The Keeper list (the Foreman's order "order.foreman.bench.2"): the shed machine stands against the kinds it names, the bench machine against the rest.
+    const sl = slice(ctx), list = ctx.state.flags?.["order.foreman.bench.2"] && sl.shed ? String(ctx.state.flags["order.foreman.bench.2.shed"] ?? "").split(/[\s,;]+/) : null;
+    const kinds = list ? sl.claims.filter((c) => c.lineId === line.id && c.crewId !== line.holder).map((c) => (c.crewId === "company" ? line.gang.kind : sl.keepers[c.crewId]?.kind)) : [];
+    return playerFighter(ctx, !kinds.length ? sl.keeperIs : kinds.some((k) => !!k && list!.includes(k)) ? "shed" : "bench");
+  }
   return crewFighter(ctx, line.holder);
 }
 export function claimantFighter(ctx: Ctx, c: Claim, line: WorksLine): Fighter {
@@ -754,7 +759,7 @@ export function setShed(ctx: Ctx, kind: Kind, name: string): void {
   const sl = slice(ctx);
   if (!sl.shed) return;
   if (sl.shed.kind !== kind) sl.cert.shed = -1;
-  sl.shed = { kind, name: name.trim().toUpperCase().slice(0, 18) || sl.shed.name };
+  sl.shed = { ...(sl.shed.kind === kind ? sl.shed : {}), kind, name: name.trim().toUpperCase().slice(0, 18) || sl.shed.name };
   refreshOpen(ctx);
 }
 export function certText(ctx: Ctx, m: Machine): string {
@@ -821,9 +826,23 @@ export function standForm(ctx: Ctx, fx: Fixture, line: WorksLine): { keeper: Fig
 /** When the Company comes up, claims standing against held lines are struck off: charge and fee go back. */
 function strikeCrewClaims(ctx: Ctx): void {
   const sl = slice(ctx);
-  if (!march(ctx) || sl.oneSide === ctx.state.clock.era) return;
-  sl.oneSide = ctx.state.clock.era;
+  if (!march(ctx)) return;
   const struck = sl.claims.filter((c) => !!ctx.state.lines.find((l) => l.id === c.lineId)?.holder);
+  // A Company line a crew takes back in the march is the town's again: claims standing on it for a later hearing go too.
+  if (sl.oneSide === ctx.state.clock.era) {
+    if (!struck.length) return;
+    const ids = new Set(struck.map((c) => c.fixtureId).filter((x): x is string => !!x));
+    ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.result || !ids.has(f.id));
+    sl.claims = sl.claims.filter((c) => !struck.includes(c));
+    for (const c of struck) {
+      if (c.paid) ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + c.paid);
+      if (c.fee) ctx.addCredits(c.fee, "Transfer fee returned");
+      const line = ctx.state.lines.find((l) => l.id === c.lineId)!;
+      if (c.crewId === ctx.state.player.crewId) ctx.notice(`Your crew's claim on Line ${c.lineId} is struck off: ${crewName(ctx, line.holder)} took the line back for the town.${c.paid || c.fee ? " Charge and fee returned." : ""}`, { cause: crewName(ctx, line.holder), place: ID, kind: "board" });
+    }
+    return;
+  }
+  sl.oneSide = ctx.state.clock.era;
   const ids = new Set(struck.map((c) => c.fixtureId).filter((x): x is string => !!x));
   ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.result || !ids.has(f.id));
   sl.claims = sl.claims.filter((c) => !struck.includes(c));
@@ -862,8 +881,8 @@ function auditResults(ctx: Ctx): void {
 }
 
 /**
- * The yard's docket lines for the Audit: a claim on your own line, and the claim where your machine would do most for a
- * neighbour. They are signed as the Audit's (`from`), because the docket leads weeks 7 and 8 with the Audit's most urgent
+ * The yard's docket lines for the Audit: a claim on your own line, the claim where your machine would do most for a
+ * neighbour, a Company line to take back for the town, and a machine already stood. They are signed as the Audit's (`from`), because the docket leads weeks 7 and 8 with the Audit's most urgent
  * job and reads that from the Audit's lines; the form and the stand are the yard's to work out.
  */
 function auditDocket(ctx: Ctx): DocketLine[] {
@@ -871,15 +890,15 @@ function auditDocket(ctx: Ctx): DocketLine[] {
   const out: DocketLine[] = [], sl = slice(ctx), crew = ctx.state.player.crewId, now = ctx.state.clock.shift;
   const open = auditClaims(ctx);
   const span = (H: number): DocketLine["span"] => (H - now <= SHIFTS_PER_DAY ? "tonight" : "week");
+  // The docket's Audit card is the first of these that is tonight's. A claim on your crew's line leads when its form is
+  // under evens, because then there is something to do about it at the yard; otherwise it waits behind the jobs below,
+  // and the week's strip still shows it.
   const own = open.find((f) => auditLine(ctx, f)?.holder === crew);
+  let ownLine: DocketLine | null = null;
   if (own) {
-    const line = auditLine(ctx, own)!;
-    out.push({ span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${own.b.name} stands for the line, form ${Math.round(chance(ctx, own.b, own.a) * 100)}%`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT });
-  }
-  const stood = open.find((f) => sl.stands?.[f.id] && auditLine(ctx, f)?.holder !== crew);
-  if (stood) {
-    const line = auditLine(ctx, stood);
-    if (line) out.push({ span: span(stood.shift), text: `${stood.b.name} stands for ${crewName(ctx, line.holder)} at Line ${line.id}, heard ${hourLabel(ctx, stood.shift)}. Against a Class ${stood.a.grade ?? "?"} ${stood.a.kind}, form ${Math.round(chance(ctx, stood.b, stood.a) * 100)}%`, pay: `Line ${line.id} stays the town's`, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT });
+    const line = auditLine(ctx, own)!, p = chance(ctx, own.b, own.a);
+    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${own.b.name} stands for the line, form ${Math.round(p * 100)}%`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
+    if (p < 0.5) { out.push(ownLine); ownLine = null; }
   }
   // The claim heard within the day where one of your machines would do most for another crew.
   let best: { fx: Fixture; line: WorksLine; form: ReturnType<typeof standForm> } | null = null;
@@ -898,6 +917,31 @@ function auditDocket(ctx: Ctx): DocketLine[] {
       pay: `Line ${line.id} stays the town's, and the stand is entered under your name`, mark: true, charge: STAND_CHARGE, go: { place: ID, sub: "board" }, worth: 1000, from: AUDIT,
     };
     out.push(l);
+  }
+  // A line the Company holds may still be claimed in the ordinary way. In the march that is taking it back for the town:
+  // a line the Audit took first, then the soonest hearing. Filing that closes within the day is tonight's.
+  if (march(ctx)) {
+    const lostAt = new Map(ctx.state.fixtures.filter((f) => f.by === AUDIT && f.result?.winner === f.a.id).map((f) => [lineOfFixture(f), f.shift] as const));
+    const cand = ctx.state.lines.filter((l) => !l.holder && canFile(ctx, l).ok)
+      .sort((x, y) => Number(lostAt.has(y.id)) - Number(lostAt.has(x.id)) || fileableHearing(ctx, x)! - fileableHearing(ctx, y)!);
+    for (const l of cand.slice(0, 4)) {
+      const me = playerFighter(ctx), p = chance(ctx, me, holderEntry(ctx, l)), H = fileableHearing(ctx, l)!;
+      if (p < 0.4) continue;
+      const lost = lostAt.get(l.id);
+      out.push({
+        span: H - CLOSE - now < SHIFTS_PER_DAY ? "tonight" : "week", mark: true, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" }, from: AUDIT,
+        text: `Take Line ${l.id} back for the town. ${lost !== undefined ? `The Audit took it ${hourLabel(ctx, lost)}` : "The Company holds it"}, and it can be claimed in the ordinary way at its hearing, ${hourLabel(ctx, H)}: ${me.name} against the ${holderLabel(ctx, l)}, form ${Math.round(p * 100)}%. A claim costs ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`,
+        pay: `Line ${l.id} (${GOOD_LABEL[l.good]}) the town's again. Held at the gates, it is entered in the Register with your crew`,
+      });
+      break;
+    }
+  }
+  if (ownLine) out.push(ownLine);
+  // A machine already stood is a reminder, so it comes after the jobs still to do.
+  const stood = open.find((f) => sl.stands?.[f.id] && auditLine(ctx, f)?.holder !== crew);
+  if (stood) {
+    const line = auditLine(ctx, stood);
+    if (line) out.push({ span: span(stood.shift), text: `${stood.b.name} stands for ${crewName(ctx, line.holder)} at Line ${line.id}, heard ${hourLabel(ctx, stood.shift)}. Against a Class ${stood.a.grade ?? "?"} ${stood.a.kind}, form ${Math.round(chance(ctx, stood.b, stood.a) * 100)}%`, pay: `Line ${line.id} stays the town's`, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT });
   }
   return out;
 }
@@ -921,12 +965,15 @@ export function whistle(ctx: Ctx): void {
   tendFires(ctx);
   strikeCrewClaims(ctx);
   fightDue(ctx);
+  strikeCrewClaims(ctx);
   auditResults(ctx);
   const now = ctx.state.clock.shift;
   ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.by !== ID || f.shift >= now - SHIFTS_PER_WEEK);
   refreshOpen(ctx);
   companyCounterClaims(ctx);
   simFile(ctx);
+  // A fourth whistle on Saturdays, by the town's resolution: the crews' keepers look at the board a second time at 22.00.
+  if (ctx.mod(MOD.fourthWhistle, 0) >= 1 && ctx.day() === 5 && ctx.whistle() === 2) simFile(ctx);
   postReady(ctx);
   simStrays(ctx);
 }
@@ -955,7 +1002,8 @@ export function docket(ctx: Ctx): DocketLine[] {
     out.push({ span: span(H), text: co ? `Line ${line.id} faces a Company claim, Class ${co.grade} ${line.gang.kind}, ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it` : `Line ${line.id} faces ${cs.length} claim${cs.length > 1 ? "s" : ""} at ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]})`, mark: true, charge: 0, go: { place: ID, sub: "board" } });
     if (out.length >= 4) break;
   }
-  if (!yourClaims(ctx).length) {
+  // In the march the Audit's line above offers the claim on a Company line, as taking it back for the town.
+  if (!yourClaims(ctx).length && !march(ctx)) {
     const cand = ctx.state.lines.filter((l) => canFile(ctx, l).hearing !== null && l.holder !== crew && !claimsFor(ctx, l.id).some((c) => c.crewId === crew))
       .sort((x, y) => (fileableHearing(ctx, x) ?? 1e9) - (fileableHearing(ctx, y) ?? 1e9));
     let tries = 0;

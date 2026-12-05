@@ -211,9 +211,19 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
       h("div", yours),
     ];
   });
+  // The Company's lines, which any crew may take back for the town at their hearings: those the Audit took first.
+  const lostAt = new Map(st.fixtures.filter((f) => f.by === "audit" && f.result?.winner === f.a.id).map((f) => [auditLine(ctx, f)?.id ?? "", f.shift] as const));
+  const back = st.lines.filter((l) => !l.holder && canFile(ctx, l).hearing !== null).sort((x, y) => Number(lostAt.has(y.id)) - Number(lostAt.has(x.id)));
+  const backRows = back.map((l) => {
+    const can = canFile(ctx, l), form = h("b", "");
+    lazyChance(ctx, playerFighter(ctx), holderEntry(ctx, l), form);
+    return [h("b", l.id), GOOD_LABEL[l.good], lostAt.has(l.id) ? `the Audit, ${hourLabel(ctx, lostAt.get(l.id)!)}` : "held all era", hourLabel(ctx, can.hearing!), h("span", `${holderLabel(ctx, l)}, form `, form),
+      can.ok ? button("Take it back", () => claimForm(ctx, l), { tone: "go", title: `A claim: ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr` }) : h("span.dim", can.why)];
+  });
   return panel(`The Audit: the town holds ${heldN} of ${st.lines.length} lines`,
     para("Company units are up from No. 1 Gate and file against held lines at every whistle. Each claim is heard a day on and is one fight: the unit against whatever stands for the line. Lose it and the line goes back to the Company. Until the gates no crew files against another, and the gangs' weekly claims stand down."),
     rows.length ? table(["Heard", "Line", "The Company's unit", "Stands for the line", "Your machines"], rows) : para("No claim stands on the calendar."),
+    backRows.length ? [h("h4", `The Company's lines, to take back for the town (${backRows.length})`), table(["Line", "Makes", "The Company's since", "Next hearing", "Stands for it", ""], backRows)] : null,
     note(`A resident's part. Your keeper stands for your own crew's lines at no charge, and you may change which machine stands until the whistle. On another crew's line, one of your machines may stand in place of their keeper for ${STAND_CHARGE} charge a claim: it is worth doing where your form is the better. A refit on the bench tells at the next claim. A second machine for the shed costs ${SHED_BRASS} brass. A re-entry slip (${REENTRY_BRASS} brass) files your crew's claim again, at no charge, on a line the Audit takes from it: you hold ${sl.reentry}. A line the Company has taken back can be claimed at its weekly hearing in the usual way.`),
   );
 }

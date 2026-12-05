@@ -26,6 +26,9 @@ export const ruleOfThumb: Operator = {
     const dealt = last ? last.hits.filter((h) => h.a === ownId && h.v !== ownId).reduce((s, h) => s + h.amt, 0) / full : 0;
     const gap = Math.hypot(own.p.x - unit.p.x, own.p.y - unit.p.y);
     const lamp = u;
+    const can = (act: Order["act"], on = lamp) => !face.illegal({ lamp: on, act });
+    // A live floor says so under the orders: on the beat it discharges, hold.
+    if (face.dischargeIn(face.beats)) return { lamp, act: "hold" };
     // 1. Plant: only with a unit on it and your own machine off it.
     const order: PlantKey[] = ["pit", "plates", "kick", "cutw", "cute", "burners"];
     for (const k of order) {
@@ -33,19 +36,19 @@ export const ruleOfThumb: Operator = {
       if (face.unitsAlive().some((i) => inArea(face.bot(i), k)) && !inArea(own, k)) return { lamp, act: k };
     }
     // The lamp, when it is on the marked unit: what that unit does to your machine if you say nothing.
-    const read = face.lamp === u ? forecast(face, u, "wait") : null;
+    const read = face.lamp === u && !face.lampBlind(u) ? forecast(face, u, "wait") : null;
     // 2. A fusee when the unit is about to hurt your machine.
-    if (face.fusees > 0 && face.inReach(u) && unit.stun <= 0.5) {
+    if (can("fusee", u) && unit.stun <= 0.5) {
       const danger = read ? read.dealt * unit.def.stats.hp / full >= 0.08 || !read.ownSurvives : took >= 0.08 && gap <= 4.5;
       if (danger) return { lamp: u, act: "fusee" };
     }
     // The Wet Levels: pump when your machine is about to be standing in water and the unit is not.
-    if (face.wet && !face.illegal({ lamp, act: "pump" })) {
+    if (face.wet && can("pump")) {
       const line = -10 + face.waterNext();
       if (own.p.y < line && unit.p.y >= line) return { lamp, act: "pump" };
     }
     // 3. The weld gun once a full charge will take.
-    if (face.welds > 0 && own.hpFrac <= 1 - WELD_FRAC) return { lamp, act: "weld" };
+    if (can("weld") && own.hpFrac <= 1 - WELD_FRAC) return { lamp, act: "weld" };
     // 4. Calls: come away for a beat when taking much more than giving; press when nothing is happening.
     if (last && took >= 0.1 && dealt < took * 0.5 && last.act !== "tome") return { lamp, act: "tome" };
     if (last && took + dealt < 0.01 && gap > 4 && face.beats >= 2) return { lamp, act: "press" };
@@ -77,13 +80,12 @@ export const practised: Operator = {
     const fused = unit.stun > 1;
     // What is live in the coming beat without a lever: what the post has given notice of.
     const due = face.postPlan(face.beats);
-    // The floor's own timer: have the house machine off the plant at the second it discharges.
-    const T = FLOORS[face.floor].timer;
-    if (T && face.floorPlan(face.beats).length && can("tome")) {
-      const mine = (forecast(face, 0, "wait")?.path ?? [])[Math.round(T.at * 6)];
-      if (mine && areaOf(T.plant).some((a) => Math.abs(mine.x - a.x) < a.hx + own.radius && Math.abs(mine.y - a.y) < a.hy + own.radius)) return { lamp, act: "tome" };
+    const tracks = () => ({ theirs: face.lampBlind(u) ? [] : forecast(face, u, "wait")?.path ?? [], ours: forecast(face, 0, "wait")?.path ?? [] });
+    // Plant Item 4/S in its second manner answers the shutter bell: ring it with the pit lever, and throw the lever
+    // again if it is standing on the trapdoor when the beat is up.
+    if (face.piece === "item" && face.phaseIn(face.beats) === 2 && can("pit") && !inArea(own, "pit")) {
+      if (face.answering(face.beats) ? inArea(unit, "pit") : face.chargesLeft("pit") >= 1) return { lamp, act: "pit" };
     }
-    const tracks = () => ({ theirs: forecast(face, u, "wait")?.path ?? [], ours: forecast(face, 0, "wait")?.path ?? [] });
     // A cutter that takes the first machine onto it: raise it when the track says that machine is the unit.
     if (FLOORS[face.floor].holds) {
       const t = tracks();
@@ -162,8 +164,10 @@ export const skilled: Operator = {
 /** A beat as it stood before its order was given, kept so the fight can be gone over afterwards. */
 export interface SavedBeat { before: Face; order: Order }
 
-const DID: Record<string, string> = { pump: "thrown the pump lever", wait: "said nothing", press: "called press", tome: "called to me", hold: "called hold", switch: "called switch", weld: "used the weld gun", fusee: "threw a fusee" };
-const didWords = (act: Order["act"]) => DID[act] ?? `worked the ${PLANT_NAME[act as PlantKey]}`;
+const DID: Record<string, string> = { pump: "threw the pump lever", wait: "said nothing", press: "called press", tome: "called to me", hold: "called hold", switch: "called switch", weld: "used the weld gun", fusee: "threw a fusee" };
+/** The same, after "had you": only the throws differ. */
+const HAD: Record<string, string> = { ...DID, pump: "thrown the pump lever", fusee: "thrown a fusee" };
+const didWords = (act: Order["act"], had = false) => (had ? HAD : DID)[act] ?? `worked the ${PLANT_NAME[act as PlantKey]}`;
 
 /**
  * The after-fight line: the one beat where a different order would have changed most. Each saved beat is played again
@@ -187,7 +191,7 @@ export function fightLesson(saved: SavedBeat[]): string {
   if (!t || t.gain < 0.05) return "The report marks no beat: no single order would have changed one by much.";
   const own = saved[0]!.before.name(0);
   const effect = t.wins ? "the face was yours on that beat" : t.saves ? `${own} would have stayed on the floor` : `the beat would have gone better by about ${Math.round(t.gain * 100)} in 100 of a machine's condition`;
-  return `The report marks beat ${t.beat}. You ${didWords(t.did)}. Had you ${didWords(t.alt)}, ${effect}.`;
+  return `The report marks beat ${t.beat}. You ${didWords(t.did)}. Had you ${didWords(t.alt, true)}, ${effect}.`;
 }
 
 /** Play a whole fight with one operator. */

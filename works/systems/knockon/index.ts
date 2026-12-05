@@ -9,6 +9,7 @@ import type { System } from "../../core/types";
 import { toast } from "../../ui/kit";
 import { badge, docket, hooks, onWhistle, subscribe } from "./rules";
 import { mount } from "./view";
+import { soundAudit } from "../audit/rules";
 
 export const knockon: System = {
   id: "knockon",
@@ -21,7 +22,8 @@ export const knockon: System = {
     subscribe(ctx);
   },
   mount,
-  onWhistle,
+  // This system is the last at the whistle, so the Audit's hooter lines are sounded here: the strip shows the newest first.
+  onWhistle(ctx) { onWhistle(ctx); if (ctx.state.places.audit) soundAudit(ctx); },
   docket,
   badge,
 };

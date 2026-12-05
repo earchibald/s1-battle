@@ -9,7 +9,7 @@ import { ARENA, padCharge, pitOpenAmount, pitPhase, sawRaise, shockCharge, shock
 import type { Bot } from "../../../../src/sim/bot";
 import type { SimEvent } from "../../../../src/sim/events";
 import { makeRng } from "../../../../src/sim/math";
-import { REFUGES, type Face, type PlantKey, type RefugeKey } from "./rules";
+import { FLOORS, REFUGES, type Face, type Ground, type PlantKey, type RefugeKey } from "./rules";
 
 export const C = {
   bg: "#0c1a16", floor: "#1b2f29", floor2: "#20372f", seam: "#2a473d", wall: "#3c5a4e", wallHi: "#6f9484",
@@ -43,6 +43,8 @@ export interface Snap {
   live: PlantKey[];
   kickArmed: boolean;
   plateArmed: boolean[];
+  /** Fight time of the live floor's last discharge, or -1. */
+  shockedAt: number;
   events: SimEvent[];
 }
 
@@ -59,6 +61,7 @@ export function snapOf(face: Face, events: SimEvent[] = []): Snap {
     live: [...face.live],
     kickArmed: face.kickArmed,
     plateArmed: [...face.plateArmed],
+    shockedAt: face.shockedAt,
     events,
   };
 }
@@ -105,10 +108,15 @@ export class Floor {
   private floaters: Floater[] = [];
   private shout: Shout | null = null;
   private flare: Flare | null = null;
+  /** The open ground on a racked floor, and whether the floor itself is live. */
+  private ground: Ground | null;
+  private liveFloor: boolean;
 
   constructor(canvas: HTMLCanvasElement, face: Face) {
     this.canvas = canvas;
     this.g = canvas.getContext("2d")!;
+    this.ground = face.ground;
+    this.liveFloor = !!FLOORS[face.floor].live;
     this.names = face.ids.map((_, i) => face.name(i));
     this.stat = face.ids.map((_, i) => {
       const b: Bot = face.bot(i);
@@ -233,6 +241,7 @@ export class Floor {
     g.stroke();
 
     this.plant(snap, ov);
+    this.racking(snap, t);
 
     // Walls.
     g.strokeStyle = C.wall;
@@ -396,6 +405,65 @@ export class Floor {
       this.text(ov.caption, x0 + 8, y0 + side - 7, 11.5, ov.paused ? C.amber : C.ink, "left");
     }
     this.text(`N`, x0 + side - 12, y0 + 16, 12, rgba(C.dim, 0.8), "center");
+  }
+
+  /** A racked floor: the chamber outside the open ground is shut off behind racking. A live floor shows its bus strips and flashes when it discharges. */
+  private racking(snap: Snap, t: number) {
+    const G = this.ground;
+    if (!G && !this.liveFloor) return;
+    const g = this.g;
+    const { S } = this;
+    const H = ARENA.half;
+    const gx0 = this.sx(G ? G.x0 : -H), gx1 = this.sx(G ? G.x1 : H), gy0 = this.sy(G ? G.y1 : H), gy1 = this.sy(G ? G.y0 : -H);
+    if (G) {
+      g.save();
+      g.beginPath();
+      g.rect(this.sx(-H), this.sy(H), 2 * H * S, 2 * H * S);
+      g.rect(gx0, gy0, gx1 - gx0, gy1 - gy0);
+      g.clip("evenodd");
+      g.fillStyle = rgba(C.dark, 0.84);
+      g.fillRect(this.sx(-H), this.sy(H), 2 * H * S, 2 * H * S);
+      g.strokeStyle = rgba(C.wall, 0.55);
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let k = -2 * H * S; k < 4 * H * S; k += 14) {
+        g.moveTo(this.sx(-H) + k, this.sy(H));
+        g.lineTo(this.sx(-H) + k - 2 * H * S, this.sy(-H));
+      }
+      g.stroke();
+      g.restore();
+      // The racking's edge, and a word on the largest stretch of it.
+      g.strokeStyle = C.wallHi;
+      g.lineWidth = 2;
+      g.strokeRect(gx0, gy0, gx1 - gx0, gy1 - gy0);
+      const spans = [
+        { w: G.x0 + H, x: (-H + G.x0) / 2, y: 0 },
+        { w: H - G.x1, x: (G.x1 + H) / 2, y: 0 },
+        { w: G.y0 + H, x: 0, y: (-H + G.y0) / 2 },
+        { w: H - G.y1, x: 0, y: (G.y1 + H) / 2 },
+      ].sort((a, b) => b.w - a.w);
+      const big = spans[0]!;
+      if (big.w > 2) this.text("RACKED OFF", this.sx(big.x), this.sy(big.y) + 5, 15, rgba(C.dim, 0.75), "center", true, HEAD);
+    }
+    if (this.liveFloor) {
+      // Bus strips across the live floor, every metre.
+      g.strokeStyle = rgba(C.arc, 0.2);
+      g.lineWidth = 2;
+      g.beginPath();
+      for (let y = gy0 + S * 0.5; y < gy1; y += S) {
+        g.moveTo(gx0 + 3, y);
+        g.lineTo(gx1 - 3, y);
+      }
+      g.stroke();
+      const age = snap.shockedAt >= 0 ? t - snap.shockedAt : -1;
+      if (age >= 0 && age < 0.7) {
+        const k = age / 0.7;
+        g.fillStyle = rgba(C.arc, 0.42 * (1 - k));
+        g.fillRect(gx0, gy0, gx1 - gx0, gy1 - gy0);
+        // Over the racking above the room, clear of the machines.
+        this.text("THE FLOOR DISCHARGES", (gx0 + gx1) / 2, gy0 > this.sy(H) + 30 ? gy0 - 10 : gy0 + 26, 21, rgba(C.lamp, 1 - k * 0.6), "center", true, HEAD);
+      }
+    }
   }
 
   private text(s: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = "left", outline = false, family = MONO) {

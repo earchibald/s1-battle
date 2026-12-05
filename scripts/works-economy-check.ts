@@ -381,12 +381,12 @@ function tradeNearest(w: World): void {
 }
 /**
  * Plans by the Schedule of rates alone: buys where the schedule is cheapest and carries to the Company bin whose
- * posted rate and premium pay best a charge. Reads neither what the bins hold nor the board of wants, and sends
- * whatever the form then shows a profit on.
+ * posted rate and premium pay best a charge. Does not read the board of wants or look for a short bin; it passes over a
+ * run the form shows at under half its posted figure, the rule a standing order keeps.
  */
 function tradeSchedule(w: World): void {
   for (let k = 0; k < 12; k++) {
-    const pick = tradeOpts(w).filter((x) => !x.q.wantId && !x.q.feeds && x.q.net > 0 && x.q.sched > 0).sort((a, b) => b.q.sched / b.q.charge - a.q.sched / a.q.charge)[0];
+    const pick = tradeOpts(w).filter((x) => !x.q.wantId && !x.q.feeds && x.q.net > 0 && x.q.sched > 0 && x.q.net * 2 >= x.q.sched).sort((a, b) => b.q.sched / b.q.charge - a.q.sched / a.q.charge)[0];
     if (!pick || !go(w, pick.spec)) break;
   }
 }

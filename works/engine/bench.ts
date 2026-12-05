@@ -212,13 +212,38 @@ export function benchFigures(build: BenchBuild): string {
   return `${d.weightClass[0]!.toUpperCase()}${d.weightClass.slice(1)}: ${d.hp} condition, armour ${pc(d.armor)}, ${d.maxSpeed.toFixed(1)} m a second.`;
 }
 
-/** One line on any fighter, naming its weapon and whose pattern it is. */
+/**
+ * One line on any fighter, naming its weapon and whose pattern it is. A build of a resident's own is named as fitted:
+ * its weight, the parts it has built up or cut back against the stock pattern of its kind, and whether its rule card is
+ * its own. For a docket, a form card at the Tote or a hearing notice, for example
+ * "TIN OPENER, vertical saw, own pattern, 58 of 60 points: heavyweight, frame and armour plate built up, steering cut back, its own card of 7 rules".
+ */
 export function briefOf(f: Fighter): string {
   const r = resolve(f);
   const weapon = WEAPONS[r.kind].label.toLowerCase();
   if (f.grade) return `${f.name}, ${weapon}, Class ${f.grade}`;
   const cost = costOf(r.build).total;
-  return `${f.name}, ${weapon}, ${r.custom ? "own pattern" : "stock pattern"}, ${cost} of ${BUDGET} points`;
+  const head = `${f.name}, ${weapon}, ${r.custom ? "own pattern" : "stock pattern"}, ${cost} of ${BUDGET} points`;
+  return r.custom ? `${head}: ${buildWords(r.build)}` : head;
+}
+
+/** A fitted build in a few of the Company's words, against the stock pattern of its kind. */
+export function buildWords(build: unknown): string {
+  const full = normalizeBuild(build, stockBuild, "bench");
+  const stock = stockBuild(full.kind);
+  const name = (k: PartKey) => PART_WORDS[k].label.toLowerCase();
+  const up = PART_KEYS.filter((k) => (full.levels[k] ?? 0) > (stock.levels[k] ?? 0)).sort((a, b) => (full.levels[b] - stock.levels[b]) - (full.levels[a] - stock.levels[a]));
+  const down = PART_KEYS.filter((k) => (full.levels[k] ?? 0) < (stock.levels[k] ?? 0)).sort((a, b) => (full.levels[a] - stock.levels[a]) - (full.levels[b] - stock.levels[b]));
+  const and = (ks: PartKey[]) => {
+    const w = ks.slice(0, 2).map(name);
+    return ks.length > 2 ? `${w.join(", ")} and ${ks.length - 2} other part${ks.length === 3 ? "" : "s"}` : w.join(" and ");
+  };
+  const parts = !up.length && !down.length ? "parts as the stock pattern"
+    : [up.length ? `${and(up)} built up` : "", down.length ? `${and(down)} cut back` : ""].filter(Boolean).join(", ");
+  const card = (rs: Rule[]) => JSON.stringify(rs.map((x) => [x.when, x.maneuver, x.target ?? "policy"]));
+  const n = full.logic.rules.length;
+  const rules = card(full.logic.rules) === card(stock.logic.rules) ? "the stock rule card" : `its own card of ${n} rule${n === 1 ? "" : "s"}`;
+  return `${derive(full).weightClass}, ${parts}, ${rules}`;
 }
 
 const legalSeen = new WeakMap<object, string>();

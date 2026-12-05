@@ -263,22 +263,40 @@ for (const tender of Object.keys(PAPER)) {
   ok(!N.openTonight(ctx).some((d) => d.basement), "week 4: the basement is shut while the pumps are off the levels");
   ctx.setMod("offices.basementDry", 1, "check");
   ok(N.openTonight(ctx).some((d) => d.basement), "a dry basement opens the Boiler House");
-  ok(N.cardOf(N.BASEMENT) < E.CARD && N.BASEMENT.gen.mult > 1, "a deeper floor is a shorter card and dearer articles");
+  ok(N.BASEMENT.gen.mult > 1 && N.cardOf(N.deptById("secretary")) < E.CARD && N.cardOf(N.BASEMENT) === E.CARD, "deeper floors hold dearer articles, and only the Board floor's card is short");
+  ok(N.floors(ctx).every((f) => f.ask.label.length > 3 && f.ask.text.length > 20) && new Set(N.floors(ctx).map((f) => f.ask.label)).size === 5, "every floor states the one thing it asks, and no two ask the same");
+  ok(/Winding house: /.test(N.windingHouse(ctx)), "the first floor's door says how far the Winding house has got, with no town in the world");
+  st.places.town = { schemes: [{ key: "school", rows: [{ slots: [{ by: "r1" }, { by: null }] }], toppedOut: 5 }, { key: "windingHouse", rows: [{ slots: [{ by: "r1" }, { by: "you" }, { by: null }] }, { slots: [{ by: null }] }] }], draw: [] };
+  ok(N.windingHouse(ctx) === "Winding house: 2 of 4 crates.", "the Winding house's crates are counted from the town's slice: " + N.windingHouse(ctx));
+  st.places.town = { schemes: "nonsense", draw: 7 };
+  ok(/not begun/.test(N.windingHouse(ctx)), "a town slice of another shape reads as not begun");
+  delete st.places.town;
+  // The resolution, read from the Audit's slice and never written.
+  st.places.audit = { votes: { you: "train", r1: "saturday", r2: "train" }, drafts: ["you"] };
+  const rs = N.resolution(ctx);
+  ok(rs.tally.find((x) => x.id === "train")!.turns === 3 && rs.tally.find((x) => x.id === "saturday")!.turns === 1 && rs.given === 4 && rs.doubled && rs.yours !== null, "the Board floor reads the turns given, and counts double for those who have read the drafts");
+  ok(JSON.stringify(st.places.audit) === JSON.stringify({ votes: { you: "train", r1: "saturday", r2: "train" }, drafts: ["you"] }), "reading the resolution writes nothing to the Audit");
+  delete st.places.audit;
+  ok(N.resolution(ctx).given === 0 && N.resolutionLine(ctx).length > 20, "with no Audit in the world the resolution reads as not yet open");
   // Memos: every kind has a department that files its form, posts once, and is announced once.
   const kinds: E.MemoKind[] = ["retiming", "stocktake", "survey", "worksOrder", "mainsOrder"];
   for (const k of kinds) {
     ok([...N.ROTA, N.BASEMENT].some((d) => d.gen.forms.includes(k)), `form for ${k} is filed in some department`);
     ok(N.MEMO[k].does.length > 10 && N.MEMO_WHERE[k].length > 10, `${k} says what it does and where`);
     world.soundWhistle();
+    // The scripted visits above may have left memos of their own in the tray: post the one put in here, and only it.
     S.outTray.push({ kind: k, from: "the check", shift: st.clock.shift });
-    const n0 = seen.filter((x) => x === `memo:${k}`).length;
-    ok(N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && seen.filter((x) => x === `memo:${k}`).length === n0 + 1 && S.outTray.length === 0, `${k}: a stamped form posts as a memo, once`);
+    const n0 = seen.filter((x) => x === `memo:${k}`).length, tray = S.outTray.length;
+    ok(N.postMemo(ctx, tray - 1, N.memoTargets(ctx, k)[0]!).ok && seen.filter((x) => x === `memo:${k}`).length === n0 + 1 && S.outTray.length === tray - 1, `${k}: a stamped form posts as a memo, once`);
     ok(!N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok, `${k}: the same form does not post twice`);
   }
   // Pending files: closed over two visits, a record from one department and a seal from another.
   ok(N.FILES.length >= 2 && N.fileStatus(ctx).every((f) => f.needs.length >= 2), "pending files each want two things or more");
   ok(N.FILES.every((f) => f.needs.every((n) => N.deptById(n.dept).id === n.dept)), "every pending file names real departments");
-  ok(st.flags["offices.plaque.spoons"] === true && st.player.articles.filter((a) => a.id.includes("-pf-")).length === 1, "closing the canteen spoons puts up one plaque and releases one article");
+  const mineClosed = S.filesClosed.filter((id) => N.FILES.find((f) => f.id === id)!.needs.some((n) => S.fileBy[`${id}/${n.dept}:${n.what}`] === st.player.name));
+  ok(st.flags["offices.plaque.spoons"] === true && mineClosed.includes("spoons") && st.player.articles.filter((a) => a.id.includes("-pf-")).length === mineClosed.length,
+    "closing the canteen spoons puts up a plaque, and each closed file with the resident's name on it releases one article");
+  ok(S.filesClosed.every((id) => N.FILES.find((f) => f.id === id)!.needs.every((n) => !!S.fileBy[`${id}/${n.dept}:${n.what}`])), "everything on a closed file has a name against it");
   ok(S.filesClosed.includes("spoons"), "three weeks on the ground floor close PF 61/114");
   ok(st.register.some((r) => JSON.stringify(r).includes("PF 61/114")), "a closed file is entered in the Register");
   ok(!S.filesClosed.includes("board"), "a file wanting the second floor and the basement is not closed from the ground floor");
@@ -337,6 +355,149 @@ for (const k of ["retiming", "stocktake", "survey", "worksOrder", "mainsOrder"] 
   ok(N.free(ctx, "leave").ok && S.outTray.length === 1 && S.outTray[0]!.kind === k && S.debrief!.memos.includes(k), `${k}: a stamped form walked out lands in the out-tray and on the docket`);
   ok(S.debrief!.items.some((it) => it.fate === "out-tray") && S.debrief!.credits === 0, `${k}: a memo is held, not sold`);
   ok(N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && fired === 1 && S.outTray.length === 0 && !N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && fired === 1, `${k}: posted, it fires once`);
+}
+
+// ---- the floors: each asks one thing more of the plan
+
+/** A department by night with no town about it: its floor's rule and its one thing, and one caller at the lift. */
+function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.Visit, E.Person] {
+  const layout = E.hash32(seed, 103), night = E.hash32(seed, 100000 + seed * 16 + 3);
+  const rooms = E.genDepartment(layout, night, dept.gen);
+  N.furnish(rooms, night, dept);
+  const you = E.newPerson("you", tender, true);
+  you.boxes = N.cardOf(dept);
+  const s = E.newVisit(night, rooms, [you], N.bareOpts(dept, dry));
+  N.shelfStamp(s, night, dept);
+  return [s, you];
+}
+{
+  // Ground floor: as ported. Posted rounds, two lifts, the watchman's book, the old man's round to the cubby.
+  const [g] = nightOf(N.deptById("post"), 5);
+  ok(E.liftsOf(g).length === 2 && !g.roundFrom && !g.wet && !g.noBook && Object.keys(g.known).length > 0 && g.rough === E.ROUGH, "the ground floor is the ported game: two lifts, posted rounds, no water, the old watchman");
+  ok(E.projectWatch(g, 14).includes(0), "the ground floor's watchman walks out to his cubby");
+  // First floor: nothing posted, and rougher.
+  const [f1] = nightOf(N.deptById("accounts"), 5);
+  ok(Object.keys(f1.known).filter((k) => !k.startsWith("0:")).length === 0 || E.lampIn(f1, 0) >= E.LAMP_FIRST, "the first floor posts no machine's round");
+  ok(f1.rough > E.ROUGH, "the first floor's machines run rough more often");
+  // Second floor: the relief watchman keeps to the back and keeps no book.
+  const [f2, p2] = nightOf(N.deptById("drawing"), 5);
+  ok(E.projectWatch(f2, 24).every((r) => r >= 3 && r <= 6), "the relief watchman never comes nearer the lift than the second landing");
+  ok(new Set(E.projectWatch(f2, 6)).size === 4 && E.projectWatch(f2, 12).filter((r) => r === 6).length === 2, "his circuit is six ticks");
+  ok(!E.board(f2, p2).ok && f2.book === false, "the relief watchman keeps no book");
+  // Basement: one lift, and water that makes a noise of anyone wading in.
+  const [b, pb] = nightOf(N.BASEMENT, 5, "shover");   // the one tender with no tread to take a splash
+  ok(E.liftsOf(b).length === 1 && E.walksOut(b, 6) === 6 && E.walksOut(b, 3) === 3, "the basement has one lift: six walks out from the back office");
+  for (const r of b.rooms) r.door = null;
+  b.watch = 0; b.rest = 2; b.dir = 1;
+  for (const j of [1, 2, 3]) E.go(b, ["you"], j);
+  ok(!E.leave(b, pb).ok && pb.out === null, "nobody leaves the basement by the second landing");
+  const loud0 = b.stats.loud, w4 = E.go(b, ["you"], 4);
+  ok(w4.ok && b.stats.loud === loud0 + 1 && b.divert === 4 && w4.text.some((l) => /stands in water/.test(l)), "wading into room 4 is a noise, and turns the watchman");
+  const [bq, pq] = nightOf(N.BASEMENT, 5, "sneak");
+  for (const r of bq.rooms) r.door = null;
+  bq.watch = 0; bq.rest = 2; bq.dir = 1;
+  for (const j of [1, 2, 3, 4]) E.go(bq, ["you"], j);
+  ok(bq.stats.loud === 0 && pq.tender.silent === E.TENDERS.sneak!.tread - 1, "a quiet tread takes the splash");
+  const [bd] = nightOf(N.BASEMENT, 5, "trolley", true);
+  for (const r of bd.rooms) r.door = null;
+  bd.watch = 0; bd.rest = 2; bd.dir = 1;
+  for (const j of [1, 2, 3, 4, 5]) E.go(bd, ["you"], j);
+  ok(bd.stats.loud === 0, "a dry basement makes no splash");
+  // Board floor: a short card, and the resolutions in draft in the strongroom.
+  const [bf, pf] = nightOf(N.deptById("secretary"), 5);
+  ok(pf.boxes === 9 && E.strongroomOf(bf).layers[0]!.some((a) => a.name === "the resolutions in draft"), "the Board floor issues 9 boxes, and its strongroom holds the resolutions in draft");
+}
+
+// The Minutes: a folio in room 5 of six departments; brought out, it is the town's; with all six the Board floor opens early.
+{
+  const world = new World(newWorld(77));
+  world.use([offices]);
+  const ctx = world.ctx, st = world.state, S = N.sl(ctx);
+  ok(!N.floors(ctx)[4]!.open && /Minutes: 0 of 6/.test(N.floors(ctx)[4]!.why), "week 1: the Board floor is shut, and its door counts the Minutes");
+  ok(N.clockIn(ctx, "enquiries").ok, "minutes: clocking in");
+  const s = S.night!.visit, p = N.me(ctx)!;
+  const folio = E.boxesOf(s.rooms[5]!).flatMap((bx) => bx.layers.flat()).find((a) => a.name.startsWith("Minutes of the Board, folio"));
+  ok(!!folio && folio.paper && folio.tube, "Enquiries holds its folio of the Minutes in room 5, and it is paper");
+  if (folio) { for (const bx of E.boxesOf(s.rooms[5]!)) for (const l of bx.layers) { const i = l.indexOf(folio); if (i >= 0) l.splice(i, 1); } p.hands.push(folio); }
+  ok(N.free(ctx, "leave").ok && S.minutes.enquiries === st.player.name && S.debrief!.files.some((l) => /folio 1 of 6/.test(l)), "a folio walked out is counted for the town, by name, and is on the docket");
+  world.soundWhistle();
+  ok(!E.boxesOf(N.preview(ctx, N.deptById("enquiries")).rooms[5]!).flatMap((bx) => bx.layers.flat()).some((a) => a.name.startsWith("Minutes of the Board")), "a folio the town has is not filed again");
+  for (const d of N.MINUTES) if (!S.minutes[d]) S.minutes[d] = "the check";
+  S.minutesAt = st.clock.shift;
+  ok(N.minutes(ctx).done && N.floors(ctx)[4]!.open && ctx.week() < 8 && N.openTonight(ctx).some((d) => d.id === "secretary"), "complete Minutes open the Board floor before the Audit");
+  ok(/Minutes are complete/.test(N.floors(ctx)[4]!.why) && N.floors(ctx)[4]!.cause !== "The Company", "the Board floor's door names who completed the Minutes");
+  // The Secretary's strongroom is announced as a strongroom in "secretary": the Audit listens for exactly that.
+  const heard: string[] = [];
+  ctx.on(EV.strongroom, (q) => heard.push(`${q.who}:${q.dept}`));
+  ok(N.clockIn(ctx, "secretary").ok, "clocking in on the Board floor");
+  E.strongroomOf(S.night!.visit).open = true;
+  N.sync(ctx);
+  ok(heard.includes("you:secretary"), "opening the Secretary's strongroom is announced by department, for the Audit to hear");
+  N.free(ctx, "leave");
+  ok(S.debrief!.files.some((l) => /resolutions in draft/.test(l)), "the docket says what the Secretary's strongroom did for the resident's turn");
+}
+
+// The clerks: over an unattended era they close some pending files, bring out some of the Minutes and stamp some memos, all by name.
+{
+  let memos = 0, closed = 0, folios = 0, visits = 0;
+  const TOWNS = 6;
+  for (let seed = 1; seed <= TOWNS; seed++) {
+    const world = new World(newWorld(seed * 13));
+    world.use([offices]);
+    const ctx = world.ctx, st = world.state, S = N.sl(ctx);
+    ctx.on(EV.memo, (q) => { memos++; ok(String(q.who).length > 0 && q.who !== "you" && !!q.kind && !!q.target, "a clerk's memo names its clerk, kind and target"); });
+    ctx.on(EV.visit, () => { visits++; });
+    for (let sh = 0; sh < 21 * 8 - 1; sh++) world.soundWhistle();
+    closed += S.filesClosed.length; folios += Object.keys(S.minutes).length;
+    ok(Object.values(S.minutes).every((w) => st.residents.some((r) => r.name === w)), "every folio the clerks brought out has a resident's name on it");
+    ok(Object.values(S.fileBy).every((w) => st.residents.some((r) => r.name === w)), "everything the clerks put on a file has a resident's name on it");
+    ok(st.notices.filter((x) => x.place === "offices" && /^MEMO/.test(x.text)).every((x) => / by .+ and posted by /.test(x.text)), "a clerk's memo on the board names the clerk and the crew");
+  }
+  console.log(`\nClerks alone, ${TOWNS} unattended eras (ground floor every week, second floor from week 3, basement from week 6): ${(visits / TOWNS).toFixed(0)} visits, ${(memos / TOWNS).toFixed(1)} memos stamped, ${(closed / TOWNS).toFixed(1)} of ${N.FILES.length} pending files closed, ${(folios / TOWNS).toFixed(1)} of ${N.MINUTES.length} folios of the Minutes brought out, an era.`);
+  ok(memos / TOWNS >= 3 && memos / TOWNS <= 16, "clerks stamp a memo most weeks, not most nights");
+  ok(closed / TOWNS >= 0.5 && closed / TOWNS <= 3.5, "clerks close a pending file or two an era and leave the rest");
+  ok(folios / TOWNS >= 2 && folios / TOWNS <= 5.5, "clerks bring out some of the Minutes and leave some for a resident");
+}
+
+// What each floor pays a careful caller and a greedy one, alone with the fixer. Careful keeps a box for the walk out and two for the watchman; greedy keeps none.
+{
+  const NIGHTS = 150;
+  let memos = 0;
+  console.log(`\nBy floor, scripted fixer alone, ${NIGHTS} nights a department: cr a charge, strongroom opened and shown out, careful then greedy.`);
+  for (const dept of [...N.ROTA, N.BASEMENT]) {
+    const row = (greedy: boolean) => {
+      let pay = 0, charge = 0, shown = 0, sr = 0, n = 0;
+      for (let seed = 1; seed <= NIGHTS; seed++) {
+        const [s, you] = nightOf(dept, seed);
+        scriptedVisit(s, "you", { greedy });
+        ok(you.out !== null, `${dept.name}: the scripted caller left (seed ${seed})`);
+        n++; pay += E.pay(you); charge += you.charge; shown += Number(you.out === "shown out"); sr += Number(E.strongroomOf(s).open);
+        if (!greedy) memos += E.broughtOut(you).filter((a) => a.memo && a.stamped).length;
+      }
+      return { per: pay / charge, pay: pay / n, shown: shown / n, sr: sr / n };
+    };
+    const c = row(false), g = row(true), pc = (x: number) => `${Math.round(x * 100)}%`.padStart(4);
+    console.log(`  ${dept.name.padEnd(24)} ${dept.floor.padEnd(13)} ${N.FLOOR[dept.floor]!.ask.label.padEnd(23)} careful ${c.per.toFixed(1).padStart(4)} cr a charge (${Math.round(c.pay)} cr), strongroom ${pc(c.sr)}, shown out ${pc(c.shown)}   greedy ${g.per.toFixed(1).padStart(4)} (${Math.round(g.pay)} cr), strongroom ${pc(g.sr)}, shown out ${pc(g.shown)}`);
+    if (dept.floor === "Ground floor") ok(c.per >= 28 && c.per <= 35.5, `${dept.name}: the ground floor pays a careful caller inside the band (${c.per.toFixed(1)})`);
+    else ok(c.per >= 30, `${dept.name}: a deeper floor pays a careful caller no less than hauling and more (${c.per.toFixed(1)})`);
+    ok(c.shown <= 0.12, `${dept.name}: a careful caller is seldom shown out (${Math.round(c.shown * 100)}%)`);
+    if (dept.id === "registry") ok(c.sr === 0, "Registry's press takes no saw, and a lone fixer with one stamp to hand does not open it");
+  }
+  console.log(`  memos stamped at a head's desk and brought out by the careful caller: ${memos} in ${NIGHTS * 9} visits`);
+  ok(memos > 0, "the scripted caller stamps a form into a memo at the head's desk when it has a stamp to spare");
+}
+
+// The dictaphone: in Personnel a careful caller with the saw keeps its tread for the strongroom's cuts and saws nothing aloud.
+{
+  let quiet = 0, aloud = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const [s] = nightOf(N.deptById("personnel"), seed);
+    const log: string[] = [];
+    scriptedVisit(s, "you", { log });
+    log.forEach((l, i) => { if (/sawed (at|through) the strongroom/.test(l)) { if (/^\(Quietly/.test(log[i - 1] ?? "")) quiet++; else aloud++; } });
+  }
+  console.log(`  Personnel, 60 nights: strongroom cuts made quietly ${quiet}, aloud ${aloud}.`);
+  ok(quiet > 0 && aloud === 0, "under the dictaphone a careful caller cuts the strongroom only with tread to spare");
 }
 
 console.log(failures ? `\nFAILED: ${failures} checks` : "\nok");

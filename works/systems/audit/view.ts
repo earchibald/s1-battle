@@ -4,7 +4,7 @@ import { SHIFTS_PER_ERA } from "../../core/types";
 import { button, facts, h, note, para, table, tag, toast } from "../../ui/kit";
 import {
   A, CLAIM_AHEAD, CLASS_EVERY, MARCH_FROM, RESOLUTIONS, TUNE, VOTE_FROM, auditFixtures, canVote, claimsAt, giveVote, heldLines, marchText, phase,
-  resolutionDef, tally, unitClass, whistlesLeft, type Picture,
+  resolutionDef, tally, toGates, unitClass, type Picture,
 } from "./rules";
 
 let pending: string | null = null;
@@ -55,10 +55,10 @@ export function auditPanel(ctx: Ctx): HTMLElement | null {
   const held = heldLines(ctx).length, total = st.lines.length;
   const open = auditFixtures(ctx).filter((f) => !f.result).sort((a, b) => a.shift - b.shift);
   const marching = ph === "march" || ph === "last";
-  return h("section.panel", { id: "ko-audit" }, h("h3.panel-title", `The Audit: ${whistlesLeft(ctx)} whistles to the gates`), h("div.panel-body",
+  return h("section.panel", { id: "ko-audit" }, h("h3.panel-title", `The Audit: ${toGates(ctx)}`), h("div.panel-body",
     force,
     para(marching
-      ? `Company units are up from No. 1 Gate. ${claimsAt(st.clock.shift) > 1 ? "Two file against held lines" : "One files against a held line"} at every whistle${st.clock.shift < VOTE_FROM && TUNE.week8 > TUNE.week7 ? ", and two from Monday of week 8" : ""}, each heard ${CLAIM_AHEAD} whistles on. They rise a class every ${CLASS_EVERY} whistles and stand at Class ${unitClass(ctx)} now. ${marchText(ctx)} A line lost goes back to the Company. No crew files against another until the gates: every crew in town is answering the same claims, and a resident may stand a machine for a neighbour's line at the yard.`
+      ? `Company units are up from No. 1 Gate. ${claimsAt(st.clock.shift) > 1 ? "Two file against held lines" : "One files against a held line"} at every whistle${st.clock.shift < VOTE_FROM && TUNE.week8 > TUNE.week7 ? ", and two from Monday of week 8" : ""}, each heard ${CLAIM_AHEAD} whistles on. They rise a class every ${CLASS_EVERY} whistles and stand at Class ${unitClass(ctx)} now. ${marchText(ctx)} A line lost goes back to the Company. No crew files against another until the gates: every crew in town is answering the same claims. At the yard a resident may stand a machine for a neighbour's line, and may claim a line the Company holds at its hearing and take it back for the town.`
       : `The Audit is posted. The Company starts up from No. 1 Gate on Monday of week 7, ${MARCH_FROM - st.clock.shift} whistles from now. ${marchText(ctx)}`),
     facts([
       ["The town holds", h("strong", `${held} of ${total} lines`)],

@@ -90,7 +90,7 @@ The prototype breaks the second sentence in a small way {changed}. Brass from th
 
 ## What the prototype changed
 
-The prototype was built in about two hours by eleven agents working from this book, then joined up and driven through a real browser by scripts. Thirteen headless check scripts pass, one of which plays a scripted fortnight and asserts 29 joins between places. The table lists what building it did to the design, and each row is set out in the part named.
+The prototype was built in about two hours by eleven agents working from this book, then joined up and driven through a real browser by scripts. Thirteen headless check scripts passed at the end of that morning, one of which plays a scripted fortnight and asserts 29 joins between places. It has been widened since by agents still at work on it, so some of what follows describes a place in the middle of being changed. The table lists what building it did to the design, and each row is set out in the part named.
 
 | Subject | The book said | The prototype | Part |
 |---|---|---|---|
@@ -100,12 +100,29 @@ The prototype was built in about two hours by eleven agents working from this bo
 | Junction tolls | Set by the holder up to a fifth of the dock rate, and paid to the holder | A flat 2 cr a crate at a junction another crew holds. A toll taken at your own crew's junction goes to the town's chest, and the crew keeps the tally. {changed} | Trade |
 | Fire | Not in the book | A hearing fought with a flame lance may leave the line alight, making half, and the fire spreads unless the town has built the Fire Station. {new} | Lines, The town |
 | The cage by notice | The first resident to throw a level's inset opens it to everyone | The notice stands for three shifts and is good for one free ride a shift. {changed} | The Deep, Knock-on |
-| A stray with no line to go to | Unstated | It waits three shifts at the pit top, then dens beside any held line. {new} | Knock-on |
-| The Tote | Markets on posted fights | A market opens at the moment a claim is filed. The book kept about 12 percent against a random punter {model}. {changed} | The Tote |
+| A stray with no line to go to | Unstated | It waits three shifts at the pit top, then dens beside any held line. I have since decided against the second half; see the next table. {new} | Knock-on |
+| The Tote | Markets on posted fights | A market opens at the moment a claim is filed. The morning's book kept about 12 percent against a random punter {model}, and its margin has since been cut. Its own bouts take their seed at the bell, from a running hash of the town, and the slip runs along the bottom of every other screen. {changed} | The Tote |
 | Prices | Guesses in tens of credits | Multiplied tenfold to meet earnings: claim fee 300 cr, charters 2,400 cr and up, the Tote's limit 500 cr a fight, starting purse 600 cr. Not tried in play. {changed} | Goals, Lines, The town |
-| Pay for a charge | A band, guessed | Trade 22 to 30 cr, the Offices 28 to 36 cr plus tape, Levels 1 to 3 of the Deep 26 to 35 cr plus brass, a held line 40 to 50 cr {model}. Below Level 3 the Deep pays 11 or 12, which is too low, and hauling your own dock's crates pays 64, which is too high. {changed} | Each place |
+| Pay for a charge | A band, guessed | In the morning's tests: trade 22 to 30 cr, the Offices 28 to 36 cr plus tape, Levels 1 to 3 of the Deep 26 to 35 cr plus brass, a held line 40 to 50 cr {model}. Every one of these has been retuned since and was still moving when I last ran the check, which gave trade 22 to 44, the Offices 22 to 42 and a held line 26 to 33. {changed} | Each place |
+| The bench | Edit a rule, run fifty trials, read the win rate | Built as the book has it, with a table of which rules fired after each watched bout, and a form guide on the board sampled from the build you have fitted. {new} | Lines |
+| The Audit | The last fortnight, in outline | A claim at every whistle from week 7, a class higher every six whistles, three resolutions to choose from, and the town's picture at the gates. The gate's own hearing, the winding-up, the Board Meeting and the by-law are not built. {new} | Atlas, Lines, Knock-on |
+| The wall | A scheme picked by the Clerk | Nineteen schemes on a fixed plan. The largest shareholder of a scheme that tops out becomes Clerk and picks the next from three. Two scarce goods slow the wall, so that an unattended town has 12 to 16 schemes up after three eras, and one with a resident placing three crates a day finishes in the third {model}. A monument follows the wall. {changed} | The town |
+| The Offices | A department of eight rooms | Nine departments on five floors, each with one thing of its own. The ground floor is open every night and the others open on a condition the town can meet. Pending files are closed by the town together. {new} | The Offices |
+| The Deep below Level 3 | Deeper pays more | A rule of its own for each lower horizon, and salvage multiplied by horizon. The multipliers were 1.8, 3.4 and 6 and are being cut to about 1.4, 1.9 and 2.2, so that depth pays whoever brings the machine home about what a good hauler earns and a machine sent alone less {model}. {changed} | The Deep |
+| The docket | Goals for tonight, the week and the era | Three cards for tonight's charge, the rest folded away, a card for each resident, stamps that come back to you, and on Mondays the week in the town. {new} | Goals |
+| Tickets | Four trades and the Foreman's, earned by scripted practicals | Being built as I write: thirty tickets, each practical a set task done in the place itself, fees in brass and tape, three tape readers for everyone, and a neighbour who can stand by for a shift. Eleven work through the ticket office alone and the rest wait on their places. Not yet joined to the game. {new} | Progression |
 
-Several things the book promises are not in the prototype: parties in the Deep, pairs in the Offices, tickets and their practicals, and a win rate from fifty trial fights on the bench. Real neighbours are the largest absence. The bench and the Audit's fortnight were fitted after the morning's tests, so they are built and unexamined.
+Building the prototype also showed me five faults, some in its rules and some in mine, and I have decided each {mine}. The parts named give the reasons, and the right-hand column is the prototype as I last read it.
+
+| Decision | In the prototype |
+|---|---|
+| The Tote prices from what the public can know: history, the posted class and past builds. It never prices from sealed entries. A void fight returns its stakes, the Audit included. | Done this afternoon. It prices from the catalogue's chance for each kind and posted class, moved by a certificate, and reads no build. Open stakes are returned at the gates. |
+| A standing order must not make the daily visit for you. The ration stands: three orders running at once for everyone, Same run given to all and sent by one press, every other ticket earned by its practical, and an order costing the charge the task costs by hand. The ticket that sent a run at a whistle of your choosing is withdrawn. | Being built. Trade's standing order still sends the run at every whistle unasked. The press is being fitted to the run book, and the ticket office with its readers is written and not yet joined. |
+| A stray dens only beside a line held by the crew of the resident who woke it. If that crew holds none, it goes back below after three shifts. A bystander is not charged for another crew's deed. | Not yet. After three shifts it dens beside any held line. |
+| Old hands: two hatches open at a time, as the book had it. | Not yet. Every open horizon keeps a hatch open. |
+| The kitchen and the Baths give no charge, because every resident has the same charge. The kitchen becomes a second show room. What the Baths give is open. | Not yet. The kitchen adds 6 to the bank and the Baths fill it. |
+
+Several things the book promises are not in the prototype: parties in the Deep, pairs in the Offices, steering a run hall by hall, and the Tote's free markets for people present. Tickets and their practicals are being built. Real neighbours are the largest absence.
 
 ## What has not been tested
 

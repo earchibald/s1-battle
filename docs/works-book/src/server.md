@@ -56,12 +56,12 @@ One fault has to be fixed before replay can be trusted across browsers. A study 
 
 ## Seeds and foresight
 
-The prototype makes every die roll from `hash(town seed, era, shift, tag)`, and the town seed is in the save. Anyone who reads it can compute every future hearing and every Tote bout. The rule I would hold to {mine}: anything that pays out of another resident's pocket, or enters the Register ahead of another resident, must be impossible to foresee. What the Company pays one resident for their own work may be open once the charge for it is spent.
+The prototype makes every die roll from `hash(town seed, era, shift, tag)`, and the town seed is in the save. Anyone who reads it can compute the whistle's dice, a descent's floors and a visit's rooms. Fights are now harder to foresee {changed}: the Tote keeps a tape, a running hash of the town at each whistle and of each slip, and draws its own bouts' seeds from it at the bell, while hearings and the Audit's claims take a fresh seed from it at every whistle and can be read from the save for the one whistle before they are fought (see [The Tote](#tote)). The rule I would hold to {mine}: anything that pays out of another resident's pocket, or enters the Register ahead of another resident, must be impossible to foresee. What the Company pays one resident for their own work may be open once the charge for it is spent.
 
 | Thing | In the prototype | In the real game |
 |---|---|---|
 | The whistle's dice: fires, strays, the relief's choices, the Tote's card | From the town seed in the save | From a secret for each town that never leaves the server, by the same derivation |
-| Seeds for hearings and Tote bouts | Fixed when the fixture is posted, three shifts ahead | The fixture is posted with a commitment. The seed is made when betting closes from the secret and the ledger's head hash, and shown with the result. This is the house's existing scheme |
+| Seeds for hearings and Tote bouts | A Tote bout's is drawn at its bell from the Tote's tape. A hearing's is drawn again from the tape at every whistle, so it can be read one whistle ahead | The fixture is posted with a commitment. The seed is made when betting closes from the secret and the ledger's head hash, and shown with the result. This is the house's existing scheme |
 | Entries for a hearing | Readable | Kept in a private row until the hearing. The book already asks for sealed entries |
 | A descent's or a visit's seed | Computable beforehand | Issued when the charge is spent, so it cannot be drawn again. After that the page knows it |
 | The bench and practice bouts | Open | Open |

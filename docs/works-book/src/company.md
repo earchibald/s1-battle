@@ -46,23 +46,23 @@ Company gangs give a three-person crew fights from day one at visible difficulty
 
 ## Reference lines
 
-Neon wrote these for the game on request. They set the standard for in-game text.
+Neon wrote these for the game on request. They set the standard for in-game text. I have since taken the dashes out of them, as out of the drafted texts further down, and written the clerk's hour as 17.30, because the prototype's voice rules bar both {changed}. A signature now stands as the last sentence of its notice.
 
 ```
 NOTICE TO HANDS. The pit door on Floor 14-C has seized open. Maintenance has been
-notified (Ref. 1971/804). Keep clear of the rim. — By Order.
+notified (Ref. 1971/804). Keep clear of the rim. By Order.
 
-COOLANT MAIN — BAY 11. A flange has gone on the overhead return. Flooding is
+COOLANT MAIN, BAY 11. A flange has gone on the overhead return. Flooding is
 ankle-deep on the west gangway; traction will be poor. No claim will be entertained
-for wet windings. — Plant Maintenance.
+for wet windings. Plant Maintenance.
 
 SLIDING DOORS. Whoever wedged the south conveyor gate open with a broken spindle is
 to remove it before the next shift. The conveyor does not stop for spindles.
-— Millwrights.
+Millwrights.
 ```
 
 ```
-FROM THE CHIEF CLERK. Entry to the Drawing Office after 17:30 requires Form 12-C
+FROM THE CHIEF CLERK. Entry to the Drawing Office after 17.30 requires Form 12-C
 countersigned in ink. Pencil is not ink. The brass set-square you dropped has been
 returned to the cabinet.
 
@@ -70,7 +70,7 @@ ESTABLISHMENTS DEPT. Visitors are reminded that the pneumatic tube is for
 inter-departmental correspondence, not cast-iron desk lamps. The blockage in Pipe 3
 has been cleared and noted against your name.
 
-NOTICE OF EJECTION — REF. NW/88. The night watchman is not a guide, a porter, or a
+NOTICE OF EJECTION, REF. NW/88. The night watchman is not a guide, a porter, or a
 debating society. When the torch is shone in your face, the proper reply is your
 surname and department.
 ```
@@ -88,10 +88,10 @@ juno missed the 14.00 whistle by four minutes and left 27 charge on the bench; b
 ```
 
 ```
-THE BANDSTAND — Raised Run 3, Shift 151, for no good reason and at considerable cost
+THE BANDSTAND. Raised Run 3, Shift 151, for no good reason and at considerable cost
 in windings. Plays at the Fair. Do not lean on the railings.
 
-BENCH (GATE APPROACH) — Placed by Branch 07 in memory of TIN OPENER (Run 3, 29 wins),
+BENCH (GATE APPROACH). Placed by Branch 07 in memory of TIN OPENER (Run 3, 29 wins),
 who went down the 14-C pit on the final bell and kept the line anyway.
 ```
 
@@ -180,7 +180,7 @@ Neon carried every fact, listed each detail it invented (form numbers, a serial 
 
 ```
 THE COMPANY
-SCHEDULE OF RATES - WEEK 5
+SCHEDULE OF RATES, WEEK 5
 Form R.14
 
 Posted at the gate.

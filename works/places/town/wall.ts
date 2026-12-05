@@ -209,6 +209,46 @@ function building(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGEl
   return grp;
 }
 
+let plaqueNo = 0;
+/** A name cut into a plaque, with what it gave beside it; the reader's own name is picked out. */
+export interface PlaqueName { name: string; n?: string; you?: boolean; star?: boolean }
+/**
+ * A cast brass plaque, as it would be screwed to the building or the wall of the square: a heading, a few lines of
+ * record, and every name in columns in the order the plaque was cast. It is a picture of the object, not a table.
+ */
+export function drawPlaque(o: { heading: string; lines: string[]; names: PlaqueName[]; foot?: string; tone?: "brass" | "stone" }): SVGElement {
+  const cols = o.names.length > 18 ? 3 : o.names.length > 6 ? 2 : 1;
+  const rows = Math.ceil(o.names.length / cols);
+  const W = 640, top = 44 + o.lines.length * 17 + 14, H = top + Math.max(1, rows) * 17 + (o.foot ? 34 : 18);
+  const stone = o.tone === "stone";
+  const [hi, lo, ink, rim] = stone ? ["#c9c0a8", "#a99f86", "#3a352a", "#7e7662"] : ["#d8b45c", "#a9822f", "#3b2a08", "#6f5317"];
+  const id = `twpl${++plaqueNo}`; // a gradient id unique on the page
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tw-plaque", role: "img", "aria-label": `${o.heading}: a plaque with ${o.names.length} names` });
+  const defs = svg("defs", {}, svg("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, svg("stop", { offset: "0", "stop-color": hi }), svg("stop", { offset: "1", "stop-color": lo })));
+  root.append(defs,
+    svg("rect", { x: 3, y: 3, width: W - 6, height: H - 6, rx: 10, fill: `url(#${id})`, stroke: rim, "stroke-width": 3 }),
+    svg("rect", { x: 14, y: 14, width: W - 28, height: H - 28, rx: 5, fill: "none", stroke: rim, "stroke-width": 1.2, opacity: 0.8 }));
+  for (const [sx, sy] of [[24, 24], [W - 24, 24], [24, H - 24], [W - 24, H - 24]] as const) {
+    root.append(svg("circle", { cx: sx, cy: sy, r: 5, fill: lo, stroke: rim }), svg("line", { x1: sx - 3.5, y1: sy - 1, x2: sx + 3.5, y2: sy + 1, stroke: rim, "stroke-width": 1.4 }));
+  }
+  const text = (x: number, y: number, t: string, size: number, anchor = "middle", weight = "normal") =>
+    svg("text", { x, y, "text-anchor": anchor, fill: ink, "font-family": "Georgia, 'Times New Roman', serif", "font-size": size, "font-weight": weight, "letter-spacing": size > 14 ? 2.5 : 1 }, t);
+  root.append(text(W / 2, 40, o.heading.toUpperCase(), 19, "middle", "bold"));
+  o.lines.forEach((l, i) => root.append(text(W / 2, 62 + i * 17, l.toUpperCase(), 11)));
+  root.append(svg("line", { x1: 60, x2: W - 60, y1: top - 8, y2: top - 8, stroke: rim, "stroke-width": 1 }));
+  const cw = (W - 80) / cols;
+  o.names.forEach((nm, k) => {
+    const c = Math.floor(k / Math.max(1, rows)), r = k % Math.max(1, rows);
+    const x = 40 + c * cw, y = top + 10 + r * 17;
+    if (nm.you) root.append(svg("rect", { x: x - 4, y: y - 12, width: cw - 10, height: 16, rx: 2, fill: "#fff6d8", opacity: 0.55, stroke: ink, "stroke-width": 0.8 }));
+    root.append(text(x, y, `${nm.star ? "★ " : ""}${nm.name.toUpperCase()}`, 11.5, "start", nm.you ? "bold" : "normal"));
+    if (nm.n) root.append(text(x + cw - 18, y, nm.n, 11, "end"));
+  });
+  if (!o.names.length) root.append(text(W / 2, top + 10, "NO NAMES CUT YET", 11));
+  if (o.foot) root.append(text(W / 2, H - 22, o.foot.toUpperCase(), 10));
+  return root;
+}
+
 /** The scheme close up, as the book's mock: rows of slots, each a crate in its placer's colour or an open slot for a named good. */
 export function drawSchemeGrid(ctx: Ctx, sc: Scheme, onSlot: (r: number, i: number) => void, canPlace: (r: number, i: number) => boolean, describe: (r: number, i: number) => string): SVGElement {
   const len = Math.max(...sc.rows.map((r) => r.slots.length));

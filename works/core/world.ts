@@ -197,6 +197,8 @@ export class World {
     if (st.clock.shift >= SHIFTS_PER_ERA) {
       this.ctx.notice(`The Audit closes Era ${st.clock.era}. Balances are cleared.`, { kind: "hooter", cause: "The Company" });
       this.ctx.emit(EV.audit, { era: st.clock.era });
+      // Articles are kept through the Audit as things on the mantelpiece, not as credits held over: none is sold again.
+      for (const a of st.player.articles) a.kept ??= st.clock.era;
       st.clock.era += 1;
       st.clock.shift = 0;
       st.player.credits = 600;

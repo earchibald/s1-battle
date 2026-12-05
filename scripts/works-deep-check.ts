@@ -173,21 +173,26 @@ check(rows[1]!.wreck < rows[3]!.wreck + 0.03 && rows[3]!.wreck < rows[6]!.wreck 
 check(rows[9]!.brass > rows[1]!.brass * 1.5, `depth pays in brass: ${rows[1]!.brass.toFixed(1)} a descent on Level 1, ${rows[9]!.brass.toFixed(1)} on Level 9`);
 check(rows[1]!.takeUp >= 60 && rows[1]!.takeUp <= 400, `a Level 1 descent that comes up brings ${Math.round(rows[1]!.takeUp)} cr of take (wants 60 to 400)`);
 {
+  // Pay rises with depth on purpose (TUNE.depthPay, TUNE.cacheScrap), but only for a descent that comes up. Level 4's
+  // journey starts on Level 3, so it is half the Old Stores and is printed but not ranked.
   const up = [2, 3, 4, 6, 9].map((l) => rows[l]!.plainPerCh);
-  // Pay rises with depth on purpose (TUNE.depthPay and TUNE.cacheScrap): a descent that comes up from below earns more a charge at each horizon.
-  check(up[2]! > up[1]! && up[3]! > up[2]! * 1.2 && up[4]! > up[3]! * 1.2, `credits and goods a charge, for a descent that comes up, rise with depth: ${up.map((x) => x.toFixed(1)).join(", ")} on Levels 2, 3, 4, 6, 9`);
-  const shallow = Math.min(rows[1]!.perCh, rows[2]!.perCh, rows[3]!.perCh);
-  check([4, 6, 9].every((l) => rows[l]!.perCh >= shallow), `sent alone, wrecks and all, Levels 4, 6 and 9 pay at least what the Old Stores pay a charge: ${[4, 6, 9].map((l) => rows[l]!.perCh.toFixed(1)).join(", ")} against ${shallow.toFixed(1)} cr at the least above`);
+  check(up[3]! > Math.max(up[0]!, up[1]!) * 1.15 && up[4]! > up[3]! * 1.1, `credits and goods a charge, for a descent that comes up, rise with depth: ${up.map((x) => x.toFixed(1)).join(", ")} on Levels 2, 3, 4, 6, 9`);
+  // Depth does not pay a machine sent alone: it is wrecked so often below Level 6 that, wrecks counted, the Hot End and
+  // the Old Workings pay less than the Old Stores, and the Wet Levels no more than the best of them.
+  const lo = Math.min(rows[1]!.perCh, rows[2]!.perCh, rows[3]!.perCh), hi = Math.max(rows[1]!.perCh, rows[2]!.perCh, rows[3]!.perCh);
+  check(rows[9]!.perCh < lo && rows[12]!.perCh < lo && rows[4]!.perCh <= hi * 1.05 && rows[6]!.perCh <= hi * 1.05,
+    `sent alone, wrecks and all, depth pays no more than the Old Stores: ${[4, 6, 9, 12].map((l) => rows[l]!.perCh.toFixed(1)).join(", ")} cr a charge on Levels 4, 6, 9, 12 against ${lo.toFixed(1)} to ${hi.toFixed(1)} above`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1b. The same journeys with an operator at the faces: the face check's rule-of-thumb operator, on the face's own floors
 
 const ON = Number(args[args.indexOf("--on") + 1]) || (args.includes("--quick") ? 24 : 60);
-const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number }> = {};
+const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won: number; charge: number; plainPerCh: number }> = {};
 {
   console.log(`\nWith an operator: ${ON} descents a row, every face fought on its own floor by the rule-of-thumb operator (refuge B), a resident who has been taught.`);
-  console.log(`${"journey".padEnd(26)}${"class".padStart(6)}${"threw".padStart(7)}${"wreck".padStart(7)}${"faces".padStart(7)}${"won".padStart(7)}${"take".padStart(7)}${"  if up".padStart(7)}${"charge".padStart(7)}${"cr/ch".padStart(7)}${"brass".padStart(7)}${"kit".padStart(7)}`);
+  console.log(`"cr+gds/ch" is credits and goods a charge for a descent that comes up: what an operator who brings the machine home earns, brass and kit aside.`);
+  console.log(`${"journey".padEnd(26)}${"class".padStart(6)}${"threw".padStart(7)}${"wreck".padStart(7)}${"faces".padStart(7)}${"won".padStart(7)}${"take".padStart(7)}${"  if up".padStart(7)}${"charge".padStart(7)}${"cr/ch".padStart(7)}${"brass".padStart(7)}${"kit".padStart(7)}${"cr+gds/ch".padStart(10)}`);
   const t1 = Date.now();
   OP = ruleOfThumb;
   for (const level of [1, 3, 4, 6, 9, 12]) {
@@ -195,13 +200,20 @@ const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won
     const runs: Run[] = [];
     for (let i = 0; i < ON; i++) runs.push(journey(3000 + i * 7 + level, level, false, true));
     const up = runs.filter((r) => !r.wrecked);
-    const row = { wreck: mean(runs.map((r) => +r.wrecked)), perCh: mean(runs.map((r) => r.worth)) / mean(runs.map((r) => r.charge)), takeUp: mean(up.map((r) => r.worth)), won: fights.won / Math.max(1, fights.n), charge: mean(runs.map((r) => r.charge)) };
+    const row = { wreck: mean(runs.map((r) => +r.wrecked)), perCh: mean(runs.map((r) => r.worth)) / mean(runs.map((r) => r.charge)), takeUp: mean(up.map((r) => r.worth)), won: fights.won / Math.max(1, fights.n), charge: mean(runs.map((r) => r.charge)),
+      plainPerCh: mean(up.map((r) => r.salvage + r.crates * TUNE.crateWorth)) / mean(up.map((r) => r.charge)) };
     opRows[level] = row;
-    console.log(`${(level === 1 ? "landing to inset 1" : `inset ${level - 1} to inset ${level}`).padEnd(26)}${R.classOf(world(1, 6).ctx, level).padStart(6)}${fmt(mean(runs.map((r) => +r.threw)) * 100)}%${fmt(row.wreck * 100).slice(1)}%${fmt(mean(runs.map((r) => r.faces)), 1)}${fmt(row.won * 100).slice(1)}%${fmt(mean(runs.map((r) => r.worth)))}${fmt(row.takeUp)}${fmt(row.charge, 1)}${fmt(row.perCh, 1)}${fmt(mean(up.map((r) => r.brass)), 1)}${fmt(mean(runs.map((r) => r.kit)), 2)}`);
+    console.log(`${(level === 1 ? "landing to inset 1" : `inset ${level - 1} to inset ${level}`).padEnd(26)}${R.classOf(world(1, 6).ctx, level).padStart(6)}${fmt(mean(runs.map((r) => +r.threw)) * 100)}%${fmt(row.wreck * 100).slice(1)}%${fmt(mean(runs.map((r) => r.faces)), 1)}${fmt(row.won * 100).slice(1)}%${fmt(mean(runs.map((r) => r.worth)))}${fmt(row.takeUp)}${fmt(row.charge, 1)}${fmt(row.perCh, 1)}${fmt(mean(up.map((r) => r.brass)), 1)}${fmt(mean(runs.map((r) => r.kit)), 2)}${fmt(row.plainPerCh, 1).padStart(10)}`);
   }
   OP = null;
   console.log(`(${((Date.now() - t1) / 1000).toFixed(1)} s)\n`);
   if (args.includes("--pay")) process.exit(0);
+  // The design: an operator who brings the machine home earns more a charge at each horizon, and at depth about what a
+  // good hauler earns (trade 22 to 29 cr a charge, the Offices 28 to 35), not double. Brass and kit come on top.
+  const op = (l: number) => opRows[l]!.plainPerCh;
+  // The face's floors are tuned in face/, so the Wet Levels' row moves with them and is printed but not ranked here.
+  check(op(9) > Math.max(op(1), op(3)) * 1.3 && op(12) >= op(9) - 2 && [9, 12].every((l) => op(l) >= 22 && op(l) <= 36),
+    `with an operator, credits and goods a charge for a descent that comes up rise by horizon to a hauler's rate: ${[1, 3, 4, 6, 9, 12].map((l) => op(l).toFixed(1)).join(", ")} on Levels 1, 3, 4, 6, 9, 12 (wants 22 to 36 at Levels 9 and 12)`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -594,6 +606,86 @@ console.log("\nOld hands below");
     R.act(ctx, "ring");
   }
   check(R.planKept(ctx) && R.descentCost(ctx, 1) === TUNE.check - 3, "the survey office keeps a plan of the Old Workings, and the canteen takes 3 off the winder's check");
+}
+{
+  // TALLY CLERK, Level 4 (week 3), and the CHECKWEIGHER, Level 5 (week 4).
+  const w = world(53, 3); const ctx = w.ctx; const s = R.slice(ctx); const got = listen(w);
+  s.insets.push(4); R.startDescent(ctx, 4);
+  const d = s.descent!; const plan = R.planOf(ctx, 4);
+  d.visit.at = plan.chambers.find((c) => c.kind === "hatch")!.id; d.facesWon = 2;
+  const short = R.actions(ctx).find((a) => a.id === "job")?.off ?? "";
+  d.facesWon = 3;
+  check(R.hatchOpen(ctx, "tallyclerk") && /2 of 3/.test(short) && R.act(ctx, "job") === null && got[EV.oldHand]?.[0]?.id === "tallyclerk" && d.banked.brass === 5 && s.stats.bestTally === 3 && w.state.register.some((e) => e.what === "Most faces tallied in one descent"),
+    "TALLY CLERK: refused at two faces, closed at three: deep.oldHand, 5 brass, the tally entered in the Register");
+  R.act(ctx, "ring");
+  w.state.clock.shift = 3 * SHIFTS_PER_WEEK + 1; w.state.player.charge = 81;
+  s.insets.push(5); R.startDescent(ctx, 5);
+  const d5 = s.descent!; const plan5 = R.planOf(ctx, 5); const want = R.weighbridgeWeight(ctx);
+  d5.visit.at = plan5.chambers.find((c) => c.kind === "hatch")!.id; d5.carried.goods = { coolant: want + 2 };
+  const heavy = !!R.actions(ctx).find((a) => a.id === "job")?.off;
+  R.act(ctx, "setdown"); R.act(ctx, "setdown");
+  const sal0 = R.facePays(ctx, { units: [{ id: "x", kind: "saw", grade: "C", name: "Class C saw" }], role: "units", name: "", done: 0, open: false, attempts: 0 }, 5);
+  check(R.hatchOpen(ctx, "checkweigher") && heavy && R.act(ctx, "job") === null && got[EV.oldHand]!.some((p) => p.id === "checkweigher") && ctx.mod("deep.salvage", 1) === 1.1 && d5.banked.brass === 5,
+    `CHECKWEIGHER: refused at ${want + 2} crates, two set down to the posted ${want}, closed: 5 brass and deep.salvage at 1.1 for a week (${sal0.split(",")[0]} before)`);
+  R.act(ctx, "ring");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 3e. What the ticket office (works/systems/progress) sets, read here with no import of it
+
+console.log("\nTickets");
+{
+  const w = world(60, 5); const ctx = w.ctx; const s = R.slice(ctx);
+  // The Fitter's second ticket: a bench mends twice on a visit.
+  const benchMends = (on: boolean): number => {
+    if (on) w.state.flags["ticket.fitter.2"] = true; else delete w.state.flags["ticket.fitter.2"];
+    w.state.player.charge = 81; R.startDescent(ctx, 1, { free: true });
+    const d = s.descent!; const plan = R.planOf(ctx, 1);
+    d.visit.at = plan.chambers.find((c) => c.kind === "refuge")!.id;
+    let n = 0;
+    for (let i = 0; i < 4; i++) { d.condition = 0.2; if (R.act(ctx, "mend") === null) n++; }
+    R.act(ctx, "ring");
+    return n;
+  };
+  const plain = benchMends(false), fitter = benchMends(true);
+  check(plain === 1 && fitter === 2, `ticket.fitter.2: a refuge bench mends ${plain} time${plain === 1 ? "" : "s"} on a visit, ${fitter} for the holder`);
+  delete w.state.flags["ticket.fitter.2"];
+  // The Signalman's second ticket: the cage stops at the head of every open horizon.
+  for (const l of [4, 7, 10]) ctx.setMod(`deep.express.L${l}`, 1, "the Signalman's ticket");
+  check(R.cageStops(ctx).includes(4) && R.cageStops(ctx).includes(7) && !R.cageStops(ctx).includes(10) && R.descentCost(ctx, 7) === TUNE.check + 6,
+    `deep.express.L4/L7/L10 in week 5: stops at Levels 4 and 7, not 10 until the Old Workings open, and the ride costs what it costs anyone (${R.descentCost(ctx, 7)} to Level 7)`);
+  // Kit issued by the lamp room on a ticket carries only its data, no key of ours.
+  const issue = (data: Record<string, number>, place: "tool" | "line" | "pocket"): string => {
+    const id = `ticket-${Object.keys(data)[0]}`;
+    w.state.player.kit.push({ id, name: id, place, grade: "Pattern-shop", registered: true, rule: "", data });
+    const why = R.fit(ctx, id);
+    if (why) throw new Error(why);
+    return id;
+  };
+  // The starting kit (lamp, whistle, weld gun, fusee) was issued on the first descent above: two tools, a line, no pockets.
+  const patcherId = issue({ patcher: 1 }, "tool"); issue({ withdraw: 1 }, "line"); issue({ keepBrass: 1 }, "pocket"); const canaryId = issue({ canary: 1 }, "pocket");
+  w.state.player.charge = 81; R.startDescent(ctx, 2, { free: true });
+  const d = s.descent!; const flags = d.issue.flags;
+  d.condition = 0.5;
+  const patched = R.act(ctx, "patcher") === null && Math.abs(d.condition - (0.5 + TUNE.patcherMend)) < 1e-9;
+  const fc = R.planOf(ctx, 2).routeFaces[0]!; d.visit.faces[fc] = { units: [{ id: "u", kind: "saw", grade: "A", name: "Class A saw" }], role: "units", name: "", done: 0, open: false, attempts: 0 };
+  stepInto(ctx, (c) => c.id === fc);
+  const bell = R.faceConfig(ctx)!.canWithdraw === true;
+  d.carried.brass = 4; lose(ctx);
+  check(!!flags.patcher && !!flags.withdraw && !!flags.keepBrass && !!flags.canary && patched && bell && s.last!.up.brass >= 4 && d.visit.worst >= 0,
+    "kit data from a ticket is honoured: patcher mends on the plan, withdraw opens any face, keepBrass brings the brass up from a wreck, canary marks the worst face");
+  R.unfit(ctx, patcherId); R.unfit(ctx, canaryId);
+  issue({ cable: 1 }, "line"); issue({ shot: 1 }, "tool"); issue({ plates: 1 }, "pocket");
+  w.state.player.charge = 81; R.startDescent(ctx, 2, { free: true });
+  const d2 = s.descent!;
+  const f1 = R.planOf(ctx, 2).routeFaces[0]!, f2 = R.planOf(ctx, 2).routeFaces[1]!;
+  d2.visit.faces[f1] = { units: [{ id: "u1", kind: "saw", grade: "A", name: "Class A saw" }], role: "units", name: "", done: 0, open: false, attempts: 0 };
+  d2.visit.faces[f2] = { units: [{ id: "u2", kind: "saw", grade: "A", name: "Class A saw" }], role: "units", name: "", done: 0, open: false, attempts: 0 };
+  stepInto(ctx, (c) => c.id === f1);
+  const shot = R.slipPast(ctx, "shot") === null && d2.visit.faces[f1]!.done === 1;
+  stepInto(ctx, (c) => c.id === f2); lose(ctx);
+  check(!!d2.issue.flags.plates && shot && s.descent === null && s.last!.how === "cable",
+    "and cable hauls a beaten machine home short of wrecked, shot brings the roof down on a face, plates is issued for the plan to read");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

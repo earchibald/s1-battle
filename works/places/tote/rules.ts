@@ -9,10 +9,11 @@
  *         Nothing is ever written off. A fight not fought returns its stakes, at the Audit as at any other whistle.
  *
  * PRICES  The early price is a fraction on a bookmaker's ladder, made from what the public can know and nothing else:
- *         the catalogue's chance for the two kinds and classes as posted, moved by a certificate above Class F. It is
- *         never made from the entries, which are sealed until the bell (see form.ts and model.ts). The book loads its
- *         chance by a margin and rounds DOWN to the ladder. The price shortens on a side as the book's liability
- *         there grows. The price shown is the price paid: a slip stores the fraction it was struck at.
+ *         trial fights between each machine as it last fought in public (a Company unit as its plate says; a machine
+ *         never seen as issued, moved by its certificate if it holds one above Class F). It is never made from the
+ *         entries, which are sealed until the bell (see form.ts and model.ts). The book loads its chance by a margin
+ *         and rounds DOWN to the ladder. The price shortens on a side as the book's liability there grows. The
+ *         price shown is the price paid: a slip stores the fraction it was struck at.
  *
  * POOL    All pool stakes on a fight are pooled; 5% is raked (a third of the rake to the town chest), and the rest
  *         is paid to the winning side in proportion to stake, by largest remainder so it pays out to the credit.
@@ -20,18 +21,24 @@
  *         The Tote never takes the other side of the pool: if either side is empty, or the fight is void, every
  *         pool stake comes back in full.
  *
- * LIMITS  Betting is a reason to watch other crews. It is not a way to get rich or to be ruined. One account may
- *         stake 200 cr on one fight and 2,000 cr in a week (a tenth of a keen week's earnings), and no slip at a
- *         fixed price returns more than 2,000 cr.
+ * LIMITS  Betting is a reason to watch other crews. It is not a way to get rich or to be ruined. Set after prices
+ *         across the Works were multiplied by ten: one account may stake 500 cr on one fight and 5,000 cr in a week
+ *         (about a quarter of a keen week's earnings), no slip returns more than 10,000 cr, and the book stands to
+ *         lose at most 15,000 cr on one side of one fight.
  *
  * OWN     A resident may back a machine of their own crew and may never bet against one. A slip on a machine of
  *         your own crew is a slip on the machine the public has seen: it is refused if the machine has been refitted
  *         since it last fought in public, and void, stake returned, if it is refitted before the bell.
  *
  * SEEDS   No fight's seed is fixed when it is posted. The Tote keeps a tape: a running hash that takes in the town's
- *         state at every whistle and every slip as it is struck. Each time the tape moves, every fight not yet
- *         fought is given a new seed from it, so the fight is fought on a seed that did not exist until the last
- *         slip before its bell. A fight already fought keeps its seed for the replay.
+ *         state at every whistle and every slip as it is struck. The Tote's own bouts carry no seed at all until
+ *         their bell: at the whistle they are fought, the tape takes in the town as the other places left it at
+ *         that same whistle, and the seed is drawn from that. Nobody can read it beforehand, because it does not
+ *         exist until the whistle has been sounded. Fights other places fight before the Tote's turn (hearings, the
+ *         Audit's claims) need their seed on the fixture when the whistle starts, so those are given a new seed each
+ *         time the tape moves, from the close of the whistle before. That leaves one whistle's window in which a
+ *         resident reading the save could work one out (the early price is shut by then; only the pool is open). A
+ *         fight already fought keeps its seed for the replay.
  */
 import type { Fixture, Resident } from "../../core/types";
 import type { Fighter } from "../../engine/api";
@@ -43,18 +50,21 @@ export type Frac = [number, number];
 export type Outcome = Side | "void";
 
 export const RULES = {
-  /** The book's margin on its public chance. With the rounding down it keeps about a twentieth of turnover. */
-  margin: 0.02,
+  /**
+   * The book's margin on its public chance. The chance comes from 24 trial fights, and a punter gains on the side the
+   * trials sold short more than he loses on the other, so the book needs more than the bare margin it wants to keep.
+   */
+  margin: 0.06,
   /** No early price on a side the book makes less likely than this (or more likely than 1 - this). */
   offerFloor: 0.08,
   /** The most one account may stake on one fight, across all its slips (multiples count against every leg). */
-  fightLimit: 200,
+  fightLimit: 500,
   /** The most one account may stake in a week, across every slip. Stakes returned on a void do not count. */
-  weekLimit: 2000,
+  weekLimit: 5000,
   /** The most any slip at a fixed price may return, single or multiple. */
-  maxReturn: 2000,
+  maxReturn: 10000,
   /** The most the book stands to lose on one side of one fight at fixed odds. */
-  liabilityCap: 3000,
+  liabilityCap: 15000,
   /** At the liability cap a side's odds are cut by this share. */
   shade: 0.5,
   /** The pool's rake, in percent, and the share of the rake that goes to the town chest (1 / chestDiv). */
@@ -178,8 +188,9 @@ export interface MachineForm {
   pit: number; put: number; vents: number; shock: number; pad: number;
   /** Highest Company class beaten in a recorded fight, as an index into the classes (-1 none). */
   cert: number;
-  /** The machine as it last fought in public. */
+  /** The machine as it last fought in public: its mark, and the entry itself, which is open once the bell has gone. */
   mark: string;
+  seen?: Fighter;
   /** Shift of the last recorded fight (for pruning). */
   last: number;
 }
@@ -258,9 +269,14 @@ export function advance(t: ToteState, what: string): void {
 }
 /** The seed a fight would be fought on if the tape did not move again. */
 export const seedOf = (t: ToteState, fid: string) => hash(`${t.tape}|seed|${fid}`) % 1_000_000;
-/** Give every fight not yet fought a new seed from the tape. A fight with a result is never touched. */
+/** The Tote's own bouts, whose seed is drawn at their bell and not before. */
+export const drawnAtBell = (f: Fixture) => f.by === "tote";
+/**
+ * Give every fight not yet fought a new seed from the tape. A fight with a result is never touched, and the Tote's own
+ * bouts are left unseeded (0) until the whistle that fights them.
+ */
 export function stamp(t: ToteState, fixtures: Fixture[], now: number): void {
-  for (const f of fixtures) if (!f.result && f.shift > now) f.seed = seedOf(t, f.id);
+  for (const f of fixtures) if (!f.result && f.shift > now) f.seed = drawnAtBell(f) ? 0 : seedOf(t, f.id);
 }
 
 // ---------------------------------------------------------------- pricing
@@ -602,7 +618,7 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const mine = open.find((f) => (f.a.owner === r.id || f.b.owner === r.id) && barredSide(d, f, r.id) !== "both");
       if (mine && rnd() < 0.5 && stakedOn(t, r.id, mine.id) === 0) {
         const side: Side = mine.a.owner === r.id ? "a" : "b";
-        const stake = 40 + 10 * Math.floor(rnd() * 9);
+        const stake = 100 + 25 * Math.floor(rnd() * 9);
         if (!(earlyOpen(mine, d.now) && tryPlace({ who: r.id, legs: [{ fid: mine.id, side }], stake }))) tryPlace({ who: r.id, legs: [{ fid: mine.id, side, pool: true }], stake });
       }
       continue;
@@ -624,7 +640,7 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const fr = earlyOpen(f, d.now) ? offer(m, side) : null;
       const usePool = !fr || pv * decimal(fr) < 1.03 || rnd() < 0.3;
       const room = RULES.fightLimit - stakedOn(t, r.id, f.id);
-      const stake = Math.min(room, keen ? 20 + 10 * Math.floor(rnd() * 9) : 10 + 10 * Math.floor(rnd() * 4));
+      const stake = Math.min(room, keen ? 50 + 25 * Math.floor(rnd() * 9) : 20 + 20 * Math.floor(rnd() * 5));
       if (stake < 1) continue;
       tryPlace({ who: r.id, legs: [{ fid: f.id, side, pool: usePool }], stake });
     }

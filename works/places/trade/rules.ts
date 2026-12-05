@@ -1,6 +1,6 @@
 /**
  * Trade on the working floors: production, docks and bins, the schedule of rates, runs, wants, the gate market,
- * the run book and its standing order, and the favours ledger. DOM-free; runs under Node.
+ * the run book and its Same run, and the favours ledger. DOM-free; runs under Node.
  *
  * Numbers carried over from the paper model (scripts/works-models/trade_model.py): 40 crates a shift fed, 20 unfed,
  * 20 crates of feed a shift, docks and bins hold three shifts, a hold of 20, a premium of 15 over a rate of 30.
@@ -56,9 +56,22 @@ export const CART_HOLDS = 7;
 /** A crew's dock has no Company dock hands: loading your share off it is your own charge, one for every this many crates. */
 export const OWN_LOAD = 2;
 export function loadCharge(crates: number): number { return Math.ceil(Math.max(0, crates) / OWN_LOAD); }
-/** A crew's want opens at the rate, this many premiums and a little over, and falls to the bare rate by its deadline. */
-export const WANT_PREMIUMS = 2;
+/**
+ * The premium is the Company's haulage money for its own goods: it is paid on a load the Company can trace, bought off a
+ * Company dock, at the gate or at the wells and carried straight to its bin. A crew's own crates, off its dock or out of a
+ * store, are a sale to the Company and not haulage: the bin pays them this many premiums (the bare rate, by its state).
+ */
+export const OWN_PREMIUMS = 0;
+/**
+ * A crew's want bids against the Company's bins: it opens at what a Company bin pays a traced load (the rate and this
+ * many premiums) and a little over, so that its bin is served first, and falls to the bare rate by its deadline.
+ */
+export const WANT_PREMIUMS = 1;
 export const WANT_OVER = 4;
+/** 1 when what crews' wants pay over the rate counts toward the premium's weekly reckoning, as the Company's own bins do. */
+export const WANTS_IN_TAP = 1;
+/** Premiums more a crew bids while its bin is under a shift's feed and its line makes half. */
+export const WANT_SHORT = 1;
 export const WANT_SHIFTS = 6;
 
 /** What a Company bin pays for one crate landing on `have` crates: by how hungry the line is. */
@@ -138,7 +151,7 @@ export interface Favour {
   red?: boolean;
 }
 export interface RunSpec { from: string; good: Good; crates: number; to: string }
-export interface RunRec { shift: number; label: string; crates: number; charge: number; net: number; standing?: boolean; /** What the schedule promised, and why the run paid otherwise. */ exp?: number; why?: string }
+export interface RunRec { shift: number; label: string; crates: number; charge: number; net: number; /** Sent on Same run. */ standing?: boolean; /** What the schedule promised, and why the run paid otherwise. */ exp?: number; why?: string; spec?: RunSpec }
 type Table = Record<string, Record<Good, number>>;
 /** A schedule worked out for the week after `week`: the table, and what moved and why (keys "district:good"). */
 export interface Posting { week: number; table: Table; moved: Record<string, number>; why: Record<string, string>; moves: string[]; by?: string }
@@ -165,7 +178,18 @@ export interface TradeSlice {
   favours: Favour[];
   runs: RunRec[];
   book: RunSpec[];
-  standing: { spec: RunSpec; set: number; sent: number; held: string; /** Whistles it stood held, and what it would have earned at the posted rate. */ missed?: number; lost?: number; /** Whistles held running. */ streak?: number; /** Credits it has earned. */ earned?: number } | null;
+  /**
+   * Your Same run (the Foreman's first ticket): the saved run sent again with one press. The ticket office counts it as
+   * one of the three tape readers while it is set. `held` is why the last press did not go ("" once one has).
+   */
+  standing: {
+    spec: RunSpec; set: number; sent: number; held: string;
+    /** Presses that held, spending nothing, and what a full hold would have made at the posted rate. */ missed?: number; lost?: number;
+    /** Presses held running. */ streak?: number; /** Credits it has earned. */ earned?: number;
+    /** Shift of the last press that went, and of the last that held. */ last?: number; heldAt?: number;
+  } | null;
+  /** Roads you have carried by hand (`roadKey`), the last 40: only one of these can be made your Same run. */
+  steered?: string[];
   tolls: Record<string, number>;
   crewCredits: Record<string, number>;
   ledger: { made: number; raw: number; eaten: number; shipped: number; out: number; in: number };
@@ -383,24 +407,26 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   const crewId = crewOf(ctx, who);
   const yard = posOf(st, homeDistrict(st, crewId));
   const q: Quote = { ok: false, crates: 0, charge: 0, buy: 0, toll: 0, pay: 0, net: 0, perCharge: 0, label: specLabel(ctx, spec), tollTo: [], sched: 0, risk: "" };
-  let coBin: { r: number; have: number; id: string; by?: LineSt["by"]; oth: number[] } | null = null;
+  let coBin: { r: number; p: number; have: number; id: string; by?: LineSt["by"]; oth: number[] } | null = null;
   let schedUnit = -1;
   // Source.
   let srcPos = yard, avail = 0, unitCost = 0, ownLoad = 0;
+  // A load the Company can trace (off its dock, the gate or the wells) earns its premium at a Company bin.
+  let traced = false;
   if (spec.from === "store") {
     if (who !== "you") { q.why = "Only your own store"; return q; }
     avail = st.player.store[g] ?? 0;
   } else if (spec.from === "gate") {
-    srcPos = 0; avail = s.gate[g] ?? 0; unitCost = gateBuy(st, s, g);
+    srcPos = 0; avail = s.gate[g] ?? 0; unitCost = gateBuy(st, s, g); traced = true;
   } else if (spec.from === "wells") {
     if (g !== "coolant") { q.why = "The wells make coolant only"; return q; }
-    srcPos = posOf(st, wellsDistrict(st)); avail = s.wells; unitCost = rate(s, wellsDistrict(st), "coolant");
+    srcPos = posOf(st, wellsDistrict(st)); avail = s.wells; unitCost = rate(s, wellsDistrict(st), "coolant"); traced = true;
   } else if (spec.from.startsWith("dock:")) {
     const l = lineById(st, spec.from.slice(5));
     if (!l) { q.why = "No such line"; return q; }
     if (l.good !== g) { q.why = `That line makes ${GOOD_LABEL[l.good]}`; return q; }
     srcPos = posOf(st, l.district); avail = s.lines[l.id]?.dock ?? 0;
-    if (l.holder === null) unitCost = rate(s, l.district, g);
+    if (l.holder === null) { unitCost = rate(s, l.district, g); traced = true; }
     else if (l.holder !== crewId) { q.why = `That dock serves ${crewName(ctx, l.holder)} alone`; return q; }
     else ownLoad = 1;
   } else { q.why = "Pick where the load comes from"; return q; }
@@ -422,8 +448,9 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
     room = BIN_CAP - (ls.bin[g] ?? 0);
     if (l.holder === null) {
       const r = rate(s, l.district, g);
-      coBin = { r, have: ls.bin[g] ?? 0, id: l.id, by: ls.by && ls.by.good === g ? ls.by : undefined, oth: ls.oth ?? [] };
-      unitPay = r + s.premium; schedUnit = unitPay;
+      const p = traced ? s.premium : OWN_PREMIUMS * s.premium;
+      coBin = { r, p, have: ls.bin[g] ?? 0, id: l.id, by: ls.by && ls.by.good === g ? ls.by : undefined, oth: ls.oth ?? [] };
+      unitPay = r + p; schedUnit = unitPay;
     }
     else if (l.holder === crewId) q.feeds = true;
     else {
@@ -459,7 +486,7 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   // The Company's own trolleys work inside a district: it pays the bare rate for a load that has crossed no junction.
   const local = !!coBin && srcPos === dstPos && spec.from !== "store";
   if (local) schedUnit = coBin!.r;
-  q.pay = coBin ? (local ? coBin.r * crates : binPay(coBin.r, s.premium, coBin.have, crates)) : unitPay * crates;
+  q.pay = coBin ? (local ? coBin.r * crates : binPay(coBin.r, coBin.p, coBin.have, crates)) : unitPay * crates;
   q.net = q.pay - q.buy - q.toll;
   q.sched = (schedUnit >= 0 ? schedUnit * crates : q.pay) - q.buy - q.toll;
   if (local) q.risk = `The ${coBin!.id} bin stands in the district the load comes from. The Company's own trolleys work inside a district: it pays the bare rate, no premium.`;
@@ -469,10 +496,13 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
     const served = coBin.oth.filter((x) => x > 0).length;
     const others = !coBin.oth.length ? "" : served === 0 ? ` No other haulier has carried here in the last ${coBin.oth.length} whistles.`
       : ` Other hauliers carried here at ${served} of the last ${coBin.oth.length} whistles.`;
-    q.risk = (state === "short" ? `The ${coBin.id} bin holds ${coBin.have}, under a shift's feed: the line makes half, and the Company pays ${SHORT_PREMIUMS} premiums a crate up to ${FEED}${after !== "short" ? ", one after" : ""}.`
+    const own = !coBin.p && s.premium > 0;
+    q.risk = (own ? (state === "stocked" ? `The ${coBin.id} bin holds ${coBin.have}, two shifts' feed: ${STOCKED_CUT} cr under the rate.` : `The ${coBin.id} bin holds ${coBin.have}${state === "short" ? ", under a shift's feed" : ""}.`)
+        + ` These are ${spec.from === "store" ? "crates out of your store" : "your crew's own crates"}, so the Company buys them at the bare rate: its premium is haulage money, paid on a load it can trace from its own dock, the gate or the wells.`
+      : state === "short" ? `The ${coBin.id} bin holds ${coBin.have}, under a shift's feed: the line makes half, and the Company pays ${SHORT_PREMIUMS} premiums a crate up to ${FEED}${after !== "short" ? ", one after" : ""}.`
       : state === "wanted" ? `The ${coBin.id} bin holds ${coBin.have}: the rate and one premium up to ${2 * FEED}${after === "stocked" ? `, then ${STOCKED_CUT} cr under the rate` : ""}.`
       : `The ${coBin.id} bin holds ${coBin.have}, two shifts' feed: no premium and ${STOCKED_CUT} cr under the rate.`) + who + others
-      + " Sent now, it pays as quoted. Sent at a later whistle or on the standing order, it pays by what the bin holds then.";
+      + " Sent now, it pays as quoted. Sent at a later whistle, or again on Same run, it pays by what the bin holds then.";
   } else if (spec.to === "gate") q.risk = "The gate takes any number at its price for today. It moves with the gate's stock.";
   q.perCharge = q.charge ? q.net / q.charge : 0;
   q.label = specLabel(ctx, spec, crates);
@@ -494,16 +524,32 @@ export const STAMPS_COUNTED = 3;
  * Obliged and Commended stamps exchanged with a resident: yours on their lines and theirs on yours. Read from the
  * docket's book (`places.goals.stamps[residentId].given.obliged` and the like), which may be absent; then it is nought.
  */
-export function stampsWith(st: WorldState, residentId: string): number {
-  const g = st.places?.goals as { stamps?: Record<string, { given?: { obliged?: number; commended?: number }; got?: { obliged?: number; commended?: number } }> } | undefined;
+type Exchanged = { noted?: number; obliged?: number; commended?: number };
+function stampBook(st: WorldState, residentId: string): { given?: Exchanged; got?: Exchanged } | undefined {
+  const g = st.places?.goals as { stamps?: Record<string, { given?: Exchanged; got?: Exchanged }> } | undefined;
   const b = g && typeof g === "object" && g.stamps && typeof g.stamps === "object" ? g.stamps[residentId] : undefined;
-  if (!b || typeof b !== "object") return 0;
-  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
-  return n(b.given?.obliged) + n(b.given?.commended) + n(b.got?.obliged) + n(b.got?.commended);
+  return b && typeof b === "object" ? b : undefined;
 }
-/** Residents you have exchanged Obliged or Commended stamps with, most first. */
-export function stampedNeighbours(st: WorldState): { id: string; name: string; crewId: string; n: number }[] {
-  return st.residents.filter((r) => !r.isPlayer).map((r) => ({ id: r.id, name: r.name, crewId: r.crewId, n: stampsWith(st, r.id) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+const stampN = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+export function stampsWith(st: WorldState, residentId: string): number {
+  const b = stampBook(st, residentId);
+  if (!b) return 0;
+  return stampN(b.given?.obliged) + stampN(b.given?.commended) + stampN(b.got?.obliged) + stampN(b.got?.commended);
+}
+/** Noted stamps exchanged with a resident, either way. A Noted stamp says a line was read and nothing more. */
+export function notedWith(st: WorldState, residentId: string): number {
+  const b = stampBook(st, residentId);
+  return b ? stampN(b.given?.noted) + stampN(b.got?.noted) : 0;
+}
+/**
+ * Whether a resident reads your crew's asks at the whistle they are posted: anyone you have exchanged a stamp with,
+ * Noted included, since a Noted stamp means each of you has been reading the other's lines.
+ */
+export function readsYou(st: WorldState, residentId: string): boolean { return stampsWith(st, residentId) + notedWith(st, residentId) > 0; }
+/** Residents you have exchanged stamps with: Obliged and Commended (`n`) first, then Noted. */
+export function stampedNeighbours(st: WorldState): { id: string; name: string; crewId: string; n: number; noted: number }[] {
+  return st.residents.filter((r) => !r.isPlayer).map((r) => ({ id: r.id, name: r.name, crewId: r.crewId, n: stampsWith(st, r.id), noted: notedWith(st, r.id) }))
+    .filter((x) => x.n + x.noted > 0).sort((a, b) => b.n - a.n || b.noted - a.noted);
 }
 
 /** What a hauler reckons a run worth: its net, plus the extra output a fed bin of its own makes, plus a favour. */
@@ -636,7 +682,8 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
     const ls = s.lines[spec.to.slice(4)]!;
     ls.bin[g] = (ls.bin[g] ?? 0) + n;
     const dl = lineById(st, spec.to.slice(4));
-    if (dl?.holder === null) s.paidWk = (s.paidWk ?? 0) + Math.max(0, q.pay - n * rate(s, dl.district, g));
+    // The premium follows what haulage paid over the rate last week: at the Company's bins and at crews' wants alike.
+    if (dl && (dl.holder === null || (q.wantId && WANTS_IN_TAP))) s.paidWk = (s.paidWk ?? 0) + Math.max(0, q.pay - n * rate(s, dl.district, g));
     if (who !== "you") { ls.by = { who, shift: st.clock.shift, good: g, n }; ls.got = (ls.got ?? 0) + n; }
   }
   // Tolls.
@@ -671,11 +718,12 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
     }
   }
   if (who === "you") {
-    s.runs.unshift({ shift: st.clock.shift, label: q.label, crates: n, charge: q.charge, net: q.net, standing: opts.standing, exp: q.sched, why: paidWhy(ctx, q) });
+    s.runs.unshift({ shift: st.clock.shift, label: q.label, crates: n, charge: q.charge, net: q.net, standing: opts.standing, exp: q.sched, why: paidWhy(ctx, q), spec: { ...spec } });
     if (s.runs.length > 12) s.runs.length = 12;
+    if (!opts.standing) { const k = roadKey(spec); s.steered = [...(s.steered ?? []).filter((x) => x !== k), k].slice(-40); }
     // Your own runs go in the Shift Report beside everyone else's.
     const tail = q.feeds ? "feeding your crew's line" : spec.to === "store" ? `into your store${q.buy ? `, bought for ${q.buy} cr` : ""}` : `net ${q.net} cr`;
-    ctx.notice(`${st.player.name} carried ${q.label}${opts.standing ? " on the standing order" : ""}: ${tail}, ${q.charge} charge.`, { place: "trade", cause: st.player.name });
+    ctx.notice(`${st.player.name} carried ${q.label}${opts.standing ? " again, on Same run" : ""}: ${tail}, ${q.charge} charge.`, { place: "trade", cause: st.player.name });
   }
   if (spec.from === "gate" || spec.to === "gate") publishGate(st, s);
   return q;
@@ -759,7 +807,7 @@ export function postWants(ctx: Ctx): void {
       if (qty <= 0) continue;
       // A bin with less than a shift's feed is costing its crew half a line: it bids a premium more.
       const r = rate(s, l.district, g);
-      const price = favour ? r + 4 : r + (WANT_PREMIUMS + (have < FEED ? 1 : 0)) * s.premium + WANT_OVER;
+      const price = favour ? r + 4 : r + (WANT_PREMIUMS + (have < FEED ? WANT_SHORT : 0)) * s.premium + WANT_OVER;
       s.wants.push({ id: newId(s, "w"), by: l.holder, lineId: l.id, good: g, qty, got: 0, price, floor: favour ? undefined : r, favour, posted: shift, until: shift + WANT_SHIFTS });
     }
   }
@@ -1250,7 +1298,7 @@ export function simHaulers(ctx: Ctx): void {
       // Residents read the board late: a want is two shifts old before they take it up. One you have exchanged stamps
       // with reads your crew's wants at once.
       const want = q.wantId ? s.wants.find((w) => w.id === q.wantId) : undefined;
-      const knowsYou = want?.by === st.player.crewId && stampsWith(st, who) > 0;
+      const knowsYou = want?.by === st.player.crewId && readsYou(st, who);
       if (want && !knowsYou && st.clock.shift - want.posted < 2) continue;
       if (q.favour && heldBy(s, who) >= FAVOURS_HELD_MAX) continue;
       const w = runWorth(ctx, spec, q, who);
@@ -1269,21 +1317,42 @@ export function simHaulers(ctx: Ctx): void {
   }
 }
 
-/** What a standing order would do at this moment, on what the docks and bins hold: go, or hold and why. */
+/**
+ * The Foreman's second runs ticket, Conditions, as the ticket office publishes it while the order is in a tape reader:
+ * the least a crate your Same run will sell at, or 0 when no condition is set.
+ */
+export function conditionRate(st: WorldState): number {
+  if (!st.flags?.["order.foreman.runs.2"]) return 0;
+  const v = Number(st.flags["order.foreman.runs.2.rate"]);
+  return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+}
+/** A road as the run book keys it: where from, the good, where to. The crates are left out. */
+export function roadKey(spec: RunSpec): string { return `${spec.from}|${spec.good}|${spec.to}`; }
+/** Whether you have carried this road by hand: only such a run may be made your Same run. */
+export function steered(s: TradeSlice, spec: RunSpec): boolean { return (s.steered ?? []).includes(roadKey(spec)); }
+/** Tape readers the ticket office has turning for other orders, read where it keeps them (`places.progress.readers`). */
+export function readersElsewhere(st: WorldState): number {
+  const r = (st.places?.progress as { readers?: unknown } | undefined)?.readers;
+  return Array.isArray(r) ? r.length : 0;
+}
+export const READERS = 3;
+
+/** What your Same run would do if pressed now, on what the docks and bins hold: go, or hold and why. */
 export interface Verdict { go: boolean; q: Quote; why: string; would: number; cause?: string }
 export function standingVerdict(ctx: Ctx, spec: RunSpec): Verdict {
   const st = ctx.state, s = slice(ctx);
   const q = quoteRun(ctx, spec, "you");
-  // What a full hold would have made at the posted rate, for the note on a held order.
+  // What a full hold would make at the posted rate, for the note on a held press.
   let would = 0;
   if (spec.to.startsWith("bin:")) {
     const l = lineById(st, spec.to.slice(4));
     if (l && l.holder === null) {
       const src = spec.from.startsWith("dock:") ? lineById(st, spec.from.slice(5)) : undefined;
+      const traced = spec.from === "gate" || spec.from === "wells" || (!!src && src.holder === null);
       const cost = spec.from === "gate" ? gateBuy(st, s, spec.good) : spec.from === "wells" ? rate(s, wellsDistrict(st), "coolant")
         : src && src.holder === null ? rate(s, src.district, spec.good) : 0;
       const local = src ? src.district === l.district : spec.from === "wells" && wellsDistrict(st) === l.district;
-      would = Math.max(0, Math.min(HOLD, spec.crates) * (rate(s, l.district, spec.good) + (local ? 0 : s.premium) - cost));
+      would = Math.max(0, Math.min(HOLD, spec.crates) * (rate(s, l.district, spec.good) + (local ? 0 : traced ? s.premium : OWN_PREMIUMS * s.premium) - cost));
     }
   }
   const time = ctx.when(st.clock.shift).split(", ").pop();
@@ -1300,31 +1369,47 @@ export function standingVerdict(ctx: Ctx, spec: RunSpec): Verdict {
     if (spec.from === "store" && (st.player.store[spec.good] ?? 0) < least) return { go: false, q, would, why: `Your store held ${st.player.store[spec.good] ?? 0} ${GOOD_LABEL[spec.good]} at ${time}.` };
     return { go: false, q, would, why: `${q.why ?? "Held"}.` };
   }
-  // It goes only for at least half of what the posted rate promises: a charge spent on a stocked bin is a charge wasted.
-  if (!q.feeds && (q.net <= 0 || q.net * 2 < q.sched)) {
-    const stood = q.bin ? `${Dst} held ${q.bin.have} by ${time}${reached}. ` : "";
-    return { go: false, q, would, cause, why: `${stood}It would have ${q.net < 0 ? `lost ${-q.net} cr` : `made ${q.net} cr`}, under half the posted ${q.sched} cr.` };
+  // Conditions: the run sells only at or above the rate the resident set on the Foreman's second ticket.
+  const floor = conditionRate(st);
+  if (floor && !q.feeds && spec.to !== "store") {
+    const unit = Math.floor(q.pay / Math.max(1, q.crates));
+    if (unit < floor) {
+      const stood = q.bin ? `${Dst} held ${q.bin.have} by ${time}${reached}. ` : "";
+      return { go: false, q, would, cause, why: `${stood}It would sell at ${unit} cr a crate, under the ${floor} cr your condition asks.` };
+    }
   }
   return { go: true, q, would, why: "" };
 }
 
-/** The standing order: one saved run sent at each whistle, after the town's hauliers have been. It holds, spending nothing, when its bin is full, its dock empty or the pay under half the posted rate, and says so. */
-export function runStanding(ctx: Ctx): void {
+/**
+ * Same run, the Foreman's first ticket, given to everyone: the saved run sent again with one press, at the charge it
+ * costs by hand. Nothing goes at the whistle. A press that finds the run cannot go (its dock empty, its bin full, or
+ * under the rate a Conditions ticket asks) spends nothing and is entered as missed, with what a full hold would have
+ * made at the posted rate.
+ */
+export function sameRun(ctx: Ctx): { ok: boolean; why: string; q?: Quote } {
+  const s = slice(ctx), so = s.standing;
+  if (!so) return { ok: false, why: "No run is saved as your Same run." };
+  const v = standingVerdict(ctx, so.spec);
+  if (!v.go) {
+    so.missed = (so.missed ?? 0) + 1; so.lost = (so.lost ?? 0) + v.would; so.streak = (so.streak ?? 0) + 1;
+    so.held = v.why + (v.would > 0 ? ` A full hold at the posted rate would have made ${v.would} cr.` : "");
+    so.heldAt = ctx.state.clock.shift;
+    return { ok: false, why: `Held. ${so.held} It spent no charge.`, q: v.q };
+  }
+  if (ctx.state.player.charge < v.q.charge) return { ok: false, why: `It needs ${v.q.charge} charge and you have ${ctx.state.player.charge}.`, q: v.q };
+  const r = sendRun(ctx, so.spec, "you", { standing: true });
+  if (!r.ok) return { ok: false, why: r.why ?? "Refused", q: r };
+  so.sent++; so.held = ""; so.streak = 0; so.earned = (so.earned ?? 0) + r.net; so.last = ctx.state.clock.shift;
+  return { ok: true, why: "", q: r };
+}
+/** Make a run your Same run. It must be a road you have carried by hand, and it takes a tape reader. Returns an error line or null. */
+export function setSameRun(ctx: Ctx, spec: RunSpec): string | null {
   const s = slice(ctx);
-  if (!s.standing) return;
-  const so = s.standing, spec = so.spec;
-  const hold = (why: string, would: number, cause?: string): void => {
-    const fresh = !so.held;
-    so.missed = (so.missed ?? 0) + 1; so.lost = (so.lost ?? 0) + would; so.streak = (so.streak ?? 0) + 1;
-    so.held = why + (would > 0 ? ` A full hold at the posted rate would have made ${would} cr.` : "");
-    // Told once when it stops, not at every whistle it stays stopped.
-    if (fresh) ctx.notice(`Your standing order did not go: ${specLabel(ctx, spec)}. ${so.held} It spent no charge.`, { place: "trade", cause: cause ?? "The standing order" });
-  };
-  const v = standingVerdict(ctx, spec);
-  if (!v.go) { hold(v.why, v.would, v.cause); return; }
-  if (ctx.state.player.charge < v.q.charge) { hold(`It needs ${v.q.charge} charge and you had ${ctx.state.player.charge}.`, 0); return; }
-  const r = sendRun(ctx, spec, "you", { standing: true });
-  if (r.ok) { so.sent++; so.held = ""; so.streak = 0; so.earned = (so.earned ?? 0) + r.net; } else hold(`${r.why ?? "Held"}.`, 0);
+  if (!steered(s, spec)) return "Carry this run by hand once first: a run is saved only after it has been steered.";
+  if (!s.standing && readersElsewhere(ctx.state) >= READERS) return `All ${READERS} tape readers are turning at the ticket office. Take an order off one first.`;
+  s.standing = { spec: { ...spec }, set: ctx.state.clock.shift, sent: 0, held: "", missed: 0, lost: 0, earned: 0 };
+  return null;
 }
 
 /** What the docks, bins, gate and wells held at a whistle, after the town's hauliers had been: what a standing order found. */
@@ -1369,8 +1454,8 @@ export function onWhistle(ctx: Ctx): void {
   simHaulers(ctx);
   for (const l of ctx.state.lines) { const ls = s.lines[l.id]; if (ls) { ls.oth = [...(ls.oth ?? []), ls.got ?? 0].slice(-6); ls.got = 0; } }
   favoursTick(ctx);
+  // Nothing of yours goes at the whistle: Same run waits for your press.
   snapshot(ctx);
-  runStanding(ctx);
   tally(ctx);
   postEarly(ctx);
   publishGate(ctx.state, s);
@@ -1393,6 +1478,8 @@ export function onAudit(ctx: Ctx): void {
   delete s.rates.early;
   s.premium = PREMIUM_START; s.premiumWhy = "the opening premium";
   s.wants = []; s.jobs = []; s.crewCredits = {}; s.runs = [];
+  // The tape readers are reissued empty: Same run comes off its reader and is set again from the run book.
+  s.standing = null;
   publishGate(st, s);
 }
 
@@ -1457,7 +1544,13 @@ export function docket(ctx: Ctx): DocketLine[] {
     if (by > 0 && (!rise || by > rise.by || (by === rise.by && rate(s, d, g, "next") > rate(s, rise.d, rise.g, "next")))) rise = { d, g, by };
   }
   if (rise) out.push({ span: "week", text: `Next week: ${GOOD_LABEL[rise.g]} in District ${rise.d} up to ${rate(s, rise.d, rise.g, "next")} cr (${s.rates.why[`${rise.d}:${rise.g}`] ?? "posted"})`, pay: `${rise.by} cr more a crate, ${rise.by * HOLD} cr a hold`, go: { place: "trade", sub: "rates" } });
-  if (s.standing?.held && s.standing.held.length) out.push({ span: "yours", text: `Standing order held: ${s.standing.held}`, pay: "nothing while it is held; it spends no charge either", go: { place: "trade", sub: "book" } });
+  // Same run: what the board pays it today. The press is in the run book.
+  if (s.standing) {
+    const v = standingVerdict(ctx, s.standing.spec);
+    out.splice(Math.min(1, out.length), 0, v.go
+      ? { span: "tonight", text: `Same run: ${v.q.label}`, pay: `net ${v.q.net} cr at today's board`, charge: v.q.charge, go: { place: "trade", sub: "book" } }
+      : { span: "tonight", text: `Same run would hold today: ${specLabel(ctx, s.standing.spec)}. ${v.why}`, pay: "nothing; a held press spends no charge", go: { place: "trade", sub: "book" } });
+  }
   if (s.rates.early) out.push({ span: "week", text: `Posted early at the Reading Room by ${s.rates.early.by ?? "the Clerk of Works"}: the rates for Week ${s.rates.early.week}, ${s.rates.early.moves.length ? `${s.rates.early.moves.length} moves` : "no moves"}`, pay: "a day more to plan your runs by", go: { place: "trade", sub: "rates" } });
   return out.slice(0, 6);
 }
@@ -1507,7 +1600,8 @@ export function setupDemo(ctx: Ctx): void {
     s.jobs.push({ id: newId(s, "j"), crewId: theirLine.holder!, kind: "guard", lineId: theirLine.id, posted: st.clock.shift, until: st.clock.shift + 9 });
     s.jobs.push({ id: newId(s, "j"), crewId: others[2] ?? others[0]!, kind: "lend", good: "grit", qty: 10, posted: st.clock.shift, until: st.clock.shift + 9 });
   }
-  // A run book and a standing order: the best plate run from your store today, a feed run, and a dock to the gate.
+  // A run book and a Same run, each carried by hand once before: the best plate run from your store today, a feed
+  // run, and a dock to the gate.
   const plateRun = bestRuns(ctx, 60).find((o) => o.spec.from === "store" && o.spec.good === "plate");
   const ownDock = st.lines.find((l) => l.holder === me && l.good === "plate") ?? st.lines.find((l) => l.holder === me);
   const feedBin = st.lines.find((l) => l.holder === me && RECIPE[l.good].includes("grit"));
@@ -1517,8 +1611,9 @@ export function setupDemo(ctx: Ctx): void {
     if (feedBin) s.book.push({ from: "gate", good: "grit", crates: HOLD, to: `bin:${feedBin.id}` });
     if (dockRun) s.book.push(dockRun);
   }
+  s.steered = [...new Set([...(s.steered ?? []), ...s.book.map(roadKey)])].slice(-40);
   const standingSpec = dockRun ?? plateRun?.spec;
-  if (!s.standing && standingSpec) s.standing = { spec: { ...standingSpec }, set: st.clock.shift, sent: 0, held: "" };
+  if (!s.standing && standingSpec) s.standing = { spec: { ...standingSpec }, set: st.clock.shift, sent: 0, held: "", missed: 0, lost: 0, earned: 0 };
   if (!s.runs.length) {
     if (plateRun) s.runs.push({ shift: Math.max(0, st.clock.shift - 1), label: plateRun.q.label, crates: plateRun.q.crates, charge: plateRun.q.charge, net: plateRun.q.net, exp: plateRun.q.sched });
     s.runs.push({ shift: Math.max(0, st.clock.shift - 2), label: "20 windings from your store to the gate", crates: 20, charge: 7, net: 20 * gatePay(st, s, "windings") });

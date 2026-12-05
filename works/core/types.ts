@@ -31,7 +31,11 @@ export interface Resident {
 export interface Crew { id: string; name: string; branch: number; members: string[]; isPlayers?: boolean }
 
 /** A thing carried home: from the Offices, the Deep or a sale. `docket` is the line the game wrote when it left the factory. */
-export interface Article { id: string; name: string; worth: number; from: string; docket: string }
+export interface Article {
+  id: string; name: string; worth: number; from: string; docket: string;
+  /** Set by the core at the Audit: the era it was carried over from. A kept article stays on the mantelpiece and is not sold. */
+  kept?: number;
+}
 /** Operator gear for the Deep. Grades map to common / uncommon / rare / exclusive, and `registered` is the unique flag. */
 export type Grade = "Stores issue" | "Works-modified" | "Pattern-shop" | "Presentation";
 export interface KitPiece { id: string; name: string; place: "lamp" | "line" | "tool" | "pocket"; grade: Grade; registered?: boolean; rule: string; uses?: number; data?: Record<string, number | string> }

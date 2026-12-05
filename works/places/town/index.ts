@@ -1,7 +1,7 @@
 /** The town: the wall, its schemes, the goods train, the meeting hall and its chairs, the chest, and your house. */
 import { EV } from "../../core/keys";
 import type { System } from "../../core/types";
-import { audit, badge, docket, onHearing, setup, town as slice, whistle } from "./rules";
+import { audit, badge, docket, onBet, onHearing, onRunSold, setup, town as slice, whistle } from "./rules";
 import { mountTown } from "./view";
 
 export const town: System = {
@@ -15,6 +15,8 @@ export const town: System = {
     setup(ctx);
     ctx.on(EV.audit, (_p, c) => audit(c));
     ctx.on(EV.hearing, (p, c) => onHearing(c, p));
+    ctx.on(EV.runSold, (p, c) => onRunSold(c, p));
+    ctx.on(EV.bet, (p, c) => onBet(c, p));
   },
   mount(el, ctx, sub) { return mountTown(el, ctx, sub); },
   onWhistle(ctx) { whistle(ctx); },

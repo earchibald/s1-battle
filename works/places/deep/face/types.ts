@@ -32,6 +32,12 @@ export interface FaceConfig {
   firstTime?: boolean;
   /** Optional. The level the face is on. Left out, it is read from `title` ("Level 5, ..."), else Level 1. */
   level?: number;
+  /**
+   * Optional. The resident's flags (`ctx.state.flags`), read here by key: "ticket.lampman.4b" (the lamp names the lamped
+   * machine's target as well as its next move) and "order.foreman.deep.1" with "order.foreman.deep.1.below" (the
+   * governor: at the head of a beat with the machine under that percent, a weld charge is spent before the order).
+   */
+  flags?: Record<string, unknown>;
   /** Optional. Force the floor type (the demo page). Left out, it is fixed by the level and the seed. */
   faceFloor?: "aisle" | "trap" | "switch" | "bench";
 }

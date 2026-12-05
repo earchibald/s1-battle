@@ -74,23 +74,28 @@ function play(strategy: Strategy): Result {
     if (st.clock.shift === 6 * SHIFTS_PER_WEEK) retake(st);
     if (st.clock.shift === 3 * SHIFTS_PER_WEEK) st.strays.push({ name: "THE LODGER", kind: "ram", grade: "C", wokenBy: "crew2", level: 0, lineId: "7-B", hoard: {}, bounty: 200 });
     if ((strategy === "standing" || strategy === "blind") && st.clock.shift === 2 * SHIFTS_PER_WEEK) {
-      // A sure road (the crew's plate dock to the gate), or the best run on the day it is set, then sent blind.
+      // A sure road (the crew's plate dock to the gate), or the best run on the day it is set, then pressed blind.
       const best = R.bestRuns(ctx, 40).find((o) => o.spec.from === "dock:7-A");
       const spec: R.RunSpec = strategy === "blind" && best ? best.spec : { from: "dock:7-A", good: "plate", crates: R.HOLD, to: "gate" };
-      s().standing = { spec, set: st.clock.shift, sent: 0, held: "" };
+      check(R.setSameRun(ctx, spec) !== null, "Same run was set on a road never carried by hand");
+      // Carried once by hand, as the book asks, then saved.
+      check(send(spec), `the first run by hand on ${R.specLabel(ctx, spec)} was refused`);
+      check(R.setSameRun(ctx, spec) === null, `Same run refused a road carried by hand: ${R.specLabel(ctx, spec)}`);
       standingLabel[strategy] = R.specLabel(ctx, spec);
     }
     const before = R.crateStocks(ctx), l0 = { ...s().ledger };
-    const credits0 = st.player.credits, charge0 = st.player.charge;
+    const charge0 = st.player.charge, sent0 = s().standing?.sent ?? 0;
     world.soundWhistle();
     check(R.crateStocks(ctx) - before === ledgerDelta(l0, s().ledger), `crates not conserved through the whistle at shift ${st.clock.shift}: ${R.crateStocks(ctx) - before} vs ${ledgerDelta(l0, s().ledger)}`);
-    if (strategy === "standing" || strategy === "blind") {
-      // The standing order's runs happen inside the whistle.
-      const spent = charge0 + st.player.chargePerShift - st.player.charge;
-      const cap = Math.min(st.player.chargeMax, charge0 + st.player.chargePerShift);
-      res.charge += Math.max(0, cap - st.player.charge);
-      res.credits += st.player.credits - credits0;
-      void spent;
+    // Nothing of the resident's goes at the whistle: Same run waits for a press.
+    check((s().standing?.sent ?? 0) === sent0, `Same run went at the whistle unpressed at shift ${st.clock.shift}`);
+    check(st.player.charge === Math.min(st.player.chargeMax, charge0 + st.player.chargePerShift), `charge was spent at the whistle at shift ${st.clock.shift}`);
+    if ((strategy === "standing" || strategy === "blind") && s().standing) {
+      // The visit: one press a whistle, whatever the board says.
+      const before2 = R.crateStocks(ctx), l1 = { ...s().ledger };
+      const r = R.sameRun(ctx);
+      check(R.crateStocks(ctx) - before2 === ledgerDelta(l1, s().ledger), `crates not conserved by a Same run press at shift ${st.clock.shift}`);
+      if (r.ok && r.q) { res.credits += r.q.net; res.charge += r.q.charge; res.runs++; }
     }
     for (const d of R.districts(st)) for (const g of GOODS) for (const w of ["now", "next"] as const) {
       const r = R.rate(s(), d, g, w);
@@ -131,6 +136,45 @@ function play(strategy: Strategy): Result {
   return res;
 }
 
+/** The Foreman's second runs ticket, read from flags: a press holds under the rate set, spending nothing, and goes at or above it. */
+function conditions(): string {
+  const world = new World(newWorld(seed));
+  world.use([trade]);
+  const ctx = world.ctx, st = ctx.state;
+  for (let i = 0; i < 3; i++) world.soundWhistle();
+  holdOut(st);
+  for (let i = 0; i < 3; i++) world.soundWhistle();
+  const spec: R.RunSpec = { from: "dock:7-A", good: "plate", crates: R.HOLD, to: "gate" };
+  R.slice(ctx).steered = [R.roadKey(spec)];
+  check(R.setSameRun(ctx, spec) === null, "Same run could not be set on a road carried by hand");
+  check(R.docket(ctx).some((d) => d.text.startsWith("Same run") && d.go?.sub === "book"), "the docket has no Same run line pointing at the run book");
+  const unit = Math.floor(R.quoteRun(ctx, spec, "you").pay / R.HOLD);
+  st.flags["order.foreman.runs.2"] = true;
+  st.flags["order.foreman.runs.2.rate"] = unit + 1;
+  const c0 = st.player.charge, cr0 = st.player.credits;
+  const held = R.sameRun(ctx);
+  const so = R.slice(ctx).standing!;
+  check(!held.ok && st.player.charge === c0 && st.player.credits === cr0 && so.missed === 1 && so.sent === 0, `Conditions at ${unit + 1} cr did not hold a run selling at ${unit}: ${held.why}`);
+  st.flags["order.foreman.runs.2.rate"] = unit;
+  const went = R.sameRun(ctx);
+  check(went.ok && so.sent === 1 && st.player.charge < c0, `Conditions at ${unit} cr held a run selling at ${unit}: ${went.why}`);
+  delete st.flags["order.foreman.runs.2"];
+  // The Audit takes Same run off its reader; the roads carried by hand are kept.
+  R.onAudit(ctx);
+  check(R.slice(ctx).standing === null && R.steered(R.slice(ctx), spec), "the Audit did not take Same run off its reader, or forgot the road");
+  // Stamps, read from the docket's book where it keeps them, defensively: Noted makes a neighbour read your asks at once,
+  // Obliged and Commended also count toward what your favour is worth to them.
+  const [a, b, c] = st.residents.filter((r) => !r.isPlayer);
+  st.places.goals = { stamps: { [a!.id]: { given: { noted: 2, obliged: 0, commended: 0 }, got: { noted: 0, obliged: 0, commended: 0 } }, [b!.id]: { given: { obliged: 1 }, got: { commended: 2 } }, [c!.id]: "junk" } };
+  check(R.readsYou(st, a!.id) && R.stampsWith(st, a!.id) === 0 && R.notedWith(st, a!.id) === 2, "a Noted stamp was not read as reading your asks");
+  check(R.stampsWith(st, b!.id) === 3 && R.readsYou(st, b!.id), "Obliged and Commended stamps were not counted");
+  check(!R.readsYou(st, c!.id) && R.stampsWith(st, c!.id) === 0, "a malformed stamp book was not read as none");
+  st.places.goals = "absent";
+  check(R.stampsWith(st, b!.id) === 0 && !R.readsYou(st, b!.id), "an absent docket book was not read as no stamps");
+  return `Conditions: held at ${unit + 1} cr a crate, went at ${unit} (${went.q?.net ?? 0} cr net)`;
+}
+
+const condLine = conditions();
 const planner = play("planner");
 const gate = play("gate");
 const standing = play("standing");
@@ -141,10 +185,10 @@ const line = (label: string, r: Result) => console.log(`${label.padEnd(34)} ${St
 console.log(`Trade check, seed ${seed}, one era with the trade system alone`);
 line("own crates, plans by the schedule", planner);
 line("own crates, sells at nearest gate", gate);
-line("standing order, sure road", standing);
-line("standing order, sent blind", blind);
+line("Same run pressed, sure road", standing);
+line("Same run pressed blind", blind);
 line("hauls for the Company (buys)", company);
-console.log(`standing orders: "${standingLabel.standing}" sent ${standing.standingSent}; "${standingLabel.blind}" sent ${blind.standingSent}`);
+console.log(`Same run, pressed at every whistle: "${standingLabel.standing}" sent ${standing.standingSent}; "${standingLabel.blind}" sent ${blind.standingSent}. ${condLine}`);
 console.log(`wants posted ${planner.wantsSeen}, filled ${planner.wantsFilled} (by you ${planner.youFilled}); rate moves posted ${planner.rateMoves}; favours in ledger ${planner.favours}, paid ${planner.favoursPaid}; stray hoard ${planner.hoard}`);
 
 if (verbose) for (const [k, b] of Object.entries(breakdown).sort()) console.log(`  ${k.padEnd(36)} ${String(b.n).padStart(4)} runs ${String(b.cr).padStart(7)} cr ${(b.cr / b.ch).toFixed(1).padStart(6)} a charge`);
@@ -153,7 +197,9 @@ check(planner.wantsSeen >= 20, `only ${planner.wantsSeen} wants posted in an era
 check(planner.wantsFilled >= 10, `only ${planner.wantsFilled} wants filled in an era`);
 check(planner.rateMoves >= 4, `only ${planner.rateMoves} rate moves posted in an era`);
 check(planner.favours >= 3, `only ${planner.favours} favours entered`);
-check(standing.standingSent >= 60, `standing order sent only ${standing.standingSent} times`);
+check(standing.standingSent >= 60, `Same run sent only ${standing.standingSent} times`);
+// Hauling your crew's own crates sits in the band the other places pay, not twice it.
+check(pc(planner) <= 40, `own crates planned by the schedule pay ${pc(planner).toFixed(1)} cr a charge, over 40`);
 check(planner.hoard > 0, "the stray at 7-B took nothing");
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

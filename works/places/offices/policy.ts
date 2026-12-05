@@ -31,12 +31,16 @@ interface BoxInfo { spot: number; left: number; evs: number[]; mode: "open" | "s
 type DoorJob = { bot: BotAct; help: boolean } | null;
 
 let errand = 0;
+/** Set for a greedy scripted caller: it saws where a dictaphone is listening. Nobody careful does. */
+let loud = false;
 function ev(idx: number, name: string, layer: number): number {
   if (name === "strongroom") return 950 * E.VALUE;
   if (name === "shelves") return errand || 60;
   const e = EVT[name] ?? [40];
   return e[Math.min(layer, e.length - 1)]! * WING[idx]! * E.VALUE;
 }
+/** What stamping a form into a memo is worth to the planner: the Boiler House's mains order holds a main for a week; the rest are modest. */
+const memoWorth = (a: Art) => (a.memo === "mainsOrder" ? 150 : 40);
 const cap = (p: Person) => E.HANDS - E.held(p) + (p.tender.frame - p.tender.load.length);
 
 function machinesInfo(s: Visit, idx: number): MInfo[] {
@@ -97,18 +101,19 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     if (left <= 0) continue;
     const evs = Array.from({ length: left }, (_x, i) => ev(idx, b.name, b.searched + i));
     if (keyHere && (b.name === "pigeonholes" || b.name === "filing cabinet")) evs[evs.length - 1]! += 60;
-    if (keyKept && ["pigeonholes", "desks", "shelves"].includes(b.name)) evs[evs.length - 1]! += 60;
-    let mode: BoxInfo["mode"] = "open";
+    if (keyKept && ["pigeonholes", "desks", "shelves"].includes(b.name)) evs[evs.length - 1]! += 60;    let mode: BoxInfo["mode"] = "open";
     if (!b.open) {
       const spare = E.stampsOf(p) - (b.name === "strongroom" ? 0 : reserveStamps);
       const ok = sealNeed(s, idx, b, p, spare)[1];
       mode = ok ? "seal" : null;
       if (!ok && busy === null) {
-        if (b.brute.cut !== undefined && t.tool === "saw" && t.uses - (b.name === "strongroom" ? 0 : reserveSaw) >= 1 && (t.silent > 0 || !torch)) {
+        // Under a dictaphone a careful caller keeps the tread for the strongroom's cuts, and makes no cut it cannot make quietly.
+        const quiet = t.silent - (b.name === "strongroom" || !s.listen || loud ? 0 : reserveSaw);
+        if (b.brute.cut !== undefined && t.tool === "saw" && t.uses - (b.name === "strongroom" ? 0 : reserveSaw) >= 1 && (quiet > 0 || (!torch && !(s.listen && !loud)))) {
           busy = [0, "tool", b.name]; noisy = noisy || t.silent <= 0;
           if (b.cuts + 1 >= b.brute.cut) mode = "brute";
         } else if (b.brute.force !== undefined && t.tool === "jack" && t.uses >= 1 && t.motors + 2 >= b.brute.force) { busy = [0, "tool", b.name]; mode = "brute"; }
-        else if (b.brute.force !== undefined && t.motors >= b.brute.force && t.silent > 0) { busy = [0, "force", b.name]; mode = "brute"; }
+        else if (b.brute.force !== undefined && t.motors >= b.brute.force && quiet > 0) { busy = [0, "force", b.name]; mode = "brute"; }
         if (mode === "brute") (opens[1] ??= []).push(b.name);
       }
       if (mode === "seal") {
@@ -122,6 +127,9 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   const ck = E.clockOf(room);
   const clockNeeded = !!ck && !ck.punched.length && Object.values(boxes).some((v) => v.mode === "seal" && v.wants.includes("clock"));
   if (clockNeeded) acts.push(["operate", "time clock"]);
+  // A form carried into a room with the head's desk can be stamped there into a memo, with a stamp the seals do not want.
+  const form = E.boxesOf(room).some((b) => b.name === "director's desk") ? E.carried(p).filter((a) => a.memo && !a.stamped).sort((a, b) => memoWorth(b) - memoWorth(a))[0] : undefined;
+  if (form) acts.push(["memo", form.name]);
   const spotOfThing: Record<string, number> = {};
   for (const th of room.things) if (th.t !== "machine") spotOfThing[th.name] = th.spot;
   const workLeft = Object.values(boxes).reduce((a, v) => a + (v.mode ? v.left : 0), 0);
@@ -150,6 +158,17 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   const cp = (st: St): St => ({ ...st, open: { ...st.open }, left: { ...st.left }, stamped: { ...st.stamped }, sigs: Object.fromEntries(Object.entries(st.sigs).map(([a, b]) => [a, [...b]])),
     taken: [...st.taken], read: [...st.read], prog: { ...st.prog }, gone: [...st.gone], cov: [...st.cov], pp: { ...st.pp }, rel: { ...st.rel } });
   const knockCost = (pp: PP) => KNOCK + 25 * pp.held;
+  /** Stamps the seals in this room still want, and those kept for the strongroom: a memo takes only a stamp beyond them. */
+  const stampsWanted = (st: St) => {
+    let n = reserveStamps;
+    for (const [b, v] of Object.entries(boxes)) {
+      if (v.mode !== "seal" || st.open[b]) continue;
+      if (v.wants.includes("stamp") && !st.stamped[b]) n += 1;
+      const sg = st.sigs[b] ?? [];
+      if (v.wants.includes("two") && !sg.includes("a counter-stamp")) n += Math.max(0, 2 - sg.length - (sg.includes(p.name) ? 0 : 1));
+    }
+    return n;
+  };
   const danger = (st: St, c: number, sp: number, forMe: boolean): [MInfo, number][] => {
     const out: [MInfo, number][] = [];
     for (const m of ms) {
@@ -196,11 +215,12 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
       const d = Object.entries(m.dist[noisy && c > 0 ? c - 1 : c]!).sort((a, b) => b[1] - a[1])[0]!;
       if (d[1] < 0.99) return null;
       sp = Number(d[0]);
-    } else sp = spotOfThing[tg!]!;
+    } else if (verb === "memo") sp = spotOfThing["director's desk"]!;
+    else sp = spotOfThing[tg!]!;
     if (torch && torch[c] === sp) return null;
     let ok = 1, safe = 1;
     for (const [m, pb] of danger(st, c, sp, true)) {
-      const bad = m.kind === "knock" || (m.kind === "shut" && ["search", "stamp", "sign"].includes(verb)) || (m.kind === "take" && pp.paper);
+      const bad = m.kind === "knock" || (m.kind === "shut" && ["search", "stamp", "sign", "memo"].includes(verb)) || (m.kind === "take" && pp.paper);
       if (!bad) continue;
       if (pb >= 0.99) {
         if (!guardOk || st.guard !== null) return null;
@@ -252,6 +272,10 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
       }
       st.taken.push(tg!);
     } else if (verb === "feed") { pp.cards -= 1; st.gone.push(tg!); st.score += FEED; }
+    else if (verb === "memo") {
+      if (st.taken.includes("memo") || pp.stamps - stampsWanted(st) <= 0) return null;
+      pp.stamps -= 1; st.taken.push("memo"); st.score += memoWorth(form!) * ok;
+    }
     return act as Act;
   };
   const finish = (st: St) => {
@@ -310,7 +334,9 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
  * spent standing or hiding, or when what is in reach falls under what the scripted visitor asks of a box.
  */
 export function advise(s: Visit, p: Person): { plan: Plan; worth: boolean } | null {
-  const got = planTurn(s, p);
+  // Where a machine's round is not known (nothing posted on the first floor, or a noise put it out of step), reading its record is worth more.
+  const blind = E.liveMachines(s.rooms[p.room]!).some((m) => [0, 1, 2].some((c) => s.known[`${p.room}:${m.name}:c${c}`] === undefined));
+  const got = planTurn(s, p, 0, 0, null, blind);
   if (!got) return null;
   const first = (p.turnsIn[String(p.room)] ?? 0) === 0;
   const idle = got.plan.me.every(([v]) => v === "hide" || v === "stay");
@@ -320,7 +346,7 @@ export function advise(s: Visit, p: Person): { plan: Plan; worth: boolean } | nu
 export interface Tally { turns: number; knocks: number; forced: number; idleHides: number; notes: string[] }
 
 /** One scripted visit by the person named, from the lift landing to a lift. Plays the model directly; charges nothing outside it. */
-export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; store?: "auto" | "never"; greedy?: boolean } = {}): Tally {
+export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; store?: "auto" | "never"; greedy?: boolean; log?: string[] } = {}): Tally {
   // A greedy caller keeps no box in hand for the walk out and none for the watchman: every box is a turn.
   const p = E.P(s, name), spare = opts.spare ?? (opts.greedy ? 0 : 1), watch = opts.greedy ? 0 : WATCH, store = opts.store ?? "auto";
   const out6 = () => E.walksOut(s, 6);
@@ -329,7 +355,12 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   const done = new Set<number>();
   const inside = () => p.out === null;
   const sr = () => E.strongroomOf(s);
-  const soloSaw = () => p.tender.tool === "saw";
+  loud = !!opts.greedy;
+  // The saw is the way into the strongroom only where a saw will open it (not the Registry's seal press). Under a dictaphone the careful caller saws only while its tread covers the cuts left, and keeps the tread for them.
+  const soloSaw = () => p.tender.tool === "saw" && sr().brute.cut !== undefined && !(s.listen && !loud && p.tender.silent < Math.max(0, (sr().brute.cut ?? 0) - sr().cuts));
+  // Tread not wanted for the strongroom: under a dictaphone, a careful caller with the saw keeps one quiet act for each cut left.
+  const treadFree = () => p.tender.silent - (s.listen && !loud && soloSaw() && !sr().open ? Math.max(0, (sr().brute.cut ?? 0) - sr().cuts) : 0);
+  const storeStamps = () => E.boxesOf(s.rooms[7]!).filter((b) => b.name === "shelves" && b.searched === 0).reduce((n, b) => n + b.layers[0]!.filter((a) => a.name === "stamp").length, 0);
   const stampWay = (extra = 0) => sealNeed(s, 6, sr(), p, E.stampsOf(p) + extra)[1];
   const reserves = (): [number, number] => {
     if (sr().open || p.room === 6 || gaveUp) return [0, 0];
@@ -343,9 +374,10 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   const r6 = () => {
     if (sr().open) return 2;
     const saws = p.tender.tool === "saw" && p.tender.uses >= (sr().brute.cut ?? 9) - sr().cuts;
-    return saws || stampWay(store !== "never" && !s.seen.includes(7) ? 1 : 0) ? 3 : 1;
+    return saws || stampWay(store !== "never" && !s.seen.includes(7) ? storeStamps() : 0) ? 3 : 1;
   };
-  const wantStore = () => !(store === "never" || s.seen.includes(7) || soloSaw()) && !stampWay(0) && stampWay(1);
+  // The store keeps a stamp (Registry's rack two, as its sheet says): worth the errand when that completes the strongroom's seal.
+  const wantStore = () => !(store === "never" || s.seen.includes(7) || soloSaw()) && !stampWay(0) && stampWay(storeStamps());
   const ahead = (j: number, first = false) => {
     if (gaveUp || j === 6) return E.walksOut(s, j) + spare;
     const route = [1, 2, 4, 5].filter((r) => r > (j === 7 ? 2 : j)), k6 = r6();
@@ -356,7 +388,8 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   const tick = () => { if (++guard > 600) throw new Error("the scripted visitor is going round in circles"); };
   const play = (plan: Plan) => {
     const before = s.stats.knocks;
-    E.resolve(s, { [name]: plan });
+    const out = E.resolve(s, { [name]: plan });
+    opts.log?.push(`TURN in room ${p.room}, ${p.boxes} boxes: ${JSON.stringify(plan)}`, ...out);
     tally.turns += 1; tally.knocks += s.stats.knocks - before;
   };
   const hide = (lift = false) => {
@@ -385,7 +418,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
       }
       me = best![1];
     }
-    const bot: BotAct | null = (doorStuck || lift) && s.passkeys === 0 && p.tender.silent > 0 && cv !== null && me[2]![0] === "hide" ? [2, "lift", null] : null;
+    const bot: BotAct | null = (doorStuck || lift) && s.passkeys === 0 && treadFree() > 0 && cv !== null && me[2]![0] === "hide" ? [2, "lift", null] : null;
     play({ me, bot });
   };
   const tidy = () => {
@@ -439,6 +472,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     const on = s.rooms[idx]!.exits.includes(nxt);
     let d = E.go(s, [name], on ? nxt : "back");
     if (!d.ok && d.text[0]!.startsWith("The far door")) { if (s.passkeys > 0) d = E.go(s, [name], nxt, true); else return false; }
+    opts.log?.push(`WALK, ${p.boxes} boxes:`, ...d.text);
     return d.ok;
   };
   const walk = (j: number): boolean => {
@@ -454,8 +488,8 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     }
     const f = d.force;
     if (t.tool === "jack" && t.uses > 0 && t.motors + 2 + 1 >= f) return { bot: [2, "tool", "door"], help: f - t.motors - 2 > 0 };
-    if (t.motors + 1 >= f) return { bot: [2, "force", "door"], help: f - t.motors > 0 };
-    if (t.tool === "saw" && t.uses > (soloSaw() && !sr().open ? 2 : 0)) return { bot: [2, "tool", "door"], help: false };
+    if (t.motors + 1 >= f && (dedicated || treadFree() > 0 || !s.listen || loud)) return { bot: [2, "force", "door"], help: f - t.motors > 0 };
+    if (t.tool === "saw" && t.uses > (soloSaw() && !sr().open ? 2 : 0) && (treadFree() > 0 || !s.listen || loud)) return { bot: [2, "tool", "door"], help: false };
     if (t.tool === "saw" && t.uses > 0 && dedicated) return { bot: [2, "tool", "door"], help: false };
     return null;
   };
@@ -518,15 +552,22 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   const errandStore = (): boolean => {
     if (p.boxes < 3 + to6(2) + r6() + out6() + spare - clockDue(2)) return false;
     if (!walk(7)) return false;
+    // The errand was costed before setting out: one turn at the shelves, whatever the budget for the rooms beyond now says.
     errand = 400 * E.VALUE;
-    if (inside()) playRoom(7, 1);
+    if (inside() && p.room === 7 && p.boxes > 0) {
+      tick();
+      if (E.wmIn(s, 7)) wmTurn();
+      else { tidy(); const got = planTurn(s, p, ...reserves()); if (got) play(got.plan); }
+    }
     errand = 0;
     if (inside()) walk(2);
     return true;
   };
   const tubeAll = () => {
     if (!inside() || s.rooms[p.room]!.kind !== "landing") return;
-    const best = E.carried(p).filter((a) => a.tube && a.hands === 1).sort((x, y) => y.value - x.value).slice(0, E.tubeOf(s) - (p.tubed[String(p.room)] ?? 0));
+    // A mains form is carried on to the head's desk in the back office, to be stamped there, not sent up unstamped.
+    const keep = (a: Art) => a.memo === "mainsOrder" && !a.stamped && !p.entered.includes(6) && !gaveUp;
+    const best = E.carried(p).filter((a) => a.tube && a.hands === 1 && !keep(a)).sort((x, y) => y.value - x.value).slice(0, E.tubeOf(s) - (p.tubed[String(p.room)] ?? 0));
     if (best.length) E.tube(s, p, best.map((a) => `#${a.id}`));
   };
   const stopValue = (r: number) => {
@@ -595,5 +636,6 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     if (ok && onward() && walk(6)) playRoom(6, 6);
   }
   if (inside()) goHome();
+  loud = false;
   return tally;
 }

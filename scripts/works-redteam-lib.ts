@@ -48,11 +48,11 @@ export function capped(w: World, cap: number, policy: Policy): number {
 }
 
 // ---------------------------------------------------------------- trade
-const go = (w: World, spec: TR.RunSpec): boolean => { const r = TR.sendRun(w.ctx, spec, "you"); return r.ok || !!r.turned; };
+const go = (w: World, spec: TR.RunSpec): boolean => TR.sendRun(w.ctx, spec, "you").ok;
 /** The best run a charge on the board, until the charge is gone. */
 export const tradeSkilled: Policy = (w) => {
   for (let k = 0; k < 12; k++) {
-    const best = TR.bestRuns(w.ctx, 6, true).find((r) => r.q.charge <= w.state.player.charge);
+    const best = TR.bestRuns(w.ctx, 6).find((r) => r.q.charge <= w.state.player.charge);
     if (!best || !go(w, best.spec)) break;
   }
 };
@@ -63,7 +63,7 @@ export const haulDocks: Policy = (w) => {
     if (l.holder !== st.player.crewId) continue;
     for (let k = 0; k < 12 && (ts.lines[l.id]?.dock ?? 0) >= TR.HOLD; k++) {
       const from = `dock:${l.id}`;
-      const best = TR.candidateSpecs(ctx, "you").filter((s) => s.from === from && s.to !== "store").map((spec) => ({ spec, q: TR.planRun(ctx, spec) }))
+      const best = TR.candidateSpecs(ctx, "you").filter((s) => s.from === from && s.to !== "store").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec) }))
         .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge).sort((a, b) => b.q.net / b.q.charge - a.q.net / a.q.charge)[0];
       if (!best || !go(w, best.spec)) return;
     }

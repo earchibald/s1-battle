@@ -27,7 +27,7 @@ A walkthrough in slides, with a first week laid out day by day, is at [the deck]
 
 ## How it was built
 
-I wrote a small shared core first: the town's state, the clock, a seeded source of chance, a ledger, events, and a contract saying how a place plugs in. Eleven agents then built one place each against that contract, at the same time, and a twelfth joined them up. After that, scripted testers drove the page in a real browser: one played a new resident's first week, one went deep into the Deep and the Offices, one ran three weeks on end and measured the economy. Their findings were fixed the same morning and are listed in [Evidence](#evidence).
+I wrote a small shared core first: the town's state, the clock, a seeded source of chance, a ledger, events, and a contract saying how a place plugs in. Eleven agents then built one place each against that contract, at the same time, and a twelfth joined them up. After that, scripted testers drove the page in a real browser: one played a new resident's first week, one went deep into the Deep and the Offices, one ran three weeks on end and measured the economy. Their findings were fixed the same morning and are listed in [Evidence](#evidence). Since then further rounds of agents, one to each place, have widened it with the bench, the Audit's fortnight, the Offices' upper floors, a slower wall and the Tote's public prices, and a round is at work as I write, building among other things a ticket office.
 
 Each place has a check that plays it without a browser, and one check plays a scripted fortnight and asserts 29 joins between places, such as a claim filed in the yard opening a market at the Tote in the same shift.
 

@@ -10,7 +10,7 @@ import { engine } from "../works/engine/index";
 import { advise, adviser, pickLesson } from "../works/places/deep/face/lesson";
 import { theNet } from "../works/places/deep/face/machines";
 import { LEVEL_CLASS } from "../works/places/deep/data";
-import { fightLesson, playOut, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
+import { fightLesson, playOut, practised, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
 import { FLOORS, Face, MAX_BEATS, WATER, floorFor, type FaceSetup, type FloorKey, type RefugeKey } from "../works/places/deep/face/rules";
 import { forecast } from "../works/places/deep/face/words";
 
@@ -20,8 +20,8 @@ const N = Number(opt("n", "40"));
 const REFUGE = opt("refuge", "B") as RefugeKey;
 const ONLY = args.includes("--only") ? opt("only", "").split(",") : null;
 /** Fights a level in the spread table (0 leaves it out), and the levels shown. */
-const TN = Number(opt("tn", "6"));
-const LEVELS_SHOWN = opt("levels", "1,2,5,8,11").split(",").map(Number);
+const TN = Number(opt("tn", "60"));
+const LEVELS_SHOWN = opt("levels", "1,2,3,5,8,11").split(",").map(Number);
 
 if (!theNet()) console.log("the trained model did not load: net brains fall back to their rule trees");
 
@@ -178,6 +178,25 @@ for (const fk of Object.keys(FLOORS) as FloorKey[]) {
   playOut(a, skilled); playOut(b, skilled);
   check(a.hash() === b.hash(), `${fk}: the same seed and orders gave a different fight`);
   const f = mk();
+  // A live floor has no levers: on the beat it discharges, hold passes the machine over and saying nothing does not.
+  const L = FLOORS[fk].live;
+  if (L) {
+    let held = 0, left = 0, tries = 0;
+    for (let s = 0; s < 12; s++) {
+      const one = (act: "hold" | "wait") => {
+        const g = new Face({ ...setupFor(m, 7100 + s, REFUGE), floor: fk, level: 8 });
+        while (!g.outcome && !g.dischargeIn(g.beats)) g.runBeat({ lamp: 1, act: "wait" });
+        return g.outcome ? null : g.runBeat({ lamp: 1, act }).marks.includes(`spared:${g.ids[0]}:cycle`);
+      };
+      const a = one("hold"), b = one("wait");
+      if (a === null || b === null) continue;
+      tries++;
+      if (a) held++;
+      if (b) left++;
+    }
+    check(tries >= 8 && held >= tries - 1 && left <= 2, `${fk}: hold spared the machine ${held} times in ${tries}, saying nothing ${left}`);
+  }
+  if (!f.plant.length) continue;
   const k = f.plant[0]!;
   const n = FLOORS[fk].charges[k] ?? 1;
   for (let i = 0; i < n && !f.outcome; i++) {
@@ -203,6 +222,26 @@ check(floorFor(1, 99) === "aisle" && floorFor(5, 12) === floorFor(5, 12), "the f
   const hot = new Face({ ...setupFor(m, 7001, REFUGE), level: 8, edge: 1 });
   check(hot.horizon.weldFrac < wet.horizon.weldFrac && hot.horizon.burnMul > 1, "the Hot End does not tell on the weld gun and the burners");
 }
+// The foreman's governor spends a weld charge at the head of a beat with the machine under its threshold, and the
+// lamp names the lamped machine's target.
+{
+  const m = MATCHUPS[0]!;
+  const g = new Face({ ...setupFor(m, 7004, REFUGE), govern: 95 });
+  let spent = 0;
+  while (!g.outcome && g.welds > 0) {
+    const r = g.runBeat({ lamp: 1, act: "wait" });
+    if (r.notes.some((n) => n.startsWith("The governor spent"))) {
+      spent++;
+      check(g.outcome !== null || g.welds === 2 - spent, "the governor's weld is not counted against the kit");
+    }
+  }
+  check(spent > 0, "the governor never spent a weld charge under 95%");
+  const plain = new Face(setupFor(m, 7004, REFUGE));
+  while (!plain.outcome) plain.runBeat({ lamp: 1, act: "wait" });
+  check(plain.welds === 2, "a weld was spent with no governor and no order");
+  const f = forecast(new Face(setupFor(m, 7004, REFUGE)), 1, "wait");
+  check(!!f && f.target === "Cold Chisel", `the lamp does not name the unit's target (${f?.target})`);
+}
 // The after-fight line: worked out from the saved beats, the same twice, and it leaves the fight as it was.
 {
   const m = MATCHUPS[0]!;
@@ -220,14 +259,17 @@ check(floorFor(1, 99) === "aisle" && floorFor(5, 12) === floorFor(5, 12), "the f
   check(face.hash() === end, "working out the after-fight line changed the fight");
   console.log(`\nafter-fight line, for example: ${line}`);
 }
-// 7. The spread: at each level, the issue saw against a unit of the level's posted class, on the floor the seed gives.
+// 7. The spread: at each level, the issue saw against a unit of the level's posted class, on the floor the seed gives,
+// with the machine left alone, the rule-of-thumb operator and the practised one. The Company's condition by class
+// (EDGE in floors.ts) is set so that the rule of thumb wins about two in three at every level.
 if (TN > 0 && !ONLY) {
   const LETTERS = "ABCDEFGHI";
   const KINDS: Fighter["kind"][] = ["saw", "hammer", "ram"];
   const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
   console.log(`\nthe spread: ${TN} fights a level, issue saw, kit 2 and 2, refuge ${REFUGE}, floor by level and seed`);
-  console.log("level class  silent  thumb  skilled   by floor, skilled (thumb)");
+  console.log("level class  alone  thumb  practised   by floor, practised (thumb)");
   const all = [0, 0, 0];
+  let wide = 0;
   for (const level of LEVELS_SHOWN) {
     const grade = LETTERS[LEVEL_CLASS[level] ?? 0]!;
     const wins = [0, 0, 0];
@@ -238,7 +280,7 @@ if (TN > 0 && !ONLY) {
       const u = engine.company(KINDS[i % KINDS.length]!, grade as never, { id: "u1", name: "THE UNIT" });
       const row = (by[fk] ??= [0, 0, 0]);
       row[2]++;
-      [sayNothing, ruleOfThumb, skilled].forEach((op, k) => {
+      [sayNothing, ruleOfThumb, practised].forEach((op, k) => {
         const face = new Face({ seed, player, units: [u], tools: { weld: 2, fusee: 2 }, refuge: REFUGE, floor: fk, level });
         playOut(face, op);
         if (face.outcome?.win) {
@@ -250,9 +292,12 @@ if (TN > 0 && !ONLY) {
     }
     wins.forEach((w, k) => (all[k]! += w));
     const floors = Object.entries(by).map(([k, v]) => `${k} ${pct(v[0], v[2]).trim()} (${pct(v[1], v[2]).trim()})`).join(", ");
-    console.log(`${String(level).padStart(5)} ${grade.padStart(5)}  ${pct(wins[0]!, TN)}   ${pct(wins[1]!, TN)}   ${pct(wins[2]!, TN)}     ${floors}`);
+    console.log(`${String(level).padStart(5)} ${grade.padStart(5)}  ${pct(wins[0]!, TN)}   ${pct(wins[1]!, TN)}   ${pct(wins[2]!, TN)}       ${floors}`);
+    // Two in three, give or take what so few fights can tell apart.
+    if (TN >= 30 && Math.abs(wins[1]! / TN - 2 / 3) > 0.2) wide++;
   }
-  check(all[2]! > all[1]! && all[1]! > all[0]!, "over the levels shown, skill does not order the operators: silent, rule of thumb, skilled");
+  check(all[2]! >= all[1]! && all[1]! > all[0]!, "over the levels shown, skill does not order the operators: alone, rule of thumb, practised");
+  check(wide === 0, `the rule of thumb is far from two faces in three at ${wide} level(s)`);
 }
 console.log(`\npooled: no orders ${pct(pooled.none, pooled.n).trim()}, rule of thumb ${pct(pooled.thumb, pooled.n).trim()} over ${pooled.n} fights each`);
 check(pooled.n === 0 || pooled.thumb > pooled.none, "a simple operator did no better than no operator: orders do not matter");

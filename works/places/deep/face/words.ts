@@ -5,7 +5,7 @@
 import { ARENA, padFireCount, pitPhase, sawPhase, shockPulseCount, ventPhase } from "../../../../src/sim/arena";
 import { DT } from "../../../../src/sim/driver";
 import type { HitWeapon } from "../../../../src/sim/events";
-import { BEAT_TICKS, PLANT_FLOOR, isHazard, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type Side } from "./rules";
+import { BEAT_TICKS, FLOORS, PLANT_FLOOR, isHazard, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type Side } from "./rules";
 
 /** The floor clock, as the Company writes a time: 0.15 is fifteen seconds after the bell. */
 export const clock = (s: number) => `${Math.floor((s + 0.01) / 60)}:${String(Math.floor((s + 0.01) % 60)).padStart(2, "0")}`;
@@ -90,6 +90,10 @@ export function beatWords(face: Face, rep: BeatReport, opt: WordOptions = {}): s
     if (what === "pitted") out.push(`${who} ${past ? "went" : "goes"} down the pit, ${how}.`);
     else if (what === "kicked") out.push(`The kick plate ${past ? "threw" : "throws"} ${who}, ${how}.`);
     else if (what === "stalled") out.push(`A live plate ${past ? "stalled" : "stalls"} ${who}, ${how}.`);
+    else if (what === "shocked") {
+      const s = FLOORS[face.floor].live?.stall ?? 3;
+      out.push(past ? `The floor discharged under ${who} while it was driving and stalled it for ${s} seconds.` : `The floor discharges under ${who} while it is driving and stalls it for ${s} seconds.`);
+    } else if (what === "spared") out.push(past ? `${who} was standing still when the floor discharged and was passed over.` : `${who} is standing still when the floor discharges and is passed over.`);
     else if (what === "destroyed") out.push(`${who} is destroyed.`);
   }
   return out;
@@ -110,6 +114,8 @@ export interface Forecast {
   floor: string;
   /** Does the player's machine last the beat? */
   ownSurvives: boolean;
+  /** The machine it goes for most of the beat, by name, or null. */
+  target: string | null;
 }
 
 const LEAD: Partial<Record<ActKey, string>> = { wait: "If you say nothing", press: "If you call press", tome: "If you call to me", hold: "If you call hold" };
@@ -121,9 +127,14 @@ export function forecast(face: Face, i: number, act: ActKey = "wait"): Forecast 
   if (f.illegal({ lamp: face.lamp, act })) return null;
   const path: { x: number; y: number }[] = [{ ...f.bot(i).p }];
   let k = 0;
+  // What the machine is going for: the target its brain holds most of the beat.
+  const aims = new Map<string, number>();
   const rep = f.runBeat({ lamp: face.lamp, act }, () => {
     if (++k % 10 === 0 && f.bot(i).eliminated !== "pitted") path.push({ ...f.bot(i).p });
+    const tg = f.bot(i).intent?.target;
+    if (tg && f.bot(i).alive) aims.set(tg, (aims.get(tg) ?? 0) + 1);
   });
+  const aimId = [...aims.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   if (f.bot(i).eliminated !== "pitted") path.push({ ...f.bot(i).p });
   const other = i === 0 ? f.markIndex() : 0;
   const gap = (ps: { x: number; y: number }[]) => Math.hypot(ps[i]!.x - ps[other]!.x, ps[i]!.y - ps[other]!.y);
@@ -155,6 +166,8 @@ export function forecast(face: Face, i: number, act: ActKey = "wait"): Forecast 
     if (what === "pitted") fl.push("it goes down the pit");
     else if (what === "kicked") fl.push("the kick plate throws it");
     else if (what === "stalled") fl.push("a live plate stalls it");
+    else if (what === "shocked") fl.push("the floor discharges while it is driving and stalls it");
+    else if (what === "spared") fl.push("it is standing still when the floor discharges and is passed over");
   }
   return {
     about: i,
@@ -164,6 +177,7 @@ export function forecast(face: Face, i: number, act: ActKey = "wait"): Forecast 
     taken,
     dealt,
     floor: fl.length ? `${cap(fl.join(", "))}.` : "The floor's own timer does not touch it this beat.",
+    target: aimId && aimId !== id ? face.nameOf(aimId) : null,
     ownSurvives: f.own.alive,
   };
 }
@@ -185,12 +199,17 @@ export function cycleWords(face: Face): string {
     if (pit < 0 && pitPhase(t) === "open") pit = t;
     if (shockPulseCount(t) !== shockPulseCount(t - DT)) plates.push(`${(shockPulseCount(t) - 1) % 2 === 0 ? "west" : "east"} live plate at ${clock(t)}`);
   }
-  if (saws >= 0) out.push(`cutters up from ${clock(saws)}`);
-  if (vents >= 0) out.push(`burners from ${clock(vents)}`);
-  if (pad >= 0) out.push(`kick plate at ${clock(pad)}`);
-  out.push(...plates);
-  if (pit === 0) out.push("pit open");
-  else if (pit > 0) out.push(`pit opens at ${clock(pit)}`);
+  // A racked floor: only what stands on the open ground is worth saying.
+  const L = FLOORS[face.floor].live;
+  if (L && face.dischargeIn(face.beats)) out.push(`the floor discharges at ${clock(t0 + L.at)}`);
+  if (saws >= 0 && (face.onGround("cutw") || face.onGround("cute"))) out.push(`cutters up from ${clock(saws)}`);
+  if (vents >= 0 && face.onGround("burners")) out.push(`burners from ${clock(vents)}`);
+  if (pad >= 0 && face.onGround("kick")) out.push(`kick plate at ${clock(pad)}`);
+  if (face.onGround("plates")) out.push(...plates);
+  if (face.onGround("pit")) {
+    if (pit === 0) out.push("pit open");
+    else if (pit > 0) out.push(`pit opens at ${clock(pit)}`);
+  }
   return out.length ? out.join(", ") : "nothing due";
 }
 

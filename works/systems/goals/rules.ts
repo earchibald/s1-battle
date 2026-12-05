@@ -2,7 +2,7 @@
  * Goals: the docket, the Shift Report, the personal ambition, the Induction card, stamps and the Register.
  * DOM-free. Everything here runs under Node (scripts/works-goals-check.ts drives it through a real World).
  */
-import { EV } from "../../core/keys";
+import { EV, MOD } from "../../core/keys";
 import {
   GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, WEEKS_PER_ERA,
   type Ctx, type DocketLine, type Notice, type Resident, type WorldState,
@@ -48,7 +48,7 @@ export interface Person {
   /** One line for each era gone by, newest last (three kept). */
   past: string[];
   /** The machine last seen under their name on the calendar. */
-  machine?: { name: string; kind: string };
+  machine?: { name: string; kind: string; points?: number };
   /** Between you, since the town began: fights with your crew's machine on the other side, and your slips on their fights. */
   met: { fights: number; won: number; slips: number; paid: number };
 }
@@ -68,6 +68,8 @@ export interface AmbState {
   sets: Record<string, string[]>;
 }
 export interface CameIn { era: number; shift: number; who: string; stamp: Stamp; text: string }
+/** One stamp put by one resident on another's line, as other systems read it. */
+export interface StampEntry { to: string; from: string; kind: Stamp; era: number; shift: number }
 export interface GoalsSlice {
   v: 2;
   marker: { len: number; shift: number; text: string } | null;
@@ -84,6 +86,12 @@ export interface GoalsSlice {
    * Other systems may read this (`state.places.goals.stamps[residentId].given.obliged`); only this one writes it.
    */
   stamps: Record<string, StampBook>;
+  /**
+   * Every stamp put, one entry each, oldest first, the last 120 kept: `{ to, from, kind, era, shift }`. `to` and `from`
+   * are resident ids ("you" for the player); `kind` is "NOTED" | "OBLIGED" | "COMMENDED"; `shift` is the shift of the
+   * era it was put in. Other systems may read it (`state.places.goals.stampLog`); only this one writes it.
+   */
+  stampLog: StampEntry[];
   cameIn: CameIn[];
   /** Resident id -> their era as the events told it, their machine, and what stands between you. */
   people: Record<string, Person>;
@@ -190,14 +198,21 @@ export function newSlice(st: WorldState): GoalsSlice {
     snap: snap(st),
     reports: [],
     amb: freshAmb(st),
-    ind: {}, inducted: false, put: {}, stamps: {}, cameIn: [], people: {}, seenFx: [], seenSlips: [], seen: [], seenAt: -1,
+    ind: {}, inducted: false, put: {}, stamps: {}, stampLog: [], cameIn: [], people: {}, seenFx: [], seenSlips: [], seen: [], seenAt: -1,
   };
 }
 export function slice(ctx: Ctx): GoalsSlice {
   const s = ctx.place<GoalsSlice>("goals", () => newSlice(ctx.state));
   // A slice from the stub ({}) or another shape is begun again.
   if (s.v !== 2) Object.assign(s, newSlice(ctx.state));
+  if (!Array.isArray(s.stampLog)) s.stampLog = [];
   return s;
+}
+/** Enter a stamp in the log other systems read, keeping the last 120. */
+function logStamp(ctx: Ctx, to: string, from: string, kind: Stamp): void {
+  const s = slice(ctx), st = ctx.state;
+  s.stampLog.push({ to, from, kind, era: st.clock.era, shift: st.clock.shift });
+  if (s.stampLog.length > 120) s.stampLog.splice(0, s.stampLog.length - 120);
 }
 const noStamps = (): Exchanged => ({ noted: 0, obliged: 0, commended: 0 });
 const stampKey = (k: Stamp) => k.toLowerCase() as keyof Exchanged;
@@ -326,6 +341,7 @@ export function putStamp(ctx: Ctx, item: { key: string; who?: string }, stamp: S
   if (list.includes(stamp)) return false;
   list.push(stamp);
   stampBook(ctx, item.who).given[stampKey(stamp)]++;
+  logStamp(ctx, item.who, "you", stamp);
   if (stamp === "COMMENDED") person(ctx, item.who).t.commended++;
   const keys = Object.keys(s.put);
   if (keys.length > 80) for (const k of keys.slice(0, keys.length - 80)) delete s.put[k];
@@ -365,6 +381,7 @@ export function residentsStamp(ctx: Ctx): number {
     ctx.notice(`${r.name} stamped it ${stamp}: ${short}`, { cause: r.name, place: "goals", kind: "report" });
     s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: r.name, stamp, text: short });
     stampBook(ctx, r.id).got[stampKey(stamp)]++;
+    logStamp(ctx, "you", r.id, stamp);
     made++;
   }
   if (s.cameIn.length > 30) s.cameIn.splice(0, s.cameIn.length - 30);
@@ -1003,6 +1020,8 @@ export function assemble(ctx: Ctx, ext: DocketLine[], seen: string[] | null): Re
   for (const y of ctx.state.strays ?? []) {
     const same = ext.filter((l) => l.text.includes(y.name) && l.go?.place);
     for (const l of same) if (fromOf(l) !== l.go!.place && same.some((o) => o !== l && fromOf(o) === l.go!.place && o.go?.place === l.go!.place)) doubled.add(l);
+    // Where the place itself says nothing yet (the shift a stray dens), the first of the others stands alone.
+    for (const l of same) if (!doubled.has(l) && same.some((o) => o !== l && !doubled.has(o) && o.go?.place === l.go!.place && same.indexOf(o) < same.indexOf(l))) doubled.add(l);
   }
   const others: GLine[] = ext.filter((l) => fromOf(l) !== "goals" && !mineKeys.has(l.text) && !doubled.has(l))
     .map((l) => ({ ...l, charge: (l as GLine).charge ?? parseCharge(l), worth: (l as GLine).worth ?? parseWorth(l) }));
@@ -1014,7 +1033,8 @@ export function assemble(ctx: Ctx, ext: DocketLine[], seen: string[] | null): Re
   const seenSet = seen ? new Set(seen) : null;
   for (const l of all) if (seenSet && !seenSet.has(lineKey(l))) l.mark = true;
   const by: Record<DocketLine["span"], GLine[]> = { yours: [], tonight: [], week: [], era: [] };
-  for (const l of all) by[l.span]?.push(l);
+  // A system this screen does not know may use a band it does not know either: its lines go under the era, not nowhere.
+  for (const l of all) (by[l.span] ?? by.era).push(l);
   by.tonight.sort((a, b) => rate(b) - rate(a));
   return by;
 }
@@ -1273,7 +1293,7 @@ export function recordMet(ctx: Ctx): void {
   const seen = new Set(s.seenFx);
   const done: string[] = [];
   for (const f of st.fixtures) {
-    for (const x of [f.a, f.b]) if (isNb(x.owner)) person(ctx, x.owner).machine = { name: x.name, kind: x.kind };
+    for (const x of [f.a, f.b]) if (isNb(x.owner)) person(ctx, x.owner).machine = { name: x.name, kind: x.kind, ...(Number.isFinite(x.points) ? { points: x.points } : {}) };
     if (!f.result) continue;
     done.push(f.id);
     if (seen.has(f.id)) continue;
@@ -1298,8 +1318,132 @@ export function recordMet(ctx: Ctx): void {
   s.seenSlips = settled;
 }
 
+/**
+ * Where a neighbour stands among the other 23 this era, on the counts that a resident would talk about. Each metric
+ * says the first and, where it reads well, the second. A clause in lower case, with no full stop.
+ */
+interface Metric { key: string; min: number; of: (t: Tally) => number; first: (n: number) => string; second?: (n: number, lead: string) => string; level: (n: number, with_: string) => string }
+const METRICS: Metric[] = [
+  { key: "deep", min: 2, of: (t) => (t.insets.length ? Math.max(...t.insets) : 0), first: (n) => `went deeper than any of your neighbours this era, to Level ${n}`, second: (n, l) => `went down to Level ${n} this era, second only to ${l}`, level: (n, w) => `went down to Level ${n} this era, as deep as ${w}` },
+  { key: "runs", min: 5, of: (t) => t.runs, first: (n) => `sold more runs than any of your neighbours this era, ${n}`, second: (n, l) => `sold ${n} runs this era, second only to ${l}`, level: (n, w) => `sold ${n} runs this era, level with ${w} for the most` },
+  { key: "paper", min: 1000, of: (t) => t.paper, first: (n) => `brought more out of the Offices than any of your neighbours, ${thousands(n)} cr`, second: (n, l) => `brought ${thousands(n)} cr out of the Offices, second only to ${l}`, level: (n, w) => `brought ${thousands(n)} cr out of the Offices, level with ${w}` },
+  { key: "visits", min: 4, of: (t) => t.visits, first: (n) => `clocked in at the Offices more nights than any of your neighbours, ${n}`, second: (n, l) => `clocked in at the Offices ${n} nights, second only to ${l}`, level: (n, w) => `clocked in at the Offices ${n} nights, as many as ${w}` },
+  { key: "shown", min: 3, of: (t) => t.shown, first: (n) => `was shown out of the Offices more often than any of your neighbours, ${n} times`, level: (n, w) => `was shown out of the Offices ${n} times, as often as ${w}` },
+  { key: "crates", min: 5, of: (t) => t.crates, first: (n) => `placed more crates on the wall than any of your neighbours, ${n}`, second: (n, l) => `placed ${n} crates on the wall, second only to ${l}`, level: (n, w) => `placed ${n} crates on the wall, level with ${w} for the most` },
+  { key: "up", min: 200, of: (t) => t.back - t.staked, first: (n) => `kept the best book at the Tote of your neighbours, ${thousands(n)} cr up`, second: (n, l) => `finished ${thousands(n)} cr up at the Tote, second only to ${l}`, level: (n, w) => `finished ${thousands(n)} cr up at the Tote, level with ${w}` },
+  { key: "down", min: 200, of: (t) => t.staked - t.back, first: (n) => `lost more at the Tote than any of your neighbours, ${thousands(n)} cr`, level: (n, w) => `lost ${thousands(n)} cr at the Tote, as much as ${w}` },
+  { key: "bets", min: 10, of: (t) => t.bets, first: (n) => `had more slips settled at the Tote than any of your neighbours, ${n}`, second: (n, l) => `had ${n} slips settled at the Tote, second only to ${l}`, level: (n, w) => `had ${n} slips settled at the Tote, as many as ${w}` },
+  { key: "claims", min: 2, of: (t) => t.claims, first: (n) => `had more claims heard at the yard than any of your neighbours, ${n}`, second: (n, l) => `had ${n} claims heard at the yard, second only to ${l}`, level: (n, w) => `had ${n} claims heard at the yard, as many as ${w}` },
+  { key: "wants", min: 2, of: (t) => t.wants, first: (n) => `filled more wants at the gate than any of your neighbours, ${n}`, level: (n, w) => `filled ${n} wants at the gate, as many as ${w}` },
+  { key: "hands", min: 2, of: (t) => t.hands, first: (n) => `brought up more old hands than any of your neighbours, ${n}`, level: (n, w) => `brought up ${n} old hands, as many as ${w}` },
+];
+export interface Standing { key: string; rank: 1 | 2; text: string }
+/** Every neighbour's standing this era: firsts, ties for first and clear seconds, by resident id. */
+export function standings(ctx: Ctx): Record<string, Standing[]> {
+  const nb = neighbours(ctx.state), out: Record<string, Standing[]> = {};
+  for (const r of nb) out[r.id] = [];
+  for (const m of METRICS) {
+    const vals = nb.map((r) => ({ r, n: m.of(person(ctx, r.id).t) })).filter((x) => x.n >= m.min).sort((a, b) => b.n - a.n);
+    if (!vals.length) continue;
+    const top = vals[0]!.n, firsts = vals.filter((x) => x.n === top);
+    for (const x of firsts) {
+      const others = firsts.filter((y) => y !== x).map((y) => y.r.name);
+      out[x.r.id]!.push({ key: m.key, rank: 1, text: others.length ? m.level(x.n, listOf(others)) : m.first(x.n) });
+    }
+    const next = vals.find((x) => x.n < top);
+    if (firsts.length === 1 && next && m.second && vals.filter((x) => x.n === next.n).length === 1) out[next.r.id]!.push({ key: m.key, rank: 2, text: m.second(next.n, firsts[0]!.r.name) });
+  }
+  return out;
+}
+/** What a neighbour might be known for, rarest kind first: deeds few do, then where they stand, then the ordinary. */
+function knownCands(t: Tally, mine: Standing[]): { key: string; tier: number; text: string }[] {
+  const c: { key: string; tier: number; text: string }[] = [];
+  if (t.bosses.length) c.push({ key: `boss.${t.bosses[t.bosses.length - 1]}`, tier: 0, text: `beat ${plainName(t.bosses[t.bosses.length - 1])} at the foot of a horizon` });
+  if (t.took.length) c.push({ key: `took.${t.took[0]}`, tier: 0, text: `took ${t.took.length === 1 ? `Line ${t.took[0]}` : `Lines ${listOf(t.took.slice(0, 3))}`} for the crew` });
+  if (t.founded.length) c.push({ key: `founded.${t.founded[0]}`, tier: 0, text: `moved the founding of ${CHAIR_NAME[t.founded[0]!] ?? t.founded[0]}` });
+  if (t.held) c.push({ key: "held", tier: 0, text: `stood for the crew's line against the Audit and held it${t.held > 1 ? ` ${t.held} times` : ""}` });
+  if (t.tops.length) c.push({ key: `top.${t.tops[0]}`, tier: 0, text: `held the largest share when the ${t.tops[0]} topped out` });
+  if (t.cleared.length) c.push({ key: `cleared.${t.cleared[0]}`, tier: 0, text: `cleared the stray ${t.cleared[0]}` });
+  for (const s of mine) c.push({ key: `${s.rank}.${s.key}`, tier: s.rank, text: s.text });
+  if (t.strong.length) c.push({ key: `strong.${t.strong[t.strong.length - 1]}`, tier: 3, text: `opened the strongroom in ${deptName(t.strong[t.strong.length - 1]!)}` });
+  if (t.officials) c.push({ key: "officials", tier: 3, text: `beat ${t.officials === 1 ? "a pit official" : plural(t.officials, "pit official")} below` });
+  if (t.woke.length) c.push({ key: `woke.${t.woke[0]}`, tier: 3, text: `woke the stray ${t.woke[0]} below` });
+  if (t.insets.length) c.push({ key: `inset.${Math.max(...t.insets)}`, tier: 3, text: `threw the inset on Level ${Math.max(...t.insets)}` });
+  if (t.bets >= 10) c.push({ key: "tote", tier: 3, text: `had ${plural(t.bets, "slip")} settled at the Tote, ${t.back >= t.staked ? `${thousands(t.back - t.staked)} cr up` : `${thousands(t.staked - t.back)} cr down`}` });
+  if (t.runs) c.push({ key: "runs", tier: 3, text: `sold ${plural(t.runs, "run")} for ${thousands(t.runCr)} cr` });
+  if (t.visits) c.push({ key: "visits", tier: 3, text: `clocked in at the Offices ${plural(t.visits, "night")}` });
+  return c;
+}
+/**
+ * What each neighbour is best known for this era, chosen so that the town does not read as one person: a deed few
+ * have done first, then a first or second place among the neighbours, then the rarest of the ordinary.
+ */
+export function knownAll(ctx: Ctx): Record<string, string | null> {
+  const nb = neighbours(ctx.state), st = standings(ctx);
+  const cands = new Map(nb.map((r) => [r.id, knownCands(person(ctx, r.id).t, st[r.id] ?? [])]));
+  const count: Record<string, number> = {};
+  for (const list of cands.values()) for (const c of list) count[c.key] = (count[c.key] ?? 0) + 1;
+  const out: Record<string, string | null> = {};
+  for (const r of nb) {
+    const list = cands.get(r.id)!;
+    const best = list.map((c, i) => ({ c, i })).sort((a, b) => a.c.tier - b.c.tier || (a.c.tier >= 3 ? count[a.c.key]! - count[b.c.key]! : 0) || a.i - b.i)[0];
+    out[r.id] = best ? `${cap(best.c.text)}.` : null;
+  }
+  return out;
+}
+
+/** "beat GANGER 7B in 0:39" for one row of the Tote's form book. */
+function formRow(row: { r?: string; h?: string; t?: number; o?: string }): string {
+  // The book writes the other machine as "LOOSE CHANGE, flipper"; in a sentence that is "LOOSE CHANGE (flipper)".
+  const t = Number(row.t) || 0, at = `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`, o = String(row.o ?? "the other machine").replace(/, ([a-z ]+)$/, " ($1)");
+  if (row.r === "W") return row.h === "pit" ? `put ${o} in the pit at ${at}` : row.h === "judges" ? `beat ${o} on the judges' cards` : `beat ${o} in ${at}`;
+  if (row.r === "L") return row.h === "pit" ? `went into the pit against ${o} at ${at}` : row.h === "judges" ? `lost to ${o} on the judges' cards` : `lost to ${o} in ${at}`;
+  return `drew with ${o}`;
+}
+/**
+ * A neighbour's fights and slips: their machines' record from the Tote's form book (or, with no Tote, the results on
+ * the calendar), the next fight on the calendar, and their slips this era with what is open now. Read defensively.
+ */
+export function fightsAndSlips(ctx: Ctx, r: Resident): string[] {
+  const st = ctx.state, P = st.places as Record<string, any>, tote = P.tote, out: string[] = [];
+  const forms: any[] = tote?.form && typeof tote.form === "object" ? Object.values(tote.form).filter((f: any) => f && f.owner === r.id && Number(f.n) > 0) : [];
+  forms.sort((a, b) => (Number(b.last) || 0) - (Number(a.last) || 0));
+  for (const f of forms.slice(0, 2)) {
+    const n = Number(f.n) || 0, w = Number(f.w) || 0, l = Number(f.l) || 0;
+    const last = Array.isArray(f.rows) ? f.rows[f.rows.length - 1] : undefined;
+    out.push(`${f.name} has ${plural(n, "fight")} in the Tote's form book: won ${w}, lost ${l}${n - w - l > 0 ? `, drawn ${n - w - l}` : ""}.${last ? ` Last, ${formRow(last)}.` : ""}`);
+  }
+  if (!forms.length) {
+    const fought = st.fixtures.filter((f) => f.result && [f.a, f.b].some((x) => x.owner === r.id));
+    const won = fought.filter((f) => [f.a, f.b].some((x) => x.owner === r.id && x.id === f.result!.winner)).length;
+    if (fought.length) out.push(`${plural(fought.length, "fight")} on the calendar lately, ${won === fought.length ? (fought.length === 1 ? "won" : "all won") : won === 0 ? "none won" : `${won} won`}.`);
+  }
+  const next = st.fixtures.filter((f) => !f.result && f.shift >= st.clock.shift && [f.a, f.b].some((x) => x.owner === r.id)).sort((a, b) => a.shift - b.shift)[0];
+  if (next) out.push(`Next: ${next.title}, ${whenFrom(st, next.shift)}. ${next.a.name} against ${next.b.name}.`);
+  const tally = tote?.era?.tally?.[r.id];
+  const slips: any[] = Array.isArray(tote?.slips) ? tote.slips.filter((x: any) => x?.who === r.id) : [];
+  if (tally && Number(tally.slips) > 0) {
+    const n = Number(tally.slips), won = Number(tally.won) || 0, back = (Number(tally.returned) || 0) + (Number(tally.back) || 0), staked = Number(tally.staked) || 0;
+    out.push(`${plural(n, "slip")} struck at the Tote this era, ${won} won: ${thousands(staked)} cr staked, ${thousands(back)} cr back.`);
+  } else {
+    const t = person(ctx, r.id).t;
+    if (t.bets) out.push(`${plural(t.bets, "slip")} settled at the Tote this era: ${thousands(t.staked)} cr staked, ${thousands(t.back)} cr back.`);
+  }
+  const open = slips.filter((x) => x.status === "open").sort((a, b) => (Number(b.stake) || 0) - (Number(a.stake) || 0));
+  if (open[0]) {
+    const leg = Array.isArray(open[0].legs) ? open[0].legs[0] : undefined;
+    out.push(`${open.length === 1 ? "One slip" : `${open.length} slips`} open now${leg?.label ? `, ${open.length === 1 ? "" : "the largest "}${Number(open[0].stake) || 0} cr on ${leg.label}${open[0].legs.length > 1 ? ` and ${plural(open[0].legs.length - 1, "more leg")}` : ""}` : ""}.`);
+  }
+  if (tote?.follow === r.id) out.push("You follow their slips at the Tote.");
+  return out;
+}
+
 export interface ResidentCard {
   r: Resident; crew: string; mate: boolean;
+  /** Where they stand among the neighbours this era (firsts and seconds), less the one they are known for. */
+  standing: string[];
+  /** Their machines' record, the next fight, their slips. */
+  fights: string[];
   /** Their trade in the Company's words, and their machine with its build. */
   trade: string; machine: string;
   /** What they are best known for this era, or null before they have done anything. */
@@ -1310,14 +1454,19 @@ export interface ResidentCard {
   /** Commended stamps you have entered on this card this era. */
   commended: number;
 }
-/** A machine in a line: "GREASE MONKEY, a torch on the stock pattern, 60 of 60 points". */
-export function machineWords(ctx: Ctx, owner: string, m: { name: string; kind: string }): { text: string; points: number; budget: number; own: boolean } {
+/**
+ * A machine in one line, as the bench describes the build fitted: "TIN OPENER, saw, own pattern, 58 of 60 points".
+ * The player's machine carries the build on `state.player.bot`; a neighbour's is what was last seen on the calendar.
+ */
+export function machineWords(ctx: Ctx, owner: string, m: { name: string; kind: string; build?: unknown; points?: number }): { text: string; points: number; budget: number; own: boolean } {
   try {
-    const d = ctx.engine.describe(ctx.engine.stock(m.kind as never, { owner, name: m.name }));
-    const own = /own pattern/.test(d.lines[0] ?? "");
+    const f = ctx.engine.stock(m.kind as never, { owner, name: m.name, ...(m.points !== undefined && owner !== "you" ? { points: m.points } : {}) });
+    if (m.build !== undefined && m.build !== null) f.build = m.build;
+    const d = ctx.engine.describe(f);
     const budget = Number((d.lines[0] ?? "").match(/of (\d+) points/)?.[1]) || 60;
-    return { text: `${m.name}, a ${m.kind} on ${owner === "you" ? (own ? "your own pattern" : "the stock pattern") : own ? "a pattern of their own" : "the stock pattern"}, ${d.points} of ${budget} points fitted`, points: d.points, budget, own };
-  } catch { return { text: `${m.name}, a ${m.kind}`, points: 60, budget: 60, own: false }; }
+    const text = typeof ctx.engine.brief === "function" ? ctx.engine.brief(f) : `${m.name}, ${m.kind}, ${d.points} of ${budget} points`;
+    return { text, points: d.points, budget, own: /own pattern/.test(text) };
+  } catch { return { text: `${m.name}, ${m.kind}`, points: 60, budget: 60, own: false }; }
 }
 export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const st = ctx.state, era = st.clock.era;
@@ -1329,7 +1478,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const p = person(ctx, id), t = p.t;
   const keeper = P.lines?.keepers?.[r.crewId] as { name: string; kind: string } | undefined;
   const stands = !!keeper && !!p.machine && keeper.name === p.machine.name;
-  const machine = p.machine ? `${machineWords(ctx, r.id, p.machine).text}${stands ? `. It stands for ${crew?.name ?? "the crew"} at hearings` : ""}.` : "None seen on the calendar yet.";
+  const machine = p.machine ? `${machineWords(ctx, r.id, p.machine).text}.${stands ? ` It stands for ${crew?.name ?? "the crew"} at hearings.` : ""}` : "None seen on the calendar yet.";
   const all = st.register.filter((e) => e.era === era && named(e.who, r.name));
   // "First to throw the inset on Level 1 (third, Week 1, Tue 06.00)": the place is said only when it is not the first.
   const entries = all.slice(-4).reverse().map((e) => `${e.what} (${e.record ? "a record, " : e.rank === 2 ? "second, " : e.rank === 3 ? "third, " : ""}${weekWhen(e.shift)})`);
@@ -1339,7 +1488,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
     // A hooter is said again on the board; the board's line is the one kept.
     if (d.n.place === "goals" || d.n.kind === "hooter" || classify(st, d.n).who !== r.id) continue;
     // On their own card the name is left off: "fitch (Branch 19) carried 20 coolant" reads "Carried 20 coolant".
-    const text = d.n.text.startsWith(`${r.name} `) ? cap(d.n.text.slice(r.name.length + 1).replace(/^\(Branch \d+\) /, "")) : d.n.text;
+    const text = d.n.text.startsWith(`${r.name} `) ? cap(d.n.text.slice(r.name.length + 1).replace(/^(\(Branch \d+\)|of Branch \d+) /, "")) : d.n.text;
     deeds.push({ when: weekWhen(d.n.shift), t: text });
   }
   const holds: string[] = [];
@@ -1370,13 +1519,17 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   if (p.met.slips) between.push(`You have had ${plural(p.met.slips, "slip")} settled on ${r.name}'s fights: ${p.met.paid === 0 ? "none paid" : p.met.paid === p.met.slips ? (p.met.slips === 1 ? "it paid" : "every one paid") : `${p.met.paid} paid`}.`);
   const open: any[] = Array.isArray(P.tote?.slips) ? P.tote.slips.filter((x: any) => x?.who === "you" && x.status === "open" && Array.isArray(x.legs) && x.legs.some((l: any) => st.fixtures.some((f) => f.id === l?.fid && [f.a, f.b].some((y) => y.owner === r.id)))) : [];
   if (open.length) between.push(`You have ${plural(open.length, "slip")} riding on a fight of ${r.name}'s.`);
-  // The Audit's picture of the town keeps each resident's best deed; where it has one, the card says the same.
+  // Known for: what sets them apart from the other 23 this era. The Audit's picture keeps a best deed of its own; the
+  // card uses it only where the count here has nothing.
   const pic = P.audit?.deeds?.[r.id]?.text as string | undefined;
-  const mineKnown = knownFor(t);
-  const known = pic ? `${pic}.`.replace(/\.\.$/, ".") : mineKnown ? `${cap(mineKnown)}.` : null;
+  const known = knownAll(ctx)[r.id] ?? (pic ? `${pic}.`.replace(/\.\.$/, ".") : null);
+  const standing = (standings(ctx)[r.id] ?? []).map((x) => `${cap(x.text)}.`).filter((x) => x !== known).slice(0, 3);
+  const fights = fightsAndSlips(ctx, r);
+  // The Tote's line in the era is said under fights and slips when there is one there.
+  const eraLines = eraSentences(t).filter((x) => !(fights.some((f) => /at the Tote/.test(f)) && /^Had \d+ slips? settled at the Tote/.test(x)));
   return {
-    r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known,
-    era: eraSentences(t), entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, commended: t.commended,
+    r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known, standing, fights,
+    era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, commended: t.commended,
   };
 }
 
@@ -1436,7 +1589,8 @@ export function reportView(st: WorldState, rep: Report): ReportView {
     const name = r?.name ?? who, mate = r?.crewId === st.player.crewId;
     const items = [...list].sort((a, b) => consequence(b) - consequence(a));
     // "mara sold a run of 14 cells" under mara's name reads "sold a run of 14 cells".
-    const strip = (it: ReportItem) => (it.t.startsWith(`${name} `) ? it.t.slice(name.length + 1).replace(/^\(Branch \d+\) /, "") : it.t).replace(/\.$/, "");
+    // Each deed is said by its head, so that a neighbour's row stays a row.
+    const strip = (it: ReportItem) => brief(it.t.startsWith(`${name} `) ? it.t.slice(name.length + 1).replace(/^(\(Branch \d+\)|of Branch \d+) /, "") : it.t, 30).replace(/[.:;,]$/, "");
     return {
       who, name, crew: st.crews.find((c) => c.id === r?.crewId)?.name ?? "", mate, items, deeds: items.slice(0, 2).map(strip), more: Math.max(0, items.length - 2),
       best: consequence(items[0]!), score: items.reduce((a, it) => a + 1 + consequence(it), 0) + (mate ? 3 : 0),
@@ -1555,7 +1709,9 @@ export function weekStrip(ctx: Ctx): Dated2[] {
     const title = f.title.replace(/^Company exhibition, the town ground$/, "Exhibition").replace(/^Exhibition, the town ground$/, "Exhibition");
     add(f.shift, `${title}: ${whose} ${side.name} against ${other.name}`, { place: f.by === "lines" || f.by === "audit" ? "lines" : "tote" }, true);
   }
-  for (const l of st.lines.filter((x) => x.holder === st.player.crewId)) {
+  // While the Audit marches the gangs' weekly claims stand down: a held line is heard only when a unit files on it.
+  const marching = ctx.mod(MOD.auditMarch, 0) >= 1;
+  for (const l of marching ? [] : st.lines.filter((x) => x.holder === st.player.crewId)) {
     let at = w0 + l.hearing.day * 3 + l.hearing.whistle;
     if (at < cur) at += SHIFTS_PER_WEEK;
     if (!out.some((o) => o.shift === at && o.what.includes(`Line ${l.id}`))) add(at, `Line ${l.id} hearing: your crew keeps it or loses it`, { place: "lines" }, true);
