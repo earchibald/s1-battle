@@ -204,7 +204,8 @@ function cap(t: string): string { return t ? t[0]!.toUpperCase() + t.slice(1) : 
 
 export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   css();
-  if (sub === "demo") setupDemo(ctx);
+  // The demo hands your crew a line: only on an unsaved ?fresh visit (screenshots), never in a saved game.
+  if (sub === "demo" && /[?&]fresh/.test(location.search)) setupDemo(ctx);
   const st = ctx.state;
   el.append(
     h("h2", "State of the Works"),

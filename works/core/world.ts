@@ -105,18 +105,21 @@ export class World {
         return hashStr(`${self.state.seed}:${self.state.clock.era}:${self.state.clock.shift}:${tag}`) % 1_000_000;
       },
       spendCharge(n, _why) {
+        if (!(n >= 0)) return false;
         if (self.state.player.charge < n) return false;
         self.state.player.charge -= n;
         return true;
       },
-      addCredits(n, _why) { self.state.player.credits += Math.round(n); },
+      addCredits(n, _why) { if (n > 0) self.state.player.credits += Math.round(n); },
       spendCredits(n, _why) {
+        if (!(n >= 0)) return false;
         if (self.state.player.credits < n) return false;
         self.state.player.credits -= Math.round(n);
         return true;
       },
-      addGoods(g, n) { self.state.player.store[g] = (self.state.player.store[g] ?? 0) + n; },
+      addGoods(g, n) { if (n > 0) self.state.player.store[g] = (self.state.player.store[g] ?? 0) + Math.floor(n); },
       takeGoods(g, n) {
+        if (!(n >= 0) || Math.floor(n) !== n) return false;
         if ((self.state.player.store[g] ?? 0) < n) return false;
         self.state.player.store[g] -= n;
         return true;
@@ -199,6 +202,8 @@ export class World {
       st.player.credits = 100;
       for (const g of GOODS) st.player.store[g] = 0;
       st.counts = {};
+      // The Register keeps this era and the two before it.
+      st.register = st.register.filter((e) => e.era >= st.clock.era - 2);
     }
     st.mods = st.mods.filter((m) => m.untilShift === undefined || m.untilShift > st.clock.shift);
     st.player.charge = Math.min(st.player.chargeMax, st.player.charge + st.player.chargePerShift);

@@ -229,7 +229,7 @@ export function resolveMonday(ctx: Ctx, s: KnockonState): void {
     const line = total === 0 ? `No turns were given on ${lower(MAINS[id].name)}; ${verb(id) === "is" ? "it stays" : "they stay"} ${set.label}.`
       : `${MAINS[id].name} ${verb(id)} ${moved ? "set" : "left"} ${set.label}, ${got} ${got === 1 ? "turn" : "turns"} to ${rest.join(" and ")}.`;
     said.push(m.thrown || m.order ? `${line} ${m.thrown ? "A hand throw" : "A mains order"} holds ${verb(id) === "is" ? "it" : "them"} ${settingDef(id, effective(m))?.label ?? ""} for now.` : line);
-    ctx.notice(line, { cause: "The town's vote", place: ID, kind: "board" });
+    // The Monday hooter below carries every main's line; a board notice per main only repeated it.
     applyMain(ctx, s, id);
   }
   const mine = s.turns.you;
@@ -365,7 +365,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
   if (s.effects.some((e) => e.group === group)) return;
   const first = nameOf(ctx, ctx.state.counts[deed]?.[0] ?? who);
   const label = deedLabel(s, deed);
-  const nth = share === "first" ? "the first in the town" : `the ${ordinal(n)} resident, which makes ${share === "tenth" ? "a tenth of the town" : "half the town"} (${first} was first)`;
+  const nth = share === "first" ? "the first in the town" : `the ${ordinal(n)} resident, which makes ${share === "tenth" ? "a tenth of the town" : "half the town"} (${first} ${first === "you" ? "were" : "was"} first)`;
   const cause = `${label} by ${whoTxt}, ${nth}`;
   const eraLong = (what: string, place: PlaceId, mods: [string, number][]) => addEffect(ctx, s, { what, place, cause, by: who, until: -1, mods, group });
   const atOnce = (what: string, place: PlaceId, mods: [string, number][], shifts = THREE_SHIFTS) => addEffect(ctx, s, { what, place, cause, by: who, until: shift + shifts, mods, group });
@@ -759,7 +759,7 @@ export function checkHeadOffice(ctx: Ctx, s: KnockonState): void {
 /** The reward of the second mark, when a line is taken from the crew it is aimed at. */
 function markReward(ctx: Ctx, s: KnockonState, p: { crewId?: string; fromCrewId?: string | null; who?: string; lineId?: string }): void {
   const mk = s.head.marks[1]!;
-  if (mk.state !== "live" || !p.fromCrewId || p.fromCrewId !== mk.crewId || !p.crewId || p.crewId === mk.crewId) return;
+  if (mk.state !== "live" || !p.fromCrewId || p.fromCrewId !== mk.crewId || !p.crewId || p.crewId === mk.crewId || !ctx.crew(p.crewId)) return;
   const doubled = mk.outcome.includes("doubled"), reward = MARK2_REWARD * (doubled ? 2 : 1);
   if (p.crewId === ctx.state.player.crewId) ctx.addCredits(reward, "Head Office reward");
   hooter(ctx, `${crewLabel(ctx, p.crewId)} took Line ${p.lineId ?? ""} from ${crewLabel(ctx, mk.crewId)} and collects Head Office's reward: ${reward} cr.`, "Head Office, second mark", "lines");

@@ -20,6 +20,8 @@ const TABS: [string, string][] = [["scheme", "The scheme"], ["train", "The train
 const CSS = `
 .tw-wall { width: 100%; height: auto; display: block; background: linear-gradient(#10211c, #152b24); border: 1px solid var(--line); border-radius: 6px; margin: 0 0 10px; }
 .tw-wall text, .tw-grid text, .tw-street text { font-family: var(--mono); }
+.tw-wallscroll { overflow-x: auto; max-width: 100%; }
+@media (max-width: 700px) { .tw-wall { min-width: 820px; } }
 .tw-h { font-size: 15px; fill: var(--ink); letter-spacing: .08em; }
 .tw-dim { font-size: 11px; fill: var(--dim); letter-spacing: .06em; }
 .tw-small { font-size: 9px; }
@@ -45,7 +47,8 @@ const CSS = `
 export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
   let tab = sub && TABS.some(([k]) => k === sub) ? sub : "scheme";
   // "#town/demo" sets up a mid-era town once; "#town/demo-hall" and the like open it on a tab.
-  if (sub?.startsWith("demo")) {
+  // The demo hands out crates and articles: only on an unsaved ?fresh visit (screenshots), never in a saved game.
+  if (sub?.startsWith("demo") && /[?&]fresh/.test(location.search)) {
     // The first time, set it up and redraw the whole page so the strip and the docket see it too.
     if (demo(ctx)) { ctx.redraw(); return; }
     const t = sub.split("-")[1];
@@ -58,11 +61,11 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("h2", "The town"),
     note(`${ctx.state.town.name}. Chest ${ctx.state.town.chest} cr. Next town meeting ${whenShort(ctx, nextMeeting(ctx))}.${o ? ` The ${o.label} train leaves ${whenShort(ctx, o.leaves)}.` : ""} Town business costs no charge.`),
   );
-  el.append(drawWall(ctx, {
+  el.append(h("div.tw-wallscroll", drawWall(ctx, {
     built: (sc) => plaque(ctx, sc),
     scaffold: () => ctx.go("town", "scheme"),
     plot: (def) => toast(`Plot for the ${def.name}, ${def.width} bays. ${def.effect}`),
-  }));
+  })));
   el.append(h("div.tw-legend", ctx.state.crews.map((c, i) => h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), `${c.name}, ${ctx.state.town.streets[i] ?? ""}${c.isPlayers ? " (yours)" : ""}`)),
     h("span", h("span.tw-sw", { style: { background: CHEST_COLOUR } }), "the chest's commission"),
     h("span", h("span.tw-sw", { style: { background: "transparent", outline: "2px solid #fff" } }), "your crates")));
@@ -151,7 +154,12 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     h("div.row", fits.length ? fits.flatMap((g) => [
       button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open slot that makes most bonds" }),
       (store[g] ?? 0) > 1 ? button(`All ${Math.min(store[g] ?? 0, openSlots(sc, g).length)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
-    ]) : note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}.`)),
+    ]) : [
+      note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}. Crates reach your store by a run in Trade, bought at the gate or a dock and carried home; placing them here costs no charge.`),
+      // One button for each good the open slots want: it opens Trade with that load to your store already on the run form.
+      ...GOODS.filter((g) => openSlots(sc, g).length).slice(0, 3).map((g) =>
+        button(`Fetch ${Math.min(20, openSlots(sc, g).length)} ${goodName(g)} in Trade`, () => ctx.go("trade", `fetch-${g}-${Math.min(20, openSlots(sc, g).length)}`), { tone: "go", title: "Opens Trade with the run to your store on the form. The run costs charge and credits; read its quote before you send it." })),
+    ]),
   ));
   const total = Object.values(sc.shares).reduce((a, b) => a + b, 0);
   const holders = Object.entries(sc.shares).sort((a, b) => b[1] - a[1]);

@@ -50,11 +50,22 @@ export function crewName(ctx: Ctx, id: string): string {
   const r = ctx.resident(id);
   return (r && ctx.crew(r.crewId)?.name) ?? "";
 }
-/** The gate price of a good: the trade system's posted rate when it has one, else the town's own table. */
+/**
+ * The gate price of a good: what trade's gate pays for a crate today, which trade publishes at
+ * `state.places.trade.rates.gate[good]`; the town's own table when trade is not in play.
+ */
 export function gate(ctx: Ctx, g: Good): number {
-  const tr = ctx.state.places.trade as { rates?: Record<string, unknown> } | undefined;
-  const v = tr?.rates?.[g];
+  const tr = ctx.state.places.trade as { rates?: { gate?: Record<string, unknown> } } | undefined;
+  const v = tr?.rates?.gate?.[g];
   return typeof v === "number" && v > 0 ? Math.round(v) : GATE[g];
+}
+/**
+ * {who, by} a name put down for the town meeting: a subscription to the charter on the table, a charter raised, a
+ * ballot, or standing for Mayor. Goals counts the player present on it (the Induction card's meeting row).
+ */
+export const EV_MEETING = "town.meeting";
+function present(ctx: Ctx, who: string, by: "subscription" | "charter" | "ballot" | "candidate"): void {
+  if (who === "you") ctx.emit(EV_MEETING, { who, by });
 }
 export function goodName(g: Good): string { return g === "toolsteel" ? "tool steel" : g; }
 
@@ -443,6 +454,7 @@ export function raiseCharter(ctx: Ctx, what: CharterKey, who: string): string | 
   if (what === "mayoralty" && !s.election) s.election = { candidates: [], votes: {}, at: nextMeeting(ctx) };
   ctx.notice(`${nameOf(ctx, who)} raises a charter for ${def.name}: ${fee} cr by subscription. The list closes at the town meeting, ${whenShort(ctx, nextMeeting(ctx))}.`,
     { place: "town", cause: nameOf(ctx, who), kind: "board" });
+  present(ctx, who, "charter");
   return null;
 }
 export function subscribe(ctx: Ctx, who: string, credits: number): string | null {
@@ -454,6 +466,7 @@ export function subscribe(ctx: Ctx, who: string, credits: number): string | null
   if (!take(ctx, who, n)) return "Not enough credits.";
   bump(c.subs, who, n);
   bump(c.cash, who, n);
+  present(ctx, who, "subscription");
   return null;
 }
 export function subscribeCrates(ctx: Ctx, who: string, g: Good, n: number): string | null {
@@ -466,6 +479,7 @@ export function subscribeCrates(ctx: Ctx, who: string, g: Good, n: number): stri
   if (n <= 0 || !takeCrates(ctx, who, g, n)) return `You have no ${goodName(g)} in your store.`;
   bump(c.subs, who, n * price);
   c.crateSubs.push({ who, g, n });
+  present(ctx, who, "subscription");
   return null;
 }
 const cashOf = (c: Charter) => sum(c.cash);
@@ -546,6 +560,7 @@ export function stand(ctx: Ctx, who: string): string | null {
   if (s.election.candidates.includes(who)) return "Already standing.";
   s.election.candidates.push(who);
   ctx.notice(`${nameOf(ctx, who)} stands for Mayor at the meeting, ${whenShort(ctx, s.election.at)}.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
+  present(ctx, who, "candidate");
   return null;
 }
 export function vote(ctx: Ctx, voter: string, cand: string): string | null {
@@ -553,6 +568,7 @@ export function vote(ctx: Ctx, voter: string, cand: string): string | null {
   if (!s.election) return "No election is open.";
   if (!s.election.candidates.includes(cand)) return "Not a candidate.";
   s.election.votes[voter] = cand;
+  present(ctx, voter, "ballot");
   return null;
 }
 /** Each street has one vote, decided by its own members; the Mayor is whoever carries most streets. */
@@ -889,9 +905,11 @@ export function audit(ctx: Ctx): void {
   s.fort = { shares: {}, fullLoad: {}, wins: {}, placed: {} };
 }
 
-export function onHearing(ctx: Ctx, p: { lineId?: string; loser?: string; winner?: string; who?: string }): void {
+export function onHearing(ctx: Ctx, p: { lineId?: string; loser?: string; winner?: string; who?: string; winnerWho?: string | null }): void {
   const s = town(ctx);
-  if (p?.who) bump(s.fort.wins, p.who);
+  // The Marshal's chair goes on hearings won. The yard names the winner's owner in `winnerWho`; `who` is only who filed.
+  const won = p && "winnerWho" in p ? p.winnerWho : p?.who;
+  if (won && won !== "company" && (won === "you" || ctx.resident(won))) bump(s.fort.wins, won);
   if (s.founded.memorial && p?.loser) {
     s.memorial.push({ name: p.loser, fight: `Hearing, Line ${p.lineId ?? "?"}, won by ${p.winner ?? "?"}`, shift: ctx.state.clock.shift });
     if (s.memorial.length > 40) s.memorial.splice(0, s.memorial.length - 40);

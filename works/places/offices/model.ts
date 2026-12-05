@@ -85,6 +85,8 @@ export interface Visit {
   watch: number; dir: number; rest: number; divert: number | null; wait: number; wmRound: number[]; book: boolean;
   known: Record<string, number>; rc: number; seen: number[]; hunt: string[]; home: { room: number; dir: number } | null;
   rough: number; lampBonus: number;
+  /** The watchman is doubling his round: he does not sit down in his cubby. */
+  noRest?: boolean;
   stats: { wmPersonTurns: number; hideFail: number; caught: number; overtime: number; overCaught: number; knocks: number; loud: number };
 }
 /** What a department files, for the generator. */
@@ -93,7 +95,8 @@ export const PAPER_DEPT: DeptGen = {
   docs: ["timetable fragment", "routing slip", "sign table", "ledger page"], forms: ["retiming", "stocktake", "survey"],
   prizes: ["Chairman's portrait", "great ledger", "boardroom clock"], mult: 1,
 };
-export interface NightOpts { rough?: number; lampBonus?: number; publicRounds?: boolean; book?: boolean; shelf?: boolean }
+/** `noRest`: the watchman doubles his round. `openShelves`: two of this department's files wait on the shelf by the lift. */
+export interface NightOpts { rough?: number; lampBonus?: number; publicRounds?: boolean; book?: boolean; shelf?: boolean; noRest?: boolean; openShelves?: DeptGen }
 
 // ---- random numbers
 
@@ -264,6 +267,12 @@ export function newVisit(seed: number, rooms: Room[], party: Person[], opts: Nig
   if (opts.shelf) {
     const r = rngFor(s);
     rooms[0]!.shelf = [art(r, "stamp"), art(r, "card"), art(r, "small")];
+  }
+  if (opts.noRest) s.noRest = true;
+  if (opts.openShelves) {
+    // Its own dice, so that the rest of the night is thrown as it would have been.
+    const r = mkRng(hash32(seed, 7741)), shelf = rooms[0]!.shelf ?? (rooms[0]!.shelf = []);
+    for (let i = 0; i < 2 && shelf.length < SHELF; i++) shelf.push(art(r, "document", 1, opts.openShelves));
   }
   if (opts.publicRounds) postRounds(s);
   lampSees(s, 0);
@@ -465,7 +474,7 @@ export function tick(s: Visit, out: string[], moved: Record<string, number> = {}
         if (nxt > 6) { s.dir = -1; nxt = 5; }
         if (nxt < 0) { s.dir = 1; nxt = 1; }
         s.watch = nxt;
-        if (nxt === 0) s.rest = 2;
+        if (nxt === 0) s.rest = s.noRest ? 0 : 2;
       }
     }
   }

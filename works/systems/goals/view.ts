@@ -96,7 +96,7 @@ function standing(ctx: Ctx, s: ReturnType<typeof slice>): Node[] {
   const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
   const held = st.lines.filter((l) => l.holder === p.crewId);
   const out: Node[] = [];
-  out.push(h("div.g-stand", h("span.g-k", "HOLDING"), `${p.credits} cr, ${crates} crates, ${p.brass} brass, ${p.punchTape} punch tape, ${p.articles.length} article${p.articles.length === 1 ? "" : "s"} on the mantelpiece.`));
+  out.push(h("div.g-stand", h("span.g-k", "HOLDING"), `${p.credits} cr, ${crates} ${crates === 1 ? "crate" : "crates"}, ${p.brass} brass, ${p.punchTape} punch tape, ${p.articles.length} article${p.articles.length === 1 ? "" : "s"} on the mantelpiece.`));
   out.push(h("div.g-stand", h("span.g-k", "LINES"), held.length
     ? `Your crew holds ${held.map((l) => `${l.id} (${l.good}${l.heldSince !== undefined ? `, since ${shortWhen(l.heldSince)}` : ""})`).join(", ")}.`
     : "Your crew holds no line. Every line is still with the Company or another crew."));
@@ -162,7 +162,8 @@ function drawReport(ctx: Ctx, reports: Report[]): HTMLElement {
 }
 
 function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string }): HTMLElement {
-  return h("div.g-row", h("div.g-row-t", it.t, h("span.g-cause", ` (${it.c})`)), stampsFor(ctx, it));
+  // A player who has not been named is "you" in the notices; a line that opens with it takes a capital.
+  return h("div.g-row", h("div.g-row-t", it.t.replace(/(^|[.:] )you /g, "$1You "), h("span.g-cause", ` (${it.c})`)), stampsFor(ctx, it));
 }
 function stampsFor(ctx: Ctx, it: { key: string; who?: string }): HTMLElement | null {
   if (!it.who) return null;
@@ -219,7 +220,7 @@ function drawInduction(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
       h("span.g-box", at !== undefined ? "x" : ""),
       h("div.g-ind-t", h("b", r.title), h("div.g-meta", r.about)),
       h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : `${r.pay} cr once`, at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
-      at === undefined ? button(`Go`, () => ctx.go(r.place), { title: `Go to ${PLACE_NAME[r.place] ?? r.place}` }) : h("span"),
+      at === undefined ? button(`Go`, () => ctx.go(r.place, r.sub), { title: `Go to ${PLACE_NAME[r.place] ?? r.place}` }) : h("span"),
     ));
   }
   card.append(body);

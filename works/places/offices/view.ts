@@ -58,7 +58,7 @@ const CSS = `
 .ofc-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .ofc-slot { border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; background: #132720; cursor: pointer; min-height: 54px; font: 12px var(--mono); }
 .ofc-slot.sel { border-color: var(--amber); background: #22382f; } .ofc-slot .k { color: var(--dim); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; display: block; }
-.ofc-slot .warn { color: var(--red); display: block; font-size: 11px; } .ofc-slot .ok { color: var(--good); display: block; font-size: 11px; }
+.ofc-slot .warn { color: var(--red); display: block; font-size: 11px; } .ofc-slot .ok { color: var(--good); display: block; font-size: 11px; } .ofc-slot .unsure { color: var(--amber); display: block; font-size: 11px; }
 .ofc-acts { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; } .ofc-acts .btn { padding: 4px 6px; font-size: 12px; }
 .ofc-acts .btn b { color: var(--amber); font-weight: 600; margin-right: 5px; } .ofc-lab { font: 10.5px var(--mono); letter-spacing: 0.1em; color: var(--dim); text-transform: uppercase; margin: 8px 0 2px; }
 .ofc-cost { font: 11.5px var(--mono); color: var(--dim); margin-left: 6px; }
@@ -78,6 +78,8 @@ const CSS = `
 .ofc-sheet .btn { background: #dcd5bd; color: var(--paper-ink); border-color: #7d765f; } .ofc-sheet .btn-go { background: var(--green); color: var(--ink); border-color: var(--paper-ink); }
 .ofc-sheet .on { background: var(--paper-ink); color: var(--paper); } .ofc-sheet .num { text-align: right; padding-right: 0; }
 .ofc-keys { font: 11px var(--mono); color: var(--dim); margin-top: 6px; } .ofc-keys b { color: var(--amber); font-weight: 600; }
+.ofc-scroll { overflow-x: auto; max-width: 100%; } .ofc-scroll .btn { white-space: nowrap; }
+@media (max-width: 700px) { .ofc-sheet { padding: 12px 10px; } .ofc-sheet td, .ofc-sheet th { padding-right: 6px; } }
 `;
 function style(): void {
   if (document.getElementById("ofc-style")) return;
@@ -210,7 +212,7 @@ function project(s: Visit, p: Person, acts: Act[]): Step[] {
     return { act, spot, cover, entering };
   });
 }
-interface Hazard { text: string; bad: boolean }
+interface Hazard { text: string; bad: boolean; unsure?: boolean }
 function hazards(s: Visit, p: Person, steps: Step[], bot: BotAct | null): Hazard[][] {
   const room = s.rooms[p.room]!, wm = E.wmIn(s, p.room) && s.book ? s.wmRound.map((x) => Math.min(x, room.spots.length - 1)) : null;
   return steps.map((st, c) => {
@@ -219,6 +221,8 @@ function hazards(s: Visit, p: Person, steps: Step[], bot: BotAct | null): Hazard
     if (st.cover !== null) return out;
     for (const m of E.liveMachines(room)) {
       const k = s.known[`${p.room}:${m.name}:c${c}`];
+      // After a noise a machine's round is out of date: say so, or the plan looks safe when nobody knows.
+      if (k === undefined && m.kind !== "shut") { out.push({ text: `${m.name}: round not known, read its record`, bad: false, unsure: true }); continue; }
       if (k === undefined || k !== st.spot) continue;
       if (bot && bot[0] === c && bot[1] === "hold" && bot[2] === m.name && p.tender.motors >= m.push) { out.push({ text: `tender holds the ${m.name}`, bad: false }); continue; }
       if (m.kind === "shut") { if (["search", "stamp", "sign", "shoulder", "memo"].includes(st.act[0])) out.push({ text: "commissionaire in the way: BLOCKED", bad: true }); continue; }
@@ -500,7 +504,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
   // The plan for this turn.
   const cost = E.turnCharge(s, p, plan), bad = hz.some((x) => x.some((z) => z.bad));
   const slot = (c: number) => h(`div.ofc-slot${sel === c ? ".sel" : ""}`, { onclick: () => pickBeat(c) }, h("span.k", `Beat ${c + 1}${draft.me[c] ? "" : " (as you are)"}`), steps[c]!.cover && !steps[c]!.entering ? `stay in the ${steps[c]!.cover}` : actText(acts[c]!, room, p),
-    hz[c]!.map((z) => h(`span.${z.bad ? "warn" : "ok"}`, z.text)));
+    hz[c]!.map((z) => h(`span.${z.bad ? "warn" : z.unsure ? "unsure" : "ok"}`, z.text)));
   const botSlot = h(`div.ofc-slot${sel === "bot" ? ".sel" : ""}`, { onclick: () => { sel = "bot"; redraw(); } }, h("span.k", `Tender: one act${draft.bot ? `, on beat ${draft.bot[0] + 1}` : ""}`), draft.bot ? botText(draft.bot, p, room) : "nothing");
   const opts = personOptions(s, p), bots = tenderOptions(s, p);
   const actBtn = (o: Opt) => { const b = button("", () => pick(o.act), { title: o.hint }); b.replaceChildren("[ ", h("b", o.key), o.label, " ]"); return b; };
@@ -570,10 +574,15 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     else if (k === "4") { sel = "bot"; redraw(); }
     else if (k === "Enter") { if (!p.over) play(); }
     else if (k === "Backspace" || k === "Delete") { if (sel === "bot") draft.bot = null; else draft.me[sel] = null; redraw(); }
-    else if (/^[a-z]$/.test(k) && sel !== "bot") { const o = opts.find((x) => x.key === k); if (o) pick(o.act); else used = false; }
+    // Caps lock sends the capital with no shift held: it is the same act.
+    else if (/^[a-zA-Z]$/.test(k) && sel !== "bot") { const o = opts.find((x) => x.key === k.toLowerCase()); if (o) pick(o.act); else used = false; }
     else used = false;
+    // W is the whistle in the shell, and the whistle shows out anyone inside: a slip of the finger must not end the visit.
+    if (k === "w" || k === "W") used = true;
     if (used) e.preventDefault();
   };
+  // The digits pick beats in here, so the shell must not read the others as a change of place.
+  el.querySelector(".ofc-head")?.setAttribute("data-own-keys", "");
   document.addEventListener("keydown", onKey);
   return () => document.removeEventListener("keydown", onKey);
 }
@@ -604,7 +613,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("div", "The night watchman walks from the back office out to his cubby by the lift and back, a room a tick. He sits two ticks in the cubby. A tick is any turn you play or room you walk into. A loud noise brings him to listen for one tick. In a room with you his torch falls on one spot a beat; his book hangs by the lift and you will have read it."),
     h("table", h("thead", h("tr", h("th", "Room"), h("th", "Machine"), h("th", "At your spot it"), h("th", "Spot on beat 1, 2, 3"))), h("tbody", rounds)),
     h("div", "A loud noise holds every machine in the room back a beat, and what was posted for that room is then out of date until its record is read again."));
-  sheet.append(h("h4", "Tonight"), ...N.conditions(ctx).map((c) => h("div", `${c.on ? "[x]" : "[ ]"} ${c.label}: ${c.text}`)));
+  sheet.append(h("h4", "Tonight"), ...N.conditions(ctx, dept).map((c) => h("div", `${c.on ? "[x]" : "[ ]"} ${c.label}: ${c.text}`)));
   sheet.append(h("h4", "Your time card"), h("div", `${E.CARD} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.CLOCK_ADDS}, once. Straight to the back office and out by the second landing is 9 walks, which leaves 8 turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
   sheet.append(h("h4", "What it costs, and what it pays"),
     h("div", `${E.CH_IN} charge to clock in, ${E.CH_ROOM} for each room you have not been in, ${E.CH_AGAIN} for each turn after the first in a room: about ${N.TYPICAL.charge} for a visit to the back office. Walking and hiding from the watchman cost no charge.`),
@@ -613,7 +622,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     const on = S.tender === name;
     return h("tr", h("td", button(on ? `${name}: yours` : name, () => { S.tender = name; ctx.redraw(); }, { tone: on ? "go" : "plain" })), h("td", String(t.frame)), h("td", String(t.plating)), h("td", String(t.motors)), h("td", String(t.lamp)), h("td", String(t.tread)), h("td", t.tool ? `${t.tool}, ${t.fitting}` : "none"), h("td", N.TENDER_NOTE[name] ?? ""));
   });
-  sheet.append(h("h4", "Your tender: one act a turn"), h("table", h("thead", h("tr", ["Pattern", "Carries", "Plating", "Force", "Lamp", "Tread", "Tool", ""].map((x) => h("th", x)))), h("tbody", tRows)),
+  sheet.append(h("h4", "Your tender: one act a turn"), h("div.ofc-scroll", h("table", h("thead", h("tr", ["Pattern", "Carries", "Plating", "Force", "Lamp", "Tread", "Tool", ""].map((x) => h("th", x)))), h("tbody", tRows))),
     h("div", "Lamp 2 shows which machine is running rough, 3 and over shows rounds again after a noise. Tread is that many loud acts made silent. Force above a machine's push holds it still."));
   const short2 = pl.charge < E.CH_IN;
   sheet.append(h("div.row", { style: { marginTop: "12px" } }, button(again ? `Clock in again at ${dept.name}: ${E.CH_IN} charge` : `Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 }),
@@ -640,7 +649,7 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   el.append(h("h2", "The Offices"));
   const sheet = h("div.ofc-sheet");
   sheet.append(h("h3", `Gatehouse docket: ${dept.name}`, h("span.stamp", d.shownOut ? "SHOWN OUT" : "PASSED OUT")),
-    h("div", `${ctx.when(d.shift)}. You ${d.how}. ${d.shownOut ? "Wage packets and what went up the tube are yours. What you carried stayed in the building." : "Everything you carried is yours."}`));
+    h("div", `${ctx.when(d.shift)}. You ${d.shownOut ? "were " : ""}${d.how}. ${d.shownOut ? "Wage packets and what went up the tube are yours. What you carried stayed in the building." : "Everything you carried is yours."}`));
   const rows = d.items.map((it) => h("tr", h("td", it.name), h("td", it.via === "tube" ? "up the tube" : "walked out"), h("td", it.fate === "sold" ? "bought in at the hatch" : it.fate === "kept" ? "carried home" : "to your out-tray"), h("td.num", String(it.value))));
   if (d.wages) rows.push(h("tr", h("td", "wage packets"), h("td", "paid on the seal"), h("td", "credited"), h("td.num", String(d.wages))));
   sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Valued"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.pay} cr`)))) : h("div", "Nothing."));
@@ -651,7 +660,7 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
     ...d.memos.map((k) => h("div", `${E.FORMS[k]} is in your out-tray. ${N.MEMO[k].title}: ${N.MEMO[k].does}`)),
     h("h4", "What it cost"),
     h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. ${per.toFixed(0)} cr a charge; hauling pays about ${E.HAUL}.`),
-    h("div", `Time card: ${d.turns} boxes on turns, ${d.walks} on walking, ${d.boxesLeft} unused.`),
+    h("div", `Time card: ${E.num(d.turns, "box")} on turns, ${d.walks} on walking, ${d.boxesLeft} unused.`),
     h("div.row", { style: { marginTop: "10px" } }, button("Sign the docket", () => { S.debrief = null; ctx.redraw(); }, { tone: "go" })));
   el.append(sheet, panel("The night book", logPanel(S.log)));
 }
@@ -659,8 +668,10 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
 export function mountOffices(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   style();
   const S = N.sl(ctx);
-  if (sub === "demo-out") N.demoOut(ctx);
-  if (sub === "demo" && !S.inside) {
+  // The demo states pay out, so they are set up only on an unsaved ?fresh visit (screenshots), never in a saved game.
+  const demoOk = /[?&]fresh/.test(location.search);
+  if (sub === "demo-out" && demoOk) N.demoOut(ctx);
+  if (sub === "demo" && demoOk && !S.inside) {
     N.demo(ctx);
     const p0 = N.me(ctx);
     if (p0) {

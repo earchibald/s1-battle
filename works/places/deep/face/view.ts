@@ -74,6 +74,7 @@ const CSS = `
 .face-log b { color: var(--amber, #f0b63a); font-weight: 500; margin-right: 8px; }
 .face-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 1000px) { .face-main { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .face-choice { grid-template-columns: minmax(0, 1fr); } }
 `;
 
 function injectStyle() {

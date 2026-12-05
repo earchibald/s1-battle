@@ -19,6 +19,9 @@ export const tote: System = {
     if (t.week.n !== ctx.week()) t.week.n = ctx.week();
     ctx.on(EV.audit, (_p, c) => onAudit(c));
     ctx.on(EV.monday, (_p, c) => rollWeek(c));
+    // A hearing the yard posts as a claim is filed is priced at once, and so is anything posted after the Tote's turn at the whistle.
+    ctx.on("lines.filed", (_p, c) => openMarkets(c));
+    ctx.on(EV.whistle, (_p, c) => openMarkets(c));
     postCard(ctx);
     openMarkets(ctx);
   },

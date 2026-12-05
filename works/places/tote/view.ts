@@ -30,7 +30,8 @@ const CSS = `
 .tote-tabs .btn.on { border-color: var(--amber); color: var(--amber); }
 .tote-board td { vertical-align: middle; }
 .tote-scroll { overflow-x: auto; max-width: 100%; }
-@media (max-width: 640px) { .tote-narrow-hide { display: none; } .tote-board td, .tote-board th { padding: 5px 4px; } }
+.tote-narrow-show { display: none; }
+@media (max-width: 640px) { .tote-narrow-hide { display: none; } .tote-narrow-show { display: block; } .tote-board td, .tote-board th { padding: 5px 4px; } }
 .tote-board tr.tote-first td { border-top: 1px solid var(--line); }
 .tote-board tr.tote-hl td { background: rgba(240, 182, 58, 0.08); }
 .tote-m { font: 500 13.5px var(--mono); }
@@ -105,8 +106,8 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
       if (onPool) poolBtn.classList.add("tote-on");
       const cls = `${i === 0 ? "tote-first" : ""} ${focus === f.id ? "tote-hl" : ""}`.trim();
       rows.push(h("tr", { class: cls },
-        i === 0 ? h("td", { rowSpan: 2 }, h("div.tote-m", when(f.shift)), h("div.tote-sub", f.shift - n === 1 ? "next whistle" : `in ${f.shift - n} whistles`)) : null,
-        i === 0 ? h("td", { rowSpan: 2, style: { maxWidth: "260px" } }, h("div", f.title), h("div.tote-sub.tote-narrow-hide", f.stake)) : null,
+        i === 0 ? h("td", { rowSpan: 2 }, h("div.tote-m", when(f.shift)), h("div.tote-sub", f.shift - n === 1 ? "next whistle" : `in ${f.shift - n} whistles`), h("div.tote-narrow-show", f.title)) : null,
+        i === 0 ? h("td.tote-narrow-hide", { rowSpan: 2, style: { maxWidth: "260px" } }, h("div", f.title), h("div.tote-sub", f.stake)) : null,
         h("td", machine(ctx, fighter)),
         h("td", formLine(t, formKey(fighter))),
         h("td", priceBtn),
@@ -117,7 +118,7 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
   }
   return panel("The board",
     h("div.tote-scroll", h("table.tbl.tote-board",
-      h("thead", h("tr", ["When", "Fight", "Machine", "Form", "Early price", "Pool", ""].map((x, i) => h(i === 6 ? "th.tote-narrow-hide" : "th", x)))),
+      h("thead", h("tr", ["When", "Fight", "Machine", "Form", "Early price", "Pool", ""].map((x, i) => h(i === 6 || i === 1 ? "th.tote-narrow-hide" : "th", x)))),
       h("tbody", rows))),
     note(`Early prices are fixed when you take them and close at the whistle before the fight. The pool takes money until the bell. Form is the last five results the Tote has recorded, oldest first.`));
 }
@@ -321,7 +322,8 @@ function recordsTab(ctx: Ctx, t: ToteState): HTMLElement {
 export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
   ensureCss();
   const t = slice(ctx);
-  if (sub?.startsWith("demo")) setupDemo(ctx);
+  // The demo strikes a slip on a bout already fought: only on an unsaved ?fresh visit (screenshots), never in a saved game.
+  if (sub?.startsWith("demo") && /[?&]fresh/.test(location.search)) setupDemo(ctx);
   const tab = sub === "slips" || sub === "demo-slips" ? "slips" : sub === "records" || sub === "demo-records" ? "records" : "board";
   const focus = sub?.startsWith("fixture:") ? sub.slice("fixture:".length) : undefined;
   const openN = t.slips.filter((s) => s.who === "you" && s.status === "open").length;

@@ -7,6 +7,8 @@ import {
   GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, WEEKS_PER_ERA,
   type Ctx, type DocketLine, type Notice, type Resident, type WorldState,
 } from "../../core/types";
+// The one thing taken from the kit: toast, which returns at once when there is no page.
+import { toast } from "../../ui/kit";
 
 export const STAMPS = ["NOTED", "OBLIGED", "COMMENDED"] as const;
 export type Stamp = (typeof STAMPS)[number];
@@ -324,18 +326,24 @@ export const AMBITIONS: AmbDef[] = [
   },
   {
     id: "topout", title: "Top out a scheme as its largest shareholder",
-    about: "Put more crates than anyone else on one scheme, and be leading when it tops out.",
+    about: "Hold more shares than anyone else in one scheme, crates and bonds together, and be leading when it tops out.",
     steps: ["Place a crate on the scheme", "Place ten crates on one scheme", "Hold the largest share of it", "See it top out with the largest share"],
-    go: { place: "town" }, days: "about two weeks",
+    go: { place: "town", sub: "scheme" }, days: "about two weeks",
     article: (st) => `Topping-out trowel, ${st.town.name}`,
-    progress(_st, a) {
-      const mine = Object.keys(a.n).filter((k) => k.startsWith("sh.") && k.endsWith(".you"));
+    progress(st, a) {
       let best = 0, leads = false;
-      for (const k of mine) {
+      const town = townSchemes(st) ?? [];
+      for (const k of Object.keys(a.n).filter((x) => x.startsWith("sh.") && x.endsWith(".you"))) {
         const scheme = k.slice(3, -4);
         const v = a.n[k]!;
         best = Math.max(best, v);
-        if (v > 0 && v > topOther(a, scheme)) leads = true;
+        // The town keeps the shares (a bond earns more than a crate), so its book decides who leads the scheme under
+        // scaffold. The crates counted here decide only when the town has no such scheme open.
+        const sc = town.find((x) => x.key === scheme && x.toppedOut === undefined && Number(x.shares?.you ?? 0) > 0);
+        if (sc) {
+          const other = Math.max(0, ...Object.entries(sc.shares ?? {}).filter(([who]) => who !== "you").map(([, n]) => Number(n) || 0));
+          if (Number(sc.shares!.you) > other) leads = true;
+        } else if (v > 0 && v > topOther(a, scheme)) leads = true;
       }
       const topped = num(a, "toppedLead") > 0;
       const done = topped ? 4 : leads && best >= 10 ? 3 : best >= 10 ? 2 : best > 0 ? 1 : 0;
@@ -399,6 +407,11 @@ export function stepsFor(st: WorldState, d: AmbDef): string[] {
 }
 export function titleFor(st: WorldState, d: AmbDef): string {
   return d.id === "horizon" ? `Throw every inset in ${horizonFor(st.clock.era).name}` : d.title;
+}
+/** The town's schemes as the town keeps them (`state.places.town.schemes`), when the town is in play. */
+function townSchemes(st: WorldState): { key: string; toppedOut?: number; shares?: Record<string, number>; crates?: Record<string, number> }[] | null {
+  const l = (st.places as Record<string, any>).town?.schemes;
+  return Array.isArray(l) ? l : null;
 }
 function topOther(a: AmbState, scheme: string): number {
   let top = 0;
@@ -481,13 +494,13 @@ export function checkAmbition(ctx: Ctx): boolean {
 // ---------------------------------------------------------------------------------------------------------------
 // The Induction card: first-time deeds across the places, each paying a small sum once
 
-export interface InductionRow { id: string; title: string; place: string; pay: number; about: string; events: string[] }
+export interface InductionRow { id: string; title: string; place: string; /** The view of the place where the deed is done. */ sub?: string; pay: number; about: string; events: string[] }
 export const INDUCTION: InductionRow[] = [
   { id: "claim", title: "File a claim on a line", place: "lines", pay: 30, events: ["lines.claim", "lines.filed", "lines.claimFiled"],
     about: "The yard keeps your machine. Every line starts the era with a Company gang on it; a crew takes one by filing a claim and winning the hearing." },
   { id: "run", title: "Sell a run", place: "trade", pay: 20, events: [EV.runSold],
     about: "A run carries crates across the working floors and sells them at a bin, at the rate posted on Monday." },
-  { id: "crate", title: "Place a crate on the wall", place: "town", pay: 20, events: [EV.placed],
+  { id: "crate", title: "Place a crate on the wall", place: "town", sub: "scheme", pay: 20, events: [EV.placed],
     about: "The town builds one scheme at a time from its residents' crates. Each crate carries your name and earns a share." },
   { id: "inset", title: "Ride to Level 1 and throw the inset", place: "deep", pay: 40, events: [EV.inset],
     about: "The Deep is twelve levels under the works, reached by the cage. A thrown inset opens the level and is counted for the town." },
@@ -495,9 +508,9 @@ export const INDUCTION: InductionRow[] = [
     about: "At night the Offices hold what the Company filed. A visit is a few turns past the night watchman. What you bring out is yours." },
   { id: "slip", title: "Put on a slip", place: "tote", pay: 15, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
     about: "The Tote in the Grandstand takes a stake on any fight on the calendar. It pays in credits only." },
-  { id: "main", title: "Give your turn on a main", place: "knockon", pay: 15, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
-    about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone." },
-  { id: "meeting", title: "Attend a meeting", place: "town", pay: 15, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
+  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: 15, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
+    about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone. A main takes turns once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
+  { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: 15, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
     about: "The streets meet on the last Sunday of each fortnight to found what the town lacks. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
@@ -511,6 +524,8 @@ export function tickInduction(ctx: Ctx, id: string): boolean {
   s.ind[id] = absShift(st);
   ctx.addCredits(row.pay, `Induction: ${row.title}`);
   ctx.notice(`Induction card: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}, done. ${row.pay} cr paid.`, { cause: st.player.name, place: "goals" });
+  // Said at once, wherever the player is standing: the Shift Report repeats it at the whistle. (toast does nothing without a page.)
+  if (!ctx.headless) toast(`Induction card, row ${inductionDone(s)} of ${INDUCTION.length} signed off: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}. ${row.pay} cr paid.`, "good");
   if (!s.inducted && inductionDone(s) === INDUCTION.length) {
     s.inducted = true;
     st.tutorial.done = true;
@@ -519,7 +534,7 @@ export function tickInduction(ctx: Ctx, id: string): boolean {
       docket: `Eight rows signed off, Era ${st.clock.era}, ${weekWhen(st.clock.shift)}. Keep it dry.`,
     });
     ctx.enter("Inducted", st.player.name, { place: "goals" });
-    ctx.notice(`${st.player.name}'s Induction card stamped INDUCTED. Personnel has no further instructions.`, { cause: st.player.name, place: "goals", kind: "board" });
+    ctx.notice(`${st.player.name === "you" ? "Your" : `${st.player.name}'s`} Induction card stamped INDUCTED. Personnel has no further instructions.`, { cause: st.player.name, place: "goals", kind: "board" });
   }
   return true;
 }
@@ -567,7 +582,9 @@ export function subscribe(ctx: Ctx): void {
     const a = amb(), n = Number(p?.crates) || 1;
     const scheme = String(p?.schemeId ?? "wall");
     const who = you(p) ? "you" : String(p?.who ?? "?");
-    a.n[`sh.${scheme}.${who}`] = (a.n[`sh.${scheme}.${who}`] ?? 0) + n;
+    // The town says a scheme is topped out before it says who placed the last crates; a finished scheme's count is not reopened.
+    const topped = townSchemes(ctx.state)?.some((x) => x.key === scheme && x.toppedOut !== undefined);
+    if (!topped) a.n[`sh.${scheme}.${who}`] = (a.n[`sh.${scheme}.${who}`] ?? 0) + n;
     if (who === "you") a.n.crates = (a.n.crates ?? 0) + n;
     checkAmbition(ctx);
   });
@@ -652,12 +669,23 @@ export function ownLines(ctx: Ctx): GLine[] {
       pay: `${AMB_PAY_TAPE} punch tape, an article, a line in the Register`, mark: true, go: { place: "goals" },
     });
   }
-  const next = INDUCTION.find((r) => s.ind[r.id] === undefined);
+  // The mains row cannot be done until the town has opened a main; until then the docket offers the next row that can be.
+  const koMains = (st.places as Record<string, any>).knockon?.mains;
+  const noMain = !!koMains && !Object.values(koMains as Record<string, any>).some((m) => m?.unlocked);
+  const undone = INDUCTION.filter((r) => s.ind[r.id] === undefined);
+  const next = undone.find((r) => !(r.id === "main" && noMain));
+  if (!next && undone.length) {
+    out.push({
+      span: "week", src: "goals",
+      text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${undone[0]!.title}. Not yet: no main is open to the town's turns. The first opens when any resident throws the inset on Level 3.`,
+      pay: `${undone[0]!.pay} cr, once`, go: { place: "knockon", sub: "mains" }, charge: 0,
+    });
+  }
   if (next) {
     out.push({
       span: "tonight", src: "goals",
       text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${next.title}.`,
-      pay: `${next.pay} cr, once`, mark: inductionDone(s) === INDUCTION.length - 1, go: { place: next.place },
+      pay: `${next.pay} cr, once`, mark: inductionDone(s) === INDUCTION.length - 1, go: next.sub ? { place: next.place, sub: next.sub } : { place: next.place },
       charge: USUAL[next.place]?.charge, about: true, worth: next.pay + (USUAL[next.place]?.worth ?? 0),
     });
   }
@@ -666,7 +694,8 @@ export function ownLines(ctx: Ctx): GLine[] {
 
 /** The usual charge and rough worth of a piece of play in each place, for lines this system writes from shared state. */
 export const USUAL: Record<string, { charge: number; worth: number }> = {
-  lines: { charge: 9, worth: 60 }, trade: { charge: 7, worth: 45 }, town: { charge: 3, worth: 15 },
+  // A sealed claim costs 12 charge at the yard; town business costs none.
+  lines: { charge: 12, worth: 60 }, trade: { charge: 7, worth: 45 }, town: { charge: 0, worth: 15 },
   deep: { charge: 20, worth: 90 }, offices: { charge: 18, worth: 70 }, tote: { charge: 0, worth: 0 }, knockon: { charge: 0, worth: 0 },
 };
 
@@ -715,7 +744,7 @@ export function stateLines(ctx: Ctx): GLine[] {
   // Trade and the wall, from the store.
   const store = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).sort((a, b) => st.player.store[b] - st.player.store[a]);
   const n = crates(st);
-  if (store.length) L({ span: "tonight", text: `Haul your ${st.player.store[store[0]!]} crates of ${store[0]} to a bin that wants them.`, pay: "the posted rate at the bin", charge: USUAL.trade!.charge, about: true, go: { place: "trade" }, worth: 12 * st.player.store[store[0]!] });
+  if (store.length) L({ span: "tonight", text: `Haul your ${st.player.store[store[0]!]} ${st.player.store[store[0]!] === 1 ? "crate" : "crates"} of ${store[0]} to a bin that wants them.`, pay: "the posted rate at the bin", charge: USUAL.trade!.charge, about: true, go: { place: "trade" }, worth: 12 * st.player.store[store[0]!] });
   else L({ span: "tonight", text: "Send a run on the working floors.", pay: "the posted rate for what it carries", charge: USUAL.trade!.charge, about: true, go: { place: "trade" }, worth: USUAL.trade!.worth });
   if (n > 0) L({ span: "tonight", text: `Place a crate on the wall. You hold ${n} crates.`, pay: "a share in the scheme and your name on the crate", charge: USUAL.town!.charge, about: true, go: { place: "town" }, worth: USUAL.town!.worth });
 
@@ -731,7 +760,11 @@ export function stateLines(ctx: Ctx): GLine[] {
 
   // The week: the mains and the train.
   const dayN = ctx.day();
-  L({ span: "week", text: `Mains: give your turn before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon" } });
+  // A turn can be given only on a main the town has opened (a resident has thrown the inset on its level). Read defensively.
+  const ko = (st.places as Record<string, any>).knockon;
+  const mainsOpen = ko?.mains ? Object.values(ko.mains as Record<string, any>).filter((m) => m?.unlocked).length : -1;
+  if (mainsOpen === 0) L({ span: "week", text: "Mains: none is open to the town's turns yet. The stores conveyor opens when any resident throws the inset on Level 3.", pay: "a turn a week on the open mains, for every resident", go: { place: "knockon", sub: "mains" } });
+  else if (!ko?.turns?.you) L({ span: "week", text: `Mains: give your turn before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon", sub: "mains" } });
   if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. Crates on the sidings by then go at the gate price.`, pay: "one and a half times the gate price if it leaves full", go: { place: "town" } });
   return out;
 }
@@ -766,7 +799,13 @@ export function assemble(ctx: Ctx, ext: DocketLine[], seen: string[] | null): Re
   const mine = ownLines(ctx);
   const mineKeys = new Set(mine.map((l) => l.text));
   const fromOf = (l: DocketLine) => (l as { from?: string }).from;
-  const others: GLine[] = ext.filter((l) => fromOf(l) !== "goals" && !mineKeys.has(l.text))
+  // A stray at a line is one job: where two systems name the same stray and send you to the same place, the place's own line stands.
+  const doubled = new Set<DocketLine>();
+  for (const y of ctx.state.strays ?? []) {
+    const same = ext.filter((l) => l.text.includes(y.name) && l.go?.place);
+    for (const l of same) if (fromOf(l) !== l.go!.place && same.some((o) => o !== l && fromOf(o) === l.go!.place && o.go?.place === l.go!.place)) doubled.add(l);
+  }
+  const others: GLine[] = ext.filter((l) => fromOf(l) !== "goals" && !mineKeys.has(l.text) && !doubled.has(l))
     .map((l) => ({ ...l, charge: (l as GLine).charge ?? parseCharge(l), worth: (l as GLine).worth ?? parseWorth(l) }));
   // A place that put up lines of its own replaces the lines this system reads off shared state for it.
   const covered = new Set<string>();

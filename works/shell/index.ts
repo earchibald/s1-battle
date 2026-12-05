@@ -5,8 +5,15 @@
  *
  * URL: `?fresh=1` ignores the saved game (and does not save), `?seed=N` picks the town with ?fresh, `?skip=N` sounds the
  * whistle N times on load, `?kit=1` draws the kit samples in the place area. Hash: `#place/sub`.
- * Keys: 1 to 8 open the places, W sounds the whistle, Esc closes a sheet. A place that wants the digit keys for itself
- * puts `data-own-keys` on its mount element (or any element inside it) and the shell leaves them alone.
+ * Keys: 1 to 8 open the places, W sounds the whistle, Esc closes a sheet.
+ *
+ * The `data-own-keys` convention. While a place has a fight or a form open that takes keys of its own, it puts the
+ * attribute `data-own-keys` on its mount element or on any element inside it, and takes it off (or removes the element)
+ * when the fight or form closes. While the attribute is present the shell leaves the digits 1 to 9 and W alone: no place
+ * switch and no whistle, and the place handles the keydown itself. The face fight in the Deep does this. Esc still
+ * closes a sheet. Apart from that, the shell never acts on a key typed into an input, a textarea, a select or an
+ * editable element, so stake boxes, crate counts and name fields in any place need no attribute; and it does nothing
+ * while a sheet is open or when the place has already called preventDefault on the event.
  */
 import { DAYS, SAVE_KEY, WHISTLES, World, newWorld } from "../core/world";
 import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type Notice, type System, type WorldState } from "../core/types";
@@ -268,12 +275,14 @@ export function startShell(root: HTMLElement): World {
     if (sheets.length) return;
     const t = e.target as HTMLElement | null;
     if (t && t.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+    // A place with a fight or a form open keeps the digits and W: see `data-own-keys` in the header.
+    const own = place.hasAttribute("data-own-keys") || !!place.querySelector("[data-own-keys]");
     if (/^[1-9]$/.test(e.key)) {
-      if (place.hasAttribute("data-own-keys") || place.querySelector("[data-own-keys]")) return;
+      if (own) return;
       const sys = navSystems()[Number(e.key) - 1];
       if (sys) { e.preventDefault(); go(sys.id); }
     } else if (e.key === "w" || e.key === "W") {
-      if (e.repeat) return;
+      if (own || e.repeat) return;
       e.preventDefault();
       sound();
     }

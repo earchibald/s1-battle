@@ -266,7 +266,10 @@ export function onAudit(ctx: Ctx): void {
 
 export function placeSlip(ctx: Ctx, req: SlipRequest) {
   const t = slice(ctx);
-  return place(t, ctx.state.fixtures, purse(ctx, t), req, now(ctx), ERA_END);
+  const res = place(t, ctx.state.fixtures, purse(ctx, t), req, now(ctx), ERA_END);
+  // The Induction card listens for this, so "Put on a slip" ticks and pays as the slip is taken.
+  if (res.ok && req.who === "you") ctx.emit("tote.placed", { who: "you", stake: req.stake });
+  return res;
 }
 export function quoteSlip(ctx: Ctx, req: SlipRequest) {
   return quote(slice(ctx), ctx.state.fixtures, req, now(ctx), ERA_END);
@@ -281,19 +284,33 @@ export function docket(ctx: Ctx): DocketLine[] {
   const t = slice(ctx), n = now(ctx);
   const out: DocketLine[] = [];
   const mine = t.slips.filter((s) => s.who === "you" && s.status === "open");
+  // One line a selection: a single names the machine it is against (a line may hear two claims at one hearing, with the
+  // same keeper in both), and two slips on the same selection share a line.
+  const said = new Map<string, { line: DocketLine; rets: number[] }>();
   for (const s of mine) {
     const pending = s.legs.filter((l) => !t.done[l.fid]);
     const fx = pending.map((l) => ctx.state.fixtures.find((f) => f.id === l.fid)).filter((f): f is Fixture => !!f);
     if (!fx.length || !fx.every((f) => f.shift === n + 1)) continue;
     const pool = s.legs[0]!.price === null;
     const ret = pool ? poolShare(t, s) : returnAt(s.stake, s.legs.map((l) => l.price!));
-    out.push({
+    const single = s.legs.length === 1 ? s.legs[0]! : null;
+    const what = single ? `${single.label} against ${single.side === "a" ? fx[0]!.b.name : fx[0]!.a.name}` : `a ${s.legs.length === 2 ? "double" : "treble"}`;
+    const had = said.get(what);
+    if (had) {
+      had.rets.push(ret);
+      had.line.text = `Your ${had.rets.length} slips on ${what} settle at the next whistle`;
+      had.line.pay = `${had.rets.join(" cr and ")} cr if they come in`;
+      continue;
+    }
+    if (said.size >= 3) break;
+    const line: DocketLine = {
       span: "yours", mark: true,
-      text: `Your slip on ${s.legs.length > 1 ? `a ${s.legs.length === 2 ? "double" : "treble"}` : s.legs[0]!.label} settles at the next whistle`,
+      text: `Your slip on ${what} settles at the next whistle`,
       pay: pool ? `about ${ret} cr if it comes in` : `returns ${ret} cr if it comes in`,
       go: { place: ID, sub: "slips" },
-    });
-    if (out.length >= 3) break;
+    };
+    said.set(what, { line, rets: [ret] });
+    out.push(line);
   }
   const today = todayFixtures(ctx).filter((f) => earlyOpen(f, n) || t.markets[f.id]);
   let best: { f: Fixture; gap: number } | null = null;

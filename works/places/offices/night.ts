@@ -86,20 +86,59 @@ export function rotaDept(ctx: Ctx, shift?: number): Dept {
   const w = ctx.week(shift) - 1;
   return ROTA[((w % ROTA.length) + ROTA.length) % ROTA.length]!;
 }
-export function openTonight(ctx: Ctx): Dept[] { return basementOpen(ctx) ? [rotaDept(ctx), BASEMENT] : [rotaDept(ctx)]; }
+/** The town's charter for the first floor (flag "offices.firstFloor") keeps one first-floor department open every week beside the rota's. */
+export function firstFloorDept(ctx: Ctx): Dept | null {
+  if (!ctx.state.flags["offices.firstFloor"]) return null;
+  const rota = rotaDept(ctx), pair = ROTA.filter((d) => d.floor === "First floor");
+  const turn = pair[ctx.week() % pair.length];
+  return (turn && turn.id !== rota.id ? turn : pair.find((d) => d.id !== rota.id)) ?? null;
+}
+/** The rota's department first and the basement last. */
+export function openTonight(ctx: Ctx): Dept[] {
+  const out = [rotaDept(ctx)], ff = firstFloorDept(ctx);
+  if (ff) out.push(ff);
+  if (basementOpen(ctx)) out.push(BASEMENT);
+  return out;
+}
+const modOn = (ctx: Ctx, key: string) => ctx.mod(key, 0) >= 1;
+const causeOf = (ctx: Ctx, key: string) => ctx.state.mods.find((m) => m.key === key)?.cause ?? "the town";
+/** What the town's deeds below and in here have done to one department (set by the State of the Works), each with its cause. */
+export function knockOns(ctx: Ctx, dept: Dept): { id: "shelves" | "watchDouble" | "auditClerk" | "officeOpen"; label: string; text: string; cause: string }[] {
+  const out: ReturnType<typeof knockOns> = [];
+  const k = (what: string) => `offices.${what}.${dept.id}`;
+  if (modOn(ctx, k("shelves"))) out.push({ id: "shelves", label: "OPEN SHELVES", text: `Two of ${dept.name}'s files wait on the shelf by the lift.`, cause: causeOf(ctx, k("shelves")) });
+  if (modOn(ctx, k("watchDouble"))) out.push({ id: "watchDouble", label: "WATCHMAN", text: "He is doubling his round here: he does not sit down in his cubby.", cause: causeOf(ctx, k("watchDouble")) });
+  if (modOn(ctx, k("auditClerk"))) out.push({ id: "auditClerk", label: "AUDIT CLERK", text: `The Audit clerk has moved in: your card here is ${AUDIT_BOXES} boxes short.`, cause: causeOf(ctx, k("auditClerk")) });
+  const office = dept.floor === "Second floor" ? ctx.state.mods.find((m) => m.key.startsWith("offices.officeOpen.") && m.value >= 1) : undefined;
+  if (office) out.push({ id: "officeOpen", label: "HEAD'S OFFICE", text: "The far door of room 5 stands open: the back office needs no key.", cause: office.cause });
+  return out;
+}
+export const AUDIT_BOXES = 2;
 export interface Condition { on: boolean; label: string; text: string }
-/** What the mains have done to the Offices tonight. */
-export function conditions(ctx: Ctx): Condition[] {
+/** What the mains have done to the Offices tonight, and what the town's deeds have done to one department. */
+export function conditions(ctx: Ctx, dept?: Dept): Condition[] {
   const lamp = ctx.mod(MOD.lamp, 0), rough = ctx.mod(MOD.machinesRough, 1), dry = ctx.mod(MOD.basementDry, 0) > 0, lost = ctx.mod(MOD.lostProperty, 0) > 0;
+  const ff = firstFloorDept(ctx);
   return [
+    ...(ff ? [{ on: true, label: "FIRST FLOOR", text: `The first floor is open by the town's charter: ${ff.name} takes callers this week beside the rota's department.` }] : []),
+    ...(dept ? knockOns(ctx, dept).map((x) => ({ on: true, label: x.label, text: `${x.text} (${x.cause})` })) : []),
     { on: lamp > 0, label: "LIGHTS", text: lamp > 0 ? `The lights are on: your tender's lamp counts ${lamp} higher tonight.` : "The lights are off: a tender's lamp is what it is." },
     { on: rough > 1, label: "MACHINES", text: rough > 1 ? `The shutters are open: a machine runs rough in ${Math.round(Math.min(0.9, E.ROUGH * rough) * 100)} turns in 100, not 33.` : "Machines keep their rounds: one runs rough in a third of turns." },
     { on: dry, label: "BASEMENT", text: dry ? "The basement is dry: the Boiler House is open tonight, with dearer articles and the mains' files." : basementOpen(ctx) ? "The Boiler House in the basement is open." : "The basement is shut until week 6, or sooner if the town puts the pumps on the levels." },
     { on: lost, label: "LOST PROPERTY", text: lost ? "Lost Property is full: a stamp, a punch card and one other thing wait on the shelf by the lift." : "Lost Property is empty: the shelf by the lift is bare." },
   ];
 }
-function nightOpts(ctx: Ctx): E.NightOpts {
-  return { rough: E.ROUGH * ctx.mod(MOD.machinesRough, 1), lampBonus: Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))), publicRounds: true, book: true, shelf: ctx.mod(MOD.lostProperty, 0) > 0 };
+function nightOpts(ctx: Ctx, dept?: Dept): E.NightOpts {
+  const ko = dept ? knockOns(ctx, dept).map((x) => x.id) : [];
+  return { rough: E.ROUGH * ctx.mod(MOD.machinesRough, 1), lampBonus: Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))), publicRounds: true, book: true, shelf: ctx.mod(MOD.lostProperty, 0) > 0,
+    ...(ko.includes("watchDouble") ? { noRest: true } : {}), ...(ko.includes("shelves") && dept ? { openShelves: dept.gen } : {}) };
+}
+/** A department's rooms and its night, as the town's deeds have left them. */
+function newNight(ctx: Ctx, dept: Dept, party: Person[]): Visit {
+  const [layout, night] = seeds(ctx, dept);
+  const rooms = E.genDepartment(layout, night, dept.gen);
+  if (knockOns(ctx, dept).some((x) => x.id === "officeOpen")) rooms[5]!.door = null;
+  return E.newVisit(night, rooms, party, nightOpts(ctx, dept));
 }
 function seeds(ctx: Ctx, dept: Dept): [number, number] {
   const c = ctx.state.clock, di = [...ROTA, BASEMENT].indexOf(dept);
@@ -109,8 +148,7 @@ function seeds(ctx: Ctx, dept: Dept): [number, number] {
 export function preview(ctx: Ctx, dept: Dept): Visit {
   const S = sl(ctx);
   if (S.night && S.night.shift === ctx.state.clock.shift && S.night.dept === dept.id) return S.night.visit;
-  const [layout, night] = seeds(ctx, dept);
-  return E.newVisit(night, E.genDepartment(layout, night, dept.gen), [], nightOpts(ctx));
+  return newNight(ctx, dept, []);
 }
 export function me(ctx: Ctx): Person | null {
   const S = sl(ctx);
@@ -130,7 +168,9 @@ export function clockIn(ctx: Ctx, deptId: string): Done {
   if (S.inside) return { ok: false, text: ["You are clocked in already."] };
   if (!openTonight(ctx).some((d) => d.id === dept.id)) return { ok: false, text: [`${dept.name} is not open tonight.`] };
   if (!ctx.spendCharge(E.CH_IN, "Offices: clocking in")) return { ok: false, text: [`Clocking in takes ${E.CH_IN} charge.`] };
-  const opts = nightOpts(ctx), you = E.newPerson("you", S.tender, true, opts.lampBonus);
+  const opts = nightOpts(ctx, dept), you = E.newPerson("you", S.tender, true, opts.lampBonus);
+  const audit = knockOns(ctx, dept).some((x) => x.id === "auditClerk");
+  if (audit) you.boxes = Math.max(4, you.boxes - AUDIT_BOXES);
   if (S.night && S.night.shift === ctx.state.clock.shift && S.night.dept === dept.id) {
     // The relay: the rooms are as the last caller left them, and the watchman is where he had got to.
     const s = S.night.visit;
@@ -138,11 +178,10 @@ export function clockIn(ctx: Ctx, deptId: string): Done {
     E.join(s, you);
     S.night.card = "";
   } else {
-    const [layout, night] = seeds(ctx, dept);
-    S.night = { shift: ctx.state.clock.shift, dept: dept.id, visit: E.newVisit(night, E.genDepartment(layout, night, dept.gen), [you], opts), card: "", opened: false };
+    S.night = { shift: ctx.state.clock.shift, dept: dept.id, visit: newNight(ctx, dept, [you]), card: "", opened: false };
   }
   S.inside = true; S.debrief = null;
-  S.log = [`${ctx.when()}. Clocked in at ${dept.name}, ${dept.floor.toLowerCase()}, with the ${S.tender}. Card of ${E.CARD} boxes issued.`,
+  S.log = [`${ctx.when()}. Clocked in at ${dept.name}, ${dept.floor.toLowerCase()}, with the ${S.tender}. Card of ${you.boxes} boxes issued${audit ? ", by the Audit clerk" : ""}.`,
     "The watchman's book hangs by the lift, and tonight's rounds are on the briefing sheet."];
   return { ok: true, text: S.log };
 }
@@ -311,6 +350,7 @@ export function whistle(ctx: Ctx): void {
       p.out = "shown out"; p.fell.push(...p.hands); p.hands = [];
       say(ctx, ["The whistle. The day shift came in and you were shown out with what the tube had taken."]);
       settle(ctx);
+      if (S.debrief) S.debrief.how = "shown out at the whistle, with the day shift";
     }
     S.inside = false;
   }
@@ -342,7 +382,8 @@ export function whistle(ctx: Ctx): void {
       ctx.emit(EV.strongroom, { who: r.id, dept: dept.id });
       if (n === 1) text += " The first this era.";
     }
-    ctx.notice(text, { cause: r.name, place: "offices", kind: "board" });
+    // The board carries the first caller of the shift and every strongroom; the rest are on the Offices' own list.
+    if (went === 1 || die === 6) ctx.notice(text, { cause: r.name, place: "offices", kind: "board" });
     ctx.emit(EV.visit, { who: r.id, pay, charge, shownOut, dept: dept.id });
     S.callers.push({ shift: st.clock.shift, who: r.name, text });
   }

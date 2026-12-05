@@ -11,7 +11,6 @@ import * as R from "./rules";
 
 let tab: "top" | "locker" = "top";
 let picked = 0;
-let inFace = false;
 let faceToken = 0;
 let lastSub: string | undefined;
 
@@ -30,7 +29,7 @@ function s(tagName: string, attrs: Record<string, string | number | undefined | 
 
 const CSS = `
 .deep-cols { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
-@media (max-width: 880px) { .deep-cols { grid-template-columns: 1fr; } }
+@media (max-width: 880px) { .deep-cols { grid-template-columns: minmax(0, 1fr); } .deep-cols > * { min-width: 0; } }
 .deep-head { font: 13px var(--mono); letter-spacing: 0.05em; color: var(--ink); background: var(--green); padding: 6px 10px; border-radius: 4px; margin: 6px 0 12px; display: flex; gap: 6px 18px; flex-wrap: wrap; }
 .deep-head b { color: var(--amber); font-weight: 500; }
 .deep-svg { width: 100%; height: auto; display: block; background: #0c1a16; border: 1px solid var(--line); border-radius: 5px; margin-bottom: 12px; }
@@ -82,6 +81,8 @@ const CSS = `
 .deep-slate { font: 12.5px/1.5 var(--mono); color: var(--paper-ink); background: var(--paper); padding: 10px 12px; border-radius: 3px; }
 .deep-slate div:last-child { font-weight: 600; }
 .deep-face { background: #0c1a16; border: 1px solid var(--line); border-radius: 6px; padding: 12px; min-height: 240px; }
+.deep-force { font: 12.5px/1.5 var(--mono); color: var(--ink); margin: -6px 0 12px; }
+.deep-force .cause { color: var(--dim); }
 .deep-legend { display: flex; gap: 4px 14px; flex-wrap: wrap; font: 11px var(--mono); color: var(--dim); margin: -6px 0 12px; }
 `;
 function injectStyle(): void {
@@ -95,17 +96,18 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   injectStyle();
   if (sub !== lastSub) {
     lastSub = sub;
-    if (sub === "demo" || sub === "face-demo") { R.demo(ctx, sub === "demo" ? "demo" : "face"); inFace = sub === "face-demo"; }
+    // A demo descent is free, so it is set up only on an unsaved ?fresh visit (screenshots), never in a saved game.
+    if ((sub === "demo" || sub === "face-demo") && /[?&]fresh/.test(location.search)) { R.demo(ctx, sub === "demo" ? "demo" : "face"); const pd = R.slice(ctx).descent?.pending; if (pd && sub === "face-demo") pd.sent = true; }
     if (sub === "locker") tab = "locker";
   }
   const st = R.slice(ctx);
   el.append(h("h2", "The Deep"));
   const d = st.descent;
   if (d) {
-    if (d.pending && (inFace || d.pending.ambush)) drawFace(el, ctx);
-    else { inFace = false; drawDescent(el, ctx); }
+    // `sent` is saved with the descent: a page loaded again mid-fight comes back to the floor, and the fight starts over.
+    if (d.pending && (d.pending.sent || d.pending.ambush)) drawFace(el, ctx);
+    else drawDescent(el, ctx);
   } else {
-    inFace = false;
     if (tab === "locker") drawLocker(el, ctx); else drawTop(el, ctx);
   }
   return () => { faceToken++; };
@@ -251,11 +253,16 @@ function headLine(ctx: Ctx): HTMLElement {
   const d = R.slice(ctx).descent!; const H = horizonOf(d.level); const bits: (string | HTMLElement)[] = [];
   bits.push(h("span", h("b", `LEVEL ${d.level}`)), h("span", H.name.toUpperCase()), h("span", `inhabitants posted Class ${R.classOf(ctx, d.level)}`));
   if (H.n === 2) bits.push(h("span", R.tideLow(ctx, d.level) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "low tide all week (pumps on the levels)" : "low tide this shift") : "tide in: low galleries under water"));
-  if (H.n === 3) bits.push(h("span", ctx.mod("town.fitOut", 1) < 1 ? "dampers on the town: hot plate takes half" : "hot plate at full heat"));
+  if (H.n === 3) bits.push(h("span", R.hotPlateHalf(ctx) ? "dampers off the lines: hot plate takes half" : "hot plate at full heat"));
   if (H.n === 4) bits.push(h("span", "no lighting"));
   if (R.straysWalk(ctx)) bits.push(h("span", "shutters open: every stray walks"));
   if (R.lampBonus(ctx)) bits.push(h("span", `lamps one spot farther (${ctx.state.mods.find((m) => m.key === "lamp.bonus")?.cause ?? "the town"})`));
-  return h("div.deep-head", bits);
+  // What the town has put in force on this level, each with whoever caused it.
+  return h("div", h("div.deep-head", bits), inForceLines(ctx, d.level));
+}
+function inForceLines(ctx: Ctx, level?: number): HTMLElement | null {
+  const rows = R.inForce(ctx, level);
+  return rows.length ? h("div.deep-force", rows.map((r) => h("div", tag("in force", "note"), ` ${r.text} `, h("span.cause", `(${r.cause})`)))) : null;
 }
 function statusBlock(ctx: Ctx): HTMLElement {
   const d = R.slice(ctx).descent!; const bot = ctx.state.player.bot;
@@ -278,7 +285,7 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
   const doMove = (to: number) => {
     const r = R.move(ctx, to);
     if (!r.ok) toast(r.why, "bad");
-    else if (r.what === "ambush") { inFace = true; toast("Ambush.", "bad"); }
+    else if (r.what === "ambush") toast("Ambush.", "bad");
     ctx.redraw();
   };
   const right = h("div");
@@ -291,7 +298,7 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
     const lineText = face.role === "official" ? who?.line : face.role === "boss" ? boss?.line : face.role === "stray" ? "A stray with a history. Met and left, it is woken and walks up to your branch's lines." : face.role === "woken" ? "Woken, with a bounty on it." : "";
     const fit = R.fitForFace(d);
     const btns: HTMLElement[] = [
-      button("Send the machine in", () => { inFace = true; ctx.redraw(); }, { tone: "go", disabled: !fit, title: fit ? undefined : "The machine is not fit for a face. Mend it or ring for the cage." }),
+      button("Send the machine in", () => { if (d.pending) d.pending.sent = true; ctx.redraw(); }, { tone: "go", disabled: !fit, title: fit ? undefined : "The machine is not fit for a face. Mend it or ring for the cage." }),
     ];
     if (face.open) btns.push(button("Walk through to the house", () => fail(ctx, R.slipPast(ctx, "open"))));
     if (!named) btns.push(button(`Throw a fusee and slip past (${d.tools.fusee})`, () => fail(ctx, R.slipPast(ctx, "fusee")), { disabled: d.tools.fusee < 1, title: "Past unfought and unpaid. Quiet for the rest of the descent." }));
@@ -322,20 +329,22 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
     right.append(panel(`${cap(here.name)}  |  the fork`,
       d.cells <= 0 ? para(tag("cells flat", "bad"), " The cab will not move again. Ring for the cage.") : null,
       table(["Go on", "What the lamp shows"], wayRows, { class: "deep-acts" }),
-      table(["Here", "What it pays"], acts, { class: "deep-acts" })));
+      table(["Here", "What it pays"], acts, { class: "deep-acts" }),
+      // Until the first inset of the era is thrown, say how to read the lamp and what moving costs.
+      st.insets.length ? null : note(`Each chamber entered spends one of the cab's cells (${d.cells} left) and no charge. The lamp gives a sign for a chamber it cannot see into: cable hum is the inset switch, a chalk arrow a refuge, score marks a face, dust a cache, a draught the shaft.`)));
   }
   el.append(headLine(ctx), h("div.deep-cols", h("div", sectionSvg(ctx) as unknown as Node, panel("The slate", h("div.deep-slate", d.log.map((l) => h("div", l))))), right));
 }
 
 function drawFace(el: HTMLElement, ctx: Ctx): void {
   const d = R.slice(ctx).descent!; const cfg = R.faceConfig(ctx);
-  if (!cfg) { inFace = false; drawDescent(el, ctx); return; }
+  // A pending face with nothing standing at it cannot be fought or stood off from: clear it so the cab can move.
+  if (!cfg) { d.pending = null; drawDescent(el, ctx); return; }
   const host = h("div.deep-face");
   el.append(headLine(ctx), h("p.note", `At stake if ${ctx.state.player.bot.name} is wrecked here: ${R.carryText(d.carried)}. Banked and safe: ${R.carryText(d.banked)}. Machine at ${R.pct(d.condition)} for the descent.`), host);
   const token = ++faceToken;
   const settle = (o: Parameters<typeof R.resolveFace>[1]) => {
     if (token !== faceToken) return;
-    inFace = false;
     const before = R.slice(ctx).descent;
     R.resolveFace(ctx, o);
     if (before && !R.slice(ctx).descent) toast(R.slice(ctx).last?.how === "wrecked" ? "Wrecked. The cage brings you up." : "The cage brings you up.", "bad");
@@ -354,7 +363,7 @@ function drawFace(el: HTMLElement, ctx: Ctx): void {
 function drawTop(el: HTMLElement, ctx: Ctx): void {
   const st = R.slice(ctx); const p = ctx.state.player; const stops = R.cageStops(ctx);
   if (!stops.includes(picked)) picked = stops[stops.length - 1] ?? 1;
-  const issue = R.lampRoom(ctx); const free = R.freeCageLevels(ctx);
+  const issue = R.lampRoom(ctx);
   const H = horizonOf(picked); const cost = R.descentCost(ctx, picked); const why = R.canStart(ctx, picked);
   const bonus = R.lampBonus(ctx);
 
@@ -363,12 +372,14 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
     facts([
       ["Rides to", `Level ${picked}, ${H.name}. ${st.insets.includes(picked) ? "You start at the inset." : "You start at the shaft foot: the inset is not thrown."}`],
       ["Posted there", `Class ${R.classOf(ctx, picked)} inhabitants. ${H.rule}`],
-      ["The winder wants", cost === 0 ? "Nothing: the cage rides express to this level today." : `${cost} charge (the check${picked > 1 ? `, and ${picked - 1} for the ride` : ""}). A shaft on foot is ${TUNE.shaft} more a level.`],
+      ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level at no charge, by notice. The notice is good for one ride a shift." : `${cost} charge (the check${picked > 1 ? `, and ${picked - 1} for the ride` : ""}).${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's ride at no charge." : ""} A shaft on foot is ${TUNE.shaft} more a level.`],
       ["You have", `${p.charge} charge`],
       ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? "Low this shift: the low galleries are open." : "In this shift: the low galleries and the sump store are under water."] as [string, string]] : []),
+      // Until the first inset of the era is thrown, say what a descent is for and how it ends.
+      ...(st.insets.length ? [] : [["Below", `A face won pays salvage (credits) and brass; a cache pays crates. The cab has ${issue.cells} cells, one for each chamber entered: ring for the cage before they are flat. The whistle winds you up with what you carry.`] as [string, string]]),
     ]),
     row(button(`Go down to Level ${picked}`, () => { const w = R.startDescent(ctx, picked); if (w) toast(w, "bad"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }), why ? h("span.note", why) : null),
-    free.length ? note(`The cage rides express to Level ${free.join(" and ")} at no charge, by notice.`) : null,
+    inForceLines(ctx),
     note("Throw a level's inset switch and the cage starts you there until the Audit. Wrecked at a face, you come up with only what you banked at a refuge or sent up in the bucket."));
 
   const fitted = R.fittedKit(ctx);

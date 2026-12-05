@@ -21,6 +21,11 @@ export const MAX_CLAIMS = 4;
 export const SHED_BRASS = 8;
 export const REENTRY_BRASS = 3;
 export const SCOUT_TAPE = 1;
+/** {who, lineId, hearing} the player filed a sealed claim. Goals ticks its Induction row on it; the Tote prices the new hearing. */
+export const EV_CLAIM = "lines.filed";
+/** Chance a hearing fought with a flame lance leaves the line alight, and the shifts it then makes half. */
+export const FIRE_CHANCE = 0.3;
+export const FIRE_SHIFTS = 2;
 
 export type Machine = "bench" | "shed";
 
@@ -80,6 +85,8 @@ export interface Slice {
   /** Company counter-claim decided for line id at hearing shift. */
   counter: Record<string, number>;
   stats: { filed: number; won: number; lost: number; defended: number; fell: number };
+  /** Lines alight, by line id: when it caught, when it is out, what lit it, and whether it has had its chance to spread. */
+  fires?: Record<string, { from: number; until: number; by: string; spread: boolean }>;
   demo?: boolean;
   graded?: boolean;
 }
@@ -278,6 +285,9 @@ export function fileClaim(ctx: Ctx, lineId: string, machine: Machine = "bench", 
   sl.claims.push(c);
   sl.stats.filed++;
   postReady(ctx);
+  // The Induction card listens for this, so its row ticks and pays as the claim is sealed and not a whistle later.
+  ctx.emit(EV_CLAIM, { who: "you", lineId: line.id, hearing: can.hearing });
+  ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}), heard ${hourLabel(ctx, can.hearing!)}.${opts.free ? "" : ` ${CLAIM_CHARGE} charge.`}`, { cause: ctx.state.player.name, place: ID });
   return { ok: true, why: "" };
 }
 
@@ -487,7 +497,9 @@ export function fightDue(ctx: Ctx): number {
       const w = winner === "a" ? fx.a : winner === "b" ? fx.b : null;
       const l = winner === "a" ? fx.b : fx.a;
       if (w) certify(ctx, w, l);
-      ctx.emit(EV.hearing, { lineId, winner: w?.name ?? null, loser: w ? l.name : null, seed: fx.seed, who: c?.who ?? "company", classLetter: fx.a.grade ?? fx.b.grade });
+      // `who` filed the claim; `winnerWho` owns the machine that won (null for a draw, "company" for a gang), which is what the town counts.
+      const winnerWho = winner === "a" ? c?.who ?? "company" : winner === "b" ? fx.b.owner ?? "company" : null;
+      ctx.emit(EV.hearing, { lineId, winner: w?.name ?? null, loser: w ? l.name : null, seed: fx.seed, who: c?.who ?? "company", winnerWho, classLetter: fx.a.grade ?? fx.b.grade });
       if (winner === "a" && c && (!best || res.seconds < best.secs)) best = { c, secs: res.seconds, fx };
       if (winner !== "a" && c?.crewId === "company") companyClaimBeaten = true;
       if (c?.who === "you") {
@@ -534,6 +546,9 @@ export function fightDue(ctx: Ctx): number {
         if (mineHeld) sl.stats.defended++;
       }
     }
+    // A flame lance on the floor may leave the line alight.
+    const lance = bouts.map((b) => (b.a.kind === "torch" ? b.a : b.b.kind === "torch" ? b.b : null)).find((f) => !!f);
+    if (lance && ctx.rng(`lines.fire.${lineId}`)() < FIRE_CHANCE) startFire(ctx, line.id, lance.name);
     // Simulated crews that lost may change their keeper's kind.
     const rnd = ctx.rng(`lines.keeper.${lineId}`);
     for (const b of bouts) {
@@ -551,6 +566,57 @@ export function fightDue(ctx: Ctx): number {
   }
   if (sl.board.length > 30) sl.board.splice(0, sl.board.length - 30);
   return fought;
+}
+
+// ---------------------------------------------------------------- fire at a line
+
+/**
+ * A fire at a line. The yard owns the fire; trade halves a burning line's output, reading the flag `lines.fire.<id>`
+ * (the shift it is out). The town's Fire Station (flag `lines.fireStation`) puts a fire out before it spreads: it is
+ * out by the next whistle and the next line along the district never catches.
+ */
+export const fireFlag = (lineId: string) => `lines.fire.${lineId}`;
+export function fireStation(ctx: Ctx): boolean { return !!ctx.state.flags?.["lines.fireStation"]; }
+/** The Fire Station and whoever topped it out, from the Register. */
+export function fireStationCause(ctx: Ctx): string {
+  const e = (ctx.state.register ?? []).find((x) => x.what === "Topped out the Fire Station");
+  return e ? `the Fire Station, topped out by ${e.who}` : "the Fire Station";
+}
+export function burning(ctx: Ctx, lineId: string): boolean {
+  return Number(ctx.state.flags?.[fireFlag(lineId)] ?? 0) > ctx.state.clock.shift;
+}
+/** Set a line alight. `by` is the machine whose lance lit it. */
+export function startFire(ctx: Ctx, lineId: string, by: string): boolean {
+  const line = ctx.state.lines.find((l) => l.id === lineId);
+  if (!line || burning(ctx, lineId)) return false;
+  const sl = slice(ctx), now = ctx.state.clock.shift, station = fireStation(ctx);
+  const until = now + (station ? 1 : FIRE_SHIFTS);
+  (sl.fires ??= {})[lineId] = { from: now, until, by, spread: station };
+  ctx.state.flags[fireFlag(lineId)] = until;
+  const text = station
+    ? `Fire at Line ${line.id} (${GOOD_LABEL[line.good]}), lit by ${by}'s flame lance. ${fireStationCause(ctx).replace(/^t/, "T")}, had it out before it spread: the line makes half at this whistle and no longer.`
+    : `Fire at Line ${line.id} (${GOOD_LABEL[line.good]}), lit by ${by}'s flame lance. The line makes half until ${hourLabel(ctx, until)}. The town has no Fire Station, and the fire may spread along District ${line.district}.`;
+  ctx.notice(text, { cause: by, place: ID, kind: line.holder === ctx.state.player.crewId ? "hooter" : "board" });
+  return true;
+}
+/** Each whistle: a fire a shift old, with no Fire Station standing, catches the next line along its district. Spent fires are struck off. */
+export function tendFires(ctx: Ctx): void {
+  const sl = slice(ctx), now = ctx.state.clock.shift;
+  for (const [id, f] of Object.entries(sl.fires ?? {})) {
+    if (f.until <= now) { delete sl.fires![id]; delete ctx.state.flags[fireFlag(id)]; continue; }
+    if (f.spread || f.from >= now) continue;
+    f.spread = true;
+    if (fireStation(ctx)) continue;
+    const line = ctx.state.lines.find((l) => l.id === id);
+    const row = ctx.state.lines.filter((l) => l.district === line?.district);
+    const next = line ? row[(row.indexOf(line) + 1) % row.length] : undefined;
+    if (!line || !next || next === line || burning(ctx, next.id)) continue;
+    // A fire that has spread does not spread again.
+    sl.fires![next.id] = { from: now, until: now + FIRE_SHIFTS, by: f.by, spread: true };
+    ctx.state.flags[fireFlag(next.id)] = now + FIRE_SHIFTS;
+    ctx.notice(`The fire at Line ${line.id} has spread to Line ${next.id} (${GOOD_LABEL[next.good]}), which makes half until ${hourLabel(ctx, now + FIRE_SHIFTS)}. A Fire Station on the wall would have had it out.`,
+      { cause: f.by, place: ID, kind: next.holder === ctx.state.player.crewId ? "hooter" : "board" });
+  }
 }
 
 // ---------------------------------------------------------------- the bench and strays
@@ -665,11 +731,14 @@ export function onAudit(ctx: Ctx): void {
   sl.claims = [];
   sl.counter = {};
   sl.scouted = {};
+  for (const id of Object.keys(sl.fires ?? {})) delete ctx.state.flags[fireFlag(id)];
+  sl.fires = {};
   ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.by !== ID);
   ctx.notice("At the Audit every line returns to its Company gang. Claims are struck off.", { cause: "The Company", place: ID });
 }
 
 export function whistle(ctx: Ctx): void {
+  tendFires(ctx);
   fightDue(ctx);
   const now = ctx.state.clock.shift;
   ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.by !== ID || f.shift >= now - SHIFTS_PER_WEEK);
@@ -693,14 +762,14 @@ export function docket(ctx: Ctx): DocketLine[] {
     if (!line) continue;
     const a = playerFighter(ctx, c.machine ?? "bench"), b = holderEntry(ctx, line);
     const p = chance(ctx, a, b);
-    out.push({ span: span(c.hearing), text: `Your claim on Line ${line.id}, heard ${hourLabel(ctx, c.hearing)}: ${a.name} against ${fighterLabel(b)}, form ${Math.round(p * 100)}%`, pay: `Line ${line.id} makes ${GOOD_LABEL[line.good]}`, go: { place: ID } });
+    out.push({ span: span(c.hearing), text: `Your claim on Line ${line.id}, heard ${hourLabel(ctx, c.hearing)}: ${a.name} against ${fighterLabel(b)}, form ${Math.round(p * 100)}%`, pay: `Line ${line.id} makes ${GOOD_LABEL[line.good]}`, charge: 0, go: { place: ID, sub: "board" } });
   }
   for (const line of ctx.state.lines.filter((l) => l.holder === crew)) {
     const cs = claimsFor(ctx, line.id).filter((c) => c.crewId !== crew);
     const co = cs.find((c) => c.crewId === "company");
     if (!cs.length) continue;
     const H = cs[0].hearing;
-    out.push({ span: span(H), text: co ? `Line ${line.id} faces a Company claim, Class ${co.grade} ${line.gang.kind}, ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it` : `Line ${line.id} faces ${cs.length} claim${cs.length > 1 ? "s" : ""} at ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]})`, mark: true, go: { place: ID } });
+    out.push({ span: span(H), text: co ? `Line ${line.id} faces a Company claim, Class ${co.grade} ${line.gang.kind}, ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it` : `Line ${line.id} faces ${cs.length} claim${cs.length > 1 ? "s" : ""} at ${hourLabel(ctx, H)}. ${machineOf(ctx, sl.keeperIs).name} stands for it`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]})`, mark: true, charge: 0, go: { place: ID, sub: "board" } });
     if (out.length >= 4) break;
   }
   if (!yourClaims(ctx).length) {
@@ -712,12 +781,12 @@ export function docket(ctx: Ctx): DocketLine[] {
       const p = chance(ctx, playerFighter(ctx), holderEntry(ctx, l));
       if (p < 0.4) continue;
       const H = fileableHearing(ctx, l)!;
-      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${CLAIM_CHARGE} charge`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, go: { place: ID } });
+      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${CLAIM_CHARGE} charge`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
       break;
     }
   }
   const s = denned(ctx)[0];
-  if (s) out.push({ span: "tonight", text: `Stray ${s.name} (Class ${s.grade} ${s.kind}) denned by Line ${s.lineId}: clear it for ${STRAY_CHARGE} charge`, pay: `bounty ${s.bounty ?? 0} cr and its hoard (${hoardText(s)})`, go: { place: ID } });
+  if (s) out.push({ span: "tonight", text: `Stray ${s.name} (Class ${s.grade} ${s.kind}) denned by Line ${s.lineId}: clear it for ${STRAY_CHARGE} charge`, pay: `bounty ${s.bounty ?? 0} cr and its hoard (${hoardText(s)})`, charge: STRAY_CHARGE, go: { place: ID, sub: "board" } });
   return out.slice(0, 6);
 }
 

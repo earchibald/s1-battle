@@ -17,6 +17,12 @@ export const EV = {
   lineTaken: "lines.taken",
   /** {lineId, winner, loser, seed, who, classLetter?} any hearing settled (winner/loser are fighter names). */
   hearing: "lines.hearing",
+  /** {lineId, who, crewId} a claim filed on a line (the Tote opens a market on it). */
+  lineFiled: "lines.filed",
+  /** {who, slipId, stake} a slip confirmed at the Tote. */
+  totePlaced: "tote.placed",
+  /** {who} a resident took part in a town meeting. */
+  townMeeting: "town.meeting",
   /** {lineId, good, crates} a held line produced. */
   lineOutput: "lines.output",
 

@@ -4,8 +4,8 @@ import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine
 import { button, facts, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
 import {
   CLAIM_CHARGE, CLOSE, ID, KIND_NOTE, PRACTICE_CHARGE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
-  boutSlip, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chance, claimsFor, classShift, clearStray, crewName,
-  denned, fighterLabel, fileClaim, holderEntry, holderLabel, hoardText, hourLabel, lineHour, machineOf,
+  boutSlip, burning, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chance, claimsFor, classShift, clearStray, crewName,
+  denned, fighterLabel, fileClaim, fireStation, fireStationCause, holderEntry, holderLabel, hoardText, hourLabel, lineHour, machineOf,
   playerFighter, postedClass, practice, renameEntry, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
   yourClaims, type Bout, type Machine,
 } from "./rules";
@@ -44,7 +44,8 @@ export function mountLines(el: HTMLElement, ctx: Ctx, sub?: string): () => void 
     else if (sub === "demo" || sub === "board" || sub === "watch" || sub === "claim") tab = "board";
     openWatch = sub === "watch"; openClaim = sub === "claim";
   }
-  if (sub === "demo" || sub === "watch") setupDemo(ctx);
+  // The demo gives your crew a line and a free claim: only on an unsaved ?fresh visit (screenshots), never in a saved game.
+  if ((sub === "demo" || sub === "watch") && /[?&]fresh/.test(location.search)) setupDemo(ctx);
   if (openWatch) {
     // #lines/watch: the demo board with your finished hearing already playing.
     const b = [...slice(ctx).board].reverse().find((x) => x.yours && x.kind === "hearing");
@@ -110,7 +111,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       ["On the bench", `${bench.name}, ${bench.kind}, ${certText(ctx, "bench")}`],
       ["In the shed", sl.shed ? `${sl.shed.name}, ${sl.shed.kind}, ${certText(ctx, "shed")}` : "empty"],
       ["Keeper", `${keeper.name} stands for your lines at their hearings`],
-      ["Record", `${sl.stats.filed} claims filed, ${sl.stats.won} won, ${sl.stats.lost} lost; ${sl.stats.defended} Company claims beaten off`],
+      ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; ${sl.stats.defended} Company claims beaten off`],
       ["Re-entry slips", String(sl.reentry)],
     ]),
     row(button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: "go" })),
@@ -126,6 +127,8 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
   }
   el.append(panel("The lines",
     shiftC.n ? note(`Every gang's posted class is shifted ${shiftC.n > 0 ? "up" : "down"} ${Math.abs(shiftC.n)} by ${shiftC.causes.join("; ")}.`) : null,
+    fireStation(ctx) ? note(`In force: ${fireStationCause(ctx)}. A fire at a line is out by the next whistle and does not spread.`)
+      : st.lines.some((l) => burning(ctx, l.id)) ? note("A line alight makes half its output, and with no Fire Station on the wall a fire may spread to the next line in its district.") : null,
     table(["Line", "Makes", "Held by", "Gang's unit", "Hearing", "Claims", "Form", ""], rows),
     note(`A claim costs ${CLAIM_CHARGE} charge and names your machine. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. A held line makes crates of its good for its holder every shift. The Company files against held lines some weeks, a class stronger the longer they are held.`),
   ));
@@ -183,7 +186,7 @@ function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
   } else if (can.ok) action = button(`File a claim`, () => claimForm(ctx, line), { tone: "go" });
   else action = h("span.dim", can.why);
   return [
-    h("b", line.id), GOOD_LABEL[line.good], holder, gangCell,
+    h("b", line.id), h("span", GOOD_LABEL[line.good], burning(ctx, line.id) ? h("span", " ", tag("alight, makes half", "bad")) : null), holder, gangCell,
     h("span", lineHour(line), nextH !== null ? h("span.dim", h("br"), `next: ${hourLabel(ctx, nextH)}`) : null),
     claimsCell, form, action,
   ];

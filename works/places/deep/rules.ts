@@ -72,7 +72,8 @@ export interface Descent {
   /** Old hands' loads and counts: "lampman" = 1 while the glasses are aboard, and so on. */
   job: Record<string, number>;
   dropped: UnitSpec[];
-  pending: null | { chamber: number; seed: number; ambush: boolean };
+  /** `sent`: the machine has been sent in. Saved, so that a page loaded again mid-fight comes back to the floor and not the threshold. */
+  pending: null | { chamber: number; seed: number; ambush: boolean; sent?: boolean };
   facesWon: number; turns: number; charge: number;
   log: string[];
 }
@@ -106,6 +107,8 @@ export interface DeepState {
   stats: { descents: number; wrecks: number; deepest: number; bestTally: number };
   /** The road the Signwriter named for the player. */
   named: string;
+  /** Shift of the player's last ride on a free (express, by notice) cage: the notice is good for one ride a shift. */
+  freeRode?: number;
 }
 function fresh(era: number): DeepState {
   return {
@@ -151,8 +154,58 @@ export function classIndex(ctx: Ctx, level: number, bump = 0): number {
 }
 export function classOf(ctx: Ctx, level: number, bump = 0): ClassLetter { return CLASSES[classIndex(ctx, level, bump)]!; }
 export function freeCageLevels(ctx: Ctx): number[] { return ctx.state.mods.filter((m) => m.key === MOD.freeCage).map((m) => Math.round(m.value)); }
-export function tideLow(ctx: Ctx, level: number): boolean { return ctx.mod(MOD.lowTide, 0) >= 1 || (ctx.state.clock.shift + level) % 3 === 0; }
+/** The town's Pump House (flag "deep.pumpHouse") takes a notch off every tide: low water two shifts in three, not one. */
+export function pumpHouse(ctx: Ctx): number { return clamp(Math.round(Number(ctx.state.flags["deep.pumpHouse"]) || 0), 0, 2); }
+export function tideLow(ctx: Ctx, level: number): boolean { return ctx.mod(MOD.lowTide, 0) >= 1 || (ctx.state.clock.shift + level) % 3 <= pumpHouse(ctx); }
 export function straysWalk(ctx: Ctx): boolean { return ctx.mod(MOD.straysWalk, 0) >= 1; }
+/** The dampers off the lines halve the hot plate. The town's Gas Holder also moves the fit-out modifier, so that is not read here. */
+export function hotPlateHalf(ctx: Ctx): boolean {
+  const rec = slice(ctx).mains.dampers;
+  return rec ? rec.setting !== "lines" : ctx.mod(MOD.glassSteelOutput, 1) < 1;
+}
+/** The town's Rope Walk (flag "deep.ropeWalk"): the cage starts that many levels lower with no inset thrown. */
+export function ropeWalk(ctx: Ctx): number { return clamp(Math.round(Number(ctx.state.flags["deep.ropeWalk"]) || 0), 0, LEVELS - 1); }
+const modOn = (ctx: Ctx, key: string) => ctx.mod(key, 0) >= 1;
+const causeOf = (ctx: Ctx, key: string) => ctx.state.mods.find((m) => m.key === key)?.cause ?? "the town";
+/** Knock-on effects the town's counts put on a level or a horizon (set by the State of the Works; see its rules). */
+export function expressTo(ctx: Ctx, level: number): boolean { return modOn(ctx, `deep.express.L${level}`); }
+export function reliefOn(ctx: Ctx, level: number): boolean { return modOn(ctx, `deep.relief.L${level}`); }
+export function quietIn(ctx: Ctx, horizon: number): boolean { return modOn(ctx, `deep.quiet.H${horizon}`); }
+export function noBossIn(ctx: Ctx, horizon: number): boolean { return modOn(ctx, `deep.noBoss.H${horizon}`); }
+/**
+ * What is in force below that somebody caused, each with its cause, for the pit top (no level) or for one level's head line.
+ * The mains have their own table at the pit top and are not repeated here.
+ */
+export function inForce(ctx: Ctx, level?: number): { text: string; cause: string }[] {
+  const out: { text: string; cause: string }[] = [];
+  const on = (l: number) => level === undefined || level === l;
+  const rope = ropeWalk(ctx);
+  if (rope && (level === undefined || (level > 1 && level <= 1 + rope))) out.push({ text: `New rope on the cage: it starts as low as Level ${1 + rope} with no inset thrown.`, cause: "the Rope Walk, built by the town" });
+  if (pumpHouse(ctx) && (level === undefined || horizonOf(level).n === 2)) out.push({ text: "A notch off every tide: the low galleries of the Wet Levels are open two shifts in three.", cause: "the Pump House, built by the town" });
+  for (const m of ctx.state.mods) {
+    if (m.key === MOD.freeCage && on(Math.round(m.value))) out.push({ text: `The cage rides to Level ${Math.round(m.value)} at no charge.`, cause: m.cause });
+  }
+  for (let l = 1; l <= LEVELS; l++) {
+    if (!on(l)) continue;
+    if (expressTo(ctx, l)) out.push({ text: `The cage runs express to Level ${l}: a descent may start there with no inset thrown.`, cause: causeOf(ctx, `deep.express.L${l}`) });
+    const cls = Math.round(ctx.mod(`${MOD.deepClass}.L${l}`, 0));
+    if (cls) out.push({ text: `Level ${l}'s inhabitants stand ${Math.abs(cls) === 1 ? "a class" : `${Math.abs(cls)} classes`} ${cls < 0 ? "lower" : "higher"}.`, cause: causeOf(ctx, `${MOD.deepClass}.L${l}`) });
+    const o = officialOn(l);
+    if (o && reliefOn(ctx, l)) out.push({ text: `${o.name} is recalled. A relief, ${reliefKind(o.kind)}, keeps ${o.post} on Level ${l}.`, cause: causeOf(ctx, `deep.relief.L${l}`) });
+  }
+  for (const H of HORIZONS) {
+    if (level !== undefined && horizonOf(level).n !== H.n) continue;
+    if (quietIn(ctx, H.n)) out.push({ text: `${H.name} are quiet: ordinary faces stand empty and no cache is locked.`, cause: causeOf(ctx, `deep.quiet.H${H.n}`) });
+    if (noBossIn(ctx, H.n)) out.push({ text: `The post at the bottom of ${H.name} is abandoned: ${MAINS[H.n - 1]!.house} stands open.`, cause: causeOf(ctx, `deep.noBoss.H${H.n}`) });
+  }
+  if (level === undefined || level > 0) {
+    const all = Math.round(ctx.mod(MOD.deepClass, 0));
+    if (all) out.push({ text: `Every inhabitant of the Deep stands a class ${all > 0 ? "higher" : "lower"}.`, cause: causeOf(ctx, MOD.deepClass) });
+  }
+  return out;
+}
+/** A relief has a different habit: the kind three along the list from the man he relieves. */
+export function reliefKind(kind: Kind): Kind { return KINDS[(KINDS.indexOf(kind) + 3) % KINDS.length] ?? kind; }
 export function lampBonus(ctx: Ctx): number { return Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))); }
 /** How many chambers ahead the lamp shows on the plan. */
 export function reach(ctx: Ctx, d: Descent): number { return Math.max(0, d.issue.reach + lampBonus(ctx) - (horizonOf(d.level).n === 4 ? 1 : 0)); }
@@ -161,16 +214,16 @@ export function mainSetting(ctx: Ctx, m: MainView): { setting: string; cause: st
   let setting = m.settings[0];
   if (m.id === "conveyor" && ctx.mod(MOD.cache, 1) < 1) setting = "gate";
   if (m.id === "pumps" && ctx.mod(MOD.lowTide, 0) >= 1) setting = "levels";
-  if (m.id === "dampers" && ctx.mod(MOD.fitOut, 1) < 1) setting = "town";
+  if (m.id === "dampers" && ctx.mod(MOD.glassSteelOutput, 1) < 1) setting = "town";
   if (m.id === "shutters" && straysWalk(ctx)) setting = "open";
   const rec = slice(ctx).mains[m.id];
-  // The State of the Works knows settings this file cannot infer (a third setting from an era card); take its word when it is recent.
-  if (rec && m.label[rec.setting] && rec.shift >= ctx.state.clock.shift - 3 && !m.settings.includes(rec.setting)) setting = rec.setting;
+  // The State of the Works announces every change of setting (and knows a third setting from an era card): take its word when it has spoken.
+  if (rec && m.label[rec.setting]) setting = rec.setting;
   const cause = rec && rec.setting === setting ? rec.cause : setting === m.settings[0] ? "the Company" : "the town";
   return { setting, cause, company: setting === m.settings[0] };
 }
 export function houseOpen(ctx: Ctx, horizon: number): boolean {
-  return (ctx.state.counts[DEED.boss(horizon)] ?? []).length > 0 || slice(ctx).beaten.bosses.includes(horizon);
+  return (ctx.state.counts[DEED.boss(horizon)] ?? []).length > 0 || slice(ctx).beaten.bosses.includes(horizon) || noBossIn(ctx, horizon);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -458,24 +511,27 @@ function dress(ctx: Ctx, d: { seed: number; dropped: UnitSpec[]; issue: Issue },
   const base = classIndex(ctx, level);
   const v: Visit = { level, at: plan.foot, seen: [], faces: {}, ambush: [], tins: {}, locked: [], mended: [], worst: -1 };
   const guards: number[] = [];
+  // What the town's counts have done to this horizon. The dice are thrown the same either way, so a plan keeps its other furniture.
+  const Hn = horizonOf(level).n; const quiet = quietIn(ctx, Hn); const noBoss = noBossIn(ctx, Hn);
   for (const c of plan.chambers) {
     if (c.kind === "face") {
       const onRoad = plan.routeFaces.includes(c.id);
       if (!onRoad) guards.push(c.id);
       const first = level === 1 && c.id === plan.routeFaces[0];
-      v.faces[c.id] = { units: unitsAt(ctx, rnd, level, c.id, base + (!onRoad && rnd() < 0.5 ? 1 : 0), first), role: "units", name: "", done: 0, open: false, attempts: 0 };
+      v.faces[c.id] = { units: unitsAt(ctx, rnd, level, c.id, base + (!onRoad && rnd() < 0.5 ? 1 : 0), first), role: "units", name: "", done: quiet ? 2 : 0, open: false, attempts: 0 };
     } else if (c.kind === "boss") {
       const b = bossOn(level)!; const grade = CLASSES[clamp(base + 3, 0, 8)]!;
-      v.faces[c.id] = { units: [{ id: `boss${level}`, kind: b.kind, grade, name: b.name }], role: "boss", name: b.name, done: 0, open: houseOpen(ctx, b.horizon), attempts: 0 };
+      v.faces[c.id] = { units: [{ id: `boss${level}`, kind: b.kind, grade, name: b.name }], role: "boss", name: b.name, done: noBoss ? 2 : 0, open: houseOpen(ctx, b.horizon), attempts: 0 };
     } else if (c.kind === "office") {
       const o = officialOn(level)!; const grade = CLASSES[clamp(base + 2, 0, 8)]!;
-      v.faces[c.id] = { units: [{ id: `off${level}`, kind: o.kind, grade, name: o.name }], role: "official", name: o.name, done: s.beaten.officials.includes(level) ? 1 : 0, open: false, attempts: 0 };
+      const relief = reliefOn(ctx, level); const name = relief ? `RELIEF ${o.title.toUpperCase()}` : o.name;
+      v.faces[c.id] = { units: [{ id: `off${level}`, kind: relief ? reliefKind(o.kind) : o.kind, grade, name }], role: "official", name, done: s.beaten.officials.includes(level) ? 1 : 0, open: false, attempts: 0 };
     } else if (c.kind === "passage") {
       const dead = c.ways.length === 1;
-      if (level >= 2 && rnd() < Math.min(0.2, 0.02 * level)) v.ambush.push(c.id);
+      if (level >= 2 && rnd() < Math.min(0.2, 0.02 * level)) { if (!quiet) v.ambush.push(c.id); }
       else if (dead && rnd() < 0.5) v.tins[c.id] = 1 + Math.floor(rnd() * horizonOf(level).n);
     } else if (c.kind === "cache") {
-      if (rnd() < 0.3) v.locked.push(c.id);
+      if (rnd() < 0.3 && !quiet) v.locked.push(c.id);
     }
   }
   // Named strays. A woken one that is on this level has the first claim on a face off the road.
@@ -508,8 +564,10 @@ function dress(ctx: Ctx, d: { seed: number; dropped: UnitSpec[]; issue: Issue },
 // ---------------------------------------------------------------------------------------------------------------------
 // The cage
 
+/** True when the player has already taken this shift's ride at no charge. Without it a notice was good for any number of descents. */
+export function freeRideUsed(ctx: Ctx): boolean { return slice(ctx).freeRode === ctx.state.clock.shift; }
 export function descentCost(ctx: Ctx, level: number): number {
-  if (freeCageLevels(ctx).includes(level)) return 0;
+  if (freeCageLevels(ctx).includes(level) && !freeRideUsed(ctx)) return 0;
   const issue = lampRoom(ctx);
   return Math.max(1, TUNE.check + (issue.flags.check ?? 0) - Math.round(ctx.mod("deep.checkOff", 0))) + (level - 1) * TUNE.ridePerLevel;
 }
@@ -517,7 +575,8 @@ export function descentCost(ctx: Ctx, level: number): number {
 export function cageStops(ctx: Ctx): number[] {
   const s = slice(ctx); const free = freeCageLevels(ctx);
   const out: number[] = [];
-  for (let l = 1; l <= LEVELS; l++) if (horizonOpen(ctx, l) && (l === 1 || s.insets.includes(l) || free.includes(l))) out.push(l);
+  const rope = 1 + ropeWalk(ctx);
+  for (let l = 1; l <= LEVELS; l++) if (horizonOpen(ctx, l) && (l <= rope || s.insets.includes(l) || free.includes(l) || expressTo(ctx, l))) out.push(l);
   return out;
 }
 export function canStart(ctx: Ctx, level: number): string | null {
@@ -538,6 +597,7 @@ export function startDescent(ctx: Ctx, level: number, opts: { free?: boolean } =
   } else if (s.descent) return "You are below already.";
   const cost = opts.free ? 0 : descentCost(ctx, level);
   if (cost && !ctx.spendCharge(cost, "the winder's check")) return `Short of charge: the winder wants ${cost}.`;
+  if (!opts.free && cost === 0) s.freeRode = ctx.state.clock.shift;
   const issue = lampRoom(ctx);
   const id = s.nextDescent++;
   const seed = ctx.seedFor(`deep.descent.${id}`);
@@ -576,7 +636,7 @@ function arrive(ctx: Ctx, d: Descent, chamber: number, quiet = false): void {
   if (firstTime) v.seen.push(chamber);
   chartIt(s, d.level, chamber);
   if (c.hot && firstTime && !d.issue.flags.grit) {
-    const take = TUNE.hotPlate * (ctx.mod(MOD.fitOut, 1) < 1 ? 0.5 : 1);
+    const take = TUNE.hotPlate * (hotPlateHalf(ctx) ? 0.5 : 1);
     d.condition = Math.max(0.01, d.condition - take);
     say(d, `Hot plate in the ${c.name}: ${pct(take)} off the machine.`);
   } else if (!quiet) say(d, `Into ${/^(the|No\.|Refuge)/.test(c.name) ? c.name : `the ${c.name}`}.`);
@@ -737,21 +797,21 @@ function recordOfficial(ctx: Ctx, who: string, level: number): void {
   const o = officialOn(level)!; const name = ctx.resident(who)?.name ?? playerName(ctx);
   ctx.count(DEED.official(level), who);
   ctx.enter(`Beat ${o.name} on Level ${level}`, name, { place: "deep" });
-  ctx.notice(`${name} beat ${o.name} on Level ${level}. His lamp goes to the Museum.`, { cause: name, place: "deep", kind: "hooter" });
+  ctx.notice(`${name} beat ${o.name} on Level ${level}. His lamp goes to the Museum.`, { cause: name, place: "deep", kind: "board" });
   ctx.emit(EV.official, { who, level, name: o.name });
 }
 function recordBoss(ctx: Ctx, who: string, horizon: number): void {
   const b = BOSSES[horizon - 1]!; const name = ctx.resident(who)?.name ?? playerName(ctx); const m = MAINS[horizon - 1]!;
   ctx.count(DEED.boss(horizon), who);
   ctx.enter(`Beat ${b.name} at the bottom of ${HORIZONS[horizon - 1]!.name}`, name, { place: "deep" });
-  ctx.notice(`${name} beat ${b.name} on Level ${b.level}. ${m.house[0]!.toUpperCase()}${m.house.slice(1)} stands open.`, { cause: name, place: "deep", kind: "hooter" });
+  ctx.notice(`${name} beat ${b.name} on Level ${b.level}. ${m.house[0]!.toUpperCase()}${m.house.slice(1)} stands open.`, { cause: name, place: "deep", kind: "board" });
   ctx.emit(EV.boss, { who, horizon, name: b.name });
 }
 function recordInset(ctx: Ctx, who: string, level: number): void {
   const name = ctx.resident(who)?.name ?? playerName(ctx);
   const n = ctx.count(DEED.inset(level), who);
   ctx.enter(`First to throw the inset on Level ${level}`, name, { place: "deep" });
-  if (n === 1) ctx.notice(`The inset on Level ${level} is thrown. ${name} of ${ctx.crew(ctx.resident(who)?.crewId ?? "")?.name ?? "the town"} is first in the town.`, { cause: name, place: "deep", kind: "hooter" });
+  if (n === 1) ctx.notice(`The inset on Level ${level} is thrown. ${name} of ${ctx.crew(ctx.resident(who)?.crewId ?? "")?.name ?? "the town"} ${name === "you" ? "are" : "is"} first in the town.`, { cause: name, place: "deep", kind: "board" });
   else ctx.notice(`${name} threw the inset on Level ${level}.`, { cause: name, place: "deep" });
   ctx.emit(EV.inset, { who, level });
 }
@@ -1026,6 +1086,12 @@ export function act(ctx: Ctx, id: string): string | null {
 export function endDescent(ctx: Ctx, how: Slip["how"]): Slip | null {
   const s = slice(ctx); const d = s.descent; const p = ctx.state.player;
   if (!d) return null;
+  // The whistle with the machine on the floor: it is winched off, and a named stray so met and left is woken.
+  if (how === "whistle" && d.pending) {
+    const f = d.visit.faces[d.pending.chamber];
+    if (f && (d.pending.sent || d.pending.ambush)) { say(d, `The whistle went with ${p.bot.name} on the floor against ${unitsText(f)}. It was winched off.`); wake(ctx, d, f); }
+    d.pending = null;
+  }
   const up = emptyCarry(), lost = emptyCarry(); const notes: string[] = [];
   addCarry(up, d.banked);
   if (how === "wrecked") {
