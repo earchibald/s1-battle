@@ -1,0 +1,3671 @@
+openapi: 3.1.0
+info:
+  title: S1 Arena API
+  version: 1.0.0-draft.1
+  summary: Read and drive betting, seasons, bot design and direct robot control.
+  description: |
+    The HTTP half of the S1 Arena API. The WebSocket half (seat control, spectating and the live feed) is
+    specified in `asyncapi.yaml`; the concepts both share are explained in the guide (`README.md`).
+
+    Every operation carries `x-status`:
+
+    * `live`: the house server answers this at this path under `/api/v1`, as written here.
+    * `partial`: served at this path, but something written here is missing. `x-missing` says exactly what.
+    * `proposed`: specified here, not served.
+
+    `x-today`, where present, names the older `/api/bet/...` route that still serves the same thing. Errors
+    on the older routes carry no `code`.
+
+    Conventions: JSON only. Money is whole play-money credits. Prices are decimal odds in hundredths
+    ("centi-odds": 235 is 2.35). Times are milliseconds since the Unix epoch unless a field says seconds or
+    ticks. A tick is 1/60 s of simulated time.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8787/api/v1
+    description: Local house server (`npm run dev`)
+  - url: https://{host}/api/v1
+    description: Deployed house server
+    variables:
+      host:
+        default: arena.example
+tags:
+  - name: Meta
+    description: Health, the rules catalog and the server clock.
+  - name: Account
+    description: Registration, the caller's profile and wallet, API keys and realtime tickets.
+  - name: Sign-in
+    description: >-
+      Sign in with Discord, from a browser or from inside a Discord Activity. Both end in a session: a bearer
+      credential (`ss_` + 64 hex) that is also set as the `s1_session` cookie. These routes answer 503
+      `not_configured` unless the server has `DISCORD_APP_ID` and `DISCORD_CLIENT_SECRET`.
+  - name: Seasons
+    description: The house season. League table, fixtures, results and the fairness records behind every seed.
+  - name: Design
+    description: Bot builds. Check a build, read the stock builds, enter a bot into the next season.
+  - name: Betting
+    description: Markets, prices, bets and the public audit of the book.
+  - name: Matches
+    description: >-
+      Matches you create and drive. Seats are filled by built-in brains, remote controllers, recorded inputs or
+      nothing at all. Covers both clocks (realtime and lockstep), control over HTTP, forks, replays and timing.
+      The same matches are driven and watched over the sockets in `asyncapi.yaml`.
+  - name: Admin
+    description: >-
+      Driving the house season by hand. Needs the `X-Admin-Token` header; no bearer credential carries admin
+      rights. On a server that is not in production and has no `BET_ADMIN_TOKEN`, these routes are open.
+security: []
+
+x-scopes:
+  account: Read the caller's profile, wallet and bets.
+  bets: Place bets.
+  bots: Enter, replace or withdraw the caller's bot.
+  drive: Create matches and control seats in them.
+
+paths:
+  /health:
+    get:
+      tags: [Meta]
+      operationId: getHealth
+      summary: Server health
+      description: >-
+        The API offers no Jev brain, so `jev` is always false and `model` is always empty here. The older
+        `GET /api/health` is the browser game's own check and still reports the Jev key that game uses.
+      x-status: live
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, jev, model, engineVersion]
+                properties:
+                  ok: { type: boolean, const: true }
+                  jev: { type: boolean, const: false, description: Always false. The `jev` brain is not offered by this API. }
+                  model: { type: string, const: "", description: Always empty. }
+                  engineVersion: { $ref: "#/components/schemas/EngineVersion" }
+              example: { ok: true, jev: false, model: "", engineVersion: "0.3.2" }
+
+  /rules:
+    get:
+      tags: [Meta]
+      operationId: getRules
+      summary: The rules catalog
+      description: |
+        Every constant a client needs in order not to hard-code the game: the design catalog (weapon systems,
+        parts, techniques, condition subjects, the budget), arena geometry and hazard timing, the season
+        format, points and prize money, betting limits, and the limits on driven matches.
+
+        The response is immutable for a given `rulesVersion`, which is the first 12 hex digits of a hash of
+        everything else in it. The `ETag` is that version in quotes; send it back as `If-None-Match` to
+        revalidate cheaply. Hazards are pure functions of fight time, so a deterministic controller can
+        predict every pit opening and trap from `arena` alone.
+      x-status: live
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: The catalog.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rules" }
+        "304": { description: Not modified. }
+
+  /time:
+    get:
+      tags: [Meta]
+      operationId: getTime
+      summary: Server clock
+      description: >-
+        For estimating clock offset before a realtime match. Over the seat socket use `ping` instead: it also
+        returns the match tick. This is the one JSON response without `ok`.
+      x-status: live
+      responses:
+        "200":
+          description: The server's wall clock.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverTime, tickRate]
+                properties:
+                  serverTime: { $ref: "#/components/schemas/Millis" }
+                  tickRate: { type: integer, const: 60 }
+              example: { serverTime: 1794596531000, tickRate: 60 }
+
+  /users:
+    post:
+      tags: [Account]
+      operationId: registerUser
+      summary: Register a handle
+      description: |
+        Creates a user with a wallet of 1,000 credits and returns a bearer token. The token is shown once and
+        only its hash is stored. A handle is 3 to 16 letters, digits, `-` or `_`, and is taken if another user
+        has it in any letter case.
+
+        This is the way in for scripts and for development. People can sign in with Discord instead (see the
+        Sign-in operations); both kinds of user share one id format, one wallet and one set of rules.
+      x-status: live
+      x-today: POST /api/bet/register (same body and success response)
+      x-rate-limit: 5 burst, then 1 per 20 s, per IP address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle]
+              properties:
+                handle: { $ref: "#/components/schemas/Handle" }
+            example: { handle: "pit-boss" }
+      responses:
+        "200":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, userId, handle, token, balance]
+                properties:
+                  ok: { type: boolean, const: true }
+                  userId: { $ref: "#/components/schemas/UserId" }
+                  handle: { $ref: "#/components/schemas/Handle" }
+                  token: { type: string, pattern: "^[0-9a-f]{64}$", description: The bearer token. Not retrievable later. }
+                  balance: { $ref: "#/components/schemas/Credits" }
+              example: { ok: true, userId: "u-3fa91c07b2d4", handle: "pit-boss", token: "9b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e07", balance: 1000 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: The caller's profile
+      x-status: live
+      x-today: GET /api/bet/me (registration token only, no `identities`)
+      security: [{ bearer: [account] }]
+      responses:
+        "200":
+          description: Profile, balance, entered bot, the most recent 200 bets (oldest first) and the sign-in identities linked to the user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, userId, handle, balance, bot, bets, identities]
+                properties:
+                  ok: { type: boolean, const: true }
+                  userId: { $ref: "#/components/schemas/UserId" }
+                  handle: { $ref: "#/components/schemas/Handle" }
+                  balance: { $ref: "#/components/schemas/Credits" }
+                  bot:
+                    oneOf: [{ $ref: "#/components/schemas/BotEntry" }, { type: "null" }]
+                  bets:
+                    type: array
+                    items: { $ref: "#/components/schemas/Bet" }
+                  identities:
+                    type: array
+                    description: Sign-in providers linked to this user. Empty for a user who has only registered a handle.
+                    items:
+                      type: object
+                      required: [provider, name]
+                      properties:
+                        provider: { type: string, examples: ["discord"] }
+                        name: { type: string, description: The display name the provider last gave. }
+              example: { ok: true, userId: "u-3fa91c07b2d4", handle: "pit-boss", balance: 1000, bot: null, bets: [], identities: [{ provider: discord, name: "Pit Boss" }] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /me/wallet:
+    get:
+      tags: [Account]
+      operationId: getWallet
+      summary: Wallet history
+      description: >-
+        The caller's side of the ledger, newest first: grants, stakes, payouts, refunds, prizes and stipends.
+        Each row is one leg of a hash-chained ledger entry, so a client can reconcile it against `/audit`.
+        The `delta` values of all rows add up to `balance`.
+      x-status: live
+      security: [{ bearer: [account] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of wallet rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, balance, items, nextCursor]
+                properties:
+                  ok: { type: boolean, const: true }
+                  balance: { $ref: "#/components/schemas/Credits" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/WalletRow" }
+                  nextCursor: { $ref: "#/components/schemas/NextCursor" }
+              example:
+                ok: true
+                balance: 1000
+                items: [{ seq: 1, t: 1794596531000, kind: grant, ref: "registration", delta: 1000 }]
+                nextCursor: null
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /me/keys:
+    get:
+      tags: [Account]
+      operationId: listKeys
+      summary: List API keys
+      x-status: live
+      security: [{ bearer: [account] }]
+      responses:
+        "200":
+          description: The caller's live keys. Revoked and expired keys are left out. Secrets are never returned here.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Account]
+      operationId: createKey
+      summary: Create an API key
+      description: |
+        Mints a long-lived key for a script, a bot harness or a model. A key carries only the scopes asked
+        for, so a betting bot's key cannot drive matches and a match harness cannot spend the wallet.
+
+        Call it with the registration token or a session. A key cannot mint keys (403), even one with the
+        `account` scope, and no key may hold `admin`. A user may hold at most 20 live keys; the next is
+        refused with 409 `too_many_keys` until one is revoked or expires.
+      x-status: live
+      security: [{ bearer: [account] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40 }
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { $ref: "#/components/schemas/Scope" }
+                expiresAt:
+                  description: When the key stops working. Must be in the future. Null or absent means it does not expire.
+                  oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+            example: { name: "latency study", scopes: [drive] }
+      responses:
+        "200":
+          description: Created. `secret` is shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, key, secret]
+                properties:
+                  ok: { type: boolean, const: true }
+                  key: { $ref: "#/components/schemas/ApiKey" }
+                  secret: { type: string, pattern: "^s1_[0-9a-f]{64}$" }
+              example:
+                ok: true
+                key: { id: "k-51b0c2", name: "latency study", scopes: [drive], createdAt: 1794596531000, lastUsedAt: null, expiresAt: null }
+                secret: "s1_9b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e07"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: The caller already holds 20 live keys.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: too_many_keys, error: "you already hold 20 keys; revoke one first" }
+
+  /me/keys/{keyId}:
+    delete:
+      tags: [Account]
+      operationId: revokeKey
+      summary: Revoke an API key
+      description: >-
+        Takes effect at once: the next request with the key is answered 401. Call it with the registration
+        token or a session; a key cannot revoke keys (403). Someone else's key id is answered 404.
+      x-status: live
+      security: [{ bearer: [account] }]
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string, examples: ["k-51b0c2"] }
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /ws-tickets:
+    post:
+      tags: [Account]
+      operationId: createWsTicket
+      summary: Get a one-time socket ticket
+      description: >-
+        Browsers cannot set an `Authorization` header on a WebSocket. A ticket is a single-use credential,
+        valid for 30 seconds, passed as `?ticket=` when opening any socket in `asyncapi.yaml`. Clients that can
+        set headers may send the bearer token on the upgrade request instead. Any valid credential may ask,
+        and the ticket carries that credential's scopes. A ticket that has been used, has expired or was never
+        issued closes the socket with 4401. Sockets do not read the `s1_session` cookie, so a page signed in by
+        cookie gets its ticket here first.
+      x-status: live
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: A ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, ticket, expiresAt]
+                properties:
+                  ok: { type: boolean, const: true }
+                  ticket: { type: string, pattern: "^wt_[0-9a-f]{48}$" }
+                  expiresAt: { $ref: "#/components/schemas/Millis" }
+              example: { ok: true, ticket: "wt_9b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e07", expiresAt: 1794596561000 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/providers:
+    get:
+      tags: [Sign-in]
+      operationId: listAuthProviders
+      summary: Sign-in providers
+      description: >-
+        Which sign-in providers this server has switched on. It always answers, whether or not Discord is set
+        up, so a page can decide whether to show a sign-in button. `clientId` is the Discord application id,
+        which the Embedded App SDK needs and which is not a secret.
+      x-status: live
+      responses:
+        "200":
+          description: The providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, discord]
+                properties:
+                  ok: { type: boolean, const: true }
+                  discord:
+                    type: object
+                    required: [enabled, clientId]
+                    properties:
+                      enabled: { type: boolean, description: True when the server has `DISCORD_APP_ID` and `DISCORD_CLIENT_SECRET`. }
+                      clientId:
+                        description: The Discord application id. Null when sign-in is off.
+                        oneOf: [{ type: string }, { type: "null" }]
+              examples:
+                "on":
+                  summary: Discord sign-in is set up
+                  value: { ok: true, discord: { enabled: true, clientId: "1234567890123456789" } }
+                "off":
+                  summary: A server with no Discord settings
+                  value: { ok: true, discord: { enabled: false, clientId: null } }
+
+  /auth/discord/login:
+    get:
+      tags: [Sign-in]
+      operationId: discordLogin
+      summary: Start a browser sign-in
+      description: |
+        For a browser, as a page navigation (not `fetch`). Redirects to Discord's consent page asking for the
+        `identify` scope only. A random `state` is kept, with the return path, in the `s1_oauth` cookie
+        (HttpOnly, 10 minutes) so that the answer can only be accepted by the browser that asked.
+
+        A browser that already holds a session gets the Discord account linked to that user instead of a
+        new user being made.
+      x-status: live
+      parameters:
+        - name: return
+          in: query
+          description: >-
+            The path on this server to come back to after sign-in, for example `/season?tab=bets`. It must
+            start with a single `/` and be under 200 characters; anything else, including another site's
+            address, becomes `/`.
+          schema: { type: string, default: "/" }
+      responses:
+        "302":
+          description: To Discord's authorize page. `Set-Cookie` carries `s1_oauth`.
+          headers:
+            Location: { schema: { type: string } }
+            Set-Cookie: { schema: { type: string } }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+
+  /auth/discord/callback:
+    get:
+      tags: [Sign-in]
+      operationId: discordCallback
+      summary: Finish a browser sign-in
+      description: |
+        Where Discord sends the browser back. Clients do not call it themselves; it is listed so that its
+        address can be registered as a redirect in Discord's Developer Portal
+        (`<this server>/api/v1/auth/discord/callback`).
+
+        The server checks `state` against the `s1_oauth` cookie, swaps `code` for the person's Discord id and
+        display name, finds or makes the house user, starts a session and sets it as the `s1_session` cookie
+        (HttpOnly, `SameSite=Lax`, 30 days). The first sign-in makes a user with a handle built from the
+        Discord username and the usual 1,000 credits. The server keeps no Discord token.
+
+        Every outcome is a redirect to the `return` path given to `login`. When sign-in fails, no session is
+        set and the path carries `auth_error=<a sentence>` in its query: the state did not match, the person
+        cancelled, Discord refused the code or could not be reached, more than 10 sign-ins came from one
+        address in a burst, or the Discord account is already linked to another user.
+      x-status: live
+      parameters:
+        - name: code
+          in: query
+          description: The authorization code from Discord.
+          schema: { type: string }
+        - name: state
+          in: query
+          description: The value `login` sent to Discord.
+          schema: { type: string }
+        - name: error
+          in: query
+          description: Set by Discord when the person declined.
+          schema: { type: string }
+      responses:
+        "302":
+          description: Back to the return path. On success `Set-Cookie` carries `s1_session`.
+          headers:
+            Location: { schema: { type: string } }
+            Set-Cookie: { schema: { type: string } }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+
+  /auth/discord/activity:
+    post:
+      tags: [Sign-in]
+      operationId: discordActivitySignIn
+      summary: Sign in from a Discord Activity
+      description: |
+        For a page running inside Discord. The page calls the Embedded App SDK's `authorize()`, posts the
+        code it gets here, then calls the SDK's `authenticate()` with the `access_token` in the answer and
+        sends `session` as `Authorization: Bearer` on every later call.
+
+        The session is also set as the `s1_session` cookie (`SameSite=None; Secure; Partitioned`) for
+        requests a page cannot put a header on, but a page in Discord's frame should not rely on cookies.
+        The same Discord account is the same user here, in a browser and in the slash commands.
+      x-status: live
+      x-rate-limit: 10 burst, then 1 per 5 s, per IP address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 1, maxLength: 200, description: The code from the Embedded App SDK's `authorize()`. }
+            example: { code: "Jx0Yv3mT8sQe2bLr5cNa7dKp1wUz4h" }
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, session, expiresAt, access_token, user, discord]
+                properties:
+                  ok: { type: boolean, const: true }
+                  session: { type: string, pattern: "^ss_[0-9a-f]{64}$", description: "The session, a bearer credential with every scope except `admin`." }
+                  expiresAt: { $ref: "#/components/schemas/Millis", description: "When the session ends, 30 days after sign-in." }
+                  access_token: { type: string, description: Discord's access token for the SDK's `authenticate()`. The server does not keep it. }
+                  user:
+                    type: object
+                    required: [userId, handle, balance]
+                    properties:
+                      userId: { $ref: "#/components/schemas/UserId" }
+                      handle: { $ref: "#/components/schemas/Handle" }
+                      balance: { $ref: "#/components/schemas/Credits" }
+                  discord:
+                    type: object
+                    required: [id, username, name]
+                    properties:
+                      id: { type: string, description: The Discord user id. }
+                      username: { type: string }
+                      name: { type: string, description: "The display name, or the username when there is none." }
+              example:
+                ok: true
+                session: "ss_9b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e079b1c4e07"
+                expiresAt: 1797188531000
+                access_token: "Zx81kPq0aV3nT6yRb2LmC9sE4wHd7u"
+                user: { userId: "u-3fa91c07b2d4", handle: "zoeb", balance: 1000 }
+                discord: { id: "80351110224678912", username: "zoeb", name: "Zoë B" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Discord did not accept the code, did not say who signed in, or could not be reached.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: unauthorized, error: "Discord did not accept the sign-in code" }
+        "409":
+          description: Discord accepted the code but its answer did not identify a user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: conflict, error: "Discord did not say who this is" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+
+  /auth/logout:
+    post:
+      tags: [Sign-in]
+      operationId: logout
+      summary: End the session
+      description: >-
+        Ends the session sent as the bearer credential, the session in the `s1_session` cookie, or both, and
+        clears the cookie in both of its forms. It always answers 200, with or without a session. Registration
+        tokens and API keys are not affected; revoke a key with `DELETE /me/keys/{keyId}`.
+      x-status: live
+      security: [{}, { bearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+
+  /seasons:
+    get:
+      tags: [Seasons]
+      operationId: listSeasons
+      summary: List seasons
+      description: >-
+        Newest first: the season in play, then every finished season. A finished season keeps only this
+        summary. Its table, fixtures, builds and fairness records are gone once the next season starts.
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of season summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items, nextCursor]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SeasonSummary" }
+                  nextCursor: { $ref: "#/components/schemas/NextCursor" }
+              example:
+                ok: true
+                items:
+                  - { seasonId: "s12", startedAt: 1794596531000, phase: "Week 2 of 4", champion: null, matchesPlayed: 3 }
+                  - { seasonId: "s11", startedAt: 1794510131000, phase: "Season complete · RIPSAW is champion", champion: "RIPSAW", matchesPlayed: 10 }
+                nextCursor: null
+
+  /seasons/simulate:
+    post:
+      tags: [Seasons]
+      operationId: simulateSeason
+      summary: Simulate a whole season
+      description: |
+        Stateless. Runs a full ten-match season for eight builds on the rule-tree brain and returns every
+        record. Nothing is stored, no markets open and no money moves. About 100 ms of one core. This is the
+        same code path the house uses to price a season, so it is the honest way for a bettor to build their
+        own model.
+
+        Every entrant needs its own callsign: two `{ stock }` entrants of one weapon system are refused here
+        (they are not renamed as they are in a match). Give one of them an inline `{ build }` with another
+        `name`.
+      x-status: partial
+      x-missing: "`brain: trained`. Only `rules` (the default) is accepted; `trained` and `jev` are answered 400."
+      x-rate-limit: 10 burst, then 1 per 5 s, per user
+      security: [{ bearer: [drive] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entrants]
+              properties:
+                entrants:
+                  type: array
+                  minItems: 8
+                  maxItems: 8
+                  items: { $ref: "#/components/schemas/BotSource" }
+                seed: { type: integer, minimum: 0, maximum: 999999, description: Omit for a random seed. }
+                brain: { $ref: "#/components/schemas/BuiltinBrain", description: The brain every bot runs on. Only `rules` is accepted for now. }
+            example:
+              seed: 42
+              entrants:
+                - { stock: saw }
+                - { stock: hammer }
+                - { stock: grabber }
+                - { stock: flipper }
+                - { stock: spinner }
+                - { stock: torch }
+                - { stock: ram }
+                - { build: { name: "SECOND SAW", kind: saw } }
+      responses:
+        "200":
+          description: The finished season.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, season]
+                properties:
+                  ok: { type: boolean, const: true }
+                  season: { $ref: "#/components/schemas/Season" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /seasons/{seasonId}:
+    get:
+      tags: [Seasons]
+      operationId: getSeason
+      summary: Read a season
+      description: |
+        `seasonId` is the word `current`, or the id of the season in play. Only that season is kept in full:
+        the id of a finished season is answered 404 with a sentence saying so, and its summary stays in
+        `GET /seasons`. The same holds for every path under `/seasons/{seasonId}`.
+
+        The response is everything a spectator or a bettor needs in one read: phase, table, entrants, the
+        round now open, the match clock and whether a pricing run is in hand. `markets` lists the open and
+        suspended markets, with prices personalised to the caller when a credential is sent (`maxStake`
+        reflects the caller's balance and limits; without one it is 0).
+      x-status: live
+      x-today: GET /api/bet/season (the same view, with table rows cut to id, rank, played, points and wins)
+      security: [{}, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+      responses:
+        "200":
+          description: The season.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeasonView" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /seasons/{seasonId}/standings:
+    get:
+      tags: [Seasons]
+      operationId: getStandings
+      summary: League table
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+      responses:
+        "200":
+          description: The table, top first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, seasonId, standings]
+                properties:
+                  ok: { type: boolean, const: true }
+                  seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+                  standings:
+                    type: array
+                    items: { $ref: "#/components/schemas/Standing" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /seasons/{seasonId}/entrants:
+    get:
+      tags: [Seasons]
+      operationId: listEntrants
+      summary: Entrants and their builds
+      description: |
+        The eight bots in the league with the builds frozen at season start. Builds are public from that
+        moment: a match cannot be replayed, and a seed cannot be checked, without them. A designer's later
+        edits are not shown until they are frozen into the next season. Builds are dropped when the season
+        ends.
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+      responses:
+        "200":
+          description: The entrants in entry order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, seasonId, entrants]
+                properties:
+                  ok: { type: boolean, const: true }
+                  seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+                  entrants:
+                    type: array
+                    items: { $ref: "#/components/schemas/Entrant" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /seasons/{seasonId}/fixtures:
+    get:
+      tags: [Seasons]
+      operationId: listFixtures
+      summary: Fixtures and results
+      description: >-
+        All fixtures scheduled so far, in playing order. The Last Chance and Grand Final fixtures appear once
+        their line-ups are known. A played fixture carries its record and its `matchId`.
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+        - name: stage
+          in: query
+          schema: { $ref: "#/components/schemas/Stage" }
+        - name: played
+          in: query
+          description: "`true` for played fixtures only, `false` for those still to come."
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Fixtures.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, seasonId, fixtures]
+                properties:
+                  ok: { type: boolean, const: true }
+                  seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+                  fixtures:
+                    type: array
+                    items: { $ref: "#/components/schemas/FixtureView" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /seasons/{seasonId}/fixtures/{fixtureId}:
+    get:
+      tags: [Seasons]
+      operationId: getFixture
+      summary: One fixture
+      description: The Last Chance and the Grand Final are answered 404 until their line-ups are known.
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+        - name: fixtureId
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/FixtureId" }
+      responses:
+        "200":
+          description: The fixture, its record if played, and its fairness record.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, fixture]
+                properties:
+                  ok: { type: boolean, const: true }
+                  fixture: { $ref: "#/components/schemas/FixtureView" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /seasons/{seasonId}/fairness:
+    get:
+      tags: [Seasons]
+      operationId: getFairness
+      summary: Seed commitments
+      description: |
+        One record per fixture whose markets have opened. Before betting closes a record shows only `commit`.
+        At lock the house reveals `secret`, takes `anchor` from the ledger head, and the match seed follows:
+
+        ```
+        commit = sha256("s1-commit|" + seasonId + "|" + fixtureId + "|" + secret)
+        seed   = first 32 bits of sha256("s1-seed|" + secret + "|" + anchor)
+        ```
+
+        With the seed and the entrants' builds, `GET /matches/{matchId}/replay` lets anyone re-run the match.
+      x-status: live
+      parameters:
+        - $ref: "#/components/parameters/SeasonId"
+      responses:
+        "200":
+          description: Fairness records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, seasonId, fairness]
+                properties:
+                  ok: { type: boolean, const: true }
+                  seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+                  fairness:
+                    type: array
+                    items: { $ref: "#/components/schemas/FairRecord" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /builds/stock:
+    get:
+      tags: [Design]
+      operationId: listStockBuilds
+      summary: Stock builds
+      description: >-
+        The seven house builds, one per weapon system, complete with their rule trees and Jev prompts. Start a
+        design from one of these: `PUT /me/bot` fills anything a submitted build leaves out from the stock
+        build of the same `kind`.
+      x-status: live
+      responses:
+        "200":
+          description: The stock builds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, builds]
+                properties:
+                  ok: { type: boolean, const: true }
+                  builds:
+                    type: array
+                    items: { $ref: "#/components/schemas/BotBuild" }
+
+  /builds/check:
+    post:
+      tags: [Design]
+      operationId: checkBuild
+      summary: Check a build
+      description: |
+        Stateless and open to anyone. Normalises a build exactly as entry does, then returns the normalised
+        build, its cost against the budget, the stats the simulation derives from it, and every problem
+        found. Errors block entry; warnings do not. An illegal build is a 200 with `legal: false`; only a body
+        with no `name` or `kind`, or an unknown `kind`, is a 400. Use it as the inner loop of a design
+        optimiser.
+
+        The callsign rules that depend on who is asking (a house bot's name, another designer's name) are
+        checked by `PUT /me/bot` only.
+      x-status: live
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [build]
+              properties:
+                build: { $ref: "#/components/schemas/BotBuildInput" }
+            example: { build: { name: "tin opener", kind: saw, levels: { motor: 4 } } }
+      responses:
+        "200":
+          description: The verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, legal, build, cost, derived, problems]
+                properties:
+                  ok: { type: boolean, const: true }
+                  legal: { type: boolean, description: True when there are no problems at level `error`. }
+                  build: { $ref: "#/components/schemas/BotBuild" }
+                  cost: { $ref: "#/components/schemas/Cost" }
+                  derived: { $ref: "#/components/schemas/Derived" }
+                  problems:
+                    type: array
+                    items: { $ref: "#/components/schemas/Problem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /me/bot:
+    get:
+      tags: [Design]
+      operationId: getMyBot
+      summary: The caller's entered bot
+      x-status: live
+      x-today: GET /api/bet/bot (registration token only)
+      security: [{ bearer: [account] }]
+      responses:
+        "200":
+          description: The entry, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, bot]
+                properties:
+                  ok: { type: boolean, const: true }
+                  bot:
+                    oneOf: [{ $ref: "#/components/schemas/BotEntry" }, { type: "null" }]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Design]
+      operationId: enterBot
+      summary: Enter or replace the caller's bot
+      description: |
+        One bot per user. Entries are frozen into a season when it starts: the designers who have waited
+        longest go first and the house's stock bots and wildcards fill the rest of the league of eight. An
+        edit made mid-season plays from the next season (`playing.current` turns false).
+
+        A designed bot pays its designer prize money into the wallet they bet from (see `prizes` in `/rules`).
+
+        Rejected when the callsign is malformed, belongs to a house bot or to another designer, the build is
+        over budget, lacks Engage, or installs a technique its weapon cannot use.
+      x-status: live
+      x-today: PUT /api/bet/bot (registration token only)
+      x-rate-limit: 20 burst, then 1 per 5 s, per user
+      security: [{ bearer: [bots] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [build]
+              properties:
+                build: { $ref: "#/components/schemas/BotBuildInput" }
+            example:
+              build:
+                name: "TIN OPENER"
+                kind: saw
+                tagline: "Finds the seam."
+                levels: { armor: 1, motor: 4, frame: 2, steering: 3, power: 3, cycle: 2, wedge: 0, traction: 1, gyro: 0, sensors: 2 }
+                techniques: [engage, retreat, flank, spin_up]
+      responses:
+        "200":
+          description: Entered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, bot]
+                properties:
+                  ok: { type: boolean, const: true }
+                  bot: { $ref: "#/components/schemas/BotEntry" }
+        "400":
+          description: The build was rejected. `problems` lists everything wrong; `error` is the first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      problems:
+                        type: array
+                        items: { type: string }
+              example: { ok: false, code: bad_request, error: "3 points over the 60-point budget", problems: ["3 points over the 60-point budget"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      tags: [Design]
+      operationId: withdrawBot
+      summary: Withdraw the caller's bot
+      description: Removes it from future seasons. A copy already frozen into the season in play finishes that season.
+      x-status: live
+      x-today: DELETE /api/bet/bot (registration token only)
+      security: [{ bearer: [bots] }]
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, withdrawn]
+                properties:
+                  ok: { type: boolean, const: true }
+                  withdrawn: { type: boolean, description: False when there was no entry. }
+              example: { ok: true, withdrawn: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /markets:
+    get:
+      tags: [Betting]
+      operationId: listMarkets
+      summary: Markets and live prices
+      description: |
+        Markets of the season in play, filtered. Market ids contain `/` (for example `s12/w1a/win`), so markets
+        are addressed by the `id` query parameter and never by path.
+
+        A price of 0 means the selection is not offered right now. With a credential, `maxStake` is the
+        largest stake the caller could place this instant; without one it is 0. Prices move with exposure,
+        so treat a quote as advisory and send `minPrice` with the bet.
+
+        Filters combine. `id` overrides `status`: a market named by id is returned whatever its status.
+        Markets of finished seasons are not kept, so a `seasonId` other than the season in play gives an
+        empty list.
+      x-status: live
+      security: [{}, { bearer: [] }]
+      parameters:
+        - name: id
+          in: query
+          description: Exact market id. Repeat for several.
+          schema: { type: array, items: { $ref: "#/components/schemas/MarketId" } }
+          style: form
+          explode: true
+        - name: seasonId
+          in: query
+          schema: { $ref: "#/components/schemas/SeasonIdValue" }
+        - name: fixtureId
+          in: query
+          schema: { $ref: "#/components/schemas/FixtureId" }
+        - name: scope
+          in: query
+          schema: { $ref: "#/components/schemas/MarketScope" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/MarketKind" }
+        - name: status
+          in: query
+          description: Defaults to `open` and `suspended`.
+          schema: { type: array, items: { $ref: "#/components/schemas/MarketStatus" } }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: Matching markets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, markets]
+                properties:
+                  ok: { type: boolean, const: true }
+                  markets:
+                    type: array
+                    items: { $ref: "#/components/schemas/Market" }
+
+  /bets:
+    post:
+      tags: [Betting]
+      operationId: placeBet
+      summary: Place a bet
+      description: |
+        Singles only, fixed odds, no cash-out. The bet is struck at the live price or rejected; it is never
+        partly filled. On acceptance the stake leaves the wallet and sits in the market's escrow with the
+        house's matching collateral until the market settles or is voided.
+
+        `key` makes the request safe to retry: repeating a key returns the original bet with
+        `duplicate: true` and moves no money. Reusing a key for a different bet is rejected as `key_reused`.
+
+        `minPrice` is the worst price the caller accepts. If the price has shortened below it the bet is
+        rejected as `price_changed` and the response carries the current `price`.
+
+        Rejections by the book (400, 409 and 429) carry `message`. A missing credential (401) and a key
+        without the `bets` scope (403) are ordinary errors and carry `error`.
+      x-status: live
+      x-today: POST /api/bet/bets (registration token only)
+      x-rate-limit: 20 burst, then 2 per second, per user
+      security: [{ bearer: [bets] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BetRequest" }
+            example: { key: "2026-11-13T19:02:11Z-1", marketId: "s12/w1a/win", selectionId: "RIPSAW", stake: 25, minPrice: 310 }
+      responses:
+        "200":
+          description: Struck, or a repeat of an earlier request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, bet, duplicate, balance]
+                properties:
+                  ok: { type: boolean, const: true }
+                  bet: { $ref: "#/components/schemas/Bet" }
+                  duplicate: { type: boolean }
+                  balance: { $ref: "#/components/schemas/Credits" }
+        "400":
+          description: Malformed request (`bad_request`). Nothing changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BetRejection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: Well-formed but refused. Nothing changed. `code` says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BetRejection" }
+              example: { ok: false, code: price_changed, message: "the price is now 2.95", price: 295 }
+        "429":
+          description: Too many bets. Retry after the number of seconds in `Retry-After`. Like every rejection on this route it carries `message`, not `error`.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BetRejection" }
+              example: { ok: false, code: rate_limited, message: "slow down" }
+    get:
+      tags: [Betting]
+      operationId: listBets
+      summary: The caller's bets
+      description: Every bet the caller has placed, in any season, newest first.
+      x-status: live
+      security: [{ bearer: [account] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/BetStatus" }
+        - name: marketId
+          in: query
+          schema: { $ref: "#/components/schemas/MarketId" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of bets, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items, nextCursor]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Bet" }
+                  nextCursor: { $ref: "#/components/schemas/NextCursor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /bets/{betId}:
+    get:
+      tags: [Betting]
+      operationId: getBet
+      summary: One bet
+      description: Someone else's bet is answered 404, exactly like a bet that does not exist.
+      x-status: live
+      security: [{ bearer: [account] }]
+      parameters:
+        - name: betId
+          in: path
+          required: true
+          description: Percent-encode the colon when building the path by hand.
+          schema: { type: string, examples: ["house:b412"] }
+      responses:
+        "200":
+          description: The bet.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, bet]
+                properties:
+                  ok: { type: boolean, const: true }
+                  bet: { $ref: "#/components/schemas/Bet" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /leaderboard:
+    get:
+      tags: [Betting]
+      operationId: getLeaderboard
+      summary: Bettors by balance
+      x-status: live
+      x-today: GET /api/bet/leaderboard (the same response)
+      responses:
+        "200":
+          description: Every user, richest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, board]
+                properties:
+                  ok: { type: boolean, const: true }
+                  board:
+                    type: array
+                    items:
+                      type: object
+                      required: [handle, balance, bets]
+                      properties:
+                        handle: { $ref: "#/components/schemas/Handle" }
+                        balance: { $ref: "#/components/schemas/Credits" }
+                        bets: { type: integer, description: Bets ever placed. }
+
+  /audit:
+    get:
+      tags: [Betting]
+      operationId: getAudit
+      summary: Audit the book
+      description: >-
+        Runs the full audit on request: the ledger's hash chain, that every entry balances, that every bet's
+        stake, price and collateral agree, that every settled bet was paid exactly what its grade owes, and
+        that every revealed seed follows from its commitment. `ok` is false if anything fails.
+      x-status: live
+      x-today: GET /api/bet/audit (the same response)
+      responses:
+        "200":
+          description: The audit result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, violations, ledgerHead, ledgerEntries, bets, houseBalance]
+                properties:
+                  ok: { type: boolean }
+                  violations:
+                    type: array
+                    items: { type: string }
+                  ledgerHead: { $ref: "#/components/schemas/Sha256" }
+                  ledgerEntries: { type: integer }
+                  bets: { type: integer }
+                  houseBalance: { $ref: "#/components/schemas/Credits" }
+
+  /matches:
+    post:
+      tags: [Matches]
+      operationId: createMatch
+      summary: Create a match
+      description: |
+        Creates a match with two to four seats. Each seat names a bot and who controls it: a built-in brain, a
+        remote controller, a recorded input log, or nothing.
+
+        With no `clock`, a sandbox is lockstep and an exhibition is realtime. Either kind may name the other
+        clock.
+
+        **Lockstep.** A match with no remote seat runs to completion inside this request and the response
+        already holds its result (about 15 ms for four bots). Otherwise the match waits in `lobby` until
+        every remote seat has a holder, then stands at tick 0 in `countdown` until it is stepped. Seats with
+        `claim: owner` (the default) belong to the creator from the start, so a match whose remote seats are
+        all the creator's never shows `lobby`.
+
+        **Realtime.** The match waits in `lobby` until every remote seat is held and ready, then its clock
+        starts and it runs at 60 ticks a second times `speed`. A seat becomes ready when its socket sends
+        `ready`, or with its first input over HTTP. A seat whose socket drops while the match is still in its
+        lobby is no longer ready. A realtime match with no remote seat starts at once and the response shows
+        it in `countdown`. A sandbox may set `speed` from 0.1 to 8; an exhibition runs at 1 only. `stepTicks`
+        and `stepTimeoutMs` on a realtime clock are a 400, as `speed` is on a lockstep one.
+
+        The body is read strictly: an unknown field anywhere in it is a 400 that names the field, so a
+        misspelt `holdTick` does not silently become the default. `seed` is for sandbox matches; `public` and
+        `claim: invite` or `claim: open` are for exhibitions.
+
+        Two or more `{ stock }` bots of one weapon system are renamed in seat order: `RIPSAW`, `RIPSAW II`,
+        `RIPSAW III`, `RIPSAW IV`. A stock bot also gives way to an entered or inline bot that already has
+        its callsign. Any other two seats with one callsign are a 400.
+
+        Driven matches are never priced and never bettable: see Integrity in the guide. Nothing about a match
+        is stored on disk; a server restart forgets every match.
+      x-status: partial
+      x-missing: "`assists.hazardAvoid` on a `direct` seat. It is answered 400."
+      security: [{ bearer: [drive] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MatchRequest" }
+            examples:
+              pilot:
+                summary: A human pilot against three stock bots, in real time
+                value:
+                  kind: exhibition
+                  clock: { mode: realtime }
+                  seats:
+                    - bot: { entry: mine }
+                      controller: { type: remote, level: direct, assists: { autoFire: true } }
+                    - { bot: { stock: hammer }, controller: { type: builtin, brain: trained } }
+                    - { bot: { stock: flipper }, controller: { type: builtin, brain: trained } }
+                    - { bot: { stock: ram }, controller: { type: builtin, brain: rules } }
+              latencyStudy:
+                summary: The same controller at 150 ms of simulated lag, stepped as fast as it can answer
+                value:
+                  kind: sandbox
+                  seed: 4117
+                  clock: { mode: lockstep, stepTicks: 2 }
+                  seats:
+                    - bot: { stock: saw }
+                      controller: { type: remote, level: direct }
+                      net: { uplinkMs: 75, downlinkMs: 75, jitterMs: 15, lossPct: 1, seed: 9 }
+                    - { bot: { stock: hammer }, controller: { type: builtin, brain: rules } }
+              commander:
+                summary: A language model choosing maneuvers, the server driving the motors
+                value:
+                  kind: sandbox
+                  clock: { mode: lockstep }
+                  seats:
+                    - bot: { stock: grabber }
+                      controller: { type: remote, level: intent }
+                    - { bot: { stock: spinner }, controller: { type: builtin, brain: rules } }
+      responses:
+        "200":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, match]
+                properties:
+                  ok: { type: boolean, const: true }
+                  match: { $ref: "#/components/schemas/Match" }
+              example:
+                ok: true
+                match:
+                  id: "m-9c41d07be2a1"
+                  kind: sandbox
+                  phase: countdown
+                  tick: 0
+                  seed: 2871440915
+                  clock: { mode: lockstep, stepTicks: 1, stepTimeoutMs: 0 }
+                  seats:
+                    - seat: 0
+                      botId: "CLAMP"
+                      kind: grabber
+                      controller: { type: remote, level: intent, claim: owner, fallback: rules, assists: { autoFire: false, hazardAvoid: false }, holdTicks: 15, takeoverMs: 2000, maxLeadTicks: 6 }
+                      holder: "pit-boss"
+                      connected: true
+                      ready: true
+                    - seat: 1
+                      botId: "CYCLONE"
+                      kind: spinner
+                      controller: { type: builtin, brain: rules, outputDelayMs: 0 }
+                      holder: null
+                      connected: true
+                      ready: true
+                  createdAt: 1794596531000
+                  createdBy: "pit-boss"
+                  forkOf: null
+                  engineVersion: "0.3.2"
+                  bettable: false
+                  result: null
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429":
+          description: >-
+            The caller already has 4 matches in progress, or has overdrawn the lockstep tick budget. Retry
+            after the number of seconds in `Retry-After`. Lockstep matches with no remote seat (they finish
+            inside the request) and forks do not count towards the 4. Every realtime match does until it ends.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: rate_limited, error: "you have 4 matches in progress; finish one or DELETE it" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [Matches]
+      operationId: listMatches
+      summary: List matches
+      description: >-
+        With `scope=mine` (the default), the matches the caller created or holds a seat in, forks included.
+        With `scope=public`, the exhibitions created with `public: true` and nothing else. Newest first. The
+        server keeps every match in progress and the 200 most recently finished, across all users; older
+        finished matches are forgotten and answer 404. A `limit` or `cursor` that is not a whole number in
+        range is a 400 here.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - name: scope
+          in: query
+          schema: { type: string, enum: [mine, public], default: mine }
+        - name: phase
+          in: query
+          schema: { $ref: "#/components/schemas/MatchPhase" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of matches, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items, nextCursor]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Match" }
+                  nextCursor: { $ref: "#/components/schemas/NextCursor" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /matches/{matchId}:
+    get:
+      tags: [Matches]
+      operationId: getMatch
+      summary: Read a match
+      description: |
+        Configuration, seats, phase and (once ended) the result.
+
+        A sandbox match is private: this and every other read of it need its creator's credential, and
+        answer 401 without one and 403 with someone else's (not 404). An exhibition, with its state, events
+        and replay, can be read by anyone, whether or not it was created `public`.
+
+        A played fixture of the season in play is readable here too, by its `matchId` (`s12.w1a`), as a
+        finished match of rule-tree brains on the revealed seed. The server works it out by running the
+        fixture again from that seed and the frozen builds. A fixture not yet played is a 409; a fixture of
+        a finished season is a 404, because its builds are no longer kept. Only this read and `/replay`
+        exist for season fixtures: their state, events and timing are answered 404.
+      x-status: live
+      security: [{}, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: The match.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, match]
+                properties:
+                  ok: { type: boolean, const: true }
+                  match: { $ref: "#/components/schemas/Match" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Matches]
+      operationId: abortMatch
+      summary: Abort a match
+      description: >-
+        Only its creator may abort it. An aborted match has no result and no replay, and a step waiting on it
+        is answered 409. Aborting it again changes nothing. A match that has already ended cannot be aborted
+        (409 `wrong_phase`). Sockets on the match hear `phase: aborted` and are closed with 1000. The server
+        aborts a match by itself when it is still in its lobby 120 s after creation, or when it is a lockstep
+        match that nobody has stepped or sent an input for 10 minutes; those close its sockets with 4408. A
+        realtime match that has started cannot idle: its clock ends it.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200": { $ref: "#/components/responses/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /matches/{matchId}/seats/{seat}/claim:
+    post:
+      tags: [Matches]
+      operationId: claimSeat
+      summary: Claim a seat
+      description: >-
+        Takes a remote seat that was created with `claim: invite` (send the invite code) or `claim: open`.
+        Seats created with `claim: owner` already belong to the match's creator. Such seats exist only in
+        exhibitions. Claiming a seat the caller already holds answers 200 and changes nothing; a seat someone
+        else holds is 409 `seat_taken`; a wrong or missing invite code is 403. When the last open seat is
+        claimed the match leaves `lobby`.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - $ref: "#/components/parameters/Seat"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite: { type: string, description: "The seat's invite code, 16 hex characters, as the creator sees it in `seats[].invite`." }
+            example: { invite: "5f1c0e9a7b3d2468" }
+      responses:
+        "200":
+          description: The seat is the caller's.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, match]
+                properties:
+                  ok: { type: boolean, const: true }
+                  match: { $ref: "#/components/schemas/Match" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The seat already has a holder, or the match has ended or been aborted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: seat_taken, error: "seat 1 is already taken" }
+
+  /matches/{matchId}/state:
+    get:
+      tags: [Matches]
+      operationId: getMatchState
+      summary: Latest world state
+      description: >-
+        The world now, for clients that poll. Without `seat` it is the spectator's view: the present, never
+        conditioned, with no `you`. With `seat` it is that seat's view: the newest state its downlink
+        conditioning has let through, with `you` filled in. Reading as a seat needs the credential of the
+        user who holds it (403 `not_your_seat` otherwise). On a lockstep match reading never changes
+        anything: the delay and loss of each tick's state are fixed by the seat's `net.seed`, the seat and
+        the tick. On a realtime match the state read as a seat is the present, and the answer is held back
+        by the seat's downlink delay in real milliseconds; it is never lost. While the match is in `lobby` or
+        after it is aborted, `phase` says so. Numbers are rounded to 4 decimal places. A sandbox match's state
+        needs its creator's credential; an exhibition that is not public needs the credential of its creator
+        or of a seat holder (401 without one, 403 with someone else's).
+      x-status: live
+      security: [{}, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - name: seat
+          in: query
+          description: Read as this seat (applies its downlink conditioning and fills `you`).
+          schema: { $ref: "#/components/schemas/SeatIndex" }
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, state]
+                properties:
+                  ok: { type: boolean, const: true }
+                  state: { $ref: "#/components/schemas/WorldState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /matches/{matchId}/seats/{seat}/sense:
+    get:
+      tags: [Matches]
+      operationId: getSense
+      summary: What this bot perceives
+      description: |
+        The decision-level view a built-in brain gets, for one bot at this moment:
+
+        * `perception`: words and buckets, written for a language model.
+        * `facts`: the same moment as numbers, written for code.
+        * `available`: the maneuvers that are legal right now.
+
+        This is the natural input for a commander. Call it, decide, then `PUT .../intent`. The caller must
+        hold the seat, which may be at any control level. The sense passes through the seat's downlink
+        conditioning like its state does (on a realtime match, the answer is held back by the downlink
+        delay), and its `reason` is `requested`. A match that has ended has no sense (409).
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - $ref: "#/components/parameters/Seat"
+      responses:
+        "200":
+          description: The sense.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, sense]
+                properties:
+                  ok: { type: boolean, const: true }
+                  sense: { $ref: "#/components/schemas/Sense" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /matches/{matchId}/seats/{seat}/intent:
+    put:
+      tags: [Matches]
+      operationId: putIntent
+      summary: Command a maneuver
+      description: |
+        Commander control over HTTP. Sets what the bot is trying to do; the server's controller turns it into
+        throttle, steering and weapon triggers at 60 Hz, with hazard avoidance.
+
+        An intent takes effect at the bot's next decision point (every 250 to 450 ms of fight time depending
+        on its sensors level, sooner after an urgent event) and stays in force until replaced. It is weighed
+        again at every decision point after that. At a decision point where its maneuver is not installed,
+        or not in `available`, the seat's fallback brain decides that one decision and the intent stands for
+        the next. The first time that happens to an intent an `input_rejected` event is logged and the
+        seat's `rejected` count goes up; later times are silent.
+
+        For `intent` and `hybrid` seats; a `direct` seat answers 400. A `target` that is not a bot in this
+        match, or is the seat's own bot, is a 400 at once. So is a `basedOnTick` ahead of the match. A target
+        that has since been eliminated is not an error: the build's targeting policy chooses instead.
+
+        On a realtime match the intent is taken as it arrives and shares the seat's input allowance with
+        control frames and with the seat's socket: see `PUT .../control`.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - $ref: "#/components/parameters/Seat"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntentInput" }
+            example: { maneuver: flank, target: "PILEDRIVER", basedOnTick: 1310, note: "hammer is recharging" }
+      responses:
+        "200": { $ref: "#/components/responses/InputAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NotYourSeat" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/InputRateLimited" }
+
+  /matches/{matchId}/seats/{seat}/control:
+    put:
+      tags: [Matches]
+      operationId: putControl
+      summary: Set the motors
+      description: |
+        Direct control over HTTP, on either clock. For realtime piloting the seat socket carries the same
+        frame without a request per input.
+
+        Each channel present in the frame overrides the controller for that channel. Channels left out stay
+        with the controller (in `hybrid`) or hold their last value (in `direct`). See Control levels in the
+        guide. For `direct` and `hybrid` seats; an `intent` seat answers 400.
+
+        The frame is queued and takes effect on the next tick simulated, or later by the seat's uplink
+        conditioning and `forTick`. Frames sent during the countdown are taken and logged and move nothing.
+        A bot that is stunned, in the air or held ignores its controls, as it does for a built-in brain.
+
+        On a lockstep match an input is refused with 409 while the match is in its lobby. On a realtime match
+        it is taken as it arrives, and a seat's first input while the match is in its lobby also counts as
+        the seat's `ready`. A realtime seat takes at most 120 input messages a second, with a burst of 120,
+        counted across HTTP and its socket together; one more is answered 429 and counted in the timing
+        report's `dropped`. Lockstep matches are not limited this way.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - $ref: "#/components/parameters/Seat"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ControlFrame" }
+            example: { throttle: 1, steer: -0.35, trigger: false, basedOnTick: 1310 }
+      responses:
+        "200": { $ref: "#/components/responses/InputAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NotYourSeat" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/InputRateLimited" }
+
+  /matches/{matchId}/step:
+    post:
+      tags: [Matches]
+      operationId: stepMatch
+      summary: Advance a lockstep match
+      description: |
+        The whole control loop in one call, in the style of a reinforcement-learning environment: submit
+        inputs for the seats you hold, advance, and get back what happened.
+
+        The match advances `ticks` ticks (default: the match's `stepTicks`), or fewer if it ends first. If
+        you hold every remote seat the call returns as soon as the ticks are simulated. Wall-clock time does
+        not exist in lockstep: a model that takes four seconds to answer plays exactly the same match as one
+        that takes four milliseconds. Latency is whatever the seat's `net` says it is.
+
+        A step runs when every remote seat has committed. This call commits every seat the caller holds; a
+        seat driven over its socket commits with a `commit` message, which asks for the match's `stepTicks`.
+        So when several users hold seats, each user's call waits until the others have stepped or committed
+        (or, with `stepTimeoutMs`, until that long after the first). The inputs are then applied in seat
+        order and the match advances by the smallest number of ticks asked for, so the outcome does not
+        depend on whose request arrived first. A second step from a user who is already waiting is a 409.
+
+        `state` is the caller's own seat view, through its downlink conditioning and with `you`, only when
+        the caller holds exactly one seat. A caller holding several gets the plain present world; each
+        seat's view is at `GET /state?seat=`. `events` are the events of this step, never conditioned.
+        `senses` are for the seats the caller holds, through each seat's conditioning, and are left out once
+        the match is done.
+
+        Inputs are checked before anything is applied: one bad input refuses the whole step and changes
+        nothing. A step is charged, after it runs, to the tick budget of every user who holds a seat in the
+        match (see Limits in the guide).
+
+        Not available on realtime matches (409 `not_lockstep`).
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inputs:
+                  type: object
+                  description: Keyed by seat index, `"0"` to `"3"`. Seats you hold and leave out get no new input; their channels hold and then lapse as usual.
+                  additionalProperties:
+                    type: object
+                    properties:
+                      control: { $ref: "#/components/schemas/ControlFrame" }
+                      intent: { $ref: "#/components/schemas/IntentInput" }
+                ticks: { type: integer, minimum: 1, maximum: 600 }
+                observe:
+                  type: array
+                  description: What to return. Default `[state, events]`.
+                  items: { type: string, enum: [state, events, sense] }
+            example:
+              inputs: { "0": { control: { throttle: 1, steer: 0.2, trigger: true } } }
+              ticks: 2
+              observe: [state, events]
+      responses:
+        "200":
+          description: The step's outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, tick, done, result]
+                properties:
+                  ok: { type: boolean, const: true }
+                  tick: { $ref: "#/components/schemas/Tick" }
+                  done: { type: boolean }
+                  state: { $ref: "#/components/schemas/WorldState" }
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/TickedEvent" }
+                  senses:
+                    type: object
+                    description: Keyed by seat index, for the seats you hold.
+                    additionalProperties: { $ref: "#/components/schemas/Sense" }
+                  result:
+                    description: Null until `done`.
+                    oneOf: [{ $ref: "#/components/schemas/MatchResult" }, { type: "null" }]
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NotYourSeat" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: The caller has overdrawn the lockstep tick budget. Retry after the number of seconds in `Retry-After`.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: rate_limited, error: "the lockstep budget is 20000 simulated ticks per second" }
+
+  /matches/{matchId}/fork:
+    post:
+      tags: [Matches]
+      operationId: forkMatch
+      summary: Branch a match
+      description: |
+        Sandbox lockstep matches only, by their creator. Copies the whole match at its current tick (world,
+        random streams, decision timers, pending inputs, logs and timing counts) into a new match that can
+        be stepped independently. A fork stepped with the same inputs replays the original exactly, and
+        sibling forks share their random numbers, so comparing two lines of play is low-noise. This is the
+        primitive for search-based controllers and for "what if I had flanked" analysis. The copy itself
+        takes about 6 microseconds.
+
+        Forks do not count towards the 4 matches in progress. A match and its descendants may have at most
+        64 forks in progress at once; the next is answered 429 until one ends or is deleted. A fork's replay
+        stands on its own from tick 0.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: The new match, standing at the same tick, with `forkOf` set to the match it was copied from.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, match]
+                properties:
+                  ok: { type: boolean, const: true }
+                  match: { $ref: "#/components/schemas/Match" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The match is an exhibition (`not_sandbox`), is not lockstep (`not_lockstep`), or has ended or been aborted (`wrong_phase`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: not_sandbox, error: "only sandbox matches can be forked" }
+        "429":
+          description: The match already has 64 forks in progress.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { ok: false, code: rate_limited, error: "this match has 64 live forks; DELETE the ones you are done with" }
+
+  /matches/{matchId}/events:
+    get:
+      tags: [Matches]
+      operationId: listMatchEvents
+      summary: Match events
+      description: >-
+        Everything that happened, oldest first. Events are never conditioned by a seat's `net`. To follow a
+        match by polling, pass the previous answer's `tick` as `sinceTick`: the answer holds the events
+        strictly after `sinceTick`, and its `tick` is how far it is complete. A tick is never split, so an
+        answer may run a few events over `limit` to finish the tick it ends on. Who may read them is the same
+        as for the state: anyone for a public exhibition, the creator and seat holders for one that is not,
+        the creator for a sandbox match.
+      x-status: live
+      security: [{}, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+        - name: sinceTick
+          in: query
+          description: Only events after this tick. Default 0, which is every event.
+          schema: { $ref: "#/components/schemas/Tick" }
+        - name: type
+          in: query
+          description: Only these event types. Repeat for several.
+          schema: { type: array, items: { type: string } }
+          style: form
+          explode: true
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, tick, events]
+                properties:
+                  ok: { type: boolean, const: true }
+                  tick: { $ref: "#/components/schemas/Tick", description: "The next `sinceTick`: the last tick this answer covers in full. When nothing was cut off it is the match's current tick." }
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/TickedEvent" }
+              example:
+                ok: true
+                tick: 214
+                events:
+                  - { tick: 181, type: match_start }
+                  - { tick: 182, type: decision, bot: "CLAMP", seat: 0, maneuver: engage, target: "CYCLONE", note: "close in on CYCLONE", source: remote }
+                  - { tick: 214, type: hit, attacker: "CYCLONE", victim: "CLAMP", amount: 11.4, weapon: spinner, at: { x: 1.2, y: -0.4 }, power: 0.8, crit: false }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /matches/{matchId}/replay:
+    get:
+      tags: [Matches]
+      operationId: getReplay
+      summary: Replay file
+      description: |
+        Everything needed to re-run the match bit for bit on the same engine version: the seed, the line-up's
+        builds, each seat's controller with every default filled in, and the input log of every driven seat
+        with the tick each input took effect. Re-simulating a replay and comparing `resultHash` is the check
+        that a result is honest. The recorded ticks already include any `net` conditioning, so a re-run
+        feeds the inputs on those ticks and does not apply the conditioning again.
+
+        Available once the match has ended (409 before that, and for an aborted match). A sandbox match's
+        replay needs its creator's credential, and the replay of an exhibition that is not public needs the
+        credential of its creator or of a seat holder. For a played fixture of the season in play it is the public
+        proof behind the seed, and has no inputs. Fixtures of finished seasons cannot be replayed (404).
+      x-status: live
+      security: [{}, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: The replay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, replay]
+                properties:
+                  ok: { type: boolean, const: true }
+                  replay: { $ref: "#/components/schemas/Replay" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /matches/{matchId}/timing:
+    get:
+      tags: [Matches]
+      operationId: getTiming
+      summary: Timing report
+      description: |
+        Per driven seat (remote or replay), what the network did to control: how stale the observation
+        behind each input was, how many inputs arrived late or not at all, and how long the seat spent on
+        hold-last, in neutral or on its fallback brain. Available during the match and after it, to the
+        match's creator and to anyone holding one of its seats. In lockstep the figures are the configured
+        `net` conditioning made exact. In realtime they are what happened on the wall clock, in ticks.
+        `rttMs` has a sample for every `ping` sent on the seat's socket, on either clock, and is empty for a
+        seat driven over HTTP only.
+      x-status: live
+      security: [{ bearer: [drive] }]
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, tick, seats]
+                properties:
+                  ok: { type: boolean, const: true }
+                  tick: { $ref: "#/components/schemas/Tick" }
+                  seats:
+                    type: array
+                    description: One row per remote or replay seat. Built-in and idle seats have none.
+                    items: { $ref: "#/components/schemas/SeatTiming" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/season/advance:
+    post:
+      tags: [Admin]
+      operationId: advanceSeason
+      summary: Play the next match
+      description: |
+        Locks betting on the next fixture, reveals its seed, plays it, settles its markets and pays designer
+        prizes, in one step. After a Grand Final the next call starts a new season instead.
+
+        Returns as soon as the result is saved. Pricing the next round follows in the background; pass
+        `wait=1` to answer only once the next round's markets are open. Steps are queued and never overlap.
+
+        In production this needs `BET_ADMIN_TOKEN` to be set on the server and sent as `X-Admin-Token`. A
+        server that is not in production and has no `BET_ADMIN_TOKEN` lets anyone call it, which is what local
+        development wants.
+      x-status: live
+      x-today: POST /api/bet/advance (the same response)
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: wait
+          in: query
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "200":
+          description: What happened.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    title: Season started
+                    required: [ok, started]
+                    properties:
+                      ok: { type: boolean, const: true }
+                      started: { $ref: "#/components/schemas/SeasonIdValue" }
+                  - type: object
+                    title: Match played
+                    required: [ok, played, label, order, headlines, champion, prizes]
+                    properties:
+                      ok: { type: boolean, const: true }
+                      played: { $ref: "#/components/schemas/FixtureId" }
+                      label: { type: string }
+                      order:
+                        type: array
+                        description: Bot ids in finishing order.
+                        items: { $ref: "#/components/schemas/BotId" }
+                      headlines:
+                        type: array
+                        items: { type: string }
+                      champion:
+                        oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+                      prizes:
+                        type: array
+                        items:
+                          type: object
+                          required: [handle, bot, amount]
+                          properties:
+                            handle: { $ref: "#/components/schemas/Handle" }
+                            bot: { $ref: "#/components/schemas/BotId" }
+                            amount: { $ref: "#/components/schemas/Credits" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /admin/season/clock:
+    get:
+      tags: [Admin]
+      operationId: getClock
+      summary: Read the match clock
+      description: "`nextMatchAt` is also public, in `GET /seasons/current`."
+      x-status: live
+      security: [{ adminToken: [] }]
+      responses:
+        "200":
+          description: The clock.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeasonClock" }
+              example: { ok: true, matchEverySeconds: 600, seasonGapSeconds: 900, nextMatchAt: 1794597131000 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Admin]
+      operationId: setClock
+      summary: Set the match clock
+      description: >-
+        How often the house plays the next match, and how long it rests between a Grand Final and the next
+        season. `matchEverySeconds: 0` stops the clock, so the season moves only on `advance`, and the answer
+        then shows both values as 0. A value above
+        0 and below 5 is refused: a match would be due before its own markets could be priced. Takes effect
+        at once, while the server runs; the `BET_MATCH_EVERY` and `BET_SEASON_GAP` environment variables set
+        the clock at start-up.
+      x-status: live
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [matchEverySeconds]
+              properties:
+                matchEverySeconds: { type: number, minimum: 0, description: "0, or 5 and above." }
+                seasonGapSeconds: { type: number, minimum: 0, description: "Left out or 0, the rest is the same length as `matchEverySeconds`." }
+            example: { matchEverySeconds: 600, seasonGapSeconds: 900 }
+      responses:
+        "200":
+          description: The clock as set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeasonClock" }
+              example: { ok: true, matchEverySeconds: 600, seasonGapSeconds: 900, nextMatchAt: 1794597131000 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <credential>`. Three kinds of credential are accepted:
+
+        * the registration token from `POST /users` (64 hex characters): every scope;
+        * an API key from `POST /me/keys` (`s1_` + 64 hex): the scopes it was minted with;
+        * a session from Discord sign-in (`ss_` + 64 hex, 30 days): every scope. A request with no
+          `Authorization` header may carry it as the `s1_session` cookie instead.
+
+        The scopes written beside each operation are the scopes an API key needs. None of the three carries
+        admin rights.
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: >-
+        The value of `BET_ADMIN_TOKEN` on the server. The only way to call the Admin operations in production.
+        With no `BET_ADMIN_TOKEN` set, a server outside production accepts every caller and a server in
+        production refuses every caller.
+
+  parameters:
+    SeasonId:
+      name: seasonId
+      in: path
+      required: true
+      description: "`current`, or the id of the season in play such as `s12`. The id of a finished season is answered 404."
+      schema:
+        type: string
+        pattern: "^(current|s[1-9][0-9]*)$"
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/MatchIdValue" }
+    Seat:
+      name: seat
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/SeatIndex" }
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: The `nextCursor` of the previous page.
+      schema: { type: string }
+
+  responses:
+    Ok:
+      description: Done.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok]
+            properties:
+              ok: { type: boolean, const: true }
+    InputAccepted:
+      description: >-
+        The input was queued. `effectiveTick` is the tick it will take effect in, after uplink conditioning
+        and `forTick`. On a lockstep match that is exact. On a realtime match with an uplink delay it is an
+        estimate from the delay and the match's speed, made before `forTick` is applied, and `late` is false.
+        An input the seat's `lossPct` drops gets the same answer, as a real sender would not know either; it
+        shows up in the timing report's `dropped`. So does an input whose `seq` turns out to be stale when
+        its tick comes.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, tick, effectiveTick, late]
+            properties:
+              ok: { type: boolean, const: true }
+              tick: { $ref: "#/components/schemas/Tick", description: The match's tick when the input arrived. }
+              effectiveTick: { $ref: "#/components/schemas/Tick" }
+              late: { type: boolean, description: True when `forTick` had already passed and the input was applied at once. }
+          example: { ok: true, tick: 181, effectiveTick: 182, late: false }
+    NotYourSeat:
+      description: The caller does not hold that seat (`not_your_seat`), or the credential lacks the `drive` scope (`forbidden`).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: not_your_seat, error: "you do not hold seat 1 of this match" }
+    BadRequest:
+      description: The request is malformed. Nothing changed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: bad_request, error: "handle must be 3 to 16 letters, digits, - or _" }
+    Unauthorized:
+      description: No valid credential.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: unauthorized, error: "send Authorization: Bearer <token or API key>" }
+    Forbidden:
+      description: The credential is valid but lacks the scope, the resource belongs to someone else, or (Admin) the admin token is missing or wrong.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: forbidden, error: "this key lacks the drive scope" }
+    NotFound:
+      description: No such resource.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: not_found, error: "no such match" }
+    Conflict:
+      description: The resource is in the wrong state for this request. For matches the code is `wrong_phase`, `not_lockstep` or `not_sandbox`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: wrong_phase, error: "the match has ended" }
+    RateLimited:
+      description: Too many requests. Retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: rate_limited, error: "slow down" }
+    ServerError:
+      description: The server failed. Safe to retry `advance`; steps are queued and idempotent per fixture.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: server_error, error: "the server failed" }
+    NotConfigured:
+      description: Discord sign-in is not set up on this server.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: not_configured, error: "Discord sign-in is not set up on this server" }
+    InputRateLimited:
+      description: A realtime seat's input allowance is spent. The input was dropped and counted. Retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: rate_limited, error: "a seat takes at most 120 input messages a second" }
+    Unavailable:
+      description: Something this request needs is not installed on the server.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: unavailable, error: "the trained brain's model file is not installed on this server; use brain: rules" }
+    TooLarge:
+      description: The request body is over 256 kB.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, code: too_large, error: "the body is over 256 kB" }
+
+  schemas:
+    # ---- primitives ---------------------------------------------------------------------------------
+    Millis: { type: integer, description: Milliseconds since the Unix epoch., examples: [1794596531000] }
+    Tick:
+      type: integer
+      minimum: 0
+      description: >-
+        Simulation ticks since the match was created. 60 ticks are one second. A new match stands at tick 0.
+        The countdown is ticks 1 to 181: three seconds counted down in steps of 1/60 s take 181 steps in
+        floating point, not 180. The bell (`match_start`) is stamped tick 181, and tick 182 is the first in
+        which controls move a bot. Fight time is (tick - 181) / 60 seconds, so a match that goes the full
+        180 s ends on tick 10981.
+    Credits: { type: integer, description: Whole play-money credits. }
+    CentiOdds:
+      type: integer
+      description: Decimal odds in hundredths. 235 is 2.35, paying floor(stake x 235 / 100) in total. 0 means not offered.
+      examples: [235]
+    Sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+    UserId: { type: string, pattern: "^u-[0-9a-f]{12}$", examples: ["u-3fa91c07b2d4"] }
+    Handle: { type: string, pattern: "^[A-Za-z0-9_-]{3,16}$", examples: ["pit-boss"] }
+    BotId:
+      type: string
+      description: A bot's callsign, which is also its id in a league or a match.
+      pattern: "^[A-Z0-9][A-Z0-9 -]{1,14}[A-Z0-9]$"
+      examples: ["RIPSAW"]
+    SeasonIdValue: { type: string, pattern: "^s[1-9][0-9]*$", examples: ["s12"] }
+    FixtureId:
+      type: string
+      description: "`w1a` to `w4b` for league weeks 1 to 4 (two matches a week), then `lastchance` and `final`."
+      examples: ["w1a", "lastchance", "final"]
+    MarketId:
+      type: string
+      description: "`{seasonId}/{fixtureId or w{week} or season}/{market}`. Contains `/`; pass it in a query or a body, never in a path."
+      examples: ["s12/w1a/win", "s12/w1a/hcap/CLAMP~RIPSAW", "s12/season/champion"]
+    MatchIdValue:
+      type: string
+      description: "`m-` + 12 hex for created matches, forks included; `{seasonId}.{fixtureId}` for season fixtures."
+      examples: ["m-9c41d07be2a1", "s12.w1a"]
+    SeatIndex: { type: integer, minimum: 0, maximum: 3, description: Seat 0 starts in the south-west corner; seats run anticlockwise as seen from above with north up. }
+    EngineVersion:
+      type: string
+      description: The simulation build, which is the server package's version. Replays are bit-exact only on the engine version that recorded them.
+      examples: ["0.3.2"]
+    NextCursor:
+      oneOf: [{ type: string }, { type: "null" }]
+      description: Pass as `cursor` for the next page. Null on the last page. Treat it as opaque.
+    Scope: { type: string, enum: [account, bets, bots, drive] }
+
+    Error:
+      type: object
+      required: [ok, code, error]
+      properties:
+        ok: { type: boolean, const: false }
+        code:
+          type: string
+          description: |
+            Machine-readable reason, on every error under `/api/v1`, including a path that does not exist.
+
+            | Status | Codes |
+            | --- | --- |
+            | 400 | `bad_request` |
+            | 401 | `unauthorized` |
+            | 403 | `forbidden`, `not_your_seat` |
+            | 404 | `not_found` |
+            | 409 | `wrong_phase`, `seat_taken`, `not_lockstep`, `not_sandbox`, `too_many_keys`, `conflict` |
+            | 413 | `too_large` (a body over 256 kB) |
+            | 429 | `rate_limited` |
+            | 500 | `server_error` |
+            | 503 | `unavailable` (the trained brain's model file is missing), `not_configured` (Discord sign-in is off) |
+
+            `wrong_engine` is the code the server's own replay check gives a replay recorded on another
+            engine version. No HTTP operation returns it yet.
+          examples: [bad_request, unauthorized, forbidden, not_found, wrong_phase, rate_limited, seat_taken, not_your_seat, not_lockstep, not_sandbox, unavailable, too_large, server_error, too_many_keys, not_configured, conflict]
+        error: { type: string, description: A sentence for a person. }
+
+    # ---- account ------------------------------------------------------------------------------------
+    ApiKey:
+      type: object
+      required: [id, name, scopes, createdAt, lastUsedAt, expiresAt]
+      properties:
+        id: { type: string, pattern: "^k-[0-9a-f]{6}$", examples: ["k-51b0c2"] }
+        name: { type: string }
+        scopes:
+          type: array
+          description: In the fixed order account, bets, bots, drive, whatever order they were asked for in.
+          items: { $ref: "#/components/schemas/Scope" }
+        createdAt: { $ref: "#/components/schemas/Millis" }
+        lastUsedAt:
+          description: Recorded at most once a minute. Null until first use.
+          oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+        expiresAt:
+          oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+    WalletRow:
+      type: object
+      required: [seq, t, kind, ref, delta]
+      properties:
+        seq: { type: integer, description: The ledger entry's sequence number. }
+        t: { $ref: "#/components/schemas/Millis" }
+        kind: { type: string, examples: [grant, stake, payout, refund] }
+        ref: { type: string, description: "What the entry is about: a bet id, a market id, `registration`, `stipend:s12`, `prize:s12:w1a:TIN OPENER`." }
+        delta: { type: integer, description: Signed credits. Positive is money in. }
+
+    # ---- design -------------------------------------------------------------------------------------
+    BotKind:
+      type: string
+      description: The weapon system, which fixes the chassis.
+      enum: [saw, hammer, grabber, flipper, spinner, torch, ram]
+    PartKey: { type: string, enum: [armor, motor, frame, steering, power, cycle, wedge, traction, gyro, sensors] }
+    Maneuver:
+      type: string
+      description: A technique. `engage`, `flank`, `circle`, `retreat` and `hold` fit any weapon; the rest belong to one or two weapon systems (see `techniques` in `/rules`).
+      enum: [engage, flank, circle, retreat, hold, spin_up, strike_now, grab_now, drag_to_pit, drag_to_saws, crush, release, flip_now, burn, ram_now, shove_to_pit, shove_to_saws]
+    Levels:
+      type: object
+      description: One level, 0 to 5, per part. A level costs 0, 1, 3, 6, 10 or 15 build points.
+      additionalProperties: false
+      properties:
+        armor: { $ref: "#/components/schemas/Level" }
+        motor: { $ref: "#/components/schemas/Level" }
+        frame: { $ref: "#/components/schemas/Level" }
+        steering: { $ref: "#/components/schemas/Level" }
+        power: { $ref: "#/components/schemas/Level" }
+        cycle: { $ref: "#/components/schemas/Level" }
+        wedge: { $ref: "#/components/schemas/Level" }
+        traction: { $ref: "#/components/schemas/Level" }
+        gyro: { $ref: "#/components/schemas/Level" }
+        sensors: { $ref: "#/components/schemas/Level" }
+    Level: { type: integer, minimum: 0, maximum: 5 }
+    Condition:
+      type: object
+      description: One test in the condition language, for example "target.dist < 3".
+      required: [s, op, v]
+      properties:
+        s:
+          type: string
+          description: The subject. The full list, with each subject's type, is `subjects` in `/rules`.
+          examples: [me.hp, target.dist, threat.exists, arena.pitOpen]
+        op: { type: string, enum: ["<", ">", is, not] }
+        v:
+          description: A number, a boolean, or a weapon system, according to the subject's type.
+          oneOf: [{ type: number }, { type: boolean }, { $ref: "#/components/schemas/BotKind" }]
+    Rule:
+      type: object
+      description: One row of the rule tree. Rules are tried top to bottom; the first whose conditions all hold fires.
+      required: [id, when, maneuver, target, danger, dangerIfThreat, note]
+      properties:
+        id: { type: string }
+        when:
+          type: array
+          description: All must hold. Empty always fires, which is how a tree ends.
+          maxItems: 8
+          items: { $ref: "#/components/schemas/Condition" }
+        maneuver: { $ref: "#/components/schemas/Maneuver" }
+        target: { type: string, enum: [policy, nearest, weakest, in_reach, threat, held] }
+        danger: { type: number, minimum: 0, maximum: 1 }
+        dangerIfThreat: { type: number, minimum: 0, maximum: 1 }
+        note: { type: string, description: "Ticker text. `{target}`, `{threat}` and `{held}` are substituted." }
+    TrainedStyle:
+      type: object
+      description: Personality of the trained brain. Each slider reweights what the network predicts; none needs retraining.
+      properties:
+        aggression: { type: number, minimum: 0, maximum: 2 }
+        caution: { type: number, minimum: 0, maximum: 2 }
+        killer: { type: number, minimum: 0, maximum: 2 }
+        survival: { type: number, minimum: 0, maximum: 2 }
+        showboat: { type: number, minimum: 0, maximum: 2 }
+        hazards: { type: number, minimum: 0, maximum: 2 }
+        decisiveness: { type: number, minimum: 0, maximum: 1 }
+        commitment: { type: number, minimum: 0, maximum: 1 }
+        grudge: { type: number, minimum: 0, maximum: 1 }
+        nerves: { type: number, minimum: 0, maximum: 2 }
+        bias:
+          type: object
+          description: Per technique, -1 to 1.
+          additionalProperties: { type: number, minimum: -1, maximum: 1 }
+    BotLogic:
+      type: object
+      description: The bot's deterministic brain (the rule tree) and what its model brains are told.
+      required: [targeting, rules, jev]
+      properties:
+        targeting:
+          type: object
+          required: [prefer, finishBelow, finishWithin]
+          properties:
+            prefer: { type: string, enum: [nearest, weakest] }
+            finishBelow: { type: number, description: Switch to the weakest opponent when its health fraction is below this… }
+            finishWithin: { type: number, description: …and it is at most this many metres farther away than the nearest. }
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/Rule" }
+        trained: { $ref: "#/components/schemas/TrainedStyle" }
+        jev:
+          type: object
+          required: [maneuverPrompt, targetPrompt, dangerPrompt, techniques, speculative]
+          properties:
+            maneuverPrompt: { type: string, maxLength: 700 }
+            targetPrompt: { type: string, maxLength: 700 }
+            dangerPrompt: { type: string, maxLength: 700 }
+            techniques:
+              type: object
+              description: Keyed by maneuver. What Jev reads for each option, and when the option may be offered.
+              additionalProperties:
+                type: object
+                required: [description, when]
+                properties:
+                  description: { type: string }
+                  when:
+                    type: array
+                    items: { $ref: "#/components/schemas/Condition" }
+            speculative:
+              type: array
+              items:
+                type: object
+                required: [key, prompt, when]
+                properties:
+                  key: { type: string }
+                  prompt: { type: string }
+                  when:
+                    type: array
+                    items: { $ref: "#/components/schemas/Condition" }
+    BotBuild:
+      type: object
+      description: Everything a designer can change about a bot, as plain data. Budget 60 points across parts and techniques.
+      required: [id, name, tagline, kind, color, accent, levels, techniques, logic]
+      properties:
+        id: { type: string, description: Assigned by the server. }
+        name: { $ref: "#/components/schemas/BotId" }
+        tagline: { type: string, maxLength: 700 }
+        kind: { $ref: "#/components/schemas/BotKind" }
+        color: { type: integer, minimum: 0, maximum: 16777215, description: Body colour as 0xRRGGBB. }
+        accent: { type: integer, minimum: 0, maximum: 16777215 }
+        levels: { $ref: "#/components/schemas/Levels" }
+        techniques:
+          type: array
+          description: Installed techniques. Must include `engage`.
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Maneuver" }
+        logic: { $ref: "#/components/schemas/BotLogic" }
+    BotBuildInput:
+      type: object
+      description: >-
+        A build as submitted. Only `name` and `kind` are required; anything missing or malformed is filled from
+        the stock build of the same `kind`, levels are clamped to 0..5, and `id` is ignored.
+      required: [name, kind]
+      properties:
+        name: { type: string, description: "Trimmed and upper-cased, then must match the callsign pattern." }
+        kind: { $ref: "#/components/schemas/BotKind" }
+        tagline: { type: string }
+        color: { type: integer }
+        accent: { type: integer }
+        levels: { $ref: "#/components/schemas/Levels" }
+        techniques:
+          type: array
+          items: { $ref: "#/components/schemas/Maneuver" }
+        logic: { $ref: "#/components/schemas/BotLogic" }
+    Cost:
+      type: object
+      required: [parts, techniques, total, over]
+      properties:
+        parts: { type: integer }
+        techniques: { type: integer }
+        total: { type: integer }
+        over: { type: integer, description: Points over the budget. 0 when legal. }
+    Derived:
+      type: object
+      description: The numbers the simulation runs on, derived from a build. Mass costs speed, acceleration and turn rate.
+      required: [hp, mass, maxSpeed, accel, turnRate, armor, radius, footprint, weightClass, cadence, awareness]
+      properties:
+        hp: { type: number, description: 200 plus 50 per frame level. }
+        mass: { type: number }
+        maxSpeed: { type: number, description: Metres per second. }
+        accel: { type: number, description: Metres per second squared. }
+        turnRate: { type: number, description: Radians per second at full steer. }
+        armor: { type: number, description: Fraction of incoming damage shrugged off. }
+        radius: { type: number, description: "Metres. Used for weapon reach, perception ranges and hazards." }
+        footprint:
+          type: object
+          description: The oriented collision box, in metres from the axle centre.
+          required: [front, back, half]
+          properties:
+            front: { type: number }
+            back: { type: number }
+            half: { type: number }
+        weightClass: { type: string, enum: [lightweight, middleweight, heavyweight, superheavy] }
+        flipResist: { type: number }
+        knockResist: { type: number }
+        stunResist: { type: number }
+        impactResist: { type: number }
+        cadence: { type: number, description: "Seconds between decisions: 0.45 minus 0.04 per sensors level, never below 0.25." }
+        awareness: { type: number, description: Extra metres of threat awareness. }
+        tuning:
+          type: object
+          description: Weapon numbers for this build's weapon system (spin-up time, damage, cooldown and so on).
+          additionalProperties: true
+    Problem:
+      type: object
+      required: [level, text]
+      properties:
+        level: { type: string, enum: [error, warn] }
+        text: { type: string }
+    BotEntry:
+      type: object
+      description: A user's bot, waiting for a season or playing in one.
+      required: [name, kind, tagline, cost, submittedAt, lastSeason, playing, build]
+      properties:
+        name: { $ref: "#/components/schemas/BotId" }
+        kind: { $ref: "#/components/schemas/BotKind" }
+        tagline: { type: string }
+        cost: { type: integer }
+        submittedAt: { $ref: "#/components/schemas/Millis" }
+        lastSeason:
+          oneOf: [{ type: integer }, { type: "null" }]
+          description: The number of the last season it played in. Null if it has not played yet.
+        playing:
+          oneOf:
+            - type: object
+              required: [seasonId, as, current]
+              properties:
+                seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+                as: { $ref: "#/components/schemas/BotId" }
+                current: { type: boolean, description: False when the entry has been edited since the season froze its copy. }
+            - type: "null"
+        build: { $ref: "#/components/schemas/BotBuild" }
+    BotSource:
+      description: Where a seat's or an entrant's bot comes from.
+      oneOf:
+        - type: object
+          title: A stock build
+          required: [stock]
+          properties:
+            stock: { $ref: "#/components/schemas/BotKind" }
+        - type: object
+          title: The caller's entered bot
+          required: [entry]
+          properties:
+            entry: { type: string, const: mine }
+        - type: object
+          title: A season entrant
+          required: [season, bot]
+          properties:
+            season: { type: string, description: A season id or `current`. }
+            bot: { $ref: "#/components/schemas/BotId" }
+        - type: object
+          title: An inline build
+          required: [build]
+          properties:
+            build: { $ref: "#/components/schemas/BotBuildInput" }
+
+    # ---- seasons ------------------------------------------------------------------------------------
+    Stage: { type: string, enum: [league, lastchance, final] }
+    SeasonSummary:
+      type: object
+      required: [seasonId, startedAt, phase, champion, matchesPlayed]
+      properties:
+        seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+        startedAt: { $ref: "#/components/schemas/Millis" }
+        phase: { type: string, examples: ["Week 2 of 4", "Last Chance", "Season complete · RIPSAW is champion"] }
+        champion:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        matchesPlayed: { type: integer, minimum: 0, maximum: 10 }
+    SeasonView:
+      type: object
+      required: [ok, seasonId, phase, champion, table, entrants, pricing, nextMatchAt, round, fairness, markets, settled]
+      properties:
+        ok: { type: boolean, const: true }
+        seasonId: { $ref: "#/components/schemas/SeasonIdValue" }
+        phase: { type: string }
+        champion:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        table:
+          type: array
+          items: { $ref: "#/components/schemas/Standing" }
+        entrants:
+          type: array
+          items: { $ref: "#/components/schemas/EntrantSummary" }
+        pricing:
+          description: Progress of the pricing run in hand. Null when the round's markets are up to date.
+          oneOf:
+            - type: object
+              required: [progress]
+              properties:
+                progress: { type: number, minimum: 0, maximum: 1 }
+            - type: "null"
+        nextMatchAt:
+          description: When the match clock will play the next match. Null when there is no clock.
+          oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+        round:
+          type: array
+          description: The fixtures now open for betting.
+          items:
+            type: object
+            required: [id, label, bots, locked]
+            properties:
+              id: { $ref: "#/components/schemas/FixtureId" }
+              label: { type: string, examples: ["Week 1 · Match A"] }
+              bots:
+                type: array
+                items: { $ref: "#/components/schemas/BotId" }
+              locked: { type: boolean }
+        fairness:
+          type: array
+          items: { $ref: "#/components/schemas/FairRecord" }
+        markets:
+          type: array
+          items: { $ref: "#/components/schemas/Market" }
+        settled: { type: integer, description: How many of this season's markets are settled or void. }
+    Season:
+      type: object
+      description: A complete season state, as `/seasons/simulate` returns it.
+      required: [version, seed, startedAt, entrants, fixtures, records, champion]
+      properties:
+        version: { type: integer, const: 1 }
+        seed: { type: integer }
+        startedAt: { $ref: "#/components/schemas/Millis" }
+        entrants:
+          type: array
+          description: The eight bots as the simulation holds them, in the order they were given. This is the season's own record, not the `Entrant` view the house season serves.
+          items:
+            type: object
+            required: [id, build, origin, mine]
+            properties:
+              id: { $ref: "#/components/schemas/BotId" }
+              build: { $ref: "#/components/schemas/BotBuild" }
+              origin: { type: string, enum: [garage, library, stock, wildcard], description: "Always `library` in a simulated season." }
+              mine: { type: boolean, description: Always false in a simulated season. }
+        fixtures:
+          type: array
+          items: { $ref: "#/components/schemas/Fixture" }
+        records:
+          type: array
+          items: { $ref: "#/components/schemas/MatchRecord" }
+        champion:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+    EntrantSummary:
+      type: object
+      required: [id, kind, tagline, origin, designer]
+      properties:
+        id: { $ref: "#/components/schemas/BotId" }
+        kind: { $ref: "#/components/schemas/BotKind" }
+        tagline: { type: string }
+        origin: { type: string, enum: [garage, library, stock, wildcard], description: "On the house server: `garage` for a designer's bot, `stock` or `wildcard` for the house's." }
+        designer:
+          oneOf: [{ $ref: "#/components/schemas/Handle" }, { type: "null" }]
+    Entrant:
+      allOf:
+        - $ref: "#/components/schemas/EntrantSummary"
+        - type: object
+          required: [build]
+          properties:
+            build: { $ref: "#/components/schemas/BotBuild" }
+    Standing:
+      type: object
+      description: "A league table row. Ties break on wins, eliminations, damage dealt, then entry order."
+      required: [id, rank, played, points, wins, elims, damage, outs, form]
+      properties:
+        id: { $ref: "#/components/schemas/BotId" }
+        rank: { type: integer, minimum: 1, maximum: 8 }
+        played: { type: integer }
+        points: { type: integer }
+        wins: { type: integer }
+        elims: { type: integer }
+        damage: { type: number }
+        outs: { type: integer, description: Times this bot was eliminated. }
+        form:
+          type: array
+          description: Finishing places, oldest first.
+          items: { type: integer, minimum: 1, maximum: 4 }
+    Fixture:
+      type: object
+      required: [id, stage, week, label, bots, seed]
+      properties:
+        id: { $ref: "#/components/schemas/FixtureId" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        week: { type: integer, description: "1 to 4 for the league, 5 for the Last Chance, 6 for the Grand Final." }
+        label: { type: string }
+        bots:
+          type: array
+          description: Bot ids in seat order.
+          items: { $ref: "#/components/schemas/BotId" }
+        seed: { type: integer, description: "The simulation seed. On the house server it is hidden until lock, then set from the fairness record." }
+    FixtureView:
+      type: object
+      required: [id, stage, week, label, bots, locked, record, fairness, matchId]
+      properties:
+        id: { $ref: "#/components/schemas/FixtureId" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        week: { type: integer }
+        label: { type: string }
+        bots:
+          type: array
+          items: { $ref: "#/components/schemas/BotId" }
+        locked: { type: boolean, description: Betting on this fixture has closed. }
+        record:
+          oneOf: [{ $ref: "#/components/schemas/MatchRecord" }, { type: "null" }]
+        fairness:
+          oneOf: [{ $ref: "#/components/schemas/FairRecord" }, { type: "null" }]
+        matchId:
+          description: Set once the fixture has been played. Use it with `GET /matches/{matchId}` and `/matches/{matchId}/replay`.
+          oneOf: [{ $ref: "#/components/schemas/MatchIdValue" }, { type: "null" }]
+    Kill:
+      type: object
+      required: [killer, victim, how, t]
+      properties:
+        killer:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        victim: { $ref: "#/components/schemas/BotId" }
+        how: { type: string, enum: [destroyed, pitted] }
+        t: { type: number, description: Fight time in seconds. }
+    PlaceRow:
+      type: object
+      required: [id, place, hp, hpFrac, damage, eliminated, by, elims, topDamage, points]
+      properties:
+        id: { $ref: "#/components/schemas/BotId" }
+        place: { type: integer, minimum: 1, maximum: 4 }
+        hp: { type: number }
+        hpFrac: { type: number }
+        damage: { type: number, description: Damage dealt. }
+        eliminated:
+          oneOf: [{ type: string, enum: [destroyed, pitted] }, { type: "null" }]
+        by:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        elims: { type: integer }
+        topDamage: { type: boolean }
+        points: { type: integer, description: "Match points: 5, 3, 1 or 0 by place, plus 1 per elimination, plus 1 for top damage." }
+    MatchRecord:
+      type: object
+      required: [fixtureId, stage, week, label, rows, kills, duration, reason, simulated, rankBefore, upset, headlines]
+      properties:
+        fixtureId: { $ref: "#/components/schemas/FixtureId" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        week: { type: integer }
+        label: { type: string }
+        rows:
+          type: array
+          description: The official classification, winner first.
+          items: { $ref: "#/components/schemas/PlaceRow" }
+        kills:
+          type: array
+          items: { $ref: "#/components/schemas/Kill" }
+        duration: { type: number, description: "Fight length in seconds, to a tenth." }
+        reason: { type: string, enum: [last_standing, judges, draw] }
+        simulated: { type: boolean }
+        rankBefore:
+          type: object
+          additionalProperties: { type: integer }
+        upset: { type: boolean }
+        headlines:
+          type: array
+          items: { type: string }
+    FairRecord:
+      type: object
+      required: [fixtureId, commit, anchor, secret, seed]
+      properties:
+        fixtureId: { $ref: "#/components/schemas/FixtureId" }
+        commit: { $ref: "#/components/schemas/Sha256" }
+        anchor:
+          description: The ledger head when betting closed. Null until then.
+          oneOf: [{ $ref: "#/components/schemas/Sha256" }, { type: "null" }]
+        secret:
+          oneOf: [{ type: string }, { type: "null" }]
+        seed:
+          oneOf: [{ type: integer }, { type: "null" }]
+    SeasonClock:
+      type: object
+      required: [ok, matchEverySeconds, seasonGapSeconds, nextMatchAt]
+      properties:
+        ok: { type: boolean, const: true }
+        matchEverySeconds: { type: number }
+        seasonGapSeconds: { type: number }
+        nextMatchAt:
+          oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+
+    # ---- betting ------------------------------------------------------------------------------------
+    MarketScope: { type: string, enum: [match, round, season] }
+    MarketKind:
+      type: string
+      description: |
+        * `match_win`: the winner of a match.
+        * `match_top2`: finish first or second ("to qualify" in the Last Chance).
+        * `match_hcap`: handicap between two bots on match points; a tie after the line is a push.
+        * `match_time`: fight length over or under a line; exactly the line is a push.
+        * `round_top`: most league points in the week; ties are a dead heat.
+        * `season_champion`: wins the Grand Final.
+        * `season_finalist`: reaches the Grand Final.
+        * `season_league`: tops the league table.
+        * `season_hcap`: handicap league, head starts fixed when the market opens; ties are a dead heat.
+      enum: [match_win, match_top2, match_hcap, match_time, round_top, season_champion, season_finalist, season_league, season_hcap]
+    MarketStatus:
+      type: string
+      description: "`open` and `suspended` alternate; then `closed`; then `settled` or `void`. Bets are taken only while open. A closed market never reopens."
+      enum: [open, suspended, closed, settled, void]
+    Grade:
+      description: How a selection finished. A fraction of a full win (1/1 wins, 0/1 loses, 1/n is an n-way dead heat), or `void` (stake returned).
+      oneOf:
+        - type: string
+          const: void
+        - type: object
+          required: [num, den]
+          properties:
+            num: { type: integer }
+            den: { type: integer }
+    Market:
+      type: object
+      required: [id, kind, scope, round, fixtureId, label, status, version, params, grades, selections]
+      properties:
+        id: { $ref: "#/components/schemas/MarketId" }
+        kind: { $ref: "#/components/schemas/MarketKind" }
+        scope: { $ref: "#/components/schemas/MarketScope" }
+        round: { type: integer, description: The season week. 0 for season-long markets. }
+        fixtureId:
+          oneOf: [{ $ref: "#/components/schemas/FixtureId" }, { type: "null" }]
+        label: { type: string, examples: ["Week 1 · Match A · Winner"] }
+        status: { $ref: "#/components/schemas/MarketStatus" }
+        version: { type: integer, description: Bumped on every reprice. }
+        params:
+          type: object
+          properties:
+            a: { $ref: "#/components/schemas/BotId" }
+            b: { $ref: "#/components/schemas/BotId" }
+            line2: { type: integer, description: "A line kept integral: half points for a handicap (3 is +1.5, added to `a`), half seconds for fight length (91 is 45.5 s)." }
+            handicaps:
+              type: object
+              description: Season handicap league. Whole league points added to each bot.
+              additionalProperties: { type: integer }
+        grades:
+          description: Set at settlement, keyed by selection id.
+          oneOf:
+            - type: object
+              additionalProperties: { $ref: "#/components/schemas/Grade" }
+            - type: "null"
+        selections:
+          type: array
+          items:
+            type: object
+            required: [id, text, price, maxStake]
+            properties:
+              id: { type: string, description: "A bot id, or `over` / `under`." }
+              text: { type: string, description: "How it reads on a slip, with its line or head start.", examples: ["RIPSAW +1.5", "Over 45.5s"] }
+              price: { $ref: "#/components/schemas/CentiOdds" }
+              maxStake: { $ref: "#/components/schemas/Credits" }
+    BetRequest:
+      type: object
+      required: [key, marketId, selectionId, stake]
+      properties:
+        key: { type: string, minLength: 1, maxLength: 64, description: "Idempotency key, unique per user per intended bet." }
+        marketId: { $ref: "#/components/schemas/MarketId" }
+        selectionId: { type: string }
+        stake: { type: integer, minimum: 1, description: "Whole credits. Limits per scope are in `/rules` (1 to 100 per bet)." }
+        minPrice: { $ref: "#/components/schemas/CentiOdds" }
+    BetStatus: { type: string, enum: [open, won, part, lost, void], description: "`part` is a dead-heat share." }
+    Bet:
+      type: object
+      required: [id, key, userId, marketId, selectionId, stake, price, risk, placedAt, status, payout, settledAt]
+      properties:
+        id: { type: string, examples: ["house:b412"] }
+        key: { type: string }
+        userId: { $ref: "#/components/schemas/UserId" }
+        marketId: { $ref: "#/components/schemas/MarketId" }
+        selectionId: { type: string }
+        stake: { $ref: "#/components/schemas/Credits" }
+        price: { $ref: "#/components/schemas/CentiOdds" }
+        risk: { type: integer, description: "The house's collateral: floor(stake x price / 100) minus stake." }
+        placedAt: { $ref: "#/components/schemas/Millis" }
+        status: { $ref: "#/components/schemas/BetStatus" }
+        payout: { $ref: "#/components/schemas/Credits" }
+        settledAt:
+          oneOf: [{ $ref: "#/components/schemas/Millis" }, { type: "null" }]
+    BetRejection:
+      type: object
+      required: [ok, code, message]
+      properties:
+        ok: { type: boolean, const: false }
+        code:
+          type: string
+          description: |
+            * `bad_request`: a field is missing or malformed.
+            * `unknown_market`, `unknown_selection`.
+            * `market_closed`: suspended, closed, settled or void.
+            * `selection_unavailable`: not offered at any price right now.
+            * `stake_too_small`, `stake_too_large`: outside the per-bet limits. `maxStake` is set.
+            * `user_limit`: the caller's total stake on this market would pass the cap. `maxStake` is set.
+            * `insufficient_funds`.
+            * `price_changed`: the live price is below `minPrice`. `price` is set.
+            * `liability_limit`: the house's exposure on this selection is at its cap. `maxStake` is set.
+            * `house_limit`: the house bank cannot collateralise the bet.
+            * `key_reused`: the key was used for a different bet.
+            * `rate_limited`.
+          enum: [bad_request, unknown_market, unknown_selection, market_closed, selection_unavailable, stake_too_small, stake_too_large, user_limit, insufficient_funds, price_changed, liability_limit, house_limit, key_reused, rate_limited]
+        message: { type: string }
+        price: { $ref: "#/components/schemas/CentiOdds" }
+        maxStake: { $ref: "#/components/schemas/Credits" }
+
+    # ---- matches ------------------------------------------------------------------------------------
+    MatchPhase:
+      type: string
+      description: "`lobby` (a remote seat has no holder yet or, on a realtime match, is not ready yet), `countdown` (ticks 0 to 180; controls are taken and move nothing), `fighting` (from tick 181), then `ended` or `aborted`."
+      enum: [lobby, countdown, fighting, ended, aborted]
+    BuiltinBrain:
+      type: string
+      description: |
+        * `rules`: the build's rule tree. Deterministic, free, the brain the house prices with. The default.
+        * `trained`: the trained network with the build's style sliders. Deterministic: each seat samples from
+          its own stream, seeded from the match seed and the seat. Answered 503 `unavailable` on a server
+          without the model file.
+
+        There is no `jev` brain in this API. Jev answers over the network, so a match with it could not be
+        replayed from a seed. `brain: jev` and `fallback: jev` are answered 400.
+      enum: [rules, trained]
+    ClockConfig:
+      type: object
+      description: How simulated time relates to wall-clock time.
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: |
+            * `realtime`: the server steps 60 ticks per second of wall-clock time (times `speed`). Inputs take effect when they arrive.
+            * `lockstep`: the server steps only when every remote seat has committed, by `POST /step` or a `commit` on its socket. No wall clock; fully reproducible.
+          enum: [realtime, lockstep]
+        speed: { type: number, minimum: 0.1, maximum: 8, default: 1, description: "Realtime only; on a lockstep clock it is a 400. Sandbox matches may run slow or fast; an exhibition is 1 and any other value is a 400. A match shows it filled in." }
+        stepTicks: { type: integer, minimum: 1, maximum: 60, default: 1, description: "Lockstep only; on a realtime clock it is a 400. Ticks advanced per step when the step does not say: 1 is every frame, 6 is ten decisions a second." }
+        stepTimeoutMs: { type: integer, minimum: 0, maximum: 600000, default: 0, description: "Lockstep only; on a realtime clock it is a 400. It only matters when a step has to wait for other seats. If positive, a step runs this long after the first seat committed, without the seats that have not; those hold and lapse as usual. 0 waits for ever (subject to the idle limit)." }
+    NetConfig:
+      type: object
+      description: |
+        Synthetic network conditions, applied by the server between this seat's controller and the
+        simulation. For remote and replay seats only. A conditioned match is reproducible: the same `seed`
+        and the same inputs give the same delays and losses.
+
+        In lockstep these are the only latency there is, converted to whole ticks (rounded up: 50 ms is 3
+        ticks, 75 ms is 5). Uplink draws come from a stream seeded by `seed` and the seat, two per input in
+        the order inputs are sent. Downlink draws are a pure function of `seed`, the seat and the tick: the
+        server is taken to send the seat one state per tick, each delayed and lost on its own draw, and the
+        seat sees the newest one that has reached it. So reading a state or a sense, any number of times,
+        changes nothing. Only the seat's own `state` and `sense` are conditioned. Events, the spectator's
+        state and the replay are not.
+
+        In realtime they are real milliseconds, added to whatever the real network does. An input is held
+        for its uplink delay and reaches the simulation on the first 60 Hz beat after that. On the downlink
+        only states are lost, and each state has its own delay with jitter. Everything else the seat's socket
+        is sent (events, senses, phases, rejections) is held back by the fixed `downlinkMs` and never lost.
+        `pong` is not conditioned, and nothing is delayed once the match is over. A state or a sense read as
+        a seat over HTTP is answered after the downlink delay. The delays and losses are drawn from the same
+        seeded streams, but which message meets which draw depends on wall-clock timing, so a realtime match
+        is reproduced from its replay, not from its seed and conditioning.
+      properties:
+        uplinkMs: { type: number, minimum: 0, maximum: 2000, default: 0, description: Delay on this seat's inputs before the simulation sees them. }
+        downlinkMs: { type: number, minimum: 0, maximum: 2000, default: 0, description: "Delay on observations before the seat gets them. Add a human's reaction time here." }
+        jitterMs: { type: number, minimum: 0, maximum: 500, default: 0, description: "Uniform plus-or-minus jitter per message, each way. Messages are not reordered." }
+        lossPct: { type: number, minimum: 0, maximum: 50, default: 0, description: "Share of messages dropped, each way. A lost input means hold-last; a lost observation means the seat keeps seeing the last one that got through." }
+        seed: { type: integer, minimum: 0, maximum: 4294967295, default: 1 }
+    ObservationConfig:
+      type: object
+      description: What the seat's socket is sent, on either clock. It has no effect over HTTP, where `observe` in each step says what to return.
+      properties:
+        rateHz: { type: integer, enum: [10, 20, 30, 60], default: 30, description: State snapshots per second of simulated time on the sockets. }
+        sense: { type: boolean, default: false, description: Also send `sense` at each of this seat's decision points. Always on for `intent` seats. }
+        events: { type: boolean, default: true }
+    SeatController:
+      description: Who drives a seat. In a request, anything left out takes its default; in a match or a replay the controller is shown with every default filled in.
+      oneOf:
+        - type: object
+          title: Built-in brain
+          required: [type]
+          properties:
+            type: { type: string, const: builtin }
+            brain: { $ref: "#/components/schemas/BuiltinBrain" }
+            outputDelayMs:
+              type: number
+              minimum: 0
+              maximum: 1000
+              default: 0
+              description: Delays this brain's motor outputs. The measured difficulty dial for bots that face a human (see the table in the guide).
+        - type: object
+          title: Remote controller
+          required: [type, level]
+          properties:
+            type: { type: string, const: remote }
+            level:
+              type: string
+              description: |
+                * `intent`: the controller sends maneuvers; the server drives the motors.
+                * `direct`: the controller sends throttle, steering and triggers; nothing else moves the bot.
+                * `hybrid`: both. The server drives from the current intent, and any channel in a control frame overrides it for `holdTicks`.
+              enum: [intent, direct, hybrid]
+            claim:
+              type: string
+              description: Who may take the seat. `owner` is the match's creator. `invite` and `open` are for exhibitions; in a sandbox match they are a 400.
+              enum: [owner, invite, open]
+              default: owner
+            fallback:
+              $ref: "#/components/schemas/BuiltinBrain"
+              description: The brain that decides when the controller is silent or sends something illegal. Default `rules`.
+            assists:
+              type: object
+              properties:
+                autoFire: { type: boolean, default: false, description: "For `direct` seats. The server fires the weapon when a target slides into reach, as it does for built-in brains: the weapon fires if the controller's `trigger` or the server's reflex says so. Worth about 9 points of win share at 200 ms of lag. On `intent` and `hybrid` seats it is accepted and changes nothing, because the server already times the weapon there." }
+                hazardAvoid: { type: boolean, default: false, description: "`intent` and `hybrid` seats always avoid live hazards, so there it is accepted and changes nothing. On a `direct` seat it is not built and is answered 400." }
+            holdTicks: { type: integer, minimum: 1, maximum: 120, default: 15, description: "How long a control channel keeps its last value with no new input before it lapses: a value that took effect on tick E is applied on ticks E to E + holdTicks - 1. Simulated time: at speed 8 it passes eight times faster on the wall." }
+            takeoverMs: { type: integer, minimum: 0, maximum: 600000, default: 2000, description: "Silence after which the fallback brain takes the seat until input resumes, at every control level. Counted in whole ticks from the seat's last input, or from the bell if that is later: the countdown is not silence. Simulated time, like `holdTicks`. 0 never takes over." }
+            maxLeadTicks: { type: integer, minimum: 0, maximum: 30, default: 6, description: "How far ahead an input may be scheduled with `forTick`. A `forTick` further ahead is brought in to this many ticks ahead, not refused." }
+        - type: object
+          title: Recorded inputs
+          description: >-
+            Plays back the inputs of a driven seat of a match that has ended, on the ticks they took effect.
+            Give `type`, `matchId` and `seat` only. The seat takes the recorded seat's `level`, `fallback`,
+            `assists`, `holdTicks`, `takeoverMs` and `maxLeadTicks`, and the match shows them here. With no
+            `net` on the new seat and everything else the same, the match is reproduced exactly; with a `net`
+            the same inputs arrive later or are lost. The source may be any exhibition or the caller's own
+            sandbox match, and its seat must have been a remote or replay seat.
+          required: [type, matchId, seat]
+          properties:
+            type: { type: string, const: replay }
+            matchId: { $ref: "#/components/schemas/MatchIdValue" }
+            seat: { $ref: "#/components/schemas/SeatIndex" }
+            level: { type: string, enum: [intent, direct, hybrid], description: Inherited. Not accepted in a request. }
+            fallback: { $ref: "#/components/schemas/BuiltinBrain", description: Inherited. Not accepted in a request. }
+            assists:
+              type: object
+              description: Inherited. Not accepted in a request.
+              properties:
+                autoFire: { type: boolean }
+                hazardAvoid: { type: boolean }
+            holdTicks: { type: integer, description: Inherited. Not accepted in a request. }
+            takeoverMs: { type: integer, description: Inherited. Not accepted in a request. }
+            maxLeadTicks: { type: integer, description: Inherited. Not accepted in a request. }
+        - type: object
+          title: Nobody
+          required: [type]
+          properties:
+            type: { type: string, const: idle }
+    MatchRequest:
+      type: object
+      required: [seats]
+      properties:
+        kind:
+          type: string
+          description: |
+            * `sandbox`: anything goes (forks, chosen seeds, network conditioning, a realtime clock at any speed from 0.1 to 8). Private to its creator: every seat is the creator's, and every read and its watch socket need the creator's credential. Lockstep unless `clock` says otherwise.
+            * `exhibition`: anyone who knows its id may read its record (seats, phase, result); its state, events and replay are open to all only when `public` is true. Seats may be claimed by invite or in the open, the seed is hidden until it ends, and it cannot be forked. For people playing people. Realtime at speed 1 unless `clock` says lockstep.
+          enum: [sandbox, exhibition]
+          default: sandbox
+        seed: { type: integer, minimum: 0, maximum: 4294967295, description: Sandbox only. Omit for a random seed. }
+        clock: { $ref: "#/components/schemas/ClockConfig", description: "Default: `{ mode: lockstep }` for a sandbox, `{ mode: realtime }` for an exhibition." }
+        seats:
+          type: array
+          minItems: 2
+          maxItems: 4
+          items:
+            type: object
+            required: [bot, controller]
+            properties:
+              bot: { $ref: "#/components/schemas/BotSource" }
+              controller: { $ref: "#/components/schemas/SeatController" }
+              net: { $ref: "#/components/schemas/NetConfig", description: Remote and replay seats only. }
+              observation: { $ref: "#/components/schemas/ObservationConfig" }
+        public: { type: boolean, default: false, description: "Exhibitions only. Lists the match under `GET /matches?scope=public`, announces it on the feed's `matches` topic and opens its state, events, replay and watch socket to anyone. Without it those are for the creator and the seat holders; the match's own record can be read by anyone who knows its id either way." }
+    Match:
+      type: object
+      required: [id, kind, phase, tick, seed, clock, seats, createdAt, engineVersion, bettable, result]
+      properties:
+        id: { $ref: "#/components/schemas/MatchIdValue" }
+        kind: { type: string, enum: [sandbox, exhibition, season] }
+        phase: { $ref: "#/components/schemas/MatchPhase" }
+        tick: { $ref: "#/components/schemas/Tick" }
+        seed:
+          description: Hidden (null) until the match ends, except in sandbox matches.
+          oneOf: [{ type: integer }, { type: "null" }]
+        clock: { $ref: "#/components/schemas/ClockConfig", description: "A lockstep match shows `stepTicks` and `stepTimeoutMs` filled in; a realtime one shows `speed`. A season fixture shows `{ mode: lockstep }` only." }
+        seats:
+          type: array
+          items:
+            type: object
+            required: [seat, botId, kind, controller, holder, connected, ready]
+            properties:
+              seat: { $ref: "#/components/schemas/SeatIndex" }
+              botId: { $ref: "#/components/schemas/BotId", description: "The bot's callsign in this match. A repeated stock bot is numbered: `RIPSAW II`." }
+              kind: { $ref: "#/components/schemas/BotKind" }
+              controller: { $ref: "#/components/schemas/SeatController" }
+              net: { $ref: "#/components/schemas/NetConfig", description: "Present when the seat was given one, with every default filled in." }
+              holder:
+                description: The user who holds a remote seat. Null for a seat nobody has claimed and for every seat that is not remote.
+                oneOf: [{ $ref: "#/components/schemas/Handle" }, { type: "null" }]
+              invite:
+                type: string
+                description: "The invite code of a `claim: invite` seat, 16 hex characters, shown only to the match's creator."
+              connected: { type: boolean, description: "Realtime: a seat socket is open on this remote seat. Lockstep has no connection to speak of: true for a remote seat as soon as it has a holder. Always true for a seat that is not remote." }
+              ready: { type: boolean, description: "Realtime: the remote seat has sent `ready` on its socket, or a first input over HTTP, and has not dropped out of the lobby since. Lockstep: the same as `connected`. Always true for a seat that is not remote." }
+        createdAt: { $ref: "#/components/schemas/Millis" }
+        createdBy:
+          oneOf: [{ $ref: "#/components/schemas/Handle" }, { type: "null" }]
+        forkOf:
+          oneOf: [{ $ref: "#/components/schemas/MatchIdValue" }, { type: "null" }]
+        engineVersion: { $ref: "#/components/schemas/EngineVersion" }
+        bettable: { type: boolean, description: "True only for season fixtures, which are run entirely by built-in brains." }
+        result:
+          description: Null until the match ends, and for an aborted match.
+          oneOf: [{ $ref: "#/components/schemas/MatchResult" }, { type: "null" }]
+    MatchResult:
+      type: object
+      required: [winner, reason, duration, rows, kills, resultHash]
+      properties:
+        winner:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        reason: { type: string, enum: [last_standing, judges, draw], description: "`judges` when the 180 s clock runs out: the highest health fraction wins, damage dealt breaking ties." }
+        duration: { type: number, description: Fight length in seconds. }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/PlaceRow" }
+        kills:
+          type: array
+          items: { $ref: "#/components/schemas/Kill" }
+        resultHash: { $ref: "#/components/schemas/Sha256", description: "A hash of the final world state: the last tick, the verdict, and every bot's pose, velocity, health and fate, bit for bit. Two runs of the same replay on the same engine must agree." }
+
+    ControlFrame:
+      type: object
+      description: |
+        Motor and weapon commands. Every channel is optional: a channel that is present overrides the
+        controller for that channel, a channel that is absent is left alone.
+
+        With `forTick`, the frame is scheduled for that tick, which lets a client trade a fixed input delay
+        for immunity to jitter. A `forTick` more than `maxLeadTicks` ahead is brought in to `maxLeadTicks`
+        ahead; one already past is applied at once and counted late. Without it the frame takes effect on
+        the first tick simulated after it arrives.
+
+        An unknown field is a 400. So is a frame for an `intent` seat.
+      properties:
+        throttle: { type: number, minimum: -1, maximum: 1, description: "Forward (+) or reverse (-), as a fraction of top speed. A grabber dragging a bot gets 62% of what it asks for." }
+        steer: { type: number, minimum: -1, maximum: 1, description: Turn rate as a fraction of maximum. Positive turns left (anticlockwise from above). }
+        trigger: { type: boolean, description: "Fire the weapon: strike, grab, flip, flame or boost. Saws and bar spinners spin on their own and ignore it. With `assists.autoFire` on a direct seat the weapon fires when this or the server's reflex says so." }
+        release: { type: boolean, description: Grabber only. Let go of a held bot. }
+        seq: { type: integer, minimum: 0, description: "The client's own counter, echoed in `you.lastSeq`. One counter per seat covers control frames and intents. It is checked when an input's tick comes, not when it is sent: an input whose `seq` is then at or below the last applied is dropped, and counted in the timing report." }
+        basedOnTick: { $ref: "#/components/schemas/Tick", description: "The tick of the observation this input was computed from. Optional; it is what makes the timing report's staleness figures possible. A value ahead of the match is a 400." }
+        forTick: { $ref: "#/components/schemas/Tick" }
+    IntentInput:
+      type: object
+      required: [maneuver]
+      properties:
+        maneuver: { $ref: "#/components/schemas/Maneuver" }
+        target:
+          description: >-
+            Opponent to focus on, by callsign as it stands in this match (`RIPSAW II`). Null or absent lets
+            the build's targeting policy choose, and so does a target that has been eliminated by the time
+            the intent is weighed. A callsign that is not in the match, or the seat's own, is a 400.
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        danger: { type: number, minimum: 0, maximum: 1, default: 0, description: How likely the bot is about to be hit. The controller weaves and keeps distance as this rises. }
+        note: { type: string, maxLength: 120, description: A line for the ticker and the event log. }
+        seq: { type: integer, minimum: 0, description: "Shares the seat's counter with control frames. See `ControlFrame.seq`." }
+        basedOnTick: { $ref: "#/components/schemas/Tick" }
+    Vec:
+      type: object
+      description: Metres. The arena is a 20 m square centred on the origin; +x is east, +y is north.
+      required: [x, y]
+      properties:
+        x: { type: number }
+        y: { type: number }
+    BotState:
+      type: object
+      description: One bot at one tick. Every number is rounded to 4 decimal places (a tenth of a millimetre).
+      required: [id, seat, kind, x, y, heading, vx, vy, hp, hpFrac, alive, eliminated, airborne, z, stun, burn, heldBy, holding, weapon]
+      properties:
+        id: { $ref: "#/components/schemas/BotId" }
+        seat: { $ref: "#/components/schemas/SeatIndex" }
+        kind: { $ref: "#/components/schemas/BotKind" }
+        x: { type: number }
+        y: { type: number }
+        heading: { type: number, description: "Radians. 0 faces east, positive is anticlockwise." }
+        vx: { type: number, description: "Velocity in m/s, driving and knockback combined." }
+        vy: { type: number }
+        z: { type: number, description: Height off the floor in metres. }
+        airborne: { type: boolean }
+        hp: { type: number }
+        hpFrac: { type: number, minimum: 0, maximum: 1 }
+        alive: { type: boolean }
+        eliminated:
+          oneOf: [{ type: string, enum: [destroyed, pitted] }, { type: "null" }]
+        stun: { type: number, description: Seconds of stun left. A stunned bot ignores its controls. }
+        burn: { type: number, description: Seconds left on fire. }
+        heldBy:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        holding:
+          oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+        weapon:
+          type: object
+          required: [ready, charge]
+          properties:
+            ready: { type: boolean }
+            charge: { type: number, minimum: 0, maximum: 1, description: "Saw and spinner: blade speed. Torch: fuel. Ram: boost reserve. Others: recharge progress." }
+            cooldown: { type: number, description: "Seconds until a one-shot weapon can fire again. Hammer, grabber and flipper only." }
+            phase: { type: string, enum: [idle, windup, strike, recover], description: Hammer only. }
+            firing: { type: boolean, description: "Torch: flame is out. Ram: boost is burning." }
+    ArenaState:
+      type: object
+      description: Hazard phases at this tick. All are functions of fight time and can be predicted from `/rules`.
+      required: [pit, saws, vents, pad, shock]
+      properties:
+        pit: { type: string, enum: [closed, warning, open] }
+        saws: { type: string, enum: [down, rising, up] }
+        vents:
+          type: array
+          description: The five flame vents, west to east.
+          items: { type: string, enum: [idle, warning, erupting] }
+        pad: { type: string, enum: [idle, charging] }
+        shock:
+          type: array
+          description: The two shock plates, west then east.
+          items: { type: string, enum: [idle, charging, live] }
+    WorldState:
+      type: object
+      description: >-
+        One snapshot of the whole match. The simulation hides nothing, so every seat and every spectator sees
+        the same world; a seat with a conditioned downlink sees it late. About 1.3 kB of JSON for four bots.
+      required: [tick, phase, fightTime, timeLeft, bots, arena]
+      properties:
+        tick: { $ref: "#/components/schemas/Tick", description: The tick this snapshot was taken at. Behind the match's tick when the seat's downlink is conditioned. }
+        phase: { $ref: "#/components/schemas/MatchPhase" }
+        fightTime: { type: number, description: Seconds since the bell. Hazards key off this. }
+        timeLeft: { type: number, description: Seconds until the judges decide. }
+        bots:
+          type: array
+          items: { $ref: "#/components/schemas/BotState" }
+        arena: { $ref: "#/components/schemas/ArenaState" }
+        you: { $ref: "#/components/schemas/SeatStatus" }
+    SeatStatus:
+      type: object
+      description: Present when the state is read as a seat. How the server sees this seat's control, as of the snapshot's `tick`.
+      required: [seat, lastSeq, appliedTick, driver, controls, intent, nextDecisionTick]
+      properties:
+        seat: { $ref: "#/components/schemas/SeatIndex" }
+        lastSeq:
+          description: The `seq` of the newest input that has taken effect. Null until one that carried a `seq` has.
+          oneOf: [{ type: integer }, { type: "null" }]
+        appliedTick:
+          description: The tick the newest input of any kind took effect.
+          oneOf: [{ $ref: "#/components/schemas/Tick" }, { type: "null" }]
+        driver:
+          type: string
+          description: |
+            Who is moving the bot this tick.
+
+            * `direct` seat: `controller` on a tick a frame took effect; `hold` on any other tick until the fallback takes over, whether a channel is still holding its last value or every channel has lapsed to neutral (then `controls` are all zero); `fallback` after `takeoverMs` of silence.
+            * `hybrid` seat: `controller` or `hold` while a channel override is in force. Otherwise whoever chose the intent the bot is acting on: `controller` or `fallback`.
+            * `intent` seat: whoever chose the intent the bot is acting on, `controller` or `fallback`.
+          enum: [controller, hold, fallback]
+        controls:
+          type: object
+          description: The values applied this tick, whoever produced them.
+          required: [throttle, steer, trigger, release]
+          properties:
+            throttle: { type: number }
+            steer: { type: number }
+            trigger: { type: boolean }
+            release: { type: boolean }
+        intent:
+          description: The intent the bot is acting on, whoever chose it. Null on a direct seat unless its fallback is driving.
+          oneOf:
+            - type: object
+              required: [maneuver, target, danger, note]
+              properties:
+                maneuver: { $ref: "#/components/schemas/Maneuver" }
+                target:
+                  oneOf: [{ $ref: "#/components/schemas/BotId" }, { type: "null" }]
+                danger: { type: number, minimum: 0, maximum: 1 }
+                note: { type: string }
+            - type: "null"
+        nextDecisionTick:
+          description: When this bot's next decision point falls, as things stand; an urgent event can pull it forward. Null on a direct seat, for a bot that has been eliminated, and once the match has ended.
+          oneOf: [{ $ref: "#/components/schemas/Tick" }, { type: "null" }]
+    Sense:
+      type: object
+      description: One bot's decision-level view of one moment, in two encodings of the same facts.
+      required: [tick, seat, reason, deadlineTick, available, perception, facts]
+      properties:
+        tick: { $ref: "#/components/schemas/Tick", description: The tick of the world this sense describes. Behind the match's tick when the seat's downlink is conditioned. }
+        seat: { $ref: "#/components/schemas/SeatIndex" }
+        reason: { type: string, enum: [cadence, urgent, requested], description: "`requested` from `GET .../sense`. In a step, `urgent` when a big hit, a grab, a release, a flip, the target's elimination or the pit opening has pulled the bot's next decision forward, else `cadence`." }
+        deadlineTick:
+          description: The bot's next decision point. An intent that takes effect after it waits for the one after. Null when the bot has been eliminated.
+          oneOf: [{ $ref: "#/components/schemas/Tick" }, { type: "null" }]
+        available:
+          type: array
+          description: Maneuvers that are installed and make sense right now.
+          items: { $ref: "#/components/schemas/Maneuver" }
+        perception: { $ref: "#/components/schemas/Perception" }
+        facts: { $ref: "#/components/schemas/Facts" }
+    Perception:
+      type: object
+      description: The moment in words and buckets. No raw numbers, because language models read "close, ahead-left, critical" far better than coordinates.
+      required: [me, opponents, arena]
+      properties:
+        me:
+          type: object
+          required: [name, weapon, health, weapon_state, position, status, nearest_hazard]
+          properties:
+            name: { type: string }
+            weapon: { type: string, examples: ["hydraulic grabbing arm"] }
+            health: { type: string, enum: [healthy, scratched, damaged, critical] }
+            weapon_state: { type: string }
+            position: { type: string, enum: ["center of the arena", "near the north wall", "near the south wall", "near the east wall", "near the west wall", "in a corner"] }
+            status: { type: string, examples: ["driving normally", "airborne", "stunned"] }
+            nearest_hazard: { type: string }
+          additionalProperties: { type: string }
+        opponents:
+          type: array
+          items:
+            type: object
+            required: [name, weapon, health, distance, bearing, facing_me, status, weapon_state]
+            properties:
+              name: { type: string }
+              weapon: { type: string }
+              health: { type: string, enum: [healthy, scratched, damaged, critical] }
+              distance: { type: string, enum: [touching, close, medium, far] }
+              bearing: { type: string, enum: ["dead ahead", "ahead-left", "ahead-right", left, right, "behind-left", "behind-right", "directly behind"] }
+              facing_me: { type: string, enum: ["yes, pointed straight at me", partly, "no, turned away"] }
+              status: { type: string }
+              weapon_state: { type: string }
+        arena:
+          type: object
+          required: [pit, kill_saws, flame_vents, launch_pad, shock_plates, time_left]
+          properties:
+            pit: { type: string }
+            kill_saws: { type: string }
+            flame_vents: { type: string }
+            launch_pad: { type: string }
+            shock_plates: { type: string }
+            time_left: { type: string, enum: ["plenty of time", "about half the match left", "final 30 seconds"] }
+    Facts:
+      type: object
+      description: The same moment as numbers, for code. Distances in metres, fractions 0 to 1.
+      required: [hpFrac, weaponReady, weaponCharge, holding, heldBy, airborne, stunned, burning, pitOpen, pitDist, sawsUp, sawsSoon, sawsDist, trapLive, trapDist, timeLeft, opponents]
+      properties:
+        hpFrac: { type: number }
+        weaponReady: { type: boolean }
+        weaponCharge: { type: number }
+        holding:
+          oneOf: [{ type: string }, { type: "null" }]
+        heldBy:
+          oneOf: [{ type: string }, { type: "null" }]
+        airborne: { type: boolean }
+        stunned: { type: boolean }
+        burning: { type: boolean }
+        pitOpen: { type: boolean }
+        pitDist: { type: number }
+        sawsUp: { type: boolean }
+        sawsSoon: { type: boolean }
+        sawsDist: { type: number }
+        trapLive: { type: boolean, description: "A flame vent, the launch pad or a shock plate is telegraphing or firing." }
+        trapDist: { type: number, description: Distance to the nearest such trap. 99 when none is live. }
+        timeLeft: { type: number, description: Seconds. }
+        opponents:
+          type: array
+          items:
+            type: object
+            required: [name, kind, hpFrac, dist, relBearing, facingMe, weaponReady, airborne, stunned, heldBy, burning, inReach, threatening, trapDist]
+            properties:
+              name: { type: string }
+              kind: { $ref: "#/components/schemas/BotKind" }
+              hpFrac: { type: number }
+              dist: { type: number }
+              relBearing: { type: number, description: "Radians from my heading to them, -pi to pi. 0 is dead ahead, positive is to my left." }
+              facingMe: { type: number, description: "Cosine of the angle between their heading and the line to me. 1 is pointed straight at me." }
+              weaponReady: { type: boolean }
+              airborne: { type: boolean }
+              stunned: { type: boolean }
+              heldBy:
+                oneOf: [{ type: string }, { type: "null" }]
+              burning: { type: boolean }
+              inReach: { type: boolean, description: Inside my weapon's reach right now. }
+              threatening: { type: boolean, description: "Their weapon is ready, pointed at me, and they are close." }
+              trapDist: { type: number }
+    TickedEvent:
+      type: object
+      description: Something that happened in a tick. The `type` decides which other fields are present.
+      required: [tick, type]
+      properties:
+        tick: { $ref: "#/components/schemas/Tick" }
+        type:
+          type: string
+          description: |
+            * Combat: `hit` (attacker, victim, amount, weapon, power, crit, at), `strike` (bot, landed, at), `grab` (bot, victim), `release` (bot, victim, reason), `flip` (bot, victim, at), `slam` (bot, victim, speed, at), `boost` (bot), `wall` (bot, speed, at).
+            * Eliminations: `destroyed`, `pitted` (bot, by, at).
+            * Hazards: `pit_warning`, `pit_open`, `saws_rising`, `saws_up`, `vents_warning`, `vent_erupt` (vent, at), `pad_warning` (at), `pad_fire` (at, caught), `shock_warning` (plate, at), `shock_fire` (plate, at, caught), `trapped` (trap, bot, by, at).
+            * Match: `match_start` (tick 181), `match_end` (winner, reason), `decision` (bot, seat, maneuver, target, note, source). A `decision` is logged when a seat changes its mind, that is when its maneuver, target or source differs from its last logged decision, not at every decision point. A direct seat's fallback is logged only while it is driving.
+            * Seats (seat, bot): `seat_hold` when a seat's control channels have all lapsed (a direct seat goes to neutral, a hybrid seat back to the server's controller), also on the first fighting tick of a direct seat nobody has driven yet; `seat_fallback` when the fallback brain takes the seat after `takeoverMs`; `seat_resumed` on the first input after either; `input_rejected` (code, reason) the first time an intent's maneuver is unavailable at a decision point, with `code` `not_installed` or `not_available`.
+          enum: [hit, strike, grab, release, flip, wall, slam, boost, destroyed, pitted, pit_open, pit_warning, saws_rising, saws_up, vents_warning, vent_erupt, pad_warning, pad_fire, shock_warning, shock_fire, trapped, match_start, match_end, decision, seat_hold, seat_fallback, seat_resumed, input_rejected]
+        bot: { type: string }
+        attacker: { type: string }
+        victim:
+          oneOf: [{ type: string }, { type: "null" }]
+        by:
+          oneOf: [{ type: string }, { type: "null" }]
+        amount: { type: number, description: Damage. }
+        weapon: { type: string, enum: [saw, hammer, crush, flip, landing, wall, saws, spinner, torch, ram, vent, shock] }
+        crit: { type: boolean }
+        at: { $ref: "#/components/schemas/Vec" }
+        seat: { $ref: "#/components/schemas/SeatIndex" }
+        reason: { type: string }
+        code: { type: string, enum: [not_installed, not_available], description: "On `input_rejected`." }
+        note: { type: string }
+        maneuver: { $ref: "#/components/schemas/Maneuver" }
+        target:
+          oneOf: [{ type: string }, { type: "null" }]
+        source:
+          type: string
+          description: "Who made a `decision`: `baseline` (a built-in seat on the rule tree), `trained` (a built-in seat on the trained network), `remote` (the seat's controller) or `fallback` (a driven seat's fallback brain)."
+          enum: [baseline, fallback, trained, remote]
+      additionalProperties: true
+    Replay:
+      type: object
+      required: [matchId, engineVersion, rulesVersion, seed, seats, inputs, ticks, resultHash]
+      properties:
+        matchId: { $ref: "#/components/schemas/MatchIdValue" }
+        engineVersion: { $ref: "#/components/schemas/EngineVersion" }
+        rulesVersion: { type: string }
+        seed: { type: integer }
+        seats:
+          type: array
+          items:
+            type: object
+            required: [seat, build, controller]
+            properties:
+              seat: { $ref: "#/components/schemas/SeatIndex" }
+              build: { $ref: "#/components/schemas/BotBuild", description: "The build as it fought, with the callsign it had in the match." }
+              controller: { $ref: "#/components/schemas/SeatController" }
+              net: { $ref: "#/components/schemas/NetConfig", description: "The conditioning the seat was played under, for the record. A re-run does not apply it: the input ticks already include it." }
+        inputs:
+          type: array
+          description: >-
+            Every input that took effect, in the order it did, with only the channels or intent fields it
+            carried and its `seq` if it had one. Inputs that were lost or dropped are not here. Built-in
+            seats have none; they replay from the seed.
+          items:
+            type: object
+            required: [tick, seat]
+            properties:
+              tick: { $ref: "#/components/schemas/Tick", description: "The tick the input took effect, after conditioning." }
+              seat: { $ref: "#/components/schemas/SeatIndex" }
+              control: { $ref: "#/components/schemas/ControlFrame" }
+              intent: { $ref: "#/components/schemas/IntentInput" }
+        ticks: { type: integer, description: Total ticks simulated. }
+        resultHash: { $ref: "#/components/schemas/Sha256" }
+    SeatTiming:
+      type: object
+      description: >-
+        One driven seat's record. The three tick counts cover fighting ticks in which the bot was still
+        alive; a tick the controller itself drove, by a fresh frame or a standing intent, is in none of them.
+        An input still on its way when the report is read is in none of the input counts.
+      required: [seat, inputs, late, dropped, rejected, holdTicks, lapsedTicks, fallbackTicks, rttMs, stalenessTicks, inputDelayTicks]
+      properties:
+        seat: { $ref: "#/components/schemas/SeatIndex" }
+        net: { $ref: "#/components/schemas/NetConfig", description: Present when the seat has one. }
+        inputs: { type: integer, description: Inputs that took effect. }
+        late: { type: integer, description: "Inputs whose `forTick` had passed on arrival." }
+        dropped: { type: integer, description: "Inputs discarded: lost to `lossPct`, carrying a `seq` at or below the last applied when their tick came, or over a realtime seat's 120 a second." }
+        rejected: { type: integer, description: Intents whose maneuver was unavailable at the first decision point that weighed them. }
+        holdTicks: { type: integer, description: Ticks with no fresh input in which a channel ran on its last value. }
+        lapsedTicks: { type: integer, description: "Ticks a direct seat sat in neutral: after its hold ran out, or before its first input, and before the fallback took over." }
+        fallbackTicks: { type: integer, description: "Ticks the fallback brain drove. On an intent or hybrid seat that includes every tick spent acting on an intent the fallback chose." }
+        rttMs: { $ref: "#/components/schemas/Distribution", description: "Round trips on the seat's socket, in milliseconds to a tenth: one sample per `ping` the client sends. Empty for a seat with no socket." }
+        stalenessTicks: { $ref: "#/components/schemas/Distribution", description: "For each input that carried `basedOnTick`, the tick it took effect minus that: the full loop from world to hands and back." }
+        inputDelayTicks: { $ref: "#/components/schemas/Distribution", description: "From the tick an input was sent in to the tick it took effect. 1 with no conditioning." }
+    Distribution:
+      type: object
+      description: Nearest-rank percentiles. All zeros when `n` is 0.
+      required: [n, mean, p50, p95, max]
+      properties:
+        n: { type: integer }
+        mean: { type: number }
+        p50: { type: number }
+        p95: { type: number }
+        max: { type: number }
+
+    # ---- rules --------------------------------------------------------------------------------------
+    Rules:
+      type: object
+      required: [ok, rulesVersion, engineVersion, tickRate, design, arena, season, prizes, betting, drive]
+      properties:
+        ok: { type: boolean, const: true }
+        rulesVersion: { type: string }
+        engineVersion: { $ref: "#/components/schemas/EngineVersion" }
+        tickRate: { type: integer, const: 60 }
+        design:
+          type: object
+          required: [budget, maxLevel, levelCost, parts, weapons, techniques, subjects, targetSelectors, styleKeys]
+          properties:
+            budget: { type: integer, examples: [60] }
+            maxLevel: { type: integer, examples: [5] }
+            levelCost:
+              type: array
+              items: { type: integer }
+              examples: [[0, 1, 3, 6, 10, 15]]
+            parts:
+              type: array
+              items:
+                type: object
+                required: [key, label, group, blurb]
+                properties:
+                  key: { $ref: "#/components/schemas/PartKey" }
+                  label: { type: string }
+                  group: { type: string, enum: [chassis, weapon, systems] }
+                  blurb: { type: string }
+            weapons:
+              type: array
+              items:
+                type: object
+                required: [kind, label, weapon, blurb, mass, radius, footprint]
+                properties:
+                  kind: { $ref: "#/components/schemas/BotKind" }
+                  label: { type: string }
+                  weapon: { type: string }
+                  blurb: { type: string }
+                  mass: { type: number }
+                  radius: { type: number }
+                  footprint:
+                    type: object
+                    additionalProperties: { type: number }
+            techniques:
+              type: array
+              items:
+                type: object
+                required: [m, label, cost, blurb]
+                properties:
+                  m: { $ref: "#/components/schemas/Maneuver" }
+                  label: { type: string }
+                  cost: { type: integer }
+                  kinds:
+                    type: array
+                    description: Installable only with these weapon systems. Absent means any.
+                    items: { $ref: "#/components/schemas/BotKind" }
+                  required: { type: boolean }
+                  blurb: { type: string }
+            subjects:
+              type: array
+              description: The condition language's subjects.
+              items:
+                type: object
+                required: [key, label, type, group]
+                properties:
+                  key: { type: string }
+                  label: { type: string }
+                  type: { type: string, enum: [frac, meters, facing, bool, kind, count, seconds] }
+                  group: { type: string, enum: [me, target, threat, field, arena] }
+            targetSelectors:
+              type: array
+              items: { type: string }
+            styleKeys:
+              type: array
+              items: { type: string }
+        arena:
+          type: object
+          description: Geometry and hazard timing, exactly as the simulation uses them (ARENA in src/sim/arena.ts).
+          required: [half, wallHeight, matchSeconds, countdownSeconds, starts, pit, saws, vents, pad, shock]
+          properties:
+            half: { type: number, examples: [10] }
+            wallHeight: { type: number, examples: [1.2], description: Metres. }
+            matchSeconds: { type: number, examples: [180] }
+            countdownSeconds: { type: number, examples: [3] }
+            starts:
+              type: array
+              items: { $ref: "#/components/schemas/Vec" }
+            pit: { type: object, additionalProperties: true }
+            saws: { type: object, additionalProperties: true }
+            vents: { type: object, additionalProperties: true }
+            pad: { type: object, additionalProperties: true }
+            shock: { type: object, additionalProperties: true }
+        season:
+          type: object
+          required: [leagueSize, leagueWeeks, matches, directFinalists, lastChanceCut, points]
+          properties:
+            leagueSize: { type: integer, examples: [8] }
+            leagueWeeks: { type: integer, examples: [4] }
+            matches: { type: integer, examples: [10] }
+            directFinalists: { type: integer, examples: [2] }
+            lastChanceCut: { type: integer, examples: [6] }
+            points:
+              type: object
+              properties:
+                place:
+                  type: array
+                  items: { type: integer }
+                  examples: [[5, 3, 1, 0]]
+                elimination: { type: integer, examples: [1] }
+                topDamage: { type: integer, examples: [1] }
+        prizes:
+          type: object
+          description: Designer prize money per match, in credits.
+          properties:
+            league:
+              type: array
+              items: { type: integer }
+              examples: [[40, 20, 10, 0]]
+            elimination: { type: integer, examples: [5] }
+            lastChance:
+              type: array
+              items: { type: integer }
+              examples: [[60, 60, 0, 0]]
+            final:
+              type: array
+              items: { type: integer }
+              examples: [[300, 120, 60, 30]]
+        betting:
+          type: object
+          required: [startGrant, seasonStipend, minPrice, limits]
+          properties:
+            startGrant: { type: integer, examples: [1000] }
+            seasonStipend: { type: integer, examples: [100], description: A bettor with nothing left and nothing riding is topped up to this at season start. }
+            minPrice: { $ref: "#/components/schemas/CentiOdds" }
+            limits:
+              type: object
+              description: Keyed by market scope.
+              additionalProperties:
+                type: object
+                required: [minStake, maxStake, userMarketCap, selectionCap]
+                properties:
+                  minStake: { type: integer }
+                  maxStake: { type: integer }
+                  userMarketCap: { type: integer, description: The most one user may stake on one market in total. }
+                  selectionCap: { type: integer, description: The most the house may stand to lose on one selection. }
+        drive:
+          type: object
+          description: Limits on driven matches.
+          required: [maxConcurrentMatches, maxInputsPerSecond, lobbyTimeoutSeconds, lockstepIdleSeconds, lockstepTicksPerSecond, maxForksPerMatch]
+          properties:
+            maxConcurrentMatches: { type: integer, examples: [4], description: "Matches in progress per user. Forks, and matches with no remote seat, do not count." }
+            maxInputsPerSecond: { type: integer, examples: [120], description: "Input messages a second per seat of a realtime match, with a burst of the same size, counted across HTTP and the seat's socket. Lockstep matches are not limited this way." }
+            lobbyTimeoutSeconds: { type: integer, examples: [120], description: A match still in its lobby this long after creation is aborted. }
+            lockstepIdleSeconds: { type: integer, examples: [600], description: A lockstep match nobody has stepped or sent an input for this long is aborted. }
+            lockstepTicksPerSecond: { type: integer, examples: [20000], description: "Per-user budget of simulated ticks per wall-clock second across lockstep matches. Up to 60,000 ticks may be spent at once; that burst size is not published here." }
+            maxForksPerMatch: { type: integer, examples: [64], description: Forks in progress descended from one match. }

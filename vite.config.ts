@@ -28,7 +28,8 @@ export default defineConfig({
   server: {
     port: 5173,
     // API_PORT lets a second checkout run beside the main one.
-    proxy: { "/api": { target: `http://localhost:${process.env.API_PORT ?? 8787}`, changeOrigin: true } },
+    // `ws` carries the API's sockets (seat, watch, feed) through the dev server too.
+    proxy: { "/api": { target: `http://localhost:${process.env.API_PORT ?? 8787}`, changeOrigin: true, ws: true } },
   },
   build: { outDir: "dist", sourcemap: true },
 });

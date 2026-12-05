@@ -23,7 +23,7 @@ process.env.BET_POOL = "24";
 process.env.BET_ROLLOUTS = "160";
 delete process.env.BET_MATCH_EVERY;
 delete process.env.BET_ADMIN_TOKEN;
-const { bettingRouter } = await import("../server/betting");
+const { bettingRouter, House } = await import("../server/betting");
 
 let failed = 0;
 let checks = 0;
@@ -45,7 +45,7 @@ interface Api {
 async function boot(): Promise<Api> {
   const app = express();
   app.use(express.json({ limit: "256kb" }));
-  app.use("/api/bet", bettingRouter());
+  app.use("/api/bet", bettingRouter(() => new House()));
   const server = app.listen(0);
   await new Promise((go) => server.once("listening", go));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bet`;

@@ -59,14 +59,15 @@ const SLICE_MS = 8;
 const seconds = (name: string) => Math.max(0, Number(process.env[name] ?? 0) || 0);
 const BEARER = /^Bearer ([0-9a-f]{64})$/;
 
-interface User {
+export interface User {
   id: string;
   handle: string;
+  /** sha256 of the registration token. Empty for a user who signed in another way and never had one. */
   tokenHash: string;
   createdAt: number;
 }
 /** A user's bot, waiting for (or playing in) a season. One per user. */
-interface Entry {
+export interface Entry {
   userId: string;
   build: BotBuild;
   submittedAt: number;
@@ -80,15 +81,31 @@ interface StateFile {
   current: SeasonBookJSON;
   /** Absent in files written before designers could enter. */
   entries?: Entry[];
+  /** Seasons already finished, oldest first. Absent in files written before history was kept. */
+  past?: PastSeason[];
 }
-type Advance = { started: string } | { played: string; label: string; order: string[]; headlines: string[]; champion: string | null; prizes: { handle: string; bot: string; amount: number }[] };
+/** What is kept of a finished season once the next one starts. */
+export interface PastSeason {
+  seasonId: string;
+  startedAt: number;
+  phase: string;
+  champion: string | null;
+  matchesPlayed: number;
+}
+export type Advance = { started: string } | { played: string; label: string; order: string[]; headlines: string[]; champion: string | null; prizes: { handle: string; bot: string; amount: number }[] };
 const reservedNames = () => new Set([...STOCK_ORDER.map((k) => stockBuild(k).name), ...wildcardBuilds().map((b) => b.name)].map((n) => n.trim().toUpperCase()));
 
 const pricingConfig = () => ({ ...DEFAULT_PRICING, poolSize: Number(process.env.BET_POOL ?? 96), rollouts: Number(process.env.BET_ROLLOUTS ?? 800), seed: randomBytes(4).readUInt32BE(0) });
 const entropy = () => randomBytes(32).toString("hex");
 
-class House {
+export class House {
   users: User[] = [];
+  past: PastSeason[] = [];
+  /** The match clock, in seconds. 0 means the season moves only when asked. */
+  matchEvery = 0;
+  seasonGap = 0;
+  private clockTimer: ReturnType<typeof setTimeout> | null = null;
+  private listeners: ((a: Advance, house: House) => void)[] = [];
   seasonNo = 0;
   book!: Book;
   sb!: SeasonBook;
@@ -108,6 +125,7 @@ class House {
       if (file.v !== 1) throw new Error("unknown betting state format");
       this.users = file.users;
       this.entries = Array.isArray(file.entries) ? file.entries : [];
+      this.past = Array.isArray(file.past) ? file.past : [];
       this.seasonNo = file.seasonNo;
       // fromJSON audits the book and throws if anything in the file does not add up.
       this.sb = SeasonBook.fromJSON(file.current, { pricer: this.pricer, entropy });
@@ -168,13 +186,14 @@ class House {
 
   save() {
     mkdirSync(DIR, { recursive: true });
-    const file: StateFile = { v: 1, seasonNo: this.seasonNo, users: this.users, current: this.sb.toJSON(), entries: this.entries };
+    const file: StateFile = { v: 1, seasonNo: this.seasonNo, users: this.users, current: this.sb.toJSON(), entries: this.entries, past: this.past };
     const tmp = `${STATE_FILE}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(file));
     renameSync(tmp, STATE_FILE);
   }
 
   newSeason() {
+    if (this.sb) this.past.push(this.summary());
     this.seasonNo++;
     // Designers who have waited longest enter first; the house fills the rest. `me` is nobody, so no bot is "yours".
     const waiting = this.entries
@@ -192,6 +211,21 @@ class House {
     }
     this.sb = new SeasonBook({ seasonId: `s${this.seasonNo}`, season, book: this.book, pricer: this.pricer, entropy });
     this.save();
+  }
+
+  /** The season in play, as the season list shows it. */
+  summary(): PastSeason {
+    const s = this.sb.season;
+    return { seasonId: this.sb.seasonId, startedAt: s.startedAt, phase: seasonPhase(s), champion: s.champion, matchesPlayed: s.records.length };
+  }
+
+  userById(id: string): User | undefined {
+    return this.users.find((u) => u.id === id);
+  }
+
+  /** Called after every season step (a match played, or a season started), once it is saved. */
+  onStep(fn: (a: Advance, house: House) => void) {
+    this.listeners.push(fn);
   }
 
   entryOf(userId: string): Entry | undefined {
@@ -243,14 +277,38 @@ class House {
 
   register(handle: string): { user: User; token: string } | string {
     if (typeof handle !== "string" || !HANDLE.test(handle)) return "handle must be 3 to 16 letters, digits, - or _";
-    if (this.users.some((u) => u.handle.toLowerCase() === handle.toLowerCase())) return "that handle is taken";
+    if (this.handleTaken(handle)) return "that handle is taken";
     const token = randomBytes(32).toString("hex");
-    const user: User = { id: `u-${randomBytes(6).toString("hex")}`, handle, tokenHash: sha256(token), createdAt: Date.now() };
+    return { user: this.admit(handle, sha256(token)), token };
+  }
+
+  private handleTaken(handle: string): boolean {
+    return this.users.some((u) => u.handle.toLowerCase() === handle.toLowerCase());
+  }
+
+  private admit(handle: string, tokenHash: string): User {
+    const user: User = { id: `u-${randomBytes(6).toString("hex")}`, handle, tokenHash, createdAt: Date.now() };
     this.users.push(user);
-    this.byToken.set(user.tokenHash, user);
+    if (tokenHash) this.byToken.set(tokenHash, user);
     this.book.grant(user.id, START_GRANT, "registration");
     this.save();
-    return { user, token };
+    return user;
+  }
+
+  /**
+   * A user for someone who signed in elsewhere (Discord): no registration token, and a handle made from the
+   * name they already go by. Anything a handle cannot hold is dropped, and a taken handle gets a number.
+   */
+  provision(wanted: string): User {
+    const base = (wanted.normalize("NFKD").replace(/[^A-Za-z0-9_-]/g, "") || "pilot").slice(0, 16).padEnd(3, "0");
+    let handle = base;
+    for (let n = 2; this.handleTaken(handle); n++) handle = `${base.slice(0, 16 - String(n).length)}${n}`;
+    return this.admit(handle, "");
+  }
+
+  /** The user behind a registration token, or null. */
+  byRegistrationToken(token: string): User | null {
+    return /^[0-9a-f]{64}$/.test(token) ? (this.byToken.get(sha256(token)) ?? null) : null;
   }
 
   auth(req: Request): User | null {
@@ -266,7 +324,15 @@ class House {
     return new Promise<Advance>((resolve, reject) => {
       this.enqueue(async () => {
         try {
-          resolve(this.step());
+          const out = this.step();
+          resolve(out);
+          for (const fn of this.listeners) {
+            try {
+              fn(out, this);
+            } catch (e) {
+              console.error("[betting] step listener failed:", e);
+            }
+          }
         } catch (e) {
           reject(e);
           return;
@@ -303,20 +369,34 @@ class House {
     };
   }
 
-  /** Play on a clock: the next match every `every` seconds, and `gap` seconds between seasons. */
+  /**
+   * Play on a clock: the next match every `every` seconds, and `gap` seconds between seasons. Calling it again
+   * replaces the clock; `every` of 0 stops it, so the season moves only when asked.
+   */
   schedule(every: number, gap: number) {
+    if (this.clockTimer) clearTimeout(this.clockTimer);
+    this.clockTimer = null;
+    this.matchEvery = Math.max(0, every);
+    this.seasonGap = this.matchEvery ? Math.max(0, gap) || this.matchEvery : 0;
+    this.nextMatchAt = null;
+    if (!this.matchEvery) return;
     const arm = (s: number) => {
       this.nextMatchAt = Date.now() + s * 1000;
-      setTimeout(tick, s * 1000).unref();
+      const timer = setTimeout(() => tick(timer), s * 1000);
+      timer.unref();
+      this.clockTimer = timer;
     };
-    const tick = () => {
+    const tick = (mine: ReturnType<typeof setTimeout>) => {
       this.advance()
         .catch((e) => console.error("[betting] scheduled match failed:", e))
         // The clock for the next match starts once this one's markets have had their time to open.
         .then(() => this.idle())
-        .then(() => arm(isComplete(this.sb.season) ? gap : every));
+        .then(() => {
+          // A clock set while this match was playing owns the timer now.
+          if (this.clockTimer === mine && this.matchEvery) arm(isComplete(this.sb.season) ? this.seasonGap : this.matchEvery);
+        });
     };
-    arm(every);
+    arm(this.matchEvery);
   }
 
   marketView(m: Market, userId?: string) {
@@ -337,7 +417,7 @@ class House {
 }
 
 /** A small per-key rate limit: `burst` requests, refilled at `perSecond`. */
-function limiter(burst: number, perSecond: number) {
+export function limiter(burst: number, perSecond: number) {
   const buckets = new Map<string, { n: number; t: number }>();
   return (key: string): boolean => {
     const now = Date.now();
@@ -351,10 +431,25 @@ function limiter(burst: number, perSecond: number) {
   };
 }
 
-export function bettingRouter(): Router {
-  // Without a clock the house is built on the first betting request, so a server nobody bets on prices nothing.
+let theHouse: House | undefined;
+/**
+ * The one house of this process. Without a clock it is built on first use, so a server nobody bets on prices
+ * nothing; with BET_MATCH_EVERY set it starts with the server.
+ */
+export function openHouse(): House {
+  return (theHouse ??= new House());
+}
+export const HOUSE_RULES = { startGrant: START_GRANT, seasonStipend: SEASON_STIPEND };
+export const dataDir = () => DIR;
+
+/**
+ * The routes as they were before /api/v1, kept at /api/bet for clients written against them. `source` is where
+ * the router gets its house the first time it needs one: the process's own by default. A test that stands in
+ * for a restarted server passes `() => new House()` to read the state file afresh.
+ */
+export function bettingRouter(source: () => House = openHouse): Router {
   let house!: House;
-  const open = () => (house ??= new House());
+  const open = () => (house ??= source());
   const every = seconds("BET_MATCH_EVERY");
   if (every > 0) open().schedule(every, seconds("BET_SEASON_GAP") || every);
   const r = Router();

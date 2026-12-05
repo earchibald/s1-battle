@@ -61,6 +61,14 @@ export class World {
   private lastPadFires = 0;
   private lastShockCharging = -1;
   private lastShockPulses = 0;
+  /**
+   * The input seam. When set, it runs for each bot right after `control()` on every fighting tick and may
+   * replace any of `throttle`, `steer`, `trigger` and `wantRelease` before physics and weapons read them.
+   * It is how a remote controller, a recorded input log or an output delay reaches the simulation
+   * (server/matches). Unset, the tick is exactly what it was. A clone does not inherit it: whoever forks a
+   * driven match installs its own.
+   */
+  seam: ((b: Bot, w: World) => void) | null = null;
 
   constructor(lineup: BotDef[], seed = 1) {
     this.rng = makeRng(seed);
@@ -93,6 +101,7 @@ export class World {
     w.rng = makeRng(this.rng.state());
     w.events = [];
     w.result = this.result ? { ...this.result, standings: this.result.standings.map((s) => ({ ...s })) } : null;
+    (w as unknown as World).seam = null;
     return w as unknown as World;
   }
 
@@ -133,9 +142,11 @@ export class World {
     this.fightTime += dt;
     const ctx: WeaponContext = this.ctx();
 
+    const seam = this.seam;
     for (const b of this.bots) {
       if (b.stun > 0) b.stun = Math.max(0, b.stun - dt);
       control(b, this.bots, this.fightTime);
+      if (seam) seam(b, this);
     }
     this.physics(dt, true);
     for (const b of this.bots) updateWeapon(b, ctx, dt);

@@ -16,22 +16,34 @@
     "improve": "scripts/league/loop.sh",
     "bet:check": "tsx scripts/betting-check.ts",
     "bet:sim": "tsx scripts/betting-sim.ts",
-    "bet:house": "tsx scripts/house-check.ts"
+    "bet:house": "tsx scripts/house-check.ts",
+    "api:docs": "tsx scripts/api-docs.ts",
+    "api:check": "tsx scripts/api-docs.ts --check",
+    "api:lint": "npx -y @redocly/cli@1 lint docs/api/openapi.yaml && npx -y @asyncapi/cli@2 validate docs/api/asyncapi.yaml",
+    "v1:check": "tsx scripts/api-check.ts",
+    "match:check": "tsx scripts/match-check.ts",
+    "discord:check": "tsx scripts/discord-check.ts",
+    "discord:register": "tsx scripts/discord-register.ts",
+    "realtime:check": "tsx scripts/realtime-check.ts"
   },
   "dependencies": {
     "@typesafe-ai/sdk": "^0.7.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/three": "^0.170.0",
+    "@types/ws": "^8.18.2",
     "concurrently": "^9.1.0",
+    "marked": "^18.2.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vite": "^6.0.3"
+    "vite": "^6.0.3",
+    "yaml": "^2.9.1"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
