@@ -4,12 +4,14 @@
  */
 import { EV } from "../../core/keys";
 import type { Ctx } from "../../core/types";
-import { pickAmbition, slice } from "./rules";
+import { isSigned, pickAmbition, signLetter, slice, suggestedName } from "./rules";
 
 export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   const s = slice(ctx), st = ctx.state;
   if (s.demo) return;
   s.demo = true;
+  // The demonstration's hand has signed the letter already, with the name pencilled on its dotted line.
+  if (!isSigned(st)) signLetter(ctx, suggestedName(st));
   if (whistle) for (let i = 0; i < 80 && st.clock.shift < 70; i++) whistle();
   const name = (i: number) => st.residents[i]?.name ?? `r${i}`;
   const crewmates = st.residents.filter((r) => r.crewId === st.player.crewId && r.id !== "you").map((r) => r.name);
@@ -42,7 +44,7 @@ export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   ctx.notice(`${outsiders[0]?.name ?? "dot"} placed 6 crates of plate on the Tram Shed. Footings full.`, { cause: outsiders[0]?.name ?? "dot", place: "town", kind: "board" });
   ctx.notice(`${st.crews[2]?.name ?? "Branch 19"} took Line 12-B from GANGER 12B at its hearing, 41 s.`, { cause: st.crews[2]?.name ?? "Branch 19", place: "lines", kind: "board" });
   ctx.notice(`${outsiders[4]?.name ?? "greta"} was shown out of Accounts. Two parcels came up the tube; a brass clock stayed on the carpet.`, { cause: outsiders[4]?.name ?? "greta", place: "offices" });
-  ctx.notice("Schedule of rates revised: cells up 12 at every bin in District 17.", { cause: "The Cashier's Office", place: "trade" });
+  ctx.notice("Schedule of rates revised: cells up 12 cr at every bin in District 17.", { cause: "The Cashier's Office", place: "trade" });
   ctx.notice("NOTICE TO HANDS. The pit door on Level 3 has seized open. Keep clear of the rim.", { cause: "By Order", place: "deep", kind: "board" });
   if (whistle) whistle();
   // One stamp come in, as a resident would leave it.

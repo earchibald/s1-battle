@@ -111,7 +111,7 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
         h("td", machine(ctx, fighter)),
         h("td", formLine(t, formKey(fighter))),
         h("td", priceBtn),
-        h("td", poolBtn, h("div.tote-sub", `${m.pool[side]} cr on${poolReturn(m, side, 10) ? `, 10 pays ${poolReturn(m, side, 10)}` : ""}`)),
+        h("td", poolBtn, h("div.tote-sub", `${m.pool[side]} cr on${poolReturn(m, side, 10) ? `, 10 cr pays ${poolReturn(m, side, 10)} cr` : ""}`)),
         i === 0 ? h("td.tote-narrow-hide", { rowSpan: 2 }, h("div.tote-sub", `Pool ${total} cr`), h("div.tote-sub", `Chance ${pct(sideChance(m, "a"))} : ${pct(sideChance(m, "b"))}`)) : null,
       ));
     });
@@ -179,7 +179,7 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
       placed.push(r.slip!);
     }
     if (placed.length) {
-      toast(`Slip taken: ${placed.reduce((n, s) => n + s.stake, 0)} cr in escrow until the whistle.`, "good");
+      toast(`Slip taken: ${placed.reduce((n, s) => n + s.stake, 0)} cr held by the Tote until the whistle.`, "good");
       draft = []; stakes = {}; multiple = false;
     }
     ctx.redraw();
@@ -195,7 +195,7 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
       h("div.paper", lines.join("\n")),
       lastError ? h("p.tote-err", lastError) : null,
       h("div.row", button(`Confirm slip, ${total} cr`, confirm, { tone: "go", disabled: !allOk || total <= 0 }), button("Clear", () => { draft = []; lastError = ""; ctx.redraw(); })),
-      note(`Limit ${RULES.fightLimit} cr a fight, multiples counted against each fight. The early price shown is the price paid. The chance is the Tote's own reckoning from trial fights.`)));
+      note(`Limit ${RULES.fightLimit} cr a fight, doubles and trebles counted against each fight in them. The early price shown is the price paid. The chance is the Tote's own reckoning from trial fights.`)));
 }
 
 function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
@@ -208,15 +208,15 @@ function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
       ["Returned", fmt.credits(me.returned)],
       ["Up or down", `${me.returned - me.staked >= 0 ? "+" : ""}${me.returned - me.staked} cr`],
       ["Slips", `${me.slips} taken, ${me.won} came in`],
-      ["In escrow", `${open.reduce((n, s) => n + s.stake, 0)} cr on ${open.length} open slip${open.length === 1 ? "" : "s"}`],
-      ["Last week", last ? `${last.staked} staked, ${last.returned} returned` : "nothing"],
+      ["Held by the Tote", `${open.reduce((n, s) => n + s.stake, 0)} cr on ${open.length} open slip${open.length === 1 ? "" : "s"}`],
+      ["Last week", last ? `${last.staked} cr staked, ${last.returned} cr returned` : "nothing"],
     ]),
-    note("The Tote is a side interest. Nothing in the Works needs a bet, and leaving it alone costs nothing."));
+    note("Nothing else in the Works needs a bet."));
 }
 
 function howPanel(): HTMLElement {
   return panel("How the Tote works",
-    para("Bets are placed ahead and settle at the whistle the fight is fought, whether you are here or not. The Shift Report says what came in, and the money is in your purse when you look."),
+    para("Bets are placed ahead and settle at the whistle the fight is fought, whether you are here or not. The Shift Report says what came in, and the winnings are in your purse when you next look."),
     para(`The early price is fixed when you take it. The pool pays out what is in it, less ${RULES.rakePct}% (a third of that to the town chest); with money on one side only, every stake comes back. A draw, or a fight not fought, returns stakes.`),
     para("You may back your own machine. You may not bet against it."));
 }
@@ -334,7 +334,7 @@ export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
   };
   el.append(
     h("h2", "The Tote"),
-    note("The totalisator in the Grandstand. Stakes are your credits and nothing else: nothing here is bought or sold for money, and credits are cleared at the Audit like the rest."),
+    note("The totalisator in the Grandstand. Stakes are in credits only, and credits are cleared at the Audit."),
     h("div.tote-tabs", tabBtn("board", "The board"), tabBtn("slips", `Open slips (${openN})`), tabBtn("records", "Results and records")),
   );
   // #tote/watch:<fixture id> (or "watch:last") opens a recorded fight's replay over the results, once per visit.

@@ -40,6 +40,15 @@ export function nameOf(ctx: Ctx, id: string | undefined | null): string {
   if (id === "you") return ctx.state.player.name || "you";
   return ctx.resident(id)?.name ?? id;
 }
+/** A resident as a list or a table names them. The player's signed name carries "(you)", so that they can find themselves in it. */
+export function whoOf(ctx: Ctx, id: string | undefined | null): string {
+  const name = nameOf(ctx, id);
+  return id === "you" && name !== "you" ? `${name} (you)` : name;
+}
+/** A count with its noun: "1 crate", "3 crates". */
+export function plural(count: number, one: string, many = `${one}s`): string { return `${count} ${count === 1 ? one : many}`; }
+/** Crates of one good as a bill lists them: "7 plate", and "1 crate of windings" (a good's name is already a plural). */
+export function qty(count: number, g: Good): string { return count === 1 ? `1 crate of ${goodName(g)}` : `${count} ${goodName(g)}`; }
 export function streetIdx(ctx: Ctx, id: string): number {
   const r = ctx.resident(id);
   if (!r) return -1;
@@ -274,7 +283,7 @@ export function bayLabel(key: string): string {
 export function tally(gs: Good[]): string {
   const m: Record<string, number> = {};
   for (const g of gs) bump(m, g);
-  return Object.entries(m).map(([g, n]) => `${n} ${goodName(g as Good)}`).join(", ");
+  return Object.entries(m).map(([g, n]) => qty(n, g as Good)).join(", ");
 }
 /** What a scheme still needs, by good. */
 export function stillNeeds(sc: Scheme): Partial<Record<Good, number>> {
@@ -297,7 +306,7 @@ export function drawNext(ctx: Ctx): void {
   if (!clerk) { openScheme(ctx, draw[0]!, "lot"); return; }
   if (clerk === "you") {
     s.pickBy = ctx.state.clock.shift + 2;
-    ctx.notice(`You hold the Clerk's chair. Pick the next scheme: ${draw.map((k) => SCHEME_BY_KEY[k]!.name).join(", ")}. The lot picks at ${whenShort(ctx, s.pickBy)} if you do not.`, { place: "town", kind: "report" });
+    ctx.notice(`You hold the Clerk's chair. Pick the next scheme: ${draw.map((k) => SCHEME_BY_KEY[k]!.name).join(", ")}. The lot picks at ${whenShort(ctx, s.pickBy)} if you do not.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     return;
   }
   // A resident Clerk picks the scheme whose goods their street brings in.
@@ -399,17 +408,40 @@ export function playerLoad(ctx: Ctx, orderId: string, g: Good, n: number): strin
   return load(ctx, o, "you", g, n) ? null : "Nothing loaded.";
 }
 export const trainMult = (s: TownSlice, full: boolean) => (full ? (built(s, "weighbridge") ? 1.6 : T.full) : T.short);
+/** The best a Company bin pays for a good today, which trade publishes at `state.places.trade.rates.bin[good]`; 0 when trade posts none. */
+function bestBin(ctx: Ctx, g: Good): number {
+  const tr = ctx.state.places.trade as { rates?: { bin?: Record<string, unknown> } } | undefined;
+  const v = tr?.rates?.bin?.[g];
+  return typeof v === "number" && v > 0 ? Math.round(v) : 0;
+}
+/**
+ * What the train pays for a crate. Full: the export price, a quarter over the best bin on the schedule, so a crate is
+ * worth more on a full train than anywhere inside the gates. Short: four fifths of the gate price. Where trade posts no
+ * schedule a full train pays T.full times the gate price, as the book has it.
+ */
+export function trainPays(ctx: Ctx, g: Good, full: boolean): number {
+  const s = town(ctx);
+  if (!full) return Math.round(gate(ctx, g) * T.short);
+  const bin = bestBin(ctx, g);
+  if (!bin) return Math.round(gate(ctx, g) * trainMult(s, true));
+  return Math.round(bin * (built(s, "weighbridge") ? T.exportWeighed : T.export));
+}
+/** The full train's terms in words, for the sidings and the notice. */
+export function trainTerms(ctx: Ctx, g: Good): string {
+  const s = town(ctx);
+  if (!bestBin(ctx, g)) return `${trainMult(s, true)} times the gate price`;
+  return built(s, "weighbridge") ? `the export price, ${T.exportWeighed} times the best bin on the schedule` : "the export price, a quarter over the best bin on the schedule";
+}
 export const orderFull = (o: TrainOrder) => o.goods.every((x) => x.loaded >= x.need);
 function depart(ctx: Ctx, o: TrainOrder): void {
   const s = town(ctx);
   const full = orderFull(o);
-  const mult = trainMult(s, full);
   let total = 0, value = 0, yours = 0;
   const loaded = o.goods.reduce((a, x) => a + x.loaded, 0), need = o.goods.reduce((a, x) => a + x.need, 0);
   const tops = Object.entries(o.loaders).map(([who, m]) => [who, sum(m)] as [string, number]).sort((a, b) => b[1] - a[1]);
   for (const [who, m] of Object.entries(o.loaders)) {
     let pay = 0;
-    for (const [g, n] of Object.entries(m)) { pay += (n ?? 0) * gate(ctx, g as Good) * mult; value += (n ?? 0) * gate(ctx, g as Good); }
+    for (const [g, n] of Object.entries(m)) { pay += (n ?? 0) * trainPays(ctx, g as Good, full); value += (n ?? 0) * gate(ctx, g as Good); }
     pay = Math.round(pay);
     give(ctx, who, pay, "train");
     total += pay;
@@ -430,7 +462,7 @@ function depart(ctx: Ctx, o: TrainOrder): void {
   s.orders = s.orders.filter((x) => x !== o);
   ctx.emit(EV.train, { full, label: o.label, loaded, need, top });
   const text = full
-    ? `The ${o.label} train leaves full: ${loaded} crates at ${mult} times the gate price, ${total} cr to ${tops.length} loaders and ${Math.round(value * T.chestLevy)} cr to the chest. Most loaded: ${nameOf(ctx, top)}.`
+    ? `The ${o.label} train leaves full: ${plural(loaded, "crate")} at ${trainTerms(ctx, o.goods[0]!.g)}, ${total} cr to ${plural(tops.length, "loader")} and ${Math.round(value * T.chestLevy)} cr to the chest. Most loaded: ${nameOf(ctx, top)}.`
     : `The ${o.label} train leaves short, ${loaded} of ${need} crates. Loaders paid four fifths of the gate price, ${total} cr.`;
   ctx.notice(yours ? `${text} You are paid ${yours} cr.` : text, { place: "town", cause: "The Despatch Office", kind: full ? "hooter" : "board" });
 }
@@ -457,12 +489,16 @@ export function raiseCharter(ctx: Ctx, what: CharterKey, who: string): string | 
   present(ctx, who, "charter");
   return null;
 }
+/**
+ * Put credits on the charter's list. The list stays open until the meeting and you may put in what you choose: the fee
+ * goes to the Company for good, and anything over it goes to the town's chest. Simulated residents stop at the fee.
+ */
 export function subscribe(ctx: Ctx, who: string, credits: number): string | null {
   const c = town(ctx).charter;
   if (!c) return "No charter is on the table.";
   const room = c.fee - subscribed(c);
-  const n = Math.min(Math.round(credits), room);
-  if (n <= 0) return "The charter is fully subscribed.";
+  const n = who === "you" ? Math.round(credits) : Math.min(Math.round(credits), room);
+  if (n <= 0) return who === "you" ? "Nothing subscribed." : "The charter is fully subscribed.";
   if (!take(ctx, who, n)) return "Not enough credits.";
   bump(c.subs, who, n);
   bump(c.cash, who, n);
@@ -516,7 +552,10 @@ function meeting(ctx: Ctx): void {
   if (c) {
     const def = CHARTER_BY_KEY[c.what];
     if (subscribed(c) >= c.fee) {
-      bump(s.ledger.sink, "charter", cashOf(c));
+      // The fee leaves the town for good. What the list raised over it stays in the town, in the chest.
+      const cash = cashOf(c), feeCash = Math.max(0, Math.min(cash, c.fee - (subscribed(c) - cash))), over = cash - feeCash;
+      bump(s.ledger.sink, "charter", feeCash);
+      if (over > 0) { give(ctx, "chest", over); said.push(`The list stood ${over} cr over the fee: paid into the chest.`); }
       for (const x of c.crateSubs) bump(s.ledger.gSink, "charter", x.n);
       const founders = Object.entries(c.subs).sort((a, b) => b[1] - a[1]) as [string, number][];
       s.founded[c.what] = { shift: now, era: ctx.state.clock.era, raisedBy: c.raisedBy, founders };
@@ -524,7 +563,7 @@ function meeting(ctx: Ctx): void {
       foundedNow = c.what;
       ctx.emit(EV.founded, { what: c.what, who: c.raisedBy });
       const names = founders.slice(0, 3).map(([w]) => nameOf(ctx, w)).join(", ");
-      ctx.notice(`TOWN MEETING. ${def.name[0]!.toUpperCase()}${def.name.slice(1)} is founded, raised by ${nameOf(ctx, c.raisedBy)}, ${founders.length} subscribers. Founders: ${founders.slice(0, 5).map(([w, n]) => `${nameOf(ctx, w)} ${n}`).join(", ")}.`,
+      ctx.notice(`TOWN MEETING. ${def.name[0]!.toUpperCase()}${def.name.slice(1)} is founded, raised by ${nameOf(ctx, c.raisedBy)}, ${plural(founders.length, "subscriber")}. Founders: ${founders.slice(0, 5).map(([w, n]) => `${nameOf(ctx, w)} ${n}`).join(", ")}.`,
         { kind: "hooter", place: "town", cause: nameOf(ctx, c.raisedBy) });
       ctx.enter(`Founded ${def.name}`, names, { place: "town" });
       said.push(`Founded ${def.name}, raised by ${nameOf(ctx, c.raisedBy)}.`);
@@ -605,7 +644,7 @@ function elect(ctx: Ctx, until: number): void {
   s.prizeDraw = [];
   while (s.prizeDraw.length < 3) s.prizeDraw.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]!.key);
   s.prize = null;
-  ctx.notice(`ELECTION. ${nameOf(ctx, winner)} is Mayor to ${whenShort(ctx, until)}, carrying ${carried[winner] ?? 0} of ${Object.keys(streets).length} streets (${people[winner] ?? 0} votes).${e.votes.you ? ` You voted for ${nameOf(ctx, e.votes.you)}.` : ""}`,
+  ctx.notice(`ELECTION. ${nameOf(ctx, winner)} is Mayor to ${whenShort(ctx, until)}, carrying ${carried[winner] ?? 0} of ${Object.keys(streets).length} streets (${plural(people[winner] ?? 0, "vote")}).${e.votes.you ? ` You voted for ${e.votes.you === "you" ? "yourself" : nameOf(ctx, e.votes.you)}.` : ""}`,
     { kind: "hooter", place: "town", cause: nameOf(ctx, winner) });
   ctx.enter("Elected Mayor", nameOf(ctx, winner), { place: "town" });
   s.election = null;
@@ -614,7 +653,7 @@ function elect(ctx: Ctx, until: number): void {
     const pref = r?.habit === "builder" ? "wallMoney" : r?.habit === "hauler" ? "trainBonus" : r?.habit === "delver" ? "lampsLit" : r?.habit === "clerk" ? "bondsHigh" : "";
     pickPrize(ctx, s.prizeDraw.includes(pref) ? pref : s.prizeDraw[0]!, winner);
   } else {
-    ctx.notice("You are Mayor. Pick the term's benefit from the prize list in the meeting hall.", { place: "town", kind: "report" });
+    ctx.notice("You are Mayor. Pick the term's benefit from the prize list in the meeting hall.", { place: "town", kind: "report", cause: nameOf(ctx, "you") });
   }
 }
 export function pickPrize(ctx: Ctx, key: string, who: string): string | null {
@@ -689,14 +728,14 @@ export function fitRoom(ctx: Ctx, key: string): string | null {
   const room = ROOMS.find((r) => r.key === key);
   if (!room) return "No such room.";
   if (s.house.rooms.includes(key)) return "Already fitted out.";
-  for (const [g, n] of Object.entries(room.goods)) if (have(ctx, "you", g as Good) < (n ?? 0)) return `You need ${n} ${goodName(g as Good)}.`;
+  for (const [g, n] of Object.entries(room.goods)) if (have(ctx, "you", g as Good) < (n ?? 0)) return `You need ${qty(n ?? 0, g as Good)}.`;
   if (ctx.state.player.credits < room.credits) return `You need ${room.credits} cr.`;
   take(ctx, "you", room.credits, "house");
   for (const [g, n] of Object.entries(room.goods)) { takeCrates(ctx, "you", g as Good, n ?? 0); bump(s.ledger.gSink, "house", n ?? 0); }
   s.house.rooms.push(key);
   if (key === "kitchen") ctx.state.player.chargeMax += 6;
   if (key === "attic") ctx.state.flags["town.storeBonus"] = 20;
-  ctx.notice(`Your ${room.name.toLowerCase()} is fitted out. ${room.gives}`, { place: "town", kind: "report" });
+  ctx.notice(`Your ${room.name.toLowerCase()} is fitted out. ${room.gives}`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
   return null;
 }
 export const HATCH = [
@@ -765,14 +804,14 @@ function monday(ctx: Ctx): void {
     s.dividends.push({ shift: now, scheme: sc.key, total: paid, yours: mine });
     if (mine) { yours += mine; from.push(def.name); }
   }
-  if (yours) ctx.notice(`Dividends: ${yours} cr from the ${from.join(", the ")}.`, { place: "town", kind: "report" });
+  if (yours) ctx.notice(`Dividends: ${yours} cr from the ${from.join(", the ")}.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
   // Bonds fall due.
   for (const b of [...s.bonds]) {
     if (b.due > now) continue;
     if (take(ctx, "chest", b.repay)) {
       give(ctx, b.who, b.repay);
       s.bonds = s.bonds.filter((x) => x !== b);
-      if (b.who === "you") ctx.notice(`Bond ${b.id} repaid: ${b.repay} cr from the chest.`, { place: "town", kind: "report" });
+      if (b.who === "you") ctx.notice(`Bond ${b.id} repaid: ${b.repay} cr from the chest.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     } else {
       b.due += SHIFTS_PER_WEEK;
       ctx.notice(`The chest is short. Bond ${b.id} (${nameOf(ctx, b.who)}) is put back a week.`, { place: "town", kind: "board" });
@@ -781,7 +820,7 @@ function monday(ctx: Ctx): void {
   // The Baths: a full charge bank for whoever placed a crate last week.
   if (built(s, "baths") && s.placedWeek === wk - 1 && wk > 1) {
     ctx.state.player.charge = ctx.state.player.chargeMax;
-    ctx.notice("The Baths: you placed a crate on the wall last week, and start this one with a full charge bank.", { place: "town", kind: "report" });
+    ctx.notice("The Baths: you placed a crate on the wall last week, and start this one with a full charge bank.", { place: "town", kind: "report", cause: nameOf(ctx, "you") });
   }
   // The Treasurer: a bond issue and a commission.
   s.issue = null;
@@ -790,7 +829,7 @@ function monday(ctx: Ctx): void {
     const due = now + T.bondWeeks * SHIFTS_PER_WEEK;
     if (wk + T.bondWeeks <= WEEKS_PER_ERA) s.issue = { rate: s.prize?.key === "bondsHigh" ? 0.12 : T.bondRate, due, left: T.bondIssue, by: tre };
     const n = commission(ctx, tre === "you" ? s.commission : ctx.state.town.chest >= 300 ? 8 : 0);
-    ctx.notice(`The Treasurer, ${nameOf(ctx, tre)}, ${s.issue ? `opens a bond issue of ${T.bondIssue} cr at ${Math.round(s.issue.rate * 100)} in the hundred, repaid ${whenShort(ctx, due)}` : "opens no bonds this late in the era"}${n ? `, and commissions ${n} crates for the wall from the chest` : ""}.`,
+    ctx.notice(`The Treasurer, ${nameOf(ctx, tre)}, ${s.issue ? `opens a bond issue of ${T.bondIssue} cr at ${Math.round(s.issue.rate * 100)} in the hundred, repaid ${whenShort(ctx, due)}` : "opens no bonds this late in the era"}${n ? `, and commissions ${plural(n, "crate")} for the wall from the chest` : ""}.`,
       { place: "town", cause: nameOf(ctx, tre), kind: "board" });
   }
   // The Marshal posts a bounty.
@@ -804,7 +843,7 @@ function monday(ctx: Ctx): void {
       if (!who || !take(ctx, "chest", 2 * gate(ctx, "plate"), "company")) continue;
       bump(s.ledger.gSrc, "company", 2);
       giveCrates(ctx, who, "plate", 2);
-      if (who === "you") ctx.notice("The relief: your crew holds no line, and draws 2 crates of plate from the chest.", { place: "town", kind: "report" });
+      if (who === "you") ctx.notice("The relief: your crew holds no line, and draws 2 crates of plate from the chest.", { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     }
   }
 }
@@ -942,7 +981,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     const left = slotCount(sc) - filledCount(sc);
     const fits = GOODS.filter((g) => (store[g] ?? 0) > 0 && openSlots(sc, g).length);
     const n = fits.reduce((a, g) => a + Math.min(store[g] ?? 0, openSlots(sc, g).length), 0);
-    const pay = n ? `Your ${n} crate${n > 1 ? "s" : ""} (${fits.map(goodName).join(", ")}): ${n} shares and more for bonds${def.takings ? `, in ${def.takings} cr a week of takings` : ""}${n >= left ? ", and the star for the last crate" : ""}`
+    const pay = n ? `Your ${n} crate${n > 1 ? "s" : ""} (${fits.map(goodName).join(", ")}): ${plural(n, "share")} and more for bonds${def.takings ? `, in ${def.takings} cr a week of takings` : ""}${n >= left ? ", and the star for the last crate" : ""}`
       : `A share a crate, one more for each bond with another street${def.takings ? `; ${def.takings} cr a week in dividends` : ""}`;
     out.push({ span: "week", text: `${def.name}: ${left} crate${left === 1 ? "" : "s"} to topping out. Open: ${tally(openSlots(sc).map((o) => sc.rows[o.r]!.slots[o.i]!.g))}.`, pay, mark: left <= 12, go: { place: "town", sub: "scheme" } });
   }
@@ -950,7 +989,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   if (o) {
     const g0 = o.goods.find((x) => (store[x.g] ?? 0) > 0 && x.loaded < x.need)?.g ?? o.goods[0]!.g;
     out.push({ span: "week", text: `The ${o.label} train leaves ${whenShort(ctx, o.leaves)}: ${o.goods.map((x) => `${goodName(x.g)} ${x.loaded}/${x.need}`).join(", ")}.`,
-      pay: `Full: ${Math.round(gate(ctx, g0) * trainMult(s, true))} cr a crate of ${goodName(g0)}. Short: ${Math.round(gate(ctx, g0) * T.short)}.`, mark: o.leaves - now <= 3, go: { place: "town", sub: "train" } });
+      pay: `Full: ${trainPays(ctx, g0, true)} cr a crate of ${goodName(g0)}. Short: ${trainPays(ctx, g0, false)} cr.`, mark: o.leaves - now <= 3, go: { place: "town", sub: "train" } });
   }
   const meet = nextMeeting(ctx);
   if (s.charter) {
@@ -963,7 +1002,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   }
   if (s.election) {
     const e = s.election;
-    out.push({ span: "week", text: e.votes.you ? `You vote for ${nameOf(ctx, e.votes.you)} for Mayor, ${whenShort(ctx, e.at)}.` : `Vote for Mayor at the meeting, ${whenShort(ctx, e.at)}: ${e.candidates.map((c) => nameOf(ctx, c)).join(", ") || "nobody stands yet"}.`,
+    out.push({ span: "week", text: e.votes.you ? `You vote for ${e.votes.you === "you" ? "yourself" : nameOf(ctx, e.votes.you)} for Mayor, ${whenShort(ctx, e.at)}.` : `Vote for Mayor at the meeting, ${whenShort(ctx, e.at)}: ${e.candidates.map((c) => nameOf(ctx, c)).join(", ") || "nobody stands yet"}.`,
       pay: "The Mayor picks a benefit for the town for four weeks", mark: !e.votes.you, go: { place: "town", sub: "hall" } });
   }
   if (s.issue && s.issue.left >= T.bondUnit && out.length < 6) {

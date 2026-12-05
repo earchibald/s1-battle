@@ -8,7 +8,7 @@ import type { HitWeapon } from "../../../../src/sim/events";
 import { BEAT_TICKS, PLANT_FLOOR, isHazard, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type Side } from "./rules";
 
 /** The floor clock, as the Company writes a time: 0.15 is fifteen seconds after the bell. */
-export const clock = (s: number) => `${Math.floor((s + 0.01) / 60)}.${String(Math.floor((s + 0.01) % 60)).padStart(2, "0")}`;
+export const clock = (s: number) => `${Math.floor((s + 0.01) / 60)}:${String(Math.floor((s + 0.01) % 60)).padStart(2, "0")}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 

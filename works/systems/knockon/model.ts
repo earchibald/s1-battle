@@ -80,7 +80,7 @@ export const MAINS: Record<MainId, MainDef> = {
         { col: "deep", place: "deep", text: "Low tide all week on Levels 4 to 6.", mods: [[MOD.lowTide, 1]] },
       ] },
       { id: "sump", label: "on the basement sump", short: "sump", third: true, cells: [
-        { col: "floors", place: "trade", text: "The wells make their plain output: neither double nor half." },
+        { col: "floors", place: "trade", text: "The wells make their plain output." },
         { col: "offices", place: "offices", text: "The basement is dry and open.", mods: [[MOD.basementDry, 1]] },
         { col: "deep", place: "deep", text: "The Wet Levels keep their full tide table." },
       ] },
@@ -109,7 +109,7 @@ export const MAINS: Record<MainId, MainDef> = {
   },
   shutters: {
     id: "shutters", name: "The shutters on No. 4 Seam", short: "Shutters", level: 12, horizon: "the Old Workings",
-    divides: "Shut is quiet and safe. Open brings more goods and more trouble.",
+    divides: "Shut, the seam stays quiet. Open, it sends up more goods, and every stray walks.",
     settings: [
       { id: "shut", label: "shut", short: "shut", company: true, cells: [
         { col: "floors", place: "lines", text: "No stray walks unless a resident wakes it." },
@@ -166,7 +166,7 @@ export const FIRSTS: FirstDef[] = [
   { id: "inset", label: "Throw the switch at a level's inset", pays: "1 brass from the banksman", per: "each level", place: "deep" },
   { id: "horizon", label: "Go below a horizon you have not been under", pays: "2 brass, and your pit check is stamped", per: "each horizon", place: "deep" },
   { id: "official", label: "Beat a pit official", pays: "his key, to carry home (worth 20 cr)", per: "each level", place: "deep" },
-  { id: "boss", label: "Beat a horizon's boss", pays: "3 brass, and your name on the main's house", per: "each horizon", place: "deep" },
+  { id: "boss", label: "Beat the post at the foot of a horizon", pays: "3 brass, and your name on the main's house", per: "each horizon", place: "deep" },
   { id: "strongroom", label: "Open a department's strongroom", pays: "2 punch tape, and the files are yours to read", per: "each department", place: "offices" },
   { id: "line", label: "Take a line at a hearing", pays: "30 cr, the Company's transfer fee returned", per: "once", place: "lines" },
   { id: "run", label: "Sell a run", pays: "10 cr, a carman's first-load allowance", per: "once", place: "trade" },
@@ -189,9 +189,9 @@ export const MARK_WHAT = [
   "The Audit's order of march is fixed by the mains. Its advance party stands on every Company line for a week, a class higher; a further class with the shutters open; unserviced, a class lower, with the conveyor to the gate; and it lands a day sooner with the pumps on the levels.",
 ];
 export const MARK_WIN = [
-  "The party carries sealed crates. Whoever stops it on the way takes them, with the bounty.",
-  "The reward, for a rival. For the holder, a kill plate from a class it could not otherwise meet.",
-  "Nothing. Set the mains before it lands.",
+  "the sealed crates the party carries, and the bounty, by whoever stops it on the way.",
+  "the reward, by a rival who takes the line; a kill plate from a class it could not otherwise meet, by a holder who keeps it.",
+  "nothing. The mains alone decide what it brings.",
 ];
 export const PARTY_NAME = "INSPECTOR'S PARTY";
 export const PARTY_BOUNTY = 60;
@@ -258,6 +258,8 @@ export interface StrayNote {
   party: boolean;
   /** Set when the waking was announced before the stray was on the list: knock-on adds it at the next whistle if nobody has. */
   pending: { grade: string; level: number } | null;
+  /** Optional. The shift it reached the pit top with no line to den beside. It waits there three shifts and no longer. */
+  topAt?: number;
 }
 
 export interface Ganger { name: string; kind: string; grade: string; crewId: string; level: number; district: string }

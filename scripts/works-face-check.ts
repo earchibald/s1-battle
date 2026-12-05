@@ -6,6 +6,8 @@
  *   npx tsx scripts/works-face-check.ts [--n 40] [--refuge A|B] [--only aisle,class]
  */
 import type { Fighter } from "../works/engine/api";
+import { engine } from "../works/engine/index";
+import { advise, adviser, pickLesson } from "../works/places/deep/face/lesson";
 import { theNet } from "../works/places/deep/face/machines";
 import { playOut, ruleOfThumb, sayNothing, type Operator } from "../works/places/deep/face/operators";
 import { Face, MAX_BEATS, type FaceSetup, type RefugeKey } from "../works/places/deep/face/rules";
@@ -140,6 +142,29 @@ for (const m of MATCHUPS) {
   check(f2.illegal({ lamp: 1, act: "pit" }) !== null && f2.illegal({ lamp: 1, act: "burners" }) === null, "plant is not tied to the refuge");
   f2.runBeat({ lamp: 1, act: "burners" });
   check(f2.outcome !== null || f2.illegal({ lamp: 1, act: "burners" }) !== null, "plant can be worked twice");
+}
+// 5. A new operator's first face: the issue machine against the Stores Ganger from refuge A, as the descent sets it up.
+if (!ONLY) {
+  const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
+  const ganger = engine.company("ram", "A", { id: "u1-0", name: "THE STORES GANGER" });
+  const tries = 10;
+  let found = 0, silentCond = 0, toldCond = 0;
+  for (let i = 0; i < tries; i++) {
+    const setup: FaceSetup = { seed: 1000 + i * 7717, player, units: [ganger], tools: { weld: 2, fusee: 2 }, refuge: "A" };
+    const pick = pickLesson(setup);
+    check(pickLesson(setup).seed === pick.seed, "the first face is not the same fight when it is picked twice");
+    const silent = new Face({ ...setup, seed: pick.seed }), told = new Face({ ...setup, seed: pick.seed });
+    const first = advise(new Face({ ...setup, seed: pick.seed }));
+    playOut(silent, sayNothing); playOut(told, adviser);
+    check(!!silent.outcome?.win, `first face ${i}: saying nothing all through loses it`);
+    if (!pick.found) continue;
+    found++; silentCond += silent.own.hpFrac; toldCond += told.own.hpFrac;
+    check(["press", "tome", "hold"].includes(first.act), `first face ${i}: the first order advised is not a call (${first.act})`);
+    check(first.with.own < first.quiet.own, `first face ${i}: the call advised saves the machine nothing on beat 1`);
+    check(!!told.outcome?.win && told.own.hpFrac > silent.own.hpFrac, `first face ${i}: doing as the strip says is no better than saying nothing`);
+  }
+  console.log(`\nfirst face: a set piece in ${found} of ${tries}; left on the floor saying nothing ${pct(silentCond, found).trim()}, doing as the strip says ${pct(toldCond, found).trim()}`);
+  check(found >= tries * 0.7, `the first face is a set piece in only ${found} of ${tries} descents`);
 }
 console.log(`\npooled: no orders ${pct(pooled.none, pooled.n).trim()}, rule of thumb ${pct(pooled.thumb, pooled.n).trim()} over ${pooled.n} fights each`);
 check(pooled.n === 0 || pooled.thumb > pooled.none, "a simple operator did no better than no operator: orders do not matter");

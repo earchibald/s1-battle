@@ -303,6 +303,18 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   return { plan: { me: got.out, bot }, score };
 }
 
+/**
+ * What the careful caller would do with this turn, for the planner's suggestions. `worth` is false when the turn would be
+ * spent standing or hiding, or when what is in reach falls under what the scripted visitor asks of a box.
+ */
+export function advise(s: Visit, p: Person): { plan: Plan; worth: boolean } | null {
+  const got = planTurn(s, p);
+  if (!got) return null;
+  const first = (p.turnsIn[String(p.room)] ?? 0) === 0;
+  const idle = got.plan.me.every(([v]) => v === "hide" || v === "stay");
+  return { plan: got.plan, worth: !idle && got.score >= (first ? FREE_T : PAID_T) };
+}
+
 export interface Tally { turns: number; knocks: number; forced: number; idleHides: number; notes: string[] }
 
 /** One scripted visit by the person named, from the lift landing to a lift. Plays the model directly; charges nothing outside it. */

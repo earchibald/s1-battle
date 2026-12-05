@@ -3,11 +3,11 @@ import { GOOD_LABEL, type Ctx, type Fixture, type WorksLine } from "../../core/t
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import { button, facts, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
 import {
-  CLAIM_CHARGE, CLOSE, ID, KIND_NOTE, PRACTICE_CHARGE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
+  CLAIM_CHARGE, CLAIM_FEE, CLOSE, ID, KIND_NOTE, PRACTICE_CHARGE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
   boutSlip, burning, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chance, claimsFor, classShift, clearStray, crewName,
   denned, fighterLabel, fileClaim, fireStation, fireStationCause, holderEntry, holderLabel, hoardText, hourLabel, lineHour, machineOf,
   playerFighter, postedClass, practice, renameEntry, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
-  yourClaims, type Bout, type Machine,
+  whoName, yourClaims, type Bout, type Machine,
 } from "./rules";
 
 let tab: "board" | "bench" = "board";
@@ -87,7 +87,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     const form = h("b", "");
     lazyChance(ctx, f, holderEntry(ctx, line), form);
     docketRows.push(h("div.claim",
-      para(h("b", `Claim, Line ${line.id}`), ` heard ${hourLabel(ctx, c.hearing)}. Entry: ${f.name} (${f.kind}) against ${holderLabel(ctx, line)}. Form `, form, "."),
+      para(h("b", `Claim, Line ${line.id}`), `${c.who === "you" ? "" : `, filed for the crew by ${whoName(ctx, c.who)},`} heard ${hourLabel(ctx, c.hearing)}. Entry: ${f.name} (${f.kind}) against ${holderLabel(ctx, line)}. Form `, form, "."),
       row(
         open ? tag(`docket open until ${hourLabel(ctx, c.hearing - CLOSE)}`, "note") : tag("docket closed, entries sealed", "dim"),
         open && sl.shed ? button(`Enter ${c.machine === "shed" ? bench.name : sl.shed.name} instead`, () => { renameEntry(ctx, c.id, c.machine === "shed" ? "bench" : "shed"); ctx.redraw(); }) : null,
@@ -130,7 +130,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     fireStation(ctx) ? note(`In force: ${fireStationCause(ctx)}. A fire at a line is out by the next whistle and does not spread.`)
       : st.lines.some((l) => burning(ctx, l.id)) ? note("A line alight makes half its output, and with no Fire Station on the wall a fire may spread to the next line in its district.") : null,
     table(["Line", "Makes", "Held by", "Gang's unit", "Hearing", "Claims", "Form", ""], rows),
-    note(`A claim costs ${CLAIM_CHARGE} charge and names your machine. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. A held line makes crates of its good for its holder every shift. The Company files against held lines some weeks, a class stronger the longer they are held.`),
+    note(`A claim costs ${CLAIM_CHARGE} charge and the Company's transfer fee of ${CLAIM_FEE} cr, and names your machine. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. A held line makes crates for its holder every shift. The Company files against held lines some weeks, a class stronger the longer they are held.`),
   ));
 
   // Posted hearings.
@@ -160,7 +160,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
           ctx.redraw();
           if (r.bout) watch(ctx, r.bout.a, r.bout.b, r.bout.seed, `Stray ${s.name}`, boutSlip(ctx, r.bout));
         }, { tone: "warn", disabled: st.player.charge < STRAY_CHARGE })];
-    })), note("Clear a stray and its bounty and everything it has eaten from the line are yours.")));
+    })), note("Clear a stray and its bounty is yours, with everything it has taken from the line.")));
   }
 }
 
@@ -265,6 +265,7 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
         `Docket closes            ${can.hearing !== null ? hourLabel(ctx, can.hearing - CLOSE) : ""}`,
         `Entry                    ${f.name}, ${f.kind}, ${ctx.engine.describe(f).points} of 60 points`,
         `Charge                   ${CLAIM_CHARGE}`,
+        `Transfer fee             ${CLAIM_FEE} cr`,
       ], { title: "THE COMPANY: CLAIM TO A LINE" }),
       para("Form guide, from trial fights against the holder's present unit: ", form),
       para(`Won, the line is your crew's. Its dock fills with ${GOOD_LABEL[line.good]} every shift, yours to carry from Trade with nothing to pay for the crates, and your machine stands for it at later hearings without you.`),
@@ -272,7 +273,7 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
         button(`${machineOf(ctx, "bench").name}`, () => { machine = "bench"; draw(); }, { tone: machine === "bench" ? "go" : "plain" }),
         button(`${sl.shed.name}`, () => { machine = "shed"; draw(); }, { tone: machine === "shed" ? "go" : "plain" }),
       ) : "",
-      row(button(`Seal and file (${CLAIM_CHARGE} charge)`, () => {
+      row(button(`Seal and file (${CLAIM_CHARGE} charge, ${CLAIM_FEE} cr)`, () => {
         const r = fileClaim(ctx, line.id, machine);
         if (!r.ok) { toast(r.why, "bad"); return; }
         toast(`Claim on Line ${line.id} filed and sealed.`, "good");
@@ -347,8 +348,8 @@ function drawBench(el: HTMLElement, ctx: Ctx): void {
   })]);
   el.append(panel(`Form guide: ${me.name} against the gangs on the board`,
     table(["", ...opp], rows),
-    row(button(anyCached ? "Post the rest" : "Post the form guide", () => { formRequested = true; ctx.redraw(); }, { title: "The clerk plays trial fights for each cell; it takes a moment" })),
-    note("Each figure is your machine's share of 24 trial fights against a Company unit of that class and kind. Judge a claim by it before you file."),
+    row(button(anyCached ? "Fill in the rest" : "Fill in the form guide", () => { formRequested = true; ctx.redraw(); }, { title: "The clerk plays trial fights for each cell; it takes a moment" })),
+    note("Each figure is your machine's share of 24 trial fights against a Company unit of that class and kind."),
   ));
 
   // What brass and tape buy.
@@ -363,8 +364,8 @@ function drawBench(el: HTMLElement, ctx: Ctx): void {
         button("Buy", () => { if (buyReentry(ctx)) ctx.redraw(); }, { disabled: st.player.brass < REENTRY_BRASS || sl.reentry >= 3 })],
       ["A scouting report on a gang", `${SCOUT_TAPE} tape`, "For a line a crew holds: whether its gang files at the next hearing, and at what class. Bought from the line's row on the board.", h("span.dim", `${st.player.punchTape} tape held`)],
     ]),
-    note(`You hold ${st.player.brass} brass and ${st.player.punchTape} tape. Brass comes up from the Deep; tape from the Offices. Nothing here changes what fights in a hearing: it is still a 60-point machine on its rule tree.`),
-    note("The full game adds the real bench: parts within the 60 points, a rule tree you edit one rule at a time with fifty trial fights filling a bar, the Foreman's bench tickets (trials that run themselves when a claim is filed against you, a keeper list, entries by rule), choosing your line's hearing hour when you take it, one adjournment per line per era, and patterns that drop from the gangs."),
+    note(`You hold ${st.player.brass} brass and ${st.player.punchTape} tape. Brass comes up from the Deep; tape from the Offices. None of these alters the 60 points or the rule tree of the machine that fights a hearing.`),
+    note("Not yet fitted in this prototype: the bench (parts within the 60 points, the rule tree edited one rule at a time, fifty trial fights to a bar), the Foreman's bench tickets, choosing a line's hearing hour, one adjournment per line per era, and patterns taken from the gangs."),
   ));
 }
 

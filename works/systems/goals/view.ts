@@ -5,7 +5,8 @@ import { applyDemo } from "./demo";
 import { letter } from "./letter";
 import {
   AMB_PAY_TAPE, INDUCTION, STAMPS, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
-  giveUpAmbition, inductionDone, inductionFromState, keysOf, pickAmbition, putStamp, registerByEra, shortWhen, slice, stepsFor, titleFor,
+  SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, pending, pickAmbition, putStamp,
+  registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
   weekWhen, whose, type GLine, type Group, type Report, type ReportItem, type Stamp,
 } from "./rules";
 
@@ -14,6 +15,9 @@ let lastSub: string | undefined = "\u0000";
 let reportBack = 0;
 let sheet = 0;
 let confirmGiveUp = false;
+/** What is written on the letter's dotted line so far (null: the pencilled name is still there). */
+let signDraft: string | null = null;
+let signFault = "";
 let visit: { abs: number; seen: string[] | null } = { abs: -1, seen: null };
 
 const TABS: [string, string | undefined][] = [["Docket", undefined], ["Register", "register"], ["Notice board", "board"], ["Letter of engagement", "letter"]];
@@ -69,7 +73,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   el.append(h("div.g-charge",
     h("div.g-charge-n", h("b", `CHARGE ${p.charge}/${p.chargeMax}`), bar(p.charge, p.chargeMax, `${p.charge}/${p.chargeMax}`)),
     h("div.g-charge-t",
-      `Each whistle issues ${p.chargePerShift}; the bank holds ${p.chargeMax}. A shift's charge buys one good piece of work in one place: a descent of a few faces, an Offices visit, three or four runs, or a claim and a watch.`,
+      `${p.chargePerShift} arrives at each whistle; the bank holds ${p.chargeMax}. A shift's charge covers one of these: a descent of a few faces, an Offices visit, three or four runs, or a claim and a watch.`,
       shiftsLeft === 0 ? " You have less than a claim's worth left; the next whistle brings more." : ""),
   ));
 
@@ -81,8 +85,8 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
       h("div.g-band-label", label),
       h("div.g-band-body", intro ? h("div.g-band-intro", intro) : null, extra ?? [], lines.length ? lines.map((l) => drawLine(ctx, l)) : extra?.length ? null : h("div.g-empty", "Nothing on."))));
   };
-  band("YOURS", null, by.yours, standing(ctx, s));
-  band("TONIGHT", `Doable this shift, the best pay for the charge first. You have ${p.charge} charge.`, by.tonight);
+  band("YOURS", null, by.yours, standing(ctx, s, ext));
+  band("TONIGHT", `Within this shift's charge, best pay first. You have ${p.charge} charge.`, by.tonight);
   band("THIS WEEK", null, by.week);
   band("THIS ERA", null, by.era);
   el.append(bands);
@@ -91,7 +95,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   el.append(h("div.g-foot", button("Read the letter of engagement again", () => ctx.go("goals", "letter"))));
 }
 
-function standing(ctx: Ctx, s: ReturnType<typeof slice>): Node[] {
+function standing(ctx: Ctx, s: ReturnType<typeof slice>, ext: DocketLine[]): Node[] {
   const st = ctx.state, p = st.player;
   const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
   const held = st.lines.filter((l) => l.holder === p.crewId);
@@ -100,11 +104,11 @@ function standing(ctx: Ctx, s: ReturnType<typeof slice>): Node[] {
   out.push(h("div.g-stand", h("span.g-k", "LINES"), held.length
     ? `Your crew holds ${held.map((l) => `${l.id} (${l.good}${l.heldSince !== undefined ? `, since ${shortWhen(l.heldSince)}` : ""})`).join(", ")}.`
     : "Your crew holds no line. Every line is still with the Company or another crew."));
-  const crewIds = new Set(st.crews.find((c) => c.id === p.crewId)?.members ?? []);
-  const pending = st.fixtures.filter((f) => !f.result && f.shift >= st.clock.shift && [f.a.owner, f.b.owner].some((o) => o && crewIds.has(o)));
-  if (pending.length) out.push(h("div.g-stand", h("span.g-k", "PENDING"), pending.slice(0, 3).map((f) => `${f.title}, ${shortWhen(f.shift)}`).join("; ") + "."));
+  // Fights on the calendar with your crew's machines in them. A hearing the yard lists below is not said twice.
+  const fights = pending(ctx, ext);
+  if (fights.length) out.push(h("div.g-stand", h("span.g-k", "FIGHTS DUE"), `${fights.slice(0, 3).join("; ")}${fights.length > 3 ? `; and ${fights.length - 3} more` : ""}. ${fights.length === 1 ? "It is fought at its whistle without you; the Tote takes stakes on it." : "They are fought at their whistle without you; the Tote takes stakes on them."}`));
   const recent = s.cameIn.filter((c) => c.era === st.clock.era && st.clock.shift - c.shift <= 21).slice(-3).reverse();
-  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), ` ${c.who} stamped "${c.text.replace(/(^|[.:] )you /g, "$1You ")}" (${shortWhen(c.shift)})`]))));
+  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), ` ${c.who} stamped "${toYou(st, c.text)}" (${shortWhen(c.shift)})`]))));
   return out;
 }
 
@@ -120,7 +124,7 @@ function drawLine(ctx: Ctx, l: GLine): HTMLElement {
   return h(`div.g-line${l.mark ? ".marked" : ""}`,
     h("span.g-mark", l.mark ? ">" : ""),
     h("div.g-line-t", h("div", l.text), meta ? h("div.g-meta", meta, short ? h("span.g-short", " | short of charge") : null) : null),
-    go && !(go.place === "goals" && !go.sub) ? button(`Go to ${PLACE_NAME[go.place] ?? go.place}`, () => ctx.go(go.place, go.sub)) : null);
+    go && !(go.place === "goals" && !go.sub) ? button(go.place === "goals" && go.sub === "letter" ? "Open the letter" : `Go to ${PLACE_NAME[go.place] ?? go.place}`, () => ctx.go(go.place, go.sub)) : null);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -161,9 +165,12 @@ function drawReport(ctx: Ctx, reports: Report[]): HTMLElement {
   return h("section.g-report", head, body);
 }
 
-function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string }): HTMLElement {
-  // A player who has not been named is "you" in the notices; a line that opens with it takes a capital.
-  return h("div.g-row", h("div.g-row-t", it.t.replace(/(^|[.:] )you /g, "$1You "), h("span.g-cause", ` (${it.c})`)), stampsFor(ctx, it));
+function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string; g?: Group }): HTMLElement {
+  // Under YOURS a notice of your own deed is read back to you ("You filed a claim"), and its cause, which is you, is
+  // left off. Everywhere else the notice stands as it was posted, with your signed name in it.
+  const st = ctx.state, yours = it.g === "yours";
+  const cause = yours && isYou(st, it.c) ? null : h("span.g-cause", ` (${shownWho(st, it.c)})`);
+  return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : it.t.replace(/(^|[.:] )you /g, "$1You "), cause), stampsFor(ctx, it));
 }
 function stampsFor(ctx: Ctx, it: { key: string; who?: string }): HTMLElement | null {
   if (!it.who) return null;
@@ -188,11 +195,11 @@ function drawAmbition(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
     body.append(h("ol.g-steps", prog.steps.map((label, i) => h(`li${i < prog.done ? ".done" : i === prog.done ? ".next" : ""}`,
       h("span.g-box", i < prog.done ? "x" : ""), label, i === prog.done ? h("span.g-next", "  next") : null))));
     body.append(bar(prog.done, prog.total, `${prog.done}/${prog.total} steps`), h("div.g-meta", prog.count));
-    body.append(h("div.g-meta", `Pays ${ambPay(st, d)}. Sized for ${d.days}.`));
+    body.append(h("div.g-meta", `Pays ${ambPay(st, d)}. Takes ${d.days}.`));
     body.append(h("div.row",
       button(`Go to ${PLACE_NAME[d.go.place] ?? d.go.place}`, () => ctx.go(d.go.place, d.go.sub), { tone: "go" }),
       confirmGiveUp
-        ? [h("span.g-meta", "Give it up? Its steps are lost; nothing earned is taken back."), button("Give it up", () => { giveUpAmbition(ctx); confirmGiveUp = false; ctx.redraw(); }, { tone: "warn" }), button("Keep it", () => { confirmGiveUp = false; ctx.redraw(); })]
+        ? [h("span.g-meta", "Giving it up loses its steps. Nothing already paid is taken back."), button("Give it up", () => { giveUpAmbition(ctx); confirmGiveUp = false; ctx.redraw(); }, { tone: "warn" }), button("Keep it", () => { confirmGiveUp = false; ctx.redraw(); })]
         : button("Give it up", () => { confirmGiveUp = true; ctx.redraw(); }, { tone: "warn" })));
   } else {
     const left = a.offered.filter((id) => !a.kept.includes(id));
@@ -201,7 +208,7 @@ function drawAmbition(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
       for (const id of left) {
         const d = ambDef(id)!;
         body.append(h("div.g-offer",
-          h("div", h("b", titleFor(st, d)), h("div.g-meta", `${d.about} ${stepsFor(st, d).length} steps, sized for ${d.days}.`)),
+          h("div", h("b", titleFor(st, d)), h("div.g-meta", `${d.about} ${stepsFor(st, d).length} steps, ${d.days}.`)),
           button("Take this one", () => { if (pickAmbition(ctx, id)) { toast(`Ambition taken: ${titleFor(st, d)}.`); ctx.redraw(); } })));
       }
     } else body.append(note(`Every ambition on offer this era is kept. The next list comes with Era ${st.clock.era + 1}.`));
@@ -220,7 +227,7 @@ function drawInduction(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
       h("span.g-box", at !== undefined ? "x" : ""),
       h("div.g-ind-t", h("b", r.title), h("div.g-meta", r.about)),
       h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : `${r.pay} cr once`, at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
-      at === undefined ? button(`Go`, () => ctx.go(r.place, r.sub), { title: `Go to ${PLACE_NAME[r.place] ?? r.place}` }) : h("span"),
+      at === undefined ? button(`Go to ${PLACE_NAME[r.place] ?? r.place}`, () => ctx.go(r.place, r.sub), { title: `Go to ${PLACE_NAME[r.place] ?? r.place}` }) : h("span"),
     ));
   }
   card.append(body);
@@ -240,7 +247,8 @@ function drawRegister(ctx: Ctx): HTMLElement {
   wrap.append(note("The town's book of firsts and records, kept in the square. A first is entered once an era, with second and third in smaller type. Your entries and your crew's are marked."));
   const pages = registerByEra(st);
   if (!pages.some((pg) => pg.era === st.clock.era)) wrap.append(h("section.g-reg-era", h("div.g-card-head", h("b", `ERA ${st.clock.era}`)), h("div.g-card-body", note("The page for this era is blank. Every line of it is open."))));
-  const mark = (who: string) => { const w = whose(st, who); return w === "you" ? h("span.g-who-you", " (you)") : w === "crew" ? h("span.g-who-crew", " (your crew)") : null; };
+  // Your entries carry your signed name with "(you)" after it; an unsigned hand is plain "you", which needs no mark.
+  const mark = (who: string) => { const w = whose(st, who); return w === "you" ? (isSigned(st) ? h("span.g-who-you", " (you)") : null) : w === "crew" ? h("span.g-who-crew", " (your crew)") : null; };
   for (const pg of pages) {
     const sec = h("section.g-reg-era", h("div.g-card-head", h("b", `ERA ${pg.era}`)));
     const body = h("div.g-card-body");
@@ -249,11 +257,11 @@ function drawRegister(ctx: Ctx): HTMLElement {
         h("tbody", pg.firsts.map((f) => h("tr", h("td", f.what), [0, 1, 2].map((i) => {
           const e = f.entries[i];
           if (!e) return h("td.g-open", "open");
-          return h(`td.g-rank${i + 1}${whose(st, e.who) ? ".g-mine" : ""}`, h("span.g-reg-who", e.who), mark(e.who), h("div.g-meta", e.era === st.clock.era ? weekWhen(e.shift) : `Week ${Math.floor(e.shift / 21) + 1}`));
+          return h(`td.g-rank${i + 1}${whose(st, e.who) ? ".g-mine" : ""}`, h("span.g-reg-who", shownWho(st, e.who)), mark(e.who), h("div.g-meta", e.era === st.clock.era ? weekWhen(e.shift) : `Week ${Math.floor(e.shift / 21) + 1}`));
         }))))));
     }
     if (pg.records.length) {
-      body.append(h("div.g-k", "RECORDS"), ...pg.records.map((r) => h(`div.g-rec${whose(st, r.who) ? ".g-mine" : ""}`, `${r.what}: ${r.who}`, mark(r.who), h("span.g-meta", `  ${weekWhen(r.shift)}`))));
+      body.append(h("div.g-k", "RECORDS"), ...pg.records.map((r) => h(`div.g-rec${whose(st, r.who) ? ".g-mine" : ""}`, `${r.what}: ${shownWho(st, r.who)}`, mark(r.who), h("span.g-meta", `  ${weekWhen(r.shift)}`))));
     }
     sec.append(body);
     wrap.append(sec);
@@ -261,7 +269,7 @@ function drawRegister(ctx: Ctx): HTMLElement {
   const all = allTime(st);
   if (all.length) {
     wrap.append(h("section.g-reg-era", h("div.g-card-head", h("b", "ALL TIME"), h("span.g-meta", "  The Audit leaves this page alone.")),
-      h("div.g-card-body", all.map((e) => h(`div.g-rec${whose(st, e.who) ? ".g-mine" : ""}`, `${e.what}: ${e.who}`, mark(e.who), h("span.g-meta", `  Era ${e.era}`))))));
+      h("div.g-card-body", all.map((e) => h(`div.g-rec${whose(st, e.who) ? ".g-mine" : ""}`, `${e.what}: ${shownWho(st, e.who)}`, mark(e.who), h("span.g-meta", `  Era ${e.era}`))))));
   }
   return wrap;
 }
@@ -274,7 +282,7 @@ function drawBoard(ctx: Ctx): HTMLElement {
   if (!list.length) body.append(note("Nothing pinned up this week."));
   for (const d of list) {
     body.append(h(`div.g-row${d.n.kind === "hooter" ? ".g-hoot" : ""}`,
-      h("div.g-row-t", h("span.g-meta", `${d.era === st.clock.era ? shortWhen(d.n.shift) : `Era ${d.era}`}  `), d.n.text, h("span.g-cause", ` (${d.c})`)),
+      h("div.g-row-t", h("span.g-meta", `${d.era === st.clock.era ? shortWhen(d.n.shift) : `Era ${d.era}`}  `), d.n.text, h("span.g-cause", ` (${shownWho(st, d.c)})`)),
       stampsFor(ctx, d)));
   }
   wrap.append(body);
@@ -289,21 +297,51 @@ function drawLetter(ctx: Ctx, firstVisit: boolean): HTMLElement {
   const sheets = letter(st);
   sheet = Math.max(0, Math.min(sheet, sheets.length - 1));
   const sh = sheets[sheet]!;
+  const signed = isSigned(st), last = sheets.length - 1;
   const putAway = () => {
     if (st.tutorial.step === 0) st.tutorial.step = 1;
     sheet = 0;
+    ctx.save();
     ctx.go("goals");
   };
+  // The button that puts an unsigned letter away signs it with what is on the dotted line.
+  const signAndPutAway = () => {
+    const fault = signLetter(ctx, signDraft ?? suggestedName(st));
+    if (fault) { signFault = fault; ctx.redraw(); return; }
+    signFault = ""; signDraft = null;
+    toast(`Signed: ${st.player.name}.`, "good");
+    putAway();
+  };
+  // The dotted line. Unsigned: a box with a name pencilled in, to keep or write over. Signed: the name, for good.
+  let line: HTMLElement | null = null;
+  if (sh.sign && signed) {
+    line = h("div.g-sign", h("span.g-sign-k", "Signed"), h("span.g-sign-name", st.player.name), h("span.g-sign-note", `${st.residents.find((r) => r.id === "you")?.street ?? ""}, ${st.town.name}`));
+  } else if (sh.sign) {
+    const box: HTMLInputElement = h("input.g-sign-in", {
+      type: "text", value: signDraft ?? suggestedName(st), maxLength: SIGN_MAX, size: SIGN_MAX + 1, spellcheck: false,
+      autocomplete: "off", autocapitalize: "off", "aria-label": "Sign here: your name, up to twelve letters",
+      oninput: () => { const v = cleanName(box.value); if (v !== box.value) box.value = v; signDraft = v; const f = nameFault(st, v); faultEl.textContent = f ?? ""; },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); signAndPutAway(); } },
+    }) as HTMLInputElement;
+    const faultEl = h("div.g-sign-fault", { role: "alert" }, signFault);
+    line = h("div.g-sign", h("label.g-sign-k", { htmlFor: "g-sign-in" }, "Sign here"), box, h("span.g-sign-note", `up to ${SIGN_MAX} letters, lower case as the town writes names`), faultEl);
+    box.id = "g-sign-in";
+  }
   return h("div.g-letter-wrap",
     h("div.g-letter",
       h("div.g-letter-co", "THE COMPANY | PERSONNEL DEPARTMENT"),
       h("div.g-letter-head", sh.head),
       sh.body.map((para) => h("p", para)),
+      line,
       h("div.g-letter-foot", `Sheet ${sheet + 1} of ${sheets.length}`)),
     h("div.row.g-letter-nav",
       button("Previous sheet", () => { sheet--; ctx.redraw(); }, { disabled: sheet === 0 }),
-      sheet < sheets.length - 1 ? button("Next sheet", () => { sheet++; ctx.redraw(); }, { tone: "go" }) : null,
-      button(firstVisit ? "Put the letter away and see the docket" : "Back to the docket", putAway, { tone: sheet === sheets.length - 1 ? "go" : "plain" })));
+      sheet < last ? button("Next sheet", () => { sheet++; ctx.redraw(); }, { tone: "go" }) : null,
+      signed
+        ? button(firstVisit ? "Put the letter away and see the docket" : "Back to the docket", putAway, { tone: sheet === last ? "go" : "plain" })
+        : sheet === last
+          ? button(firstVisit ? "Sign, put the letter away and see the docket" : "Sign the letter and go back to the docket", signAndPutAway, { tone: "go" })
+          : button("Turn to the last sheet and sign", () => { sheet = last; ctx.redraw(); })));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -370,7 +408,8 @@ function ensureStyle(): void {
 .g-box { display: inline-block; width: 18px; height: 18px; line-height: 16px; text-align: center; border: 1px solid var(--line); border-radius: 2px; margin-right: 8px; font: 700 12px var(--mono); color: var(--good); vertical-align: middle; flex-shrink: 0; }
 .g-offer { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 7px 0; border-top: 1px solid rgba(255,255,255,0.06); }
 .g-kept { margin-top: 8px; font-size: 13px; }
-.g-ind-row { display: grid; grid-template-columns: 26px 1fr 92px 72px; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+.g-ind-row { display: grid; grid-template-columns: 26px 1fr 92px; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+.g-ind-row > :last-child { grid-column: 2; justify-self: start; }
 .g-ind-row > .btn, .g-line > .btn { white-space: nowrap; }
 .g-ind-row.done .g-ind-t b { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--line); }
 .g-ind-pay { font: 12.5px var(--mono); color: var(--amber); }
@@ -392,6 +431,13 @@ function ensureStyle(): void {
 .g-letter-head { font: 24px var(--head); letter-spacing: 0.06em; margin-bottom: 10px; }
 .g-letter-foot { font-size: 11.5px; color: #6c6650; text-align: right; margin-top: 10px; }
 .g-letter-nav { justify-content: center; margin-top: 12px; }
+.g-sign { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 16px 0 4px; padding-top: 12px; border-top: 1px dashed #9a927a; }
+.g-sign-k { font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #6c6650; }
+.g-letter input.g-sign-in { font: italic 600 20px var(--sans); color: #1d2f5e; background: rgba(255,255,255,0.35); border: none; border-bottom: 2px dotted var(--paper-ink); border-radius: 0; padding: 2px 6px; width: 13ch; text-transform: lowercase; box-shadow: none; }
+.g-letter input.g-sign-in:focus { outline: 2px solid #b7791f; outline-offset: 2px; border-color: var(--paper-ink); box-shadow: none; }
+.g-sign-name { font: italic 600 20px var(--sans); color: #1d2f5e; border-bottom: 2px solid var(--paper-ink); padding: 2px 10px; }
+.g-sign-note { font-size: 11.5px; color: #6c6650; }
+.g-sign-fault { flex-basis: 100%; min-height: 1.2em; font-size: 12.5px; color: #a02a1c; }
 @media (max-width: 640px) {
   .g-band { grid-template-columns: 1fr; }
   .g-band-label { border-right: none; border-bottom: 1px dashed var(--line); padding: 6px 10px; }
@@ -400,9 +446,10 @@ function ensureStyle(): void {
   .g-line > .btn { grid-column: 2; justify-self: start; }
   .g-stand, .g-band-intro, .g-empty { padding-left: 0; }
   .g-row { flex-direction: column; gap: 2px; }
-  .g-ind-row { grid-template-columns: 26px 1fr 70px; }
+  .g-ind-row { grid-template-columns: 26px minmax(0, 1fr) 70px; }
   .g-ind-row > :last-child { grid-column: 2; justify-self: start; }
-  .g-cards { grid-template-columns: 1fr; }
+  .g-ind-row > .btn { white-space: normal; text-align: left; }
+  .g-cards { grid-template-columns: minmax(0, 1fr); }
   .g-letter { padding: 18px 16px 12px; font-size: 13px; }
   .g-report-nav { margin-left: 0; }
 }`;

@@ -5,9 +5,14 @@
  *
  *   npx tsx scripts/works-economy-check.ts [--seed N] [--weeks 3]
  *
- * Wealth is credits + goods in your store at the gate's buying price + brass at 15 cr + articles at their valuation +
- * open Tote stakes. Punch tape is shown on its own (its only sink is a 1-tape scouting report). Each row is measured
- * against an idle player in the same town, so one-off rewards that come to everyone (induction, firsts) cancel.
+ * A charge's worth (the "cr/ch" column) is credits + goods in your store at the gate's buying price + articles at their
+ * valuation + open Tote stakes, for each charge spent. Brass and punch tape are shown on their own: they are what
+ * progress is bought with and come on top. Each row is measured against an idle player in the same town, so one-off
+ * rewards that come to everyone (induction, firsts) cancel.
+ *
+ * The script fails when a place marked "band" pays under 20 or over 60 cr a charge (the target is 25 to 50), when the
+ * skilled player who spends holds more than 8,000 cr after three weeks, or when a first week of always taking the
+ * best-paying run on the board takes more than 22,680 cr (40 cr a charge).
  */
 import { World, newWorld } from "../works/core/world";
 import { GOODS, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
@@ -53,16 +58,16 @@ function worth(ctx: Ctx): Worth {
 }
 
 type Policy = (w: World) => void;
-interface Row { place: string; who: string; charge: number; credits: number; goods: number; crates: number; brass: number; tape: number; articles: number; total: number; note: string; sources?: string; end?: Worth }
+interface Row { place: string; who: string; charge: number; credits: number; goods: number; crates: number; brass: number; tape: number; articles: number; total: number; note: string; sources?: string; end?: Worth; band?: boolean }
 
-function play(place: string, who: string, policy: Policy, note = "", setup?: (w: World) => void): Row {
-  const w = mk(); const ctx = w.ctx; setup?.(w);
+function play(place: string, who: string, policy: Policy, note = "", band = false, shifts = SHIFTS): Row {
+  const w = mk(); const ctx = w.ctx;
   const why: Record<string, number> = {};
   const add = ctx.addCredits.bind(ctx);
   ctx.addCredits = (n, reason) => { const k = reason.replace(/ on .*| \(.*/, ""); why[k] = (why[k] ?? 0) + Math.round(n); add(n, reason); };
   const w0 = worth(ctx);
   let charge = 0;
-  for (let i = 0; i < SHIFTS; i++) {
+  for (let i = 0; i < shifts; i++) {
     const before = w.state.player.charge;
     policy(w);
     charge += Math.max(0, before - w.state.player.charge);
@@ -70,7 +75,9 @@ function play(place: string, who: string, policy: Policy, note = "", setup?: (w:
   }
   const w1 = worth(ctx);
   const top = Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${v}`).join("; ");
-  return { place, who, charge, credits: w1.credits - w0.credits + (w1.stakes - w0.stakes), goods: w1.goods - w0.goods, crates: w1.crates - w0.crates, brass: w1.brass - w0.brass, tape: w1.tape - w0.tape, articles: w1.articles - w0.articles, total: w1.total - w0.total, note, sources: top, end: w1 };
+  // `total` leaves brass out: a charge's worth is credits, goods, articles and open stakes.
+  const total = (w1.total - w1.brass * BRASS_CR) - (w0.total - w0.brass * BRASS_CR);
+  return { place, who, charge, credits: w1.credits - w0.credits + (w1.stakes - w0.stakes), goods: w1.goods - w0.goods, crates: w1.crates - w0.crates, brass: w1.brass - w0.brass, tape: w1.tape - w0.tape, articles: w1.articles - w0.articles, total, note, sources: top, end: w1, band };
 }
 
 // ---------------------------------------------------------------- trade
@@ -99,6 +106,28 @@ function tradeFavours(w: World): void {
   for (const f of s.favours) if (f.heldBy === "you" && !f.paid && !f.call) TR.callIn(ctx, f.id, "wall");
   tradeSkilled(w);
 }
+/** The greedy player a playtester is: of every run the board can price, the one that pays most, until the charge is gone. */
+function tradeGreedy(w: World): void {
+  const ctx = w.ctx, st = w.state;
+  for (let k = 0; k < 12; k++) {
+    const all = TR.candidateSpecs(ctx, "you").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec, "you") }))
+      .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge);
+    const pick = all.sort((a, b) => b.q.net - a.q.net || a.q.charge - b.q.charge)[0];
+    if (!pick || !TR.sendRun(ctx, pick.spec, "you").ok) break;
+  }
+}
+/** What a player who spends keeps back to buy the next hold with. */
+const FLOAT = 1500;
+/**
+ * The two repeating sinks. The charter's list: raise the next charter if none is on the table, and put everything over
+ * the float on it (the fee goes to the Company, the rest to the chest). The claim fee is paid by whoever files.
+ */
+function spend(w: World): void {
+  const ctx = w.ctx, s = TW.town(ctx), p = w.state.player;
+  if (!s.charter) { const av = TW.available(s); if (av.length) TW.raiseCharter(ctx, av[0]!, "you"); }
+  if (s.charter && p.credits > FLOAT) TW.subscribe(ctx, "you", p.credits - FLOAT);
+}
+const spending = (policy: Policy): Policy => (w) => { policy(w); spend(w); };
 
 // ---------------------------------------------------------------- offices
 function officesPolicy(tender: string): Policy {
@@ -178,11 +207,24 @@ function walkRoad(ctx: Ctx, to: number, greedy: boolean): boolean {
   beside(ctx, greedy);
   return !!s.descent && s.descent.visit.at === to;
 }
-function deepPolicy(greedy: boolean, extraLevels: number): Policy {
+/**
+ * A descent a shift. `deepest` 0 rides to the deepest stop the cage has and pushes on, wrecks and all. A number keeps the
+ * machine to that level and above: it throws the insets on the way down, then works the three levels in turn.
+ */
+function deepPolicy(greedy: boolean, extraLevels: number, deepest = 0): Policy {
   return (w) => {
     const ctx = w.ctx, s = R.slice(ctx);
     if (s.descent) return;
-    const stops = R.cageStops(ctx), from = stops[stops.length - 1]!;
+    const all = R.cageStops(ctx), stops = deepest ? all.filter((l) => l <= deepest) : all;
+    const done = deepest > 0 && stops.length >= deepest && s.insets.includes(deepest);
+    const from = done ? stops[w.state.clock.shift % stops.length]! : stops[stops.length - 1]!;
+    if (done) {
+      // Every inset to the limit is thrown: walk one level's road for its faces and caches, and ring.
+      if (R.canStart(ctx, from) || R.startDescent(ctx, from)) return;
+      walkRoad(ctx, R.planOf(ctx, from).exit, greedy);
+      if (R.slice(ctx).descent) R.act(ctx, "ring");
+      return;
+    }
     if (R.canStart(ctx, from)) return;
     if (R.startDescent(ctx, from)) return;
     let ok = true, levelsLeft = 1 + extraLevels;
@@ -191,7 +233,7 @@ function deepPolicy(greedy: boolean, extraLevels: number): Policy {
       const d = cur()!;
       if (s.insets.includes(d.level)) {
         // Thrown already: on to the shaft, if the next level is open and there is charge for it.
-        if (d.level >= 12 || !R.horizonOpen(ctx, d.level + 1) || w.state.player.charge < TUNE.shaft) { walkRoad(ctx, R.planOf(ctx, d.level).exit, greedy); break; }
+        if (d.level >= (deepest || 12) || !R.horizonOpen(ctx, d.level + 1) || w.state.player.charge < TUNE.shaft) { walkRoad(ctx, R.planOf(ctx, d.level).exit, greedy); break; }
         ok = walkRoad(ctx, R.planOf(ctx, d.level).exit, greedy) && R.act(ctx, "shaft") === null;
         continue;
       }
@@ -203,11 +245,52 @@ function deepPolicy(greedy: boolean, extraLevels: number): Policy {
   };
 }
 
+/**
+ * Levels 1 to 3, which is where a new machine works: in each of `towns` towns, descents from the landing until the third
+ * inset is thrown (wrecks and second tries counted), with what came up and the charge it took. Induction rows and firsts
+ * are left out, so this is salvage and crates alone, and brass on top.
+ */
+function deepShallow(who: string, greedy: boolean, note: string, towns = 60): Row {
+  const one = deepPolicy(greedy, 0, 3);
+  let charge = 0, credits = 0, goods = 0, crates = 0, brass = 0;
+  for (let i = 0; i < towns; i++) {
+    const w = mk(SEED + i), ctx = w.ctx, p = w.state.player;
+    const add = ctx.addCredits.bind(ctx);
+    ctx.addCredits = (n, reason) => { if (!/^(Induction|First)/.test(reason)) credits += Math.round(n); add(n, reason); };
+    p.charge = p.chargeMax;
+    const w0 = worth(ctx);
+    for (let k = 0; k < 6 && !R.slice(ctx).insets.includes(3); k++) {
+      const before = p.charge;
+      one(w);
+      if (p.charge === before) break;
+      charge += before - p.charge;
+    }
+    const w1 = worth(ctx);
+    goods += w1.goods - w0.goods; crates += w1.crates - w0.crates; brass += w1.brass - w0.brass;
+  }
+  const r = (n: number) => Math.round(n / towns);
+  return { place: "deep 1 to 3", who, charge: r(charge), credits: r(credits), goods: r(goods), crates: r(crates), brass: r(brass), tape: 0, articles: 0, total: r(credits + goods), note: `${note} (mean of ${towns} towns)`, band: true };
+}
+
 // ---------------------------------------------------------------- the lines
+/** Haul what your crew's lines have left on their docks for you, a hold at a time, to whichever bin or gate pays most for it. */
+function haulDocks(w: World): void {
+  const ctx = w.ctx, st = w.state, ts = TR.slice(ctx);
+  for (const l of st.lines) {
+    if (l.holder !== st.player.crewId) continue;
+    while ((ts.lines[l.id]?.dock ?? 0) >= TR.HOLD) {
+      const from = `dock:${l.id}`;
+      const best = TR.candidateSpecs(ctx, "you").filter((s) => s.from === from && s.to !== "store").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec, "you") }))
+        .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge).sort((a, b) => b.q.net / b.q.charge - a.q.net / a.q.charge)[0];
+      if (!best || !TR.sendRun(ctx, best.spec, "you").ok) return;
+    }
+  }
+}
 function linesPolicy(skilled: boolean): Policy {
   return (w) => {
     const ctx = w.ctx, st = w.state;
-    const mine = L.yourClaims(ctx).length;
+    haulDocks(w);
+    const mine = L.yourClaims(ctx).filter((c) => c.who === "you").length;
     if (mine >= (skilled ? 2 : 1)) return;
     const me = L.playerFighter(ctx);
     const opts = st.lines.filter((l) => L.canFile(ctx, l).ok).map((l) => ({ l, p: L.chance(ctx, me, L.holderEntry(ctx, l)) }));
@@ -269,35 +352,71 @@ function trainHauler(w: World): void {
 
 // ---------------------------------------------------------------- run the table
 const t0 = Date.now();
+const BAND_LO = 20, BAND_HI = 60, BALANCE_MAX = 8000;
+/**
+ * A first week of nothing but the best-paying run on the board, every charge spent: 567 charge. It may take no more than
+ * 40 cr a charge, which is what a good Offices visit pays, so 22,680 cr. (A playtester's first week took 28,599.)
+ */
+const WEEK = SHIFTS_PER_WEEK, GREEDY_WEEK_MAX = 22680;
+let failures = 0;
+const fail = (what: string) => { failures++; console.log(`  FAIL ${what}`); };
 const idle = play("(idle)", "-", () => {});
+const idleWeek = play("(idle)", "week one", () => {}, "", false, WEEK);
 const rows: Row[] = [
-  play("trade", "unskilled", tradeUnskilled, "random run that shows a profit"),
-  play("trade", "skilled", tradeSkilled, "best run a charge, every shift"),
-  play("trade", "skilled+favours", tradeFavours, "guard jobs, favours called in as crates"),
-  play("trade+train", "skilled", trainHauler, "buys what the train wants, loads it"),
-  play("offices", "unskilled", officesPolicy("trolley"), "scripted caller, trolley"),
-  play("offices", "skilled", officesPolicy("fixer"), "scripted caller, fixer, basement when open"),
-  play("deep", "unskilled", deepPolicy(false, 0), "machine alone, road to next inset"),
-  play("deep", "skilled", deepPolicy(true, 1), "machine alone, greedy, two insets a descent"),
-  play("lines", "unskilled", linesPolicy(false), "one claim at a time, lowest plate"),
-  play("lines", "skilled", linesPolicy(true), "two claims, best trial-fight chance"),
+  play("trade", "unskilled", tradeUnskilled, "random run that shows a profit", true),
+  play("trade", "skilled", tradeSkilled, "best run a charge, every shift", true),
+  play("trade", "skilled+favours", tradeFavours, "guard jobs, favours called in as crates", true),
+  play("trade+train", "skilled", trainHauler, "buys what the train wants, loads it", true),
+  play("offices", "unskilled", officesPolicy("trolley"), "scripted caller, trolley", true),
+  play("offices", "skilled", officesPolicy("fixer"), "scripted caller, fixer, basement when open", true),
+  play("deep", "three weeks", deepPolicy(true, 1), "machine alone, deepest stop, two insets a descent; pays in brass below Level 3"),
+  play("lines", "unskilled", linesPolicy(false), "one claim at a time, lowest plate; hauls its dock share", true),
+  play("lines", "skilled", linesPolicy(true), "two claims, best trial-fight chance; hauls its dock share", true),
+  play("trade+lines", "skilled", (w) => { linesPolicy(true)(w); tradeSkilled(w); }, "claims, its dock share, then the best run a charge", true),
   play("tote", "favourite", totePolicy("favourite"), "20 cr on every favourite"),
   play("tote", "value", totePolicy("value"), "50 cr where 200 trials beat the price by 8%"),
   play("town", "bonds", townBonds, "lends to every bond issue"),
 ];
-const sub = (r: Row): Row => ({ ...r, credits: r.credits - idle.credits, goods: r.goods - idle.goods, crates: r.crates - idle.crates, brass: r.brass - idle.brass, tape: r.tape - idle.tape, articles: r.articles - idle.articles, total: r.total - idle.total });
+const zero: Row = { place: "", who: "", charge: 0, credits: 0, goods: 0, crates: 0, brass: 0, tape: 0, articles: 0, total: 0, note: "" };
+const shallow: Row[] = [
+  deepShallow("road only", false, "machine alone, the road to each inset"),
+  deepShallow("skilled", true, "machine alone, every face and cache beside the road"),
+];
+const greedyWeek = play("trade", "greedy, week 1", tradeGreedy, "always the best-paying run on the board", true, WEEK);
+const spender = play("trade+sinks", "skilled, spends", spending(tradeSkilled), `as skilled; everything over ${FLOAT} cr goes on the charter's list`);
+const sub = (r: Row, base: Row = idle): Row => ({ ...r, credits: r.credits - base.credits, goods: r.goods - base.goods, crates: r.crates - base.crates, brass: r.brass - base.brass, tape: r.tape - base.tape, articles: r.articles - base.articles, total: r.total - base.total });
 const pad = (x: unknown, n: number) => String(x).padStart(n);
-console.log(`The economy over ${WEEKS} weeks (${SHIFTS} shifts), seed ${SEED}. Net of an idle player (idle gained ${idle.total} cr of wealth: ${idle.credits} cr, ${idle.crates} crates).`);
-console.log(`Wealth = credits + store at the gate's price + brass at ${BRASS_CR} + articles + open stakes. Tape shown apart.\n`);
-console.log(`${"place".padEnd(13)}${"player".padEnd(17)}${pad("charge", 7)}${pad("credits", 9)}${pad("crates", 7)}${pad("goods cr", 9)}${pad("brass", 6)}${pad("tape", 5)}${pad("artcl", 6)}${pad("wealth", 8)}${pad("cr/ch", 7)}  how`);
-for (const raw of rows) {
-  const r = sub(raw);
+console.log(`The economy over ${WEEKS} weeks (${SHIFTS} shifts), seed ${SEED}. Net of an idle player (idle gained ${idle.total} cr of worth: ${idle.credits} cr, ${idle.crates} crates).`);
+console.log(`Worth = credits + store at the gate's price + articles + open stakes. Brass and tape are shown apart and come on top.\n`);
+console.log(`${"place".padEnd(13)}${"player".padEnd(17)}${pad("charge", 7)}${pad("credits", 9)}${pad("crates", 7)}${pad("goods cr", 9)}${pad("brass", 6)}${pad("tape", 5)}${pad("artcl", 6)}${pad("worth", 8)}${pad("cr/ch", 7)}  how`);
+const line = (r: Row) => {
   const per = r.charge ? (r.total / r.charge).toFixed(1) : "free";
   console.log(`${r.place.padEnd(13)}${r.who.padEnd(17)}${pad(r.charge, 7)}${pad(r.credits, 9)}${pad(r.crates, 7)}${pad(Math.round(r.goods), 9)}${pad(r.brass, 6)}${pad(r.tape, 5)}${pad(r.articles, 6)}${pad(Math.round(r.total), 8)}${pad(per, 7)}  ${r.note}`);
-}
+};
+for (const raw of rows) line(sub(raw));
+for (const r of shallow) line(r);
+line(sub(greedyWeek, idleWeek));
+line(sub(spender));
 console.log(`(${((Date.now() - t0) / 1000).toFixed(1)} s)\n`);
+
+console.log(`Bands: every place pays ${BAND_LO} to ${BAND_HI} cr a charge; the skilled player who spends ends on no more than ${BALANCE_MAX} cr.`);
+for (const [raw, base] of [...rows.map((r) => [r, idle] as const), ...shallow.map((r) => [r, zero] as const), [greedyWeek, idleWeek] as const]) {
+  if (!raw.band) continue;
+  const r = sub(raw, base), per = r.charge ? r.total / r.charge : 0;
+  if (!r.charge) fail(`${r.place} ${r.who} spent no charge`);
+  else if (per < BAND_LO || per > BAND_HI) fail(`${r.place} ${r.who} pays ${per.toFixed(1)} cr a charge (wants ${BAND_LO} to ${BAND_HI})`);
+}
+{
+  const g = sub(greedyWeek, idleWeek);
+  console.log(`  The greedy first week: ${g.credits} cr and ${g.crates} crates for ${g.charge} charge, ${(g.total / Math.max(1, g.charge)).toFixed(1)} cr a charge.`);
+  if (g.credits > GREEDY_WEEK_MAX) fail(`the greedy first week took ${g.credits} cr (wants ${GREEDY_WEEK_MAX} or less)`);
+  const e = spender.end!;
+  console.log(`  The skilled player who spends ends week ${WEEKS} on ${e.credits} cr with ${e.crates} crates in store; the skilled player who buys nothing ends on ${rows[1]!.end!.credits} cr.`);
+  if (e.credits > BALANCE_MAX) fail(`the skilled player who spends holds ${e.credits} cr after ${WEEKS} weeks (wants ${BALANCE_MAX} or less)`);
+}
+console.log("");
 console.log("Where the credits came from, and what was left in hand at the end of the third week (credits, crates, brass, tape):");
-for (const r of [idle, ...rows]) console.log(`  ${(r.place + " " + r.who).padEnd(30)} ${r.sources || "nothing"}  | end: ${r.end!.credits} cr, ${r.end!.crates} crates, ${r.end!.brass} brass, ${r.end!.tape} tape`);
+for (const r of [idle, ...rows, greedyWeek, spender]) console.log(`  ${(r.place + " " + r.who).padEnd(30)} ${r.sources || "nothing"}  | end: ${r.end!.credits} cr, ${r.end!.crates} crates, ${r.end!.brass} brass, ${r.end!.tape} tape`);
 console.log("");
 
 // ---------------------------------------------------------------- probes: try to break it
@@ -368,7 +487,7 @@ probe("Lines: withdraw a claim, file again (refund?)", () => {
   const line = w.state.lines.find((l) => L.canFile(ctx, l).ok)!;
   L.fileClaim(ctx, line.id); const c = L.yourClaims(ctx)[0]!; const ch = w.state.player.charge;
   L.withdraw(ctx, c.id);
-  return `charge after filing ${ch}, after withdrawing ${w.state.player.charge}`;
+  return `charge after filing ${ch}, after withdrawing ${w.state.player.charge}; the ${L.CLAIM_FEE} cr transfer fee is kept too`;
 });
 probe("Tote: stake 0, -5, 2.5, and two slips past the 50 cr limit", () => {
   const w = mk(); const ctx = w.ctx;
@@ -383,9 +502,27 @@ probe("Tote: a bettor who reads the fixture's seed from the save (runFight befor
   const r = sub(play("tote", "oracle", totePolicy("oracle")));
   return `+${r.credits} cr in ${WEEKS} weeks, no charge. The seed and both entries are fixed when a Tote bout is posted, so the result is known in advance to anyone with the save or the console.`;
 });
-probe("Town train: what a full train pays (1.5x the town's fixed gate) against what the trade gate sells for", () => {
+probe("Town train: what a full train pays a crate against the best bin and what the gate sells for", () => {
   const w = mk(); const ctx = w.ctx; const ts = TR.slice(ctx);
-  return GOODS.map((g) => `${g} ${Math.round(GATE[g] * TOWN_T.full)}/${TR.gateBuy(w.state, ts, g)}`).join(", ") + " (train pays / gate sells). town/rules.ts gate() reads trade.rates[good], which trade never writes (its rates are by district), so the train always prices on the fixed table.";
+  const out = GOODS.map((g) => {
+    const full = TW.trainPays(ctx, g, true), bin = ts.rates.bin?.[g] ?? 0;
+    if (full <= bin) fail(`a full train pays ${full} cr for ${g}, no more than the best bin at ${bin}`);
+    return `${g} ${full}/${bin}/${TR.gateBuy(w.state, ts, g)}`;
+  });
+  return out.join(", ") + ` (train full / best bin / gate sells). Without trade's schedule a full train pays ${TOWN_T.full} times the fixed table (grit ${Math.round(GATE.grit * TOWN_T.full)}).`;
+});
+probe("Town: a charter's list put 500 cr over its fee by the player", () => {
+  const w = mk(); const ctx = w.ctx, s = TW.town(ctx), p = w.state.player;
+  p.credits = 5000;
+  TW.raiseCharter(ctx, TW.available(s)[0]!, "you");
+  const c = s.charter!; const fee = c.fee, what = c.what;
+  TW.subscribe(ctx, "you", fee + 500 - TW.subscribed(c));
+  const chest0 = w.state.town.chest, sunk0 = s.ledger.sink.charter ?? 0, at = TW.nextMeeting(ctx);
+  // Residents may still add to the list before the meeting; what they add is over the fee too.
+  while (w.state.clock.shift < at) w.soundWhistle();
+  const over = TW.subscribed(c) - fee, sunk = (s.ledger.sink.charter ?? 0) - sunk0, founded = !!(s.founded as Record<string, unknown>)[what];
+  if (!founded || sunk > fee || p.credits > 5000 - fee) fail(`the list over its fee: founded ${founded}, ${sunk} cr to the Company of a ${fee} cr fee, you hold ${p.credits} cr`);
+  return `fee ${fee} cr, list closed ${over} cr over: ${sunk} cr to the Company for good, the chest up ${w.state.town.chest - chest0} cr over the fortnight, founded ${founded}`;
 });
 probe("Town: the attic's 20-crate store bonus", () => {
   const w = mk(); const ctx = w.ctx; const cap0 = TR.storeCap(w.state);
@@ -396,6 +533,7 @@ probe("Deep: stores price against breaking for brass", () => {
   return `cheapest Stores piece 2 brass, broken for 1: no loop`;
 });
 
-console.log(errors ? `\n${errors} errors logged` : "\nok");
+console.log(errors || failures ? `\n${errors} errors logged, ${failures} out of band` : "\nok");
+if (errors || failures) process.exitCode = 1;
 console.warn = quietWarn;
 void HORIZONS;

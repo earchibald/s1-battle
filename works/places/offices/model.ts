@@ -331,8 +331,8 @@ export function hunted(s: Visit): Person | null {
   for (const n of s.hunt) { const p = s.people.find((q) => q.name === n && q.out === null); if (p) return p; }
   return null;
 }
-export function mark(a: Art): string { return a.paper ? " p" : a.tube ? " t" : ""; }
-export function worth(a: Art): string { return a.value ? `${a.name}${a.stamped ? ", stamped" : ""} (${a.value}${mark(a)})` : a.name; }
+export function mark(a: Art): string { return a.paper ? ", paper" : a.tube ? ", fits the tube" : ""; }
+export function worth(a: Art): string { return a.value ? `${a.name}${a.stamped ? ", stamped" : ""} (${a.value} cr${mark(a)})` : a.name; }
 export function held(p: Person): number { return p.hands.reduce((n, a) => n + Math.max(1, a.hands), 0); }
 export function carried(p: Person): Art[] { return [...p.hands, ...p.pockets, ...p.tender.load]; }
 export function kindOf(a: Art): string {
@@ -537,7 +537,7 @@ function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
     bx.paid = true;
     for (const n of who) P(s, n).wages += share;
     const names = who.map((n) => (P(s, n).you ? "you" : n));
-    out.push(`Inside is a wage packet of ${bx.wage}: ${share} to ${names.length < 3 ? names.join(" and ") : "each of " + names.join(", ")}, paid at once and safe whatever happens next.`);
+    out.push(`Inside is a wage packet of ${bx.wage} cr: ${share} cr to ${names.length < 3 ? names.join(" and ") : "each of " + names.join(", ")}, paid at once and safe whatever happens next.`);
   }
 }
 function brokenOpen(bx: Box, out: string[]): void {
@@ -1083,7 +1083,7 @@ export function pending(s: Visit): string[] {
     if (r.kind === "landing") continue;
     for (const t of boxesOf(r)) {
       const left = t.layers.length - t.searched;
-      if (!t.open) bits.push(`${t.name} SEALED, still needs ${missing(s, j, t).join(", ")}` + (t.wage ? `, wage packet ${t.wage}` : ""));
+      if (!t.open) bits.push(`${t.name} SEALED, still needs ${missing(s, j, t).join(", ")}` + (t.wage ? `, wage packet ${t.wage} cr` : ""));
       else if (left > 0) bits.push(`${t.name} ${num(left, "drawer")} unsearched`);
     }
     if (r.floor.length) bits.push("on the floor: " + r.floor.map(worth).join(", "));
@@ -1097,7 +1097,7 @@ export function directory(s: Visit): { room: number; name: string; note: string 
   return [1, 2, 7, 3, 4, 5, 6].map((j) => {
     const r = s.rooms[j]!;
     if (r.kind === "landing") return { room: j, name: r.name, note: "lift, tube, shelf, clock (5 more boxes)" };
-    const note = [`about ${r.listed}`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
+    const note = [`about ${r.listed} cr`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
     if (j === 7) note.push("stamps and punch cards; off room 2");
     if (r.door !== null && j !== 7) note.push(hasKey(s, j) ? "far door shut, key on the ring" : `far door shut (force ${r.door.force}), key kept in room ${r.door.elsewhere ?? j}`);
     return { room: j, name: r.name, note: note.join(", ") };

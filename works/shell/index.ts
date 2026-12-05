@@ -48,10 +48,10 @@ export function startShell(root: HTMLElement): World {
     try {
       const parsed: unknown = JSON.parse(raw);
       if (looksLikeSave(parsed)) return parsed;
-      throw new Error("the clock, the player or the residents are missing");
+      throw new Error("the clock, your record or the residents are missing");
     } catch (e) {
       try { localStorage.setItem(`${SAVE_KEY}.unreadable`, raw); } catch { /* nothing more to do */ }
-      shellNote = `The saved game would not load: ${(e as Error).message}. A new town has been started. The old save is kept in this browser under ${SAVE_KEY}.unreadable.`;
+      shellNote = `The saved town would not load: ${(e as Error).message}. A new town has been started. The old save is kept in this browser under ${SAVE_KEY}.unreadable.`;
       return newWorld();
     }
   };
@@ -59,7 +59,7 @@ export function startShell(root: HTMLElement): World {
     if (fresh) return;
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(world.state)); saveRefused = false; }
     catch {
-      if (!saveRefused) toast("Not saved. This browser refused to store the game.", "bad");
+      if (!saveRefused) toast("Not saved. This browser refused to store the town.", "bad");
       saveRefused = true;
     }
   };
@@ -99,8 +99,11 @@ export function startShell(root: HTMLElement): World {
     let i = 0;
     const show = () => {
       const n = hoots[i % hoots.length]!;
-      text.replaceChildren(n.text, n.cause ? h("span.cause", `  (${n.cause})`) : "");
-      text.title = n.cause ? `${n.text} (${n.cause})` : n.text;
+      // A hand who has not signed the letter is "you" in a notice; a line that opens with it takes a capital.
+      // A signed name ("kit threw the inset") stays lower case, as every resident's does.
+      const line = n.text.startsWith("you ") ? `You${n.text.slice(3)}` : n.text;
+      text.replaceChildren(line, n.cause ? h("span.cause", `  (${n.cause})`) : "");
+      text.title = n.cause ? `${line} (${n.cause})` : line;
       const when = n.shift <= world.state.clock.shift ? world.ctx.when(n.shift).replace(/^Era \d+, Week \d+, /, "") : "the Audit";
       meta.textContent = hoots.length > 1 ? `${when}   ${(i % hoots.length) + 1} of ${hoots.length}` : when;
     };
@@ -119,7 +122,20 @@ export function startShell(root: HTMLElement): World {
 
   // ---- the strip
   let justSounded = false;
-  const drawStrip = () => {
+  const navBadges = (): (string | undefined)[] => navSystems().map((sys) => {
+    try { return sys.badge?.(world.ctx); } catch (e) { console.error(`badge of ${sys.id} failed`, e); return undefined; }
+  });
+  /** Everything the strip prints, as one string. A place may pay, spend or post while it draws: see `draw`. */
+  const stripSig = (badges: (string | undefined)[]): string => {
+    const st = world.state, p = st.player, last = st.notices[st.notices.length - 1];
+    return JSON.stringify([st.clock, st.town.name, p.name, p.charge, p.chargeMax, p.chargePerShift, p.credits, p.brass, p.punchTape, p.crewId,
+      st.notices.length, last?.text ?? "", current, kitMode, badges]);
+  };
+  let stripDrawn = "";
+  /** `again`: a second draw in the same pass, which must not cut the whistle's tick short. */
+  const drawStrip = (again = false) => {
+    const badges = navBadges();
+    stripDrawn = stripSig(badges);
     const st = world.state, p = st.player, ctx = world.ctx;
     const s = st.clock.shift, w = ctx.whistle(), day = ctx.day(), inWeek = s % SHIFTS_PER_WEEK;
     const crew = ctx.crew(p.crewId);
@@ -147,7 +163,7 @@ export function startShell(root: HTMLElement): World {
     const cell = (cls: string, label: string | null, ...body: (Node | string | null)[]) =>
       h(`div.cell.${cls}`, label ? h("span.cell-label", label) : null, ...body);
 
-    strip.classList.toggle("ticked", justSounded);
+    if (!again) strip.classList.toggle("ticked", justSounded);
     justSounded = false;
     clear(strip).append(
       h("div.strip-row",
@@ -169,8 +185,7 @@ export function startShell(root: HTMLElement): World {
       ),
       hooterLine(),
       h("nav", { id: "nav", "aria-label": "Places" }, h("div.navrow", navSystems().map((sys, i) => {
-        let badge: string | undefined;
-        try { badge = sys.badge?.(world.ctx); } catch (e) { console.error(`badge of ${sys.id} failed`, e); }
+        const badge = badges[i];
         const on = sys.id === current && !kitMode;
         const b = h("button.navtab", { type: "button", title: `${sys.blurb ?? sys.title} (${i + 1})`, "aria-current": on ? "page" : undefined, onclick: () => go(sys.id) },
           h("span.key", String(i + 1)), h("span.name", sys.title), badge ? h("span.badge", badge) : null);
@@ -199,7 +214,7 @@ export function startShell(root: HTMLElement): World {
           `Fault:   ${err.name}: ${err.message}`,
           at ? `At:      ${at.replace(/^at /, "").replace(location.origin, "")}` : "",
         ].filter(Boolean), { title: "Fault slip" }),
-        h("p.muted", "The rest of the works is running and the game is saved. The full fault is in the browser console."),
+        h("p.muted", "The rest of the works is running and the town is saved. The full fault is in the browser console."),
         current === "goals"
           ? button("Try the docket again", () => draw(), { tone: "go" })
           : button("Back to the docket", () => go("goals"), { tone: "go" }),
@@ -225,14 +240,20 @@ export function startShell(root: HTMLElement): World {
   const drawFoot = () => {
     const st = world.state;
     clear(foot).append(h("div.foot-row",
-      h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  This visit opened with ?fresh and is not saved.") : null),
-      button("New game", () => newGameSheet(world)),
+      h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  Except this test page, which starts a fresh town and saves nothing.") : null),
+      button("New town", () => newGameSheet(world)),
       button("Export save", () => exportSheet(world)),
       button("Import save", () => importSheet()),
       h("span.seed", `Seed ${st.seed}`),
     ));
   };
-  const draw = () => { drawStrip(); drawNote(); drawPlace(); drawFoot(); };
+  // The strip is drawn first, so a place can measure it. If the place's own draw then changed anything the strip prints
+  // (an Induction row paid as the docket drew, a name signed, a mark read), the strip is drawn once more. Once: no loop.
+  const draw = () => {
+    drawStrip(); drawNote(); drawPlace();
+    if (stripSig(navBadges()) !== stripDrawn) drawStrip(true);
+    drawFoot();
+  };
   const go = (id: string, s?: string) => {
     const moved = id !== current || kitMode;
     current = id; sub = s; kitMode = false;

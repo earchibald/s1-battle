@@ -18,7 +18,8 @@ export const STORE_PER_MEMBER = 40;
 export const STEP = 3;
 export const RATE_MIN = 21;
 export const RATE_MAX = 45;
-export const PREMIUM_START = 15;
+/** The opening premium. At 15 a first week of the best-paying runs paid 51 cr a charge; at 6 it pays 34, what an Offices visit does. */
+export const PREMIUM_START = 6;
 export const PREMIUM_MIN = 6;
 export const PREMIUM_MAX = 18;
 /** Premium paid a head in a week above which it falls a step, and below which it rises. */
@@ -42,7 +43,10 @@ export const COMPANY_DOCK_KEEP = OUT_FED;
 export const SHIP_SHARE = 0.12;
 export const FAVOURS_HELD_MAX = 5;
 export const FAVOURS_OWED_PER_MEMBER = 2;
-export const SHARE_TO_STORE = 0.25;
+/** Nothing a line makes comes home by itself: a crate has to be hauled off the dock. */
+export const SHARE_TO_STORE = 0;
+/** Your share of what a line your crew holds makes, left on its dock for you. The rest of the crew hauls the rest to the gate. */
+export const CREW_SHARE = 0.2;
 
 export const RECIPE: Record<Good, Good[]> = {
   grit: [], coolant: [], plate: ["grit"], windings: ["plate"], cells: ["windings", "coolant"], lenses: ["grit", "coolant"], toolsteel: ["plate", "cells"],
@@ -79,7 +83,7 @@ export type Service = "haul" | "wall" | "guard";
 export const SERVICE_LABEL: Record<Service, string> = {
   haul: "A hold of feed hauled to your line's bin",
   wall: "Ten crates for the wall, delivered to your store in your name",
-  guard: "A bot standing guard on your line for three shifts",
+  guard: "A machine standing guard on your line for three shifts",
 };
 export interface Favour {
   id: string;
@@ -106,6 +110,8 @@ export interface TradeSlice {
     week: number; now: Table; next: Table; moved: Record<string, number>; why: Record<string, string>;
     /** What the gate pays a crate today, by good. Published for the town (the train, charters, commissions). */
     gate?: Record<Good, number>;
+    /** The best a bin pays a crate today, by good: the dearest district's rate plus the premium. Published for the train's export price. */
+    bin?: Record<Good, number>;
     /** The schedule for the week after next, posted on Sunday while the town's Reading Room stands (`trade.ratesEarly`). */
     early?: Posting;
   };
@@ -197,6 +203,8 @@ export function freshSlice(st: WorldState): TradeSlice {
 /** Post what the gate pays today where the town can read it: `state.places.trade.rates.gate[good]`. */
 export function publishGate(st: WorldState, s: TradeSlice): void {
   s.rates.gate = Object.fromEntries(GOODS.map((g) => [g, gatePay(st, s, g)])) as Record<Good, number>;
+  const ds = districts(st);
+  s.rates.bin = Object.fromEntries(GOODS.map((g) => [g, Math.max(...ds.map((d) => rate(s, d, g)), 0) + s.premium])) as Record<Good, number>;
 }
 function newLineSt(l: WorksLine): LineSt {
   const bin: Partial<Record<Good, number>> = {};
@@ -210,7 +218,7 @@ export function slice(ctx: Ctx): TradeSlice {
     if (!s.rates.now[d]) s.rates.now[d] = Object.fromEntries(GOODS.map((g) => [g, targetRate(ctx.state, d, g)])) as Record<Good, number>;
     if (!s.rates.next[d]) s.rates.next[d] = { ...s.rates.now[d]! };
   }
-  if (!s.rates.gate) publishGate(ctx.state, s);
+  if (!s.rates.gate || !s.rates.bin) publishGate(ctx.state, s);
   return s;
 }
 function newId(s: TradeSlice, p: string): string { return `${p}${s.nextId++}`; }
@@ -421,7 +429,7 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
   const crewId = crewOf(ctx, who);
   if (who === "you") {
     if (st.player.charge < q.charge) return { ...q, ok: false, why: `Needs ${q.charge} charge; you have ${st.player.charge}` };
-    if (st.player.credits < q.buy + q.toll) return { ...q, ok: false, why: `Needs ${q.buy + q.toll} credits to buy and pass` };
+    if (st.player.credits < q.buy + q.toll) return { ...q, ok: false, why: `Needs ${q.buy + q.toll} cr to buy and pass` };
     ctx.spendCharge(q.charge, "a run");
     if (q.buy + q.toll > 0) ctx.spendCredits(q.buy + q.toll, "a run");
   } else {
@@ -444,7 +452,8 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
   // Tolls.
   for (const t of q.tollTo) {
     s.tolls[t.holder] = (s.tolls[t.holder] ?? 0) + t.credits;
-    if (t.holder === st.player.crewId) ctx.addCredits(t.credits, "junction toll");
+    // A toll taken at your crew's junction goes to the town's chest: the holder keeps the tally, not the money.
+    if (t.holder === st.player.crewId) { if (st.town) st.town.chest = (st.town.chest ?? 0) + t.credits; }
     else s.crewCredits[t.holder] = (s.crewCredits[t.holder] ?? 0) + t.credits;
   }
   // Pay.
@@ -797,16 +806,23 @@ export function produce(ctx: Ctx): void {
     const guarded = (ls.guardUntil ?? -1) > shift;
     const toStray = stray && !guarded ? Math.floor(out / 2) : 0;
     let rest = out - toStray;
-    let toStore = 0;
+    let toStore = 0, toMates = 0;
     if (l.holder && l.holder === st.player.crewId) {
       toStore = Math.min(Math.floor(rest * SHARE_TO_STORE), Math.max(0, storeCap(st) - storeTotal(st)));
       rest -= toStore;
+      // The line is the crew's: your share waits on the dock, and the rest of the crew hauls theirs to the gate.
+      toMates = rest - Math.ceil(rest * CREW_SHARE);
+      rest -= toMates;
     }
     const toDock = Math.min(rest, DOCK_CAP - ls.dock);
     if (stray && toStray) stray.hoard[l.good] = (stray.hoard[l.good] ?? 0) + toStray;
     if (toStore) ctx.addGoods(l.good, toStore);
+    if (toMates) {
+      s.gate[l.good] = (s.gate[l.good] ?? 0) + toMates;
+      s.crewCredits[l.holder!] = (s.crewCredits[l.holder!] ?? 0) + toMates * gatePay(st, s, l.good);
+    }
     ls.dock += toDock;
-    const made = toStray + toStore + toDock;
+    const made = toStray + toStore + toDock + toMates;
     s.ledger.made += made;
     ls.lastMade = made;
     // Company lines sell what they do not keep to the gate.
@@ -814,7 +830,7 @@ export function produce(ctx: Ctx): void {
       s.gate[l.good] = (s.gate[l.good] ?? 0) + ls.dock - COMPANY_DOCK_KEEP;
       ls.dock = COMPANY_DOCK_KEEP;
     }
-    if (l.holder && made > 0) ctx.emit(EV.lineOutput, { lineId: l.id, good: l.good, crates: made, crewId: l.holder, stray: toStray, toStore });
+    if (l.holder && made > 0) ctx.emit(EV.lineOutput, { lineId: l.id, good: l.good, crates: made, crewId: l.holder, stray: toStray, toStore, toDock, toMates });
   }
   // The crusher and the brine wells are the Company's, open to everyone.
   const grit = Math.round(CRUSHER_OUT * ctx.mod(MOD.companyOutput, 1));
@@ -969,7 +985,7 @@ export function simHaulers(ctx: Ctx): void {
     if (!q.ok) continue;
     if (told < 1 && (q.wantId || rnd() < 0.15)) {
       told++;
-      const tail = q.wantId ? ` for ${crewName(ctx, lineById(st, best.spec.to.slice(4))?.holder)}, at ${Math.round(q.pay / Math.max(1, q.crates))} a crate.` : q.feeds ? ", feeding the crew's own line." : `, ${q.pay} cr.`;
+      const tail = q.wantId ? ` for ${crewName(ctx, lineById(st, best.spec.to.slice(4))?.holder)}, at ${Math.round(q.pay / Math.max(1, q.crates))} cr a crate.` : q.feeds ? ", feeding the crew's own line." : `, ${q.pay} cr.`;
       ctx.notice(`${whoName(ctx, who)} carried ${q.label.replace(/^\d+ /, `${q.crates} `)}${tail}`, { place: "trade", cause: whoName(ctx, who) });
     }
   }
@@ -1079,7 +1095,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     const by = rate(s, d, g, "next") - rate(s, d, g);
     if (by > 0 && (!rise || by > rise.by || (by === rise.by && rate(s, d, g, "next") > rate(s, rise.d, rise.g, "next")))) rise = { d, g, by };
   }
-  if (rise) out.push({ span: "week", text: `Next week: ${GOOD_LABEL[rise.g]} in ${rise.d} up to ${rate(s, rise.d, rise.g, "next")} (${s.rates.why[`${rise.d}:${rise.g}`] ?? "posted"})`, pay: `+${rise.by} a crate, ${rise.by * HOLD} a hold`, go: { place: "trade", sub: "rates" } });
+  if (rise) out.push({ span: "week", text: `Next week: ${GOOD_LABEL[rise.g]} in District ${rise.d} up to ${rate(s, rise.d, rise.g, "next")} cr (${s.rates.why[`${rise.d}:${rise.g}`] ?? "posted"})`, pay: `${rise.by} cr more a crate, ${rise.by * HOLD} cr a hold`, go: { place: "trade", sub: "rates" } });
   if (s.standing?.held && s.standing.held.length) out.push({ span: "yours", text: `Standing order held: ${s.standing.held}`, pay: "nothing while it is held; it spends no charge either", go: { place: "trade", sub: "book" } });
   if (s.rates.early) out.push({ span: "week", text: `Posted early at the Reading Room by ${s.rates.early.by ?? "the Clerk of Works"}: the rates for Week ${s.rates.early.week}, ${s.rates.early.moves.length ? `${s.rates.early.moves.length} moves` : "no moves"}`, pay: "a day more to plan your runs by", go: { place: "trade", sub: "rates" } });
   return out.slice(0, 6);

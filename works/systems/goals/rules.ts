@@ -73,6 +73,62 @@ export function hash(s: string): string {
 }
 export const absShift = (st: WorldState, era = st.clock.era, shift = st.clock.shift) => (era - 1) * SHIFTS_PER_ERA + shift;
 export const isYou = (st: WorldState, who: unknown) => who === "you" || (typeof who === "string" && who === st.player.name);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The player's name. A new hand is "you" on the books until the letter of engagement is signed; the id stays "you".
+
+export const SIGN_MAX = 12;
+const SIGN_NAMES = ["kit", "joss", "alba", "ned", "wyn"];
+/** Words a notice or a cause may open with: signed as a name they would file other people's news under YOURS. */
+const SIGN_TAKEN = ["you", "your", "yours", "the", "a", "an", "no", "none", "nobody", "town", "company", "chest", "crew", "gang", "line", "level", "mains", "lot"];
+export const isSigned = (st: WorldState) => st.player.name !== "you";
+/** What a typed name is cut down to: letters only, lower case like every other resident, twelve at most. */
+export function cleanName(raw: string): string { return raw.toLowerCase().replace(/[^a-z]/g, "").slice(0, SIGN_MAX); }
+/** The name already written on the dotted line: one of a short list, picked by the town's seed. */
+export function suggestedName(st: WorldState): string {
+  const free = SIGN_NAMES.filter((n) => !st.residents.some((r) => r.id !== "you" && r.name === n));
+  return free[Math.abs(Math.floor(st.seed)) % Math.max(1, free.length)] ?? "kit";
+}
+/** Why a name cannot be signed, or null when it can. */
+export function nameFault(st: WorldState, name: string): string | null {
+  if (!name) return "Sign with a name of one to twelve letters.";
+  if (SIGN_TAKEN.includes(name)) return `The Company cannot file a hand under "${name}". Sign another name.`;
+  if (st.residents.some((r) => r.id !== "you" && r.name.toLowerCase() === name)) return `There is a ${name} on the books of ${st.town.name} already. Sign another name.`;
+  return null;
+}
+/** Sign the letter: the name goes on the player's record and on the resident whose id is "you". Once only. */
+export function signLetter(ctx: Ctx, raw: string): string | null {
+  const st = ctx.state;
+  if (isSigned(st)) return `The letter is signed: ${st.player.name}.`;
+  const name = cleanName(raw);
+  const fault = nameFault(st, name);
+  if (fault) return fault;
+  st.player.name = name;
+  const me = st.residents.find((r) => r.id === "you");
+  if (me) me.name = name;
+  return null;
+}
+/**
+ * A notice about the player's own deed, as it is read back to them: "kit filed a claim" reads "You filed a claim" and
+ * "kit's Induction card" reads "Your Induction card". Only a past tense is turned ("kit raises a charter" is left).
+ */
+const PAST = /^(\w+ed|came|kept|took|threw|met|put|gave|rode|rang|held|made|drew|stood|beat|sent|paid|bought|got|ran|sold|won|lost|went|brought|hit|cut|left|lit|rose|saw|found|broke|wore|were|have)$/;
+const WERE: Record<string, string> = { was: "were", has: "have" };
+export function toYou(st: WorldState, text: string): string {
+  let out = text.replace(/(^|[.:] )you /g, "$1You ");
+  if (!isSigned(st)) return out;
+  const n = st.player.name.replace(/[^a-z]/gi, "");
+  if (!n) return out;
+  out = out.replace(new RegExp(`(^|[.:] )${n}'s `, "g"), "$1Your ");
+  return out.replace(new RegExp(`(^|[.:] )${n} (\\w+)`, "g"), (all: string, lead: string, verb: string) => {
+    const v = WERE[verb] ?? verb;
+    return PAST.test(v) ? `${lead}You ${v}` : all;
+  });
+}
+/** A name from the Register or a list as a reader sees it: an entry made before the letter was signed says "you". */
+export function shownWho(st: WorldState, who: string): string {
+  return isSigned(st) ? who.replace(/\byou\b/g, st.player.name) : who;
+}
 const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WHISTLE_AT = ["06.00", "14.00", "22.00"];
 /** "Tue 14.00" for a shift in the current era. */
@@ -82,6 +138,12 @@ export function shortWhen(shift: number): string {
 }
 /** "Week 3, Tue 14.00" */
 export function weekWhen(shift: number): string { return `Week ${Math.floor(shift / SHIFTS_PER_WEEK) + 1}, ${shortWhen(shift)}`; }
+/** "Tue 14.00" for a shift in the week now running; "Mon 14.00, Week 2" for one in another, so that next Monday is not read as today. */
+export function whenFrom(st: WorldState, shift: number): string {
+  const wk = Math.floor(shift / SHIFTS_PER_WEEK);
+  return wk === Math.floor(st.clock.shift / SHIFTS_PER_WEEK) ? shortWhen(shift) : `${shortWhen(shift)}, Week ${wk + 1}`;
+}
+const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 export function crates(st: WorldState): number { return GOODS.reduce((a, g) => a + (st.player.store[g] ?? 0), 0); }
 function snap(st: WorldState): Snap {
   return { credits: st.player.credits, brass: st.player.brass, tape: st.player.punchTape, crates: crates(st), charge: st.player.charge };
@@ -131,14 +193,17 @@ export function classify(st: WorldState, n: Notice): { g: Group; c: string; who?
     const low = s.toLowerCase();
     const exact = st.residents.find((r) => r.id === s || r.name.toLowerCase() === low);
     if (exact) return exact;
-    const first = low.split(/[\s,]+/)[0] ?? "";
-    return st.residents.find((r) => r.name.toLowerCase() === first);
+    // "sol of Branch 31", "mott, Branch 12": the name leads. The player's signed name must match as written, so that a
+    // cause such as "The lot" is never read as a hand who signed "the".
+    const first = s.split(/[\s,]+/)[0] ?? "";
+    return st.residents.find((r) => (r.isPlayer || r.id === "you" ? r.name === first : r.name.toLowerCase() === first.toLowerCase()));
   };
   let label = raw, g: Group = "company", who: string | undefined;
   if (!raw) {
     const first = n.text.split(" ")[0] ?? "";
     const r = byWord(first);
-    if (r && isYou(st, r.id)) { label = st.player.name; g = "yours"; }
+    // A notice that names nobody and opens by addressing the reader ("You are Mayor.", "Your kitchen is fitted out.") is theirs.
+    if ((r && isYou(st, r.id)) || /^(you|your)$/i.test(first)) { label = st.player.name; g = "yours"; }
     else label = "The Company";
   } else {
     const r = byWord(raw);
@@ -274,12 +339,28 @@ export interface AmbDef {
   progress(st: WorldState, a: AmbState): Progress;
 }
 const HORIZONS = [
-  { name: "the Old Stores", levels: [1, 2, 3] },
-  { name: "the Wet Levels", levels: [4, 5, 6] },
-  { name: "the Hot End", levels: [7, 8, 9] },
-  { name: "the Old Workings", levels: [10, 11, 12] },
+  { name: "the Old Stores", levels: [1, 2, 3], opensWeek: 1 },
+  { name: "the Wet Levels", levels: [4, 5, 6], opensWeek: 3 },
+  { name: "the Hot End", levels: [7, 8, 9], opensWeek: 5 },
+  { name: "the Old Workings", levels: [10, 11, 12], opensWeek: 6 },
 ];
 const horizonFor = (era: number) => HORIZONS[Math.min(HORIZONS.length - 1, era - 1)]!;
+const horizonOf = (level: number) => HORIZONS.find((hz) => hz.levels.includes(level)) ?? HORIZONS[HORIZONS.length - 1]!;
+/**
+ * The week a level's horizon is unsealed. The Deep keeps that calendar; the table above is the book's copy of it, and
+ * where the Deep's own docket line says otherwise ("The Wet Levels open in Week 3: the inset on Level 4 is next") the
+ * Deep is believed. `ext` is every system's docket lines, when the caller has them.
+ */
+export function opensWeek(level: number, ext: DocketLine[] = []): number {
+  for (const l of ext) {
+    if ((l as { from?: string }).from !== "deep") continue;
+    const m = l.text.match(/\bopens? in Week (\d+)\b.*\bLevel (\d+)\b/i);
+    if (m && horizonOf(Number(m[2])) === horizonOf(level)) return Number(m[1]);
+  }
+  return horizonOf(level).opensWeek;
+}
+/** Whether the Deep lets anyone onto this level this week. A docket line never offers a level that is still sealed. */
+export const levelOpen = (ctx: Ctx, level: number, ext: DocketLine[] = []) => opensWeek(level, ext) <= ctx.week();
 const has = (st: WorldState, deed: string) => (st.counts[deed] ?? []).includes("you");
 const setOf = (a: AmbState, k: string) => (a.sets[k] ??= []);
 const num = (a: AmbState, k: string) => a.n[k] ?? 0;
@@ -515,7 +596,7 @@ export const INDUCTION: InductionRow[] = [
   { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: 15, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
     about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone. A main takes turns once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
   { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: 15, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
-    about: "The streets meet on the last Sunday of each fortnight to found what the town lacks. Put your name to a charter's subscription or a ballot and you are counted present." },
+    about: "The streets meet on the last Sunday of each fortnight to found chairs and public works by charter. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
 export function inductionDone(s: GoalsSlice): number { return INDUCTION.filter((r) => s.ind[r.id] !== undefined).length; }
@@ -548,7 +629,8 @@ export function inductionFromState(ctx: Ctx): void {
   const mine = (o?: string) => o === "you";
   const P = st.places as Record<string, any>;
   const lines = P.lines, tote = P.tote, town = P.town;
-  if (st.fixtures.some((f) => f.by === "lines" && (mine(f.a.owner) || mine(f.b.owner)))
+  // A hearing with your machine in it is not proof: a crew-mate's claim is fought by your machine too. Only your own filing counts.
+  if ((!lines && st.fixtures.some((f) => f.by === "lines" && (mine(f.a.owner) || mine(f.b.owner))))
     || (Array.isArray(lines?.claims) && lines.claims.some((c: any) => c?.who === "you"))
     || (lines?.stats?.filed ?? 0) > 0) tickInduction(ctx, "claim");
   if (has(st, "inset.1")) tickInduction(ctx, "inset");
@@ -651,6 +733,8 @@ export interface GLine extends DocketLine {
   worth?: number;
   /** Which system wrote it ("goals" for this one, "docket" for lines read off shared state). */
   src?: string;
+  /** The place a line is about when it sends you nowhere (a sealed level, say). */
+  of?: string;
 }
 
 /** What this system puts on the docket for everyone (ambition's next step, the next Induction row). */
@@ -659,17 +743,28 @@ export function ownLines(ctx: Ctx): GLine[] {
   const out: GLine[] = [];
   const a = s.amb;
   const p = a.era === st.clock.era ? ambProgress(st, a) : null;
-  if (p) {
+  // A game begun before letters were signed, or one that left the letter unread: the dotted line is still blank.
+  if (!isSigned(st) && st.tutorial.step > 0) {
     out.push({
       span: "yours", src: "goals",
-      text: `Ambition: ${titleFor(st, p.def)}. ${p.done}/${p.total}. Next: ${p.next}. ${p.count}`,
-      pay: ambPay(st, p.def), mark: p.done >= p.total - 1, go: p.def.go,
+      text: "Your letter of engagement is not signed. Until it is, the books have no name for you.",
+      pay: "your name on the docket, in the Register and on the wall", mark: true, go: { place: "goals", sub: "letter" }, charge: 0,
+    });
+  }
+  if (p) {
+    // An ambition in a horizon the Deep has not unsealed yet says so, and does not send you to the cage.
+    const hzWeek = p.def.id === "horizon" ? opensWeek(horizonFor(st.clock.era).levels[0]!) : 0;
+    const sealed = hzWeek > ctx.week();
+    out.push({
+      span: "yours", src: "goals",
+      text: `Ambition: ${titleFor(st, p.def)}. ${p.done}/${p.total}. Next: ${p.next}. ${p.count}${sealed ? ` Sealed until Week ${hzWeek}.` : ""}`,
+      pay: ambPay(st, p.def), mark: p.done >= p.total - 1, ...(sealed ? {} : { go: p.def.go }),
     });
   } else {
     const left = a.era === st.clock.era ? a.offered.filter((id) => !a.kept.includes(id)).length : 5;
     if (left > 0) out.push({
       span: "era", src: "goals",
-      text: a.kept.length ? `Pick your next ambition: ${left} still on offer for Era ${st.clock.era}.` : `Pick your ambition for Era ${st.clock.era} from ${left} on offer.`,
+      text: a.kept.length ? `Pick your next ambition: ${left} still on offer for Era ${st.clock.era}, on the card below.` : `Pick your ambition for Era ${st.clock.era} from ${left} on offer, on the card below.`,
       pay: `${AMB_PAY_TAPE} punch tape, an article, a line in the Register`, mark: true, go: { place: "goals" },
     });
   }
@@ -707,7 +802,7 @@ export const USUAL: Record<string, { charge: number; worth: number }> = {
  * Lines read off shared state (lines, fixtures, strays, counts, the store). The screen uses these for any place that
  * put nothing on the docket itself, so the docket reads well while the other places are still being built.
  */
-export function stateLines(ctx: Ctx): GLine[] {
+export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   const st = ctx.state, cur = st.clock.shift, out: GLine[] = [];
   const crewIds = new Set(st.crews.find((c) => c.id === st.player.crewId)?.members ?? ["you"]);
   const L = (l: GLine) => out.push({ src: "docket", ...l });
@@ -718,7 +813,7 @@ export function stateLines(ctx: Ctx): GLine[] {
     const ours = [f.a.owner, f.b.owner].some((o) => o && crewIds.has(o));
     const soon = f.shift <= cur + 1;
     if (ours) {
-      L({ span: soon ? "tonight" : "week", text: `${f.title}, ${shortWhen(f.shift)}. ${f.a.name} against ${f.b.name}.`, pay: f.stake, charge: 0, mark: soon, go: { place: "lines" }, worth: 80 });
+      L({ span: soon ? "tonight" : "week", text: `${f.title}, ${whenFrom(st, f.shift)}. ${f.a.name} against ${f.b.name}.`, pay: f.stake, charge: 0, mark: soon, go: { place: "lines" }, worth: 80 });
     }
   }
   const watch = ahead.find((f) => f.shift <= cur + 3 && ![f.a.owner, f.b.owner].some((o) => o && crewIds.has(o)));
@@ -756,7 +851,10 @@ export function stateLines(ctx: Ctx): GLine[] {
   const s = slice(ctx);
   const thrown = (l: number) => has(st, `inset.${l}`) || (s.amb.sets.inset ?? []).includes(String(l)) || (l === 1 && s.ind.inset !== undefined);
   const next = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find((l) => !thrown(l));
-  if (next) {
+  if (next && !levelOpen(ctx, next, ext)) {
+    // Not offered: the horizon is sealed. Said once, under the week, with nowhere to go.
+    L({ span: "week", of: "deep", text: `The next inset is on Level ${next}, in ${horizonOf(next).name}: sealed until Week ${opensWeek(next, ext)}.`, pay: "brass, and your name on the level's count" });
+  } else if (next) {
     const nobody = !(st.counts[`inset.${next}`]?.length);
     L({ span: "tonight", text: `Ride the cage to Level ${next} and throw the inset.${nobody ? " Nobody has yet this era." : ""}`, pay: nobody ? "brass, and the first line in the Register" : "brass, and your name on the level's count", charge: USUAL.deep!.charge, about: true, go: { place: "deep" }, worth: USUAL.deep!.worth + (nobody ? 30 : 0) });
   }
@@ -769,18 +867,53 @@ export function stateLines(ctx: Ctx): GLine[] {
   const mainsOpen = ko?.mains ? Object.values(ko.mains as Record<string, any>).filter((m) => m?.unlocked).length : -1;
   if (mainsOpen === 0) L({ span: "week", text: "Mains: none is open to the town's turns yet. The stores conveyor opens when any resident throws the inset on Level 3.", pay: "a turn a week on the open mains, for every resident", go: { place: "knockon", sub: "mains" } });
   else if (!ko?.turns?.you) L({ span: "week", text: `Mains: give your turn before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon", sub: "mains" } });
-  if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. Crates on the sidings by then go at the gate price.`, pay: "one and a half times the gate price if it leaves full", go: { place: "town" } });
+  if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. Crates on the sidings by then go for export.`, pay: "a quarter over the best bin on the schedule if it leaves full", go: { place: "town" } });
   return out;
 }
 
 /** Lines for the era band that only this screen shows: the Audit, open firsts. */
-export function eraLines(ctx: Ctx): GLine[] {
+export function eraLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   const st = ctx.state, out: GLine[] = [];
   const left = SHIFTS_PER_ERA - st.clock.shift;
   const weeks = Math.floor(left / SHIFTS_PER_WEEK), days = Math.floor((left % SHIFTS_PER_WEEK) / 3);
-  out.push({ span: "era", src: "docket", text: `The Audit closes Era ${st.clock.era} in ${weeks} weeks ${days} days. Credits and crates are cleared; tickets, kit, articles and the town's fabric are kept.`, mark: weeks === 0 });
+  const span = [weeks ? `${weeks} week${weeks === 1 ? "" : "s"}` : "", days ? `${days} day${days === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  out.push({ span: "era", src: "docket", text: `The Audit closes Era ${st.clock.era} ${span ? `in ${span}` : "today"}. Credits and crates are cleared; tickets, kit, articles and what the town has built are kept.`, mark: weeks === 0 });
   const open = [1, 2, 3, 4, 5, 6].filter((l) => !(st.counts[`inset.${l}`]?.length)).slice(0, 1);
-  for (const l of open) out.push({ span: "era", src: "docket", text: `First to throw the inset on Level ${l}: open this era.`, pay: "your name first in the Register", go: { place: "deep" } });
+  for (const l of open) {
+    // A first on a level the Deep has not unsealed is named with its week, and is not offered as something to go and do.
+    if (levelOpen(ctx, l, ext)) out.push({ span: "era", src: "docket", text: `Nobody has thrown the inset on Level ${l} this era. The first to throw it is entered in the Register.`, pay: "your name first in the Register", go: { place: "deep" } });
+    else out.push({ span: "era", src: "docket", of: "deep", text: `First to throw the inset on Level ${l}: nobody can yet. ${cap(horizonOf(l).name)}: sealed until Week ${opensWeek(l, ext)}.`, pay: "your name first in the Register" });
+  }
+  return out;
+}
+
+/**
+ * Fights on the calendar with the player's crew in them, for the docket's PENDING line, soonest first. A hearing is one
+ * entry however many claims are heard at it (same line, same whistle), and a hearing the yard has already put on the
+ * docket as a line of its own is left to the yard.
+ */
+export function pending(ctx: Ctx, ext: DocketLine[] = []): string[] {
+  const st = ctx.state;
+  const crewIds = new Set(st.crews.find((c) => c.id === st.player.crewId)?.members ?? ["you"]);
+  const claims = (st.places as Record<string, any>).lines?.claims;
+  const yard = ext.filter((l) => (l as { from?: string }).from === "lines");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const mine = st.fixtures.filter((f) => !f.result && f.shift >= st.clock.shift && [f.a.owner, f.b.owner].some((o) => o && crewIds.has(o))).sort((a, b) => a.shift - b.shift);
+  for (const f of mine) {
+    const lineId = f.by === "lines" ? (f.title.match(/Line (\S+?)[,.:]?$/)?.[1] ?? f.id.split(".")[1] ?? "") : "";
+    const key = lineId ? `${lineId}|${f.shift}` : `${f.title}|${f.shift}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (lineId) {
+      const named = yard.some((l) => new RegExp(`\\bLine ${lineId.replace(/[^\w-]/g, "")}(?![\\w-])`).test(l.text));
+      const heardThen = !Array.isArray(claims) || claims.some((c: any) => c?.lineId === lineId && c?.hearing === f.shift);
+      if (named && heardThen) continue;
+    }
+    const side = [f.a, f.b].find((x) => x.owner && crewIds.has(x.owner));
+    const entry = !side ? "" : side.owner === "you" ? `your ${side.name}` : `${st.residents.find((r) => r.id === side.owner)?.name ?? "a crew-mate"}'s ${side.name}`;
+    out.push(`${f.title}, ${whenFrom(st, f.shift)}${entry && !lineId ? ` (${entry})` : ""}`);
+  }
   return out;
 }
 
@@ -814,8 +947,8 @@ export function assemble(ctx: Ctx, ext: DocketLine[], seen: string[] | null): Re
   // A place that put up lines of its own replaces the lines this system reads off shared state for it.
   const covered = new Set<string>();
   for (const l of others) { if (fromOf(l)) covered.add(fromOf(l)!); if (l.go?.place) covered.add(l.go.place); }
-  const fill = stateLines(ctx).filter((l) => !covered.has(l.go?.place ?? ""));
-  const all = [...mine, ...others, ...fill, ...eraLines(ctx)];
+  const fill = stateLines(ctx, ext).filter((l) => !covered.has(l.go?.place ?? l.of ?? ""));
+  const all = [...mine, ...others, ...fill, ...eraLines(ctx, ext)];
   const seenSet = seen ? new Set(seen) : null;
   for (const l of all) if (seenSet && !seenSet.has(lineKey(l))) l.mark = true;
   const by: Record<DocketLine["span"], GLine[]> = { yours: [], tonight: [], week: [], era: [] };

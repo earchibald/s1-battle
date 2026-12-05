@@ -11,7 +11,8 @@ import {
 import {
   HATCH, available, bondValue, bondsAt, built, buyHatch, clerkPick, crewName, current, demo, filledCount, fitRoom, gate, goodName,
   hatchOpen, isOpen, lend, nameOf, nextMeeting, openSlots, orderFull, orderRoom, owed, pickPrize, playerLoad, playerPlace, postBounty,
-  raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainMult, vote, whenShort,
+  raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, whenShort,
+  plural, qty, whoOf,
 } from "./rules";
 import { colourOf, drawSchemeGrid, drawWall, svg } from "./wall";
 
@@ -86,22 +87,22 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
 const done = (ctx: Ctx, err: string | null, ok?: string) => { if (err) toast(err, "bad"); else { if (ok) toast(ok, "good"); ctx.redraw(); } };
 const storeLine = (ctx: Ctx) => {
   const st = ctx.state.player.store;
-  const has = GOODS.filter((g) => (st[g] ?? 0) > 0).map((g) => `${st[g]} ${goodName(g)}`);
+  const has = GOODS.filter((g) => (st[g] ?? 0) > 0).map((g) => qty(st[g] ?? 0, g));
   return has.length ? has.join(", ") : "nothing";
 };
 
 function plaque(ctx: Ctx, sc: Scheme): void {
   const def = SCHEME_BY_KEY[sc.key]!;
   const total = Object.values(sc.shares).reduce((a, b) => a + b, 0);
-  const rows = Object.entries(sc.shares).sort((a, b) => b[1] - a[1]).map(([who, n]) => [nameOf(ctx, who), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n), `${Math.round((100 * n) / Math.max(1, total))}%`]);
+  const rows = Object.entries(sc.shares).sort((a, b) => b[1] - a[1]).map(([who, n]) => [whoOf(ctx, who), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n), `${Math.round((100 * n) / Math.max(1, total))}%`]);
   modal(`${def.name} | Scheme ${sc.no}`, h("div",
     screen([
       `${def.name.toUpperCase()}  |  Scheme ${sc.no}  |  ${slotCount(sc)} crates  |  topped out ${ctx.when(sc.toppedOut)}`,
-      `STAR      ${nameOf(ctx, sc.lastBy)}, who placed the last crate`,
-      `CHOSEN    ${sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${nameOf(ctx, sc.chosenBy)}`}`,
+      `STAR      ${whoOf(ctx, sc.lastBy)}, who placed the last crate`,
+      `CHOSEN    ${sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${whoOf(ctx, sc.chosenBy)}`}`,
       `STANDING  ${def.effect}`,
       `TAKINGS   ${def.takings ? `${def.takings} cr a week, three quarters to holders. Paid so far ${sc.paid} cr.` : "none: a public work"}`,
-      `CHEST     ${sc.crates.chest ?? 0} crates commissioned`,
+      `CHEST     ${plural(sc.crates.chest ?? 0, "crate")} commissioned`,
     ], { title: "The plaque" }),
     table(["Holder", "Street", "Crates", "Bonds", "Shares", "Of all"], rows.slice(0, 16)),
   ), { wide: true });
@@ -127,10 +128,11 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
   const left = slotCount(sc) - filledCount(sc);
   const describe = (r: number, i: number) => {
     const slot = sc.rows[r]!.slots[i]!;
+    if (slot.by === "you") return `${goodName(slot.g)}: your crate`;
     if (slot.by) return `${goodName(slot.g)}: placed by ${nameOf(ctx, slot.by)}${slot.by !== "chest" ? `, ${crewName(ctx, slot.by)}` : ""}`;
     if (!isOpen(sc, r, i)) return `${goodName(slot.g)}: opens when the slot beneath is filled`;
     const b = bondsAt(ctx, sc, r, i, "you");
-    return `${goodName(slot.g)}: open. ${b.length ? `Bonds with ${[...new Set(b.map((x) => crewName(ctx, x)))].join(" and ")}` : "No bonds here"}${(store[slot.g] ?? 0) ? ". Click to put in a crate." : `. You have no ${goodName(slot.g)}.`}`;
+    return `${goodName(slot.g)}: open. ${b.length ? `Bonds with ${[...new Set(b.map((x) => crewName(ctx, x)))].join(" and ")}` : "No bonds here"}${(store[slot.g] ?? 0) ? ". Press to put in a crate." : `. You have no ${goodName(slot.g)}.`}`;
   };
   const can = (r: number, i: number) => isOpen(sc, r, i) && (store[sc.rows[r]!.slots[i]!.g] ?? 0) > 0;
   const place = (g: Good, n: number, at?: { r: number; i: number }) => {
@@ -153,12 +155,12 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     ]),
     h("div.row", fits.length ? fits.flatMap((g) => [
       button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open slot that makes most bonds" }),
-      (store[g] ?? 0) > 1 ? button(`All ${Math.min(store[g] ?? 0, openSlots(sc, g).length)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
+      Math.min(store[g] ?? 0, openSlots(sc, g).length) > 1 ? button(`All ${Math.min(store[g] ?? 0, openSlots(sc, g).length)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
     ]) : [
       note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}. Crates reach your store by a run in Trade, bought at the gate or a dock and carried home; placing them here costs no charge.`),
       // One button for each good the open slots want: it opens Trade with that load to your store already on the run form.
       ...GOODS.filter((g) => openSlots(sc, g).length).slice(0, 3).map((g) =>
-        button(`Fetch ${Math.min(20, openSlots(sc, g).length)} ${goodName(g)} in Trade`, () => ctx.go("trade", `fetch-${g}-${Math.min(20, openSlots(sc, g).length)}`), { tone: "go", title: "Opens Trade with the run to your store on the form. The run costs charge and credits; read its quote before you send it." })),
+        button(`Fetch ${qty(Math.min(20, openSlots(sc, g).length), g)} in Trade`, () => ctx.go("trade", `fetch-${g}-${Math.min(20, openSlots(sc, g).length)}`), { tone: "go", title: "Opens Trade with the run to your store on the form. The run costs charge and credits; read its quote before you send it." })),
     ]),
   ));
   const total = Object.values(sc.shares).reduce((a, b) => a + b, 0);
@@ -174,14 +176,14 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ["Still wants", tally(Object.entries(stillNeeds(sc)).flatMap(([g, n]) => Array(n).fill(g)))],
         ["Left", `${left} crate${left === 1 ? "" : "s"} to topping out`],
         ["Standing", def.effect],
-        ["Takings", def.takings ? `${def.takings} cr a week; about ${est} cr a week for every 10 shares once it stands` : "none: a public work, paid in honour"],
-        ["Chosen", sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${nameOf(ctx, sc.chosenBy)}`],
+        ["Takings", def.takings ? `${def.takings} cr a week; about ${est} cr a week for every 10 shares once it stands` : "none: a public work, no dividend"],
+        ["Chosen", sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${whoOf(ctx, sc.chosenBy)}`],
       ]),
     ),
     panel("The roll",
-      para(mine ? `You hold ${mine} shares of ${total}, from ${sc.crates.you ?? 0} crates and ${sc.bonds.you ?? 0} bonds.` : "You hold no shares in this scheme yet."),
+      para(mine ? `You hold ${plural(mine, "share")} of ${total}, from ${plural(sc.crates.you ?? 0, "crate")} and ${plural(sc.bonds.you ?? 0, "bond")}.` : "You hold no shares in this scheme yet."),
       holders.length ? table(["Holder", "Street", "Crates", "Bonds", "Shares"], holders.slice(0, 10).map(([who, n]) => [
-        h("span", h("span.tw-sw", { style: { background: colourOf(ctx, who) } }), nameOf(ctx, who)), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n)])) : note("Nobody has placed a crate."),
+        h("span", h("span.tw-sw", { style: { background: colourOf(ctx, who) } }), whoOf(ctx, who)), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n)])) : note("Nobody has placed a crate."),
       s.founded.clerk ? note(`The Clerk's chair goes at the next meeting to whoever earned most shares this fortnight.${s.fort.shares.you ? ` You have ${s.fort.shares.you}.` : ""}`) : null,
     ),
   ));
@@ -200,7 +202,7 @@ function recent(el: HTMLElement, ctx: Ctx): void {
   el.append(panel("Standing on the wall",
     table(["Scheme", "Topped out", "Star", "Most shares", "Your shares", "Standing"], standing.map((sc) => {
       const def = SCHEME_BY_KEY[sc.key]!;
-      return [button(def.name, () => plaque(ctx, sc)), ctx.when(sc.toppedOut), nameOf(ctx, sc.lastBy), nameOf(ctx, sc.topHolder), String(sc.shares.you ?? 0), def.effect];
+      return [button(def.name, () => plaque(ctx, sc)), ctx.when(sc.toppedOut), whoOf(ctx, sc.lastBy), whoOf(ctx, sc.topHolder), String(sc.shares.you ?? 0), def.effect];
     })),
   ));
 }
@@ -217,21 +219,21 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
     const loaded = o.goods.reduce((a, x) => a + x.loaded, 0), need = o.goods.reduce((a, x) => a + x.need, 0);
     const mineBy = o.loaders.you ?? {};
     const mineN = Object.values(mineBy).reduce<number>((a, b) => a + (b ?? 0), 0);
-    const valueAt = (m: number) => Math.round(Object.entries(mineBy).reduce((a, [g, n]) => a + (n ?? 0) * gate(ctx, g as Good) * m, 0));
+    const valueAt = (full: boolean) => Object.entries(mineBy).reduce((a, [g, n]) => a + (n ?? 0) * trainPays(ctx, g as Good, full), 0);
     el.append(panel(`The ${o.label} train | leaves ${whenShort(ctx, o.leaves)} | ${loaded}/${need} crates`,
       table(["Good", "Loaded", "Full pays", "Short pays", "On hand", ""], o.goods.map((x) => [
-        goodName(x.g), bar(x.loaded, x.need), `${Math.round(gate(ctx, x.g) * trainMult(s, true))} cr a crate`, `${Math.round(gate(ctx, x.g) * T.short)} cr`, String(store[x.g] ?? 0),
+        goodName(x.g), bar(x.loaded, x.need), `${trainPays(ctx, x.g, true)} cr a crate`, `${trainPays(ctx, x.g, false)} cr`, String(store[x.g] ?? 0),
         h("span", button("Load 1", () => done(ctx, playerLoad(ctx, o.id, x.g, 1)), { disabled: !(store[x.g] ?? 0) || !orderRoom(o, x.g) }),
           " ", button("Load all", () => done(ctx, playerLoad(ctx, o.id, x.g, store[x.g] ?? 0)), { tone: "go", disabled: !(store[x.g] ?? 0) || !orderRoom(o, x.g) })),
       ])),
       para(orderFull(o) ? "The order is full. Every loader is paid at the full rate when the train leaves." :
-        `If the order is full at the whistle every loader is paid ${trainMult(s, true)} times the gate price a crate, and the chest takes a tenth of the value. If it is short, loaders are paid four fifths.`),
-      para(mineN ? `You have loaded ${mineN} crates: ${valueAt(trainMult(s, true))} cr if it leaves full, ${valueAt(T.short)} cr if short.` : "You have loaded nothing on this train."),
+        `If the order is full at the whistle every loader is paid ${trainTerms(ctx, o.goods[0]!.g)}, and the chest is paid a tenth of the load's gate value on top. If it is short, loaders are paid four fifths of the gate price.`),
+      para(mineN ? `You have loaded ${plural(mineN, "crate")}:${valueAt(true)} cr if it leaves full, ${valueAt(false)} cr if short.` : "You have loaded nothing on this train."),
       h("h4", "Manifest by street"),
       table(["Street", ...o.goods.map((x) => goodName(x.g)), "Loaders"], ctx.state.crews.map((c, i) => {
         const ids = Object.keys(o.loaders).filter((w) => ctx.resident(w)?.crewId === c.id);
         return [h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), ctx.state.town.streets[i] ?? c.name),
-          ...o.goods.map((x) => String(ids.reduce((a, w) => a + (o.loaders[w]?.[x.g] ?? 0), 0))), ids.map((w) => nameOf(ctx, w)).join(", ")];
+          ...o.goods.map((x) => String(ids.reduce((a, w) => a + (o.loaders[w]?.[x.g] ?? 0), 0))), ids.map((w) => whoOf(ctx, w)).join(", ")];
       })),
     ));
   }
@@ -244,7 +246,7 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
   }
   if (s.trains.length) {
     el.append(panel("Trains gone",
-      table(["Left", "Train", "Crates", "Paid", "Most loaded"], [...s.trains].reverse().slice(0, 10).map((t) => [ctx.when(t.shift), h("span", `${t.label} `, t.full ? tag("full", "good") : tag("short", "bad")), `${t.loaded}/${t.need}`, `${t.paid} cr`, nameOf(ctx, t.top)])),
+      table(["Left", "Train", "Crates", "Paid", "Most loaded"], [...s.trains].reverse().slice(0, 10).map((t) => [ctx.when(t.shift), h("span", `${t.label} `, t.full ? tag("full", "good") : tag("short", "bad")), `${t.loaded}/${t.need}`, `${t.paid} cr`, whoOf(ctx, t.top)])),
     ));
   }
 }
@@ -263,16 +265,17 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     const room = c.fee - got;
     el.append(panel(`Charter on the table: ${def.name}`,
       screen([
-        `CHARTER   ${def.name}, raised by ${nameOf(ctx, c.raisedBy)} ${ctx.when(c.raised)}`,
+        `CHARTER   ${def.name}, raised by ${whoOf(ctx, c.raisedBy)} ${ctx.when(c.raised)}`,
         `GIVES     ${def.gives}`,
         `FEE       ${c.fee} cr by subscription, paid to the Company for good`,
+        `OVER      the list stays open: put in what you choose. Anything over the fee is paid into the town's chest`,
         `CLOSES    at the town meeting, ${whenShort(ctx, meet)}. Short of the fee, every subscription is handed back.`,
       ]),
-      bar(got, c.fee, `${got}/${c.fee} cr subscribed`),
-      h("div.row", [10, 25, 50, 100].map((n) => button(`Subscribe ${n} cr`, () => done(ctx, subscribe(ctx, "you", n), `Subscribed ${Math.min(n, room)} cr.`), { disabled: room <= 0 || ctx.state.player.credits < Math.min(n, room) })),
-        GOODS.filter((g) => (store[g] ?? 0) > 0).slice(0, 3).map((g) => button(`Put in 1 ${goodName(g)} (${gate(ctx, g)} cr)`, () => done(ctx, subscribeCrates(ctx, "you", g, 1)), { disabled: room <= 0 }))),
+      bar(Math.min(got, c.fee), c.fee, got > c.fee ? `${got} cr subscribed: the fee of ${c.fee} cr is met, ${got - c.fee} cr over for the chest` : `${got}/${c.fee} cr subscribed`),
+      h("div.row", [10, 50, 250, 1000].map((n) => button(`Subscribe ${n} cr`, () => done(ctx, subscribe(ctx, "you", n), `Subscribed ${n} cr.`), { disabled: ctx.state.player.credits < n })),
+        GOODS.filter((g) => (store[g] ?? 0) > 0).slice(0, 3).map((g) => button(`Put in ${qty(1, g)} (${gate(ctx, g)} cr)`, () => done(ctx, subscribeCrates(ctx, "you", g, 1)), { disabled: room <= 0 }))),
       note("Founders are named on the plaque in the square in order of what they gave."),
-      subs.length ? table(["Subscriber", "Street", "Gave"], subs.slice(0, 12).map(([w, n]) => [nameOf(ctx, w), crewName(ctx, w), `${n} cr`])) : note("Nobody has subscribed yet."),
+      subs.length ? table(["Subscriber", "Street", "Gave"], subs.slice(0, 12).map(([w, n]) => [whoOf(ctx, w), crewName(ctx, w), `${n} cr`])) : note("Nobody has subscribed yet."),
     ));
   } else {
     const av = available(s);
@@ -291,7 +294,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     table(["Chair", "Founded", "Held by", "Term to", "Does"], (["clerk", "treasurer", "marshal", "mayor"] as ChairKey[]).map((k) => {
       const f = s.founded[k === "mayor" ? "mayoralty" : k];
       const t = s.chairs[k];
-      return [CHAIR_NAME[k], f ? ctx.when(f.shift).replace(/^Era \d+, /, "") : tag("not founded", "dim"), t && t.until > now ? h("b", nameOf(ctx, t.holder)) : "-", t && t.until > now ? whenShort(ctx, t.until) : "-", CHAIR_DOES[k]];
+      return [CHAIR_NAME[k], f ? ctx.when(f.shift).replace(/^Era \d+, /, "") : tag("not founded", "dim"), t && t.until > now ? h("b", whoOf(ctx, t.holder)) : "-", t && t.until > now ? whenShort(ctx, t.until) : "-", CHAIR_DOES[k]];
     })),
     note("A resident holds one chair at a time, and never the same chair two terms running."),
   ));
@@ -300,15 +303,15 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
   if (e || s.chairs.mayor || s.founded.mayoralty) {
     const mayor = s.chairs.mayor;
     const bits: (HTMLElement | null)[] = [];
-    if (mayor) bits.push(para(`Mayor: ${nameOf(ctx, mayor.holder)}, to ${whenShort(ctx, mayor.until)}.${s.prize ? ` Benefit for the term: ${PRIZE_BY_KEY[s.prize.key]!.name}. ${PRIZE_BY_KEY[s.prize.key]!.does}` : ""}`));
+    if (mayor) bits.push(para(`Mayor: ${whoOf(ctx, mayor.holder)}, to ${whenShort(ctx, mayor.until)}.${s.prize ? ` Benefit for the term: ${PRIZE_BY_KEY[s.prize.key]!.name}. ${PRIZE_BY_KEY[s.prize.key]!.does}` : ""}`));
     if (mayor?.holder === "you" && !s.prize && s.prizeDraw.length) {
       bits.push(para("You are Mayor. Pick one benefit for the town for your term."),
         h("div.tw-cards", s.prizeDraw.map((k) => h("div.tw-card", h("b", PRIZE_BY_KEY[k]!.name), para(PRIZE_BY_KEY[k]!.does), button("Pick", () => done(ctx, pickPrize(ctx, k, "you")), { tone: "go" })))));
     }
     if (e) {
       bits.push(para(`Election at the meeting, ${whenShort(ctx, e.at)}. Each street has one vote, decided by its members. A term is four weeks.`),
-        e.candidates.length ? table(["Candidate", "Street", "Crates on the wall", ""], e.candidates.map((cand) => [nameOf(ctx, cand), crewName(ctx, cand), String(s.totals.placed[cand] ?? 0),
-          e.votes.you === cand ? tag("your vote", "good") : button(`Vote for ${nameOf(ctx, cand)}`, () => done(ctx, vote(ctx, "you", cand)))])) : note("Nobody stands yet."),
+        e.candidates.length ? table(["Candidate", "Street", "Crates on the wall", ""], e.candidates.map((cand) => [whoOf(ctx, cand), crewName(ctx, cand), String(s.totals.placed[cand] ?? 0),
+          e.votes.you === cand ? tag("your vote", "good") : button(cand === "you" ? "Vote for yourself" : `Vote for ${nameOf(ctx, cand)}`, () => done(ctx, vote(ctx, "you", cand)))])) : note("Nobody stands yet."),
         e.candidates.includes("you") ? note("You are standing.") : button("Stand for Mayor", () => done(ctx, stand(ctx, "you"), "Your name goes on the ballot.")));
     }
     el.append(panel("The mayoralty", ...bits));
@@ -319,8 +322,8 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     panel("Founders' plaques",
       founded.length ? h("div", founded.map((d) => {
         const f = s.founded[d.key]!;
-        return h("div.tw-card", { style: { marginBottom: "8px" } }, h("b", d.name[0]!.toUpperCase() + d.name.slice(1)), h("div.note", `Founded ${ctx.when(f.shift)}, raised by ${nameOf(ctx, f.raisedBy)}`),
-          para(f.founders.slice(0, 8).map(([w, n]) => `${nameOf(ctx, w)} ${n}`).join(", ")));
+        return h("div.tw-card", { style: { marginBottom: "8px" } }, h("b", d.name[0]!.toUpperCase() + d.name.slice(1)), h("div.note", `Founded ${ctx.when(f.shift)}, raised by ${whoOf(ctx, f.raisedBy)}`),
+          para(f.founders.slice(0, 8).map(([w, n]) => `${whoOf(ctx, w)} ${n}`).join(", ")));
       })) : note("The town has founded nothing yet. It has a gate, a wall and a notice board."),
       s.founded.memorial ? h("div", h("h4", "The memorial"), s.memorial.length ? h("ul", s.memorial.slice(-10).reverse().map((m) => h("li", `${m.name}. ${m.fight}.`))) : note("No names cut yet.")) : null,
     ),
@@ -351,7 +354,7 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
     panel("Bonds",
       iss ? h("div",
         screen([
-          `ISSUE     ${T.bondIssue} cr, opened by the Treasurer, ${nameOf(ctx, iss.by)}`,
+          `ISSUE     ${T.bondIssue} cr, opened by the Treasurer, ${whoOf(ctx, iss.by)}`,
           `RATE      ${Math.round(iss.rate * 100)} in the hundred: ${Math.round(T.bondUnit * (1 + iss.rate))} cr back for every ${T.bondUnit}`,
           `REPAID    ${whenShort(ctx, iss.due)}, from the chest`,
           `LEFT      ${iss.left} cr`,
@@ -360,13 +363,13 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
         note("If the chest is short on the day, a bond is put back a week. Bonds open only while the Treasurer's chair is founded and held."),
       ) : para(s.founded.treasurer ? "No issue is open this week. The Treasurer opens one on Monday, except in the last two weeks of the era." : "The chest takes no loans until the town founds the Treasurer."),
       mine.length ? table(["Bond", "Lent", "Repays", "Due"], mine.map((b) => [`No. ${b.id}`, `${b.amount} cr`, `${b.repay} cr`, whenShort(ctx, b.due)])) : note("You hold no bonds."),
-      note(`${s.bonds.length} bonds outstanding across the town.`),
+      note(`${plural(s.bonds.length, "bond")} outstanding across the town.`),
     ),
   ));
   // Chairs the player may hold that act on the chest.
   if (s.chairs.treasurer?.holder === "you") {
     el.append(panel("You are Treasurer",
-      para(`On Monday you commission crates for the wall from the chest, at the gate price, in the town's name. Set this week's: now ${s.commission} crates.`),
+      para(`On Monday you commission crates for the wall from the chest, at the gate price, in the town's name. Set this week's: now ${plural(s.commission, "crate")}.`),
       h("div.row", [0, 6, T.commissionMax].map((n) => button(`${n} crates`, () => { s.commission = n; ctx.redraw(); }, { tone: s.commission === n ? "go" : "plain" }))),
     ));
   }
@@ -408,7 +411,7 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
     ),
     panel("Rooms",
       para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit."),
-      table(["Room", "Takes", "Gives", ""], ROOMS.map((r) => [r.name, `${Object.entries(r.goods).map(([g, n]) => `${n} ${goodName(g as Good)}`).join(", ")}, ${r.credits} cr`, r.gives,
+      table(["Room", "Takes", "Gives", ""], ROOMS.map((r) => [r.name, `${Object.entries(r.goods).map(([g, n]) => qty(n ?? 0, g as Good)).join(", ")}, ${r.credits} cr`, r.gives,
         s.house.rooms.includes(r.key) ? tag("fitted", "good") : button("Fit out", () => done(ctx, fitRoom(ctx, r.key), `${r.name} fitted out.`))])),
       note(`Charge bank ${p.chargeMax}. On hand: ${storeLine(ctx)}.`),
     ),
@@ -416,12 +419,12 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
   el.append(panel(`${street}: the neighbours`,
     h("ul", streetOrder(neighbours.map((r) => r.id)).map((id, i) => [ctx.resident(id)!, i] as const).filter(([r]) => r.id !== "you").map(([r, i]) => {
       const chair = Object.entries(s.chairs).find(([, t]) => t?.holder === r.id && t.until > ctx.state.clock.shift);
-      const bits = [`${s.totals.placed[r.id] ?? 0} crates on the wall`, `${s.totals.stars[r.id] ?? 0} stars`, `${s.totals.loaded[r.id] ?? 0} loaded on trains`];
+      const bits = [`${plural(s.totals.placed[r.id] ?? 0, "crate")} on the wall`, plural(s.totals.stars[r.id] ?? 0, "star"), `${plural(s.totals.loaded[r.id] ?? 0, "crate")} loaded on trains`];
       return h("li", h("b", `No. ${i + 1}, ${r.name}`), ` (${r.habit}). ${bits.join(", ")}.${chair ? ` Holds the ${CHAIR_NAME[chair[0] as ChairKey]}'s chair.` : ""}`);
     })),
     note("Other streets: " + ctx.state.town.streets.filter((x) => x !== street).map((st) => {
       const rs = ctx.state.residents.filter((r) => r.street === st);
-      return `${st}, ${rs.length} houses, ${rs.reduce((a, r) => a + (s.totals.placed[r.id] ?? 0), 0)} crates on the wall`;
+      return `${st}, ${plural(rs.length, "house")}, ${plural(rs.reduce((a, r) => a + (s.totals.placed[r.id] ?? 0), 0), "crate")} on the wall`;
     }).join("; ") + "."),
   ));
 }
@@ -448,7 +451,7 @@ function drawStreet(ctx: Ctx, street: string, ids: string[]): SVGElement {
     root.append(svg("rect", { x: x + 16, y: g - 4, width: 42, height: 4, fill: "#b9ae93" }));
     root.append(svg("rect", { x: x + 19, y: g - 74, width: 36, height: 13, fill: "#efe9d6", stroke: "#1b2622" }));
     root.append(svg("text", { x: x + 37, y: g - 64.5, "text-anchor": "middle", class: "tw-plate" }, `No. ${k + 1}`));
-    root.append(svg("text", { x: x + w / 2, y: g + 24, "text-anchor": "middle", class: "tw-dim" }, mine ? (nameOf(ctx, "you") === "you" ? "your house" : `${nameOf(ctx, "you")} (yours)`) : nameOf(ctx, id)));
+    root.append(svg("text", { x: x + w / 2, y: g + 24, "text-anchor": "middle", class: "tw-dim" }, mine ? (nameOf(ctx, "you") === "you" ? "your house" : whoOf(ctx, "you")) : nameOf(ctx, id)));
     const starsN = id === "you" ? s.schemes.filter((x2) => x2.lastBy === "you").length : s.totals.stars[id] ?? 0;
     for (let st = 0; st < Math.min(6, starsN); st++) root.append(svg("circle", { cx: x + 60 + st * 9, cy: g - 50, r: 3.4, fill: "#f0b63a" }));
     if (s.chairLog.some((c) => c.who === id && c.chair === "mayor")) {

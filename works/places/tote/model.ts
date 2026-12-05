@@ -115,11 +115,11 @@ export function postCard(ctx: Ctx): Fixture[] {
         }
         b = ctx.engine.company(kind, grade, { id: `co-${id}`, name: unitName });
         title = "Company exhibition, the town ground";
-        stake = `No line rides on it. A Class ${grade} unit sent down by the Company to keep the keepers honest.`;
+        stake = `No line rides on it. A Class ${grade} unit sent down by the Company to try the keepers.`;
       } else {
         b = closest(a, [aId]);
         title = saturday ? `Saturday card, bout ${i + 1}` : "Exhibition, the town ground";
-        stake = saturday ? "The Saturday crowd and the form book." : "No line rides on it: the form book and the money on it.";
+        stake = saturday ? "No line rides on it. Fought before the Saturday crowd." : "No line rides on it.";
       }
       const fx: Fixture = { id, shift, title, by: ID, a, b, seed: ctx.seedFor(`tote.bout.${id}`), stake };
       ctx.state.fixtures.push(fx);
@@ -328,9 +328,9 @@ export function docket(ctx: Ctx): DocketLine[] {
     out.push({
       span: "tonight",
       text: early
-        ? `Worth a look: ${f.title}, ${dayName(f.shift)} ${["06.00", "14.00", "22.00"][f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
-        : `Worth a look: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
-      pay: early && fr ? `10 on ${fav === "a" ? f.a.name : f.b.name} returns ${returnAt(10, [fr])} cr` : `pool ${m.pool.a + m.pool.b} cr`,
+        ? `On the Tote: ${f.title}, ${dayName(f.shift)} ${["06.00", "14.00", "22.00"][f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
+        : `On the Tote: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
+      pay: early && fr ? `10 cr on ${fav === "a" ? f.a.name : f.b.name} returns ${returnAt(10, [fr])} cr` : `pool ${m.pool.a + m.pool.b} cr`,
       go: { place: ID, sub: `fixture:${f.id}` },
     });
   }

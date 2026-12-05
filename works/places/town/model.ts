@@ -139,13 +139,13 @@ export const SCHEMES: SchemeDef[] = [
   { key: "lampRoom", name: "Lamp Room annexe", width: 3, terrace: 1, bay: 10, mix: [F, ["plate", "windings"], ["lenses", "cells"]], takings: 0, roof: "lantern", tone: "brick",
     effect: "Every lamp sees one spot farther, in the Deep and in the Offices." },
   { key: "memorial", name: "Memorial", width: 2, terrace: 1, bay: 13, mix: [["grit", "toolsteel"], ["plate", "toolsteel"], ["lenses", "plate"]], takings: 0, roof: "spire", tone: "stone",
-    effect: "Once the memorial is founded, every bot wrecked in a hearing is cut into the stone." },
+    effect: "Once the memorial is founded, every machine wrecked in a hearing is cut into the stone." },
   { key: "clockTower", name: "Clock Tower", width: 3, terrace: 1, bay: 15, mix: [F, ["plate", "toolsteel"], ["lenses", "windings"]], takings: 0, roof: "clock", tone: "stone",
     effect: "Meetings start on time. A charter's fee is a tenth lower." },
   { key: "readingRoom", name: "Reading Room", width: 3, terrace: 1, bay: 18, mix: [F, ["plate", "windings"], ["lenses", "coolant"]], takings: 6, roof: "gable", tone: "timber",
     effect: "The Clerk posts next week's rates early, on Sunday." },
   { key: "weighbridge", name: "Weighbridge", width: 3, terrace: 1, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "cells"]], takings: 8, roof: "flat", tone: "iron",
-    effect: "Every wagon weighed. A full train pays 1.6 times the gate price, not 1.5." },
+    effect: "Every wagon weighed. A full train pays 1.35 times the best bin on the schedule, not 1.25." },
   // Upper terrace
   { key: "ropeWalk", name: "Rope Walk", width: 5, terrace: 2, bay: 0, mix: [F, ["windings", "plate"], ["windings", "coolant"]], takings: 10, roof: "flat", tone: "timber",
     effect: "New rope for the cage. It starts two levels lower." },
@@ -177,7 +177,7 @@ export const CHARTERS: CharterDef[] = [
   { key: "mayoralty", name: "the mayoralty", fee: 480, chair: "mayor", gives: "A Mayor elected by the streets for four weeks, who picks one benefit for the town from a short prize list." },
   { key: "school", name: "the school", fee: 400, gives: "A ticket holder may sit beside a newcomer's practical and work one item of plant for them, once a week for each teacher." },
   { key: "relief", name: "the relief", fee: 400, gives: "A crew that holds no line draws two crates of feed a week from the chest. Ends when it takes a line." },
-  { key: "memorial", name: "the memorial", fee: 240, gives: "Every bot wrecked in a hearing is cut into the memorial, with the fight." },
+  { key: "memorial", name: "the memorial", fee: 240, gives: "Every machine wrecked in a hearing is cut into the memorial, with the fight." },
 ];
 export const CHARTER_BY_KEY = Object.fromEntries(CHARTERS.map((c) => [c.key, c])) as Record<CharterKey, CharterDef>;
 
@@ -195,16 +195,16 @@ export const PRIZES: PrizeDef[] = [
   { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 3 cr a crate to every loader when the train leaves full." },
   { key: "lampsLit", name: "Lamps lit", does: "Every lamp sees one spot farther, in the Deep and the Offices." },
   { key: "fares", name: "Fares cut", does: "A charted hall in the home district costs a tenth less charge." },
-  { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the term pay 12 in the hundred." },
+  { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the Mayor's term pay 12 in the hundred." },
   { key: "dividendDay", name: "Dividend day", does: "The chest adds a tenth to every dividend." },
 ];
 export const PRIZE_BY_KEY = Object.fromEntries(PRIZES.map((p) => [p.key, p])) as Record<string, PrizeDef>;
 
 export interface RoomDef { key: string; name: string; goods: Partial<Record<Good, number>>; credits: number; gives: string }
 export const ROOMS: RoomDef[] = [
-  { key: "kitchen", name: "Back kitchen", goods: { coolant: 6, plate: 4 }, credits: 60, gives: "A range that keeps the kettle on. Your charge bank holds 6 more." },
-  { key: "attic", name: "Attic", goods: { plate: 8, windings: 6 }, credits: 80, gives: "Boarded and shelved. Twenty more crates kept at home, where the Stores counts your store." },
-  { key: "shed", name: "Shed", goods: { toolsteel: 4, plate: 4 }, credits: 60, gives: "Your bot stands at the shed door where the street can see it." },
+  { key: "kitchen", name: "Back kitchen", goods: { coolant: 6, plate: 4 }, credits: 60, gives: "A range fitted. Your charge bank holds 6 more." },
+  { key: "attic", name: "Attic", goods: { plate: 8, windings: 6 }, credits: 80, gives: "Boarded and shelved. Your store holds twenty more crates." },
+  { key: "shed", name: "Shed", goods: { toolsteel: 4, plate: 4 }, credits: 60, gives: "Your machine stands at the shed door where the street can see it." },
 ];
 
 /** The gate price the train pays on, when the trade system posts none. */
@@ -221,6 +221,9 @@ export const T = {
   /** Train pays this many times the gate price a crate when it leaves full, and SHORT when it leaves short {book}. */
   full: 1.5,
   short: 0.8,
+  /** With trade's schedule posted, a full train pays this many times the best bin for the good; more with the Weighbridge. */
+  export: 1.25,
+  exportWeighed: 1.35,
   /** Share of a full train's value the Despatch Office adds to the chest. */
   chestLevy: 0.1,
   /** Order size: crates of each of three goods. */

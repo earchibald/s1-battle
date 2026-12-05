@@ -104,7 +104,7 @@ export function drawKitSamples(el: HTMLElement): void {
         h("label", "Good", h("select", h("option", "plate"), h("option", "windings"), h("option", "coolant"))),
         h("label", h("input", { type: "checkbox", checked: true }), "Same again"),
         h("label", "Name", h("input", { type: "text", placeholder: "surname and department" }))),
-      h("details", h("summary", "The small print"), para("Every goal says what it pays before you commit.")),
+      h("details", h("summary", "The small print"), para("Every goal states its pay before you take it on.")),
     ),
 
     sample("SVG in the book's classes", "<rect class='m-paper s-ink'>  <text class='t-h'>",

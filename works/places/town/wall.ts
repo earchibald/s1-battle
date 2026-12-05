@@ -5,7 +5,7 @@
  */
 import type { Ctx } from "../../core/types";
 import { BAYS_PER_TERRACE, CHEST_COLOUR, SCHEMES, STREET_COLOURS, TERRACES, type Scheme, type SchemeDef } from "./model";
-import { filledCount, nameOf, slotCount, streetIdx, town } from "./rules";
+import { filledCount, nameOf, slotCount, streetIdx, town, whoOf } from "./rules";
 
 const NS = "http://www.w3.org/2000/svg";
 type A = Record<string, string | number>;
@@ -115,7 +115,7 @@ function scaffold(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGEl
 function building(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGElement {
   const { x, w, g, hgt, top } = frame(def);
   const [body, dark] = TONE[def.tone];
-  const grp = svg("g", { class: "tw-click" }, title(`The ${def.name}, Scheme ${sc.no}. Topped out by ${nameOf(ctx, sc.lastBy)}; most shares ${nameOf(ctx, sc.topHolder)}. ${def.effect}`));
+  const grp = svg("g", { class: "tw-click" }, title(`The ${def.name}, Scheme ${sc.no}. Topped out by ${whoOf(ctx, sc.lastBy)}; most shares ${whoOf(ctx, sc.topHolder)}. ${def.effect}`));
   const ink = "#1b2622";
   const lit = (i: number) => ((sc.no * 7 + i * 13) % 5 === 0 ? "#f3d27c" : "#22312c");
   const windows = (x0: number, y0: number, ww: number, hh: number, rows: number) => {

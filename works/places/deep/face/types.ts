@@ -22,6 +22,14 @@ export interface FaceConfig {
   refuge?: "A" | "B";
   /** Optional. Playback speed of a beat, 2 by default (five seconds shown in two and a half). */
   speed?: number;
+  /** Optional. Why this face cannot be withdrawn from, said when the operator tries. Read only when `canWithdraw` is not set. */
+  noWithdraw?: string;
+  /**
+   * Optional. A new operator's first face: the screen shows a three-sentence strip above the orders (the beat, the lamp,
+   * the order to try this beat), and the fight is the one, of the seeds that follow `seed`, in which the first order is
+   * plainly right (./lesson.ts). One unit only.
+   */
+  firstTime?: boolean;
 }
 export interface FaceOutcome {
   won: boolean;

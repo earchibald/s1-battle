@@ -6,6 +6,7 @@
 import type { Engine } from "../../../engine/api";
 import { button, h } from "../../../ui/kit";
 import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
+import { advise, pickLesson, type Advice } from "./lesson";
 import { ruleOfThumb, type Operator } from "./operators";
 import { BEAT_SECONDS, CALL_SECONDS, Face, MAX_BEATS, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WELD_FRAC, inArea, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
 import type { FaceConfig, FaceOutcome } from "./types";
@@ -72,6 +73,11 @@ const CSS = `
 .face-log p { margin: 0 0 5px; max-width: none; color: #9db3a6; }
 .face-log p:first-of-type { color: var(--ink, #e6eee3); }
 .face-log b { color: var(--amber, #f0b63a); font-weight: 500; margin-right: 8px; }
+.face-first { border-color: var(--amber, #f0b63a); }
+.face-first p { margin: 0 0 5px; font-size: 13.5px; line-height: 1.42; max-width: none; }
+.face-first p.face-try-line { margin: 0; color: #fff3c4; font-weight: 600; }
+.face-tip.btn { border-color: var(--amber, #f0b63a); box-shadow: 0 0 0 2px rgba(240, 182, 58, 0.35); }
+.face-tipped { color: var(--amber, #f0b63a); text-transform: uppercase; letter-spacing: 0.08em; }
 .face-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 1000px) { .face-main { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .face-choice { grid-template-columns: minmax(0, 1fr); } }
@@ -88,14 +94,19 @@ function injectStyle() {
 export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, opts: ViewOptions = {}): Promise<FaceOutcome> {
   return new Promise<FaceOutcome>((resolve) => {
     injectStyle();
-    const face = new Face({ seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? "B", reachBonus: cfg.lampBonus });
+    // A new operator's first face: one unit, one refuge, and the fight in which the first order is plainly right.
+    const lesson = !!cfg.firstTime && cfg.units.length === 1 && opts.auto === undefined;
+    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus };
+    if (lesson) setup.seed = pickLesson(setup).seed;
+    const face = new Face(setup);
+    let advice: Advice | null = null;
     const fighterIds = [cfg.player.id, ...cfg.units.map((u) => u.id)];
     const two = face.ids.length > 2;
     const speed = Math.max(0.5, Math.min(8, cfg.speed ?? 2));
     const idOf = (id: string) => face.ids.indexOf(id);
 
     type Phase = "refuge" | "order" | "play" | "over";
-    let phase: Phase = cfg.refuge || opts.auto !== undefined ? "order" : "refuge";
+    let phase: Phase = cfg.refuge || lesson || opts.auto !== undefined ? "order" : "refuge";
     let lampAim = face.lamp;
     let reading: Forecast | null = null;
     let extra: Forecast | null = null;
@@ -175,7 +186,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     }
 
     function setClock(t: number) {
-      clockEl.textContent = `Floor clock ${clock(t)} of 3.00`;
+      clockEl.textContent = `Floor clock ${clock(t)} of 3:00`;
     }
 
     function render() {
@@ -194,7 +205,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       setClock(face.world.fightTime);
 
       machBox = machinesBox();
-      side.replaceChildren(machBox, ...(phase === "refuge" ? [refugeBox()] : phase === "over" ? [] : [lampBox(), ordersBox()]));
+      side.replaceChildren(machBox, ...(phase === "refuge" ? [refugeBox()] : phase === "over" ? [] : [lampBox(), ...(lesson ? [firstBox()] : []), ordersBox()]));
       logBox.replaceChildren(
         h("div.face-cap", "Beat report"),
         ...(log.length ? log.slice(0, 4).map((l) => h("p", h("b", l.head), l.text)) : [h("p", phase === "refuge" ? "The bell has not gone." : "The bell has gone. Nothing has happened yet.")]),
@@ -293,11 +304,21 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       return box;
     }
 
-    function cell(label: string, key: string, sub: string, act: () => void, o: { disabled?: boolean; tone?: "go" | "warn"; on?: boolean; title?: string } = {}): HTMLElement {
+    /** A new operator's first face: what a beat is, what the lamp is for, and the order to try this beat. */
+    function firstBox(): HTMLElement {
+      return h("div.face-box.face-first",
+        h("div.face-cap", h("b", "Your first face")),
+        h("p", `The floor stops every five seconds, which is a beat, and waits for one order from you: ${face.name(0)} does the fighting.`),
+        h("p", `The lamp reads what the machine it is on means to do in the coming beat if you say nothing: it is on ${face.name(face.lamp)}, and its reading is above.`),
+        h("p.face-try-line", phase === "order" && advice ? advice.text : "The beat is running: watch what the order did, then read the lamp again."));
+    }
+
+    function cell(label: string, key: string, sub: string, act: () => void, o: { disabled?: boolean; tone?: "go" | "warn"; on?: boolean; title?: string; tip?: boolean } = {}): HTMLElement {
       const b = button(label, act, { disabled: o.disabled || phase !== "order", tone: o.tone, title: o.title });
       if (o.on) b.classList.add("face-on");
+      if (o.tip && phase === "order") b.classList.add("face-tip");
       if (key) b.append(h("span.face-key", key));
-      return h("div.face-cell", b, sub ? h("div.face-sub", sub) : null);
+      return h("div.face-cell", b, o.tip && phase === "order" ? h("div.face-sub.face-tipped", "try this") : null, sub ? h("div.face-sub", sub) : null);
     }
 
     function ordersBox(): HTMLElement {
@@ -319,10 +340,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       // Calls.
       box.append(h("div.face-rowcap", `Calls: free, held ${CALL_SECONDS} seconds`));
       const target = face.name(face.markIndex());
+      const tip = (act: ActKey) => lesson && advice?.act === act;
       const calls = h("div.face-row",
-        cell("Press", "P", `go at ${target}`, give("press")),
-        cell("To me", "T", `under refuge ${face.refuge}`, give("tome")),
-        cell("Hold", "H", "stop and face it", give("hold")),
+        cell("Press", "P", `go at ${target}`, give("press"), { tip: tip("press") }),
+        cell("To me", "T", `under refuge ${face.refuge}`, give("tome"), { tip: tip("tome") }),
+        cell("Hold", "H", "stop and face it", give("hold"), { tip: tip("hold") }),
       );
       if (two) calls.append(cell("Switch target", "X", face.unitsAlive().length > 1 ? `go at ${face.name(face.unitsAlive().find((i) => i !== face.markIndex()) ?? 1)}` : "no second unit", give("switch"), { disabled: !!why("switch") }));
       box.append(calls);
@@ -343,7 +365,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         const on: string[] = [];
         for (let i = 0; i < face.ids.length; i++) if (inArea(face.bot(i), k)) on.push(face.name(i));
         const label = PLANT_NAME[k].charAt(0).toUpperCase() + PLANT_NAME[k].slice(1);
-        plantRow.append(cell(label, String(n + 1), spent ? "spent" : on.length ? `${on.join(" and ")} on it` : "nobody on it", give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k] }));
+        plantRow.append(cell(label, String(n + 1), spent ? "spent" : on.length ? `${on.join(" and ")} on it` : "nobody on it", give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k], tip: tip(k) }));
       });
       box.append(plantRow);
 
@@ -351,10 +373,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       box.append(h("div.face-rowcap", "Or nothing"));
       const same = face.resolve("same");
       const last = h("div.face-row",
-        cell("Say nothing", "Space", lampAim !== face.lamp ? "only the lamp moves" : "it does as it sees fit", give("wait"), { tone: "go" }),
+        cell("Say nothing", "Space", lampAim !== face.lamp ? "only the lamp moves" : "it does as it sees fit", give("wait"), { tone: "go", tip: tip("wait") }),
         cell("Same again", "S", same === "wait" ? "last beat: no call" : `${same === "tome" ? "to me" : same} again`, give("same"), { disabled: same === "wait" }),
       );
       if (cfg.canWithdraw) last.append(cell(confirmWithdraw ? "Confirm: signal the winder" : "Withdraw", "Q", confirmWithdraw ? "press again to leave" : "leave. It is reported", withdraw, { tone: "warn" }));
+      else last.append(cell("Withdraw", "Q", "not from this face", withdraw, { disabled: true, title: noWithdraw }));
       box.append(last, h("div.face-flash", flash));
       return box;
     }
@@ -368,6 +391,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       }
       reading = forecast(face, face.lamp, "wait");
       extra = null;
+      advice = lesson && !face.outcome ? advise(face) : null;
     }
 
     function chooseRefuge(k: RefugeKey) {
@@ -483,7 +507,18 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       drawPaused();
     }
 
+    const noWithdraw = cfg.noWithdraw ?? "The winder answers a withdrawal only from a named machine: a stray, a pit official or a post.";
+    /** Q at a face that cannot be left: say why where the eye already is, once. */
+    function refuseWithdraw() {
+      if (phase !== "order") return;
+      const head = `Beat ${face.beats + 1}, no withdrawal`;
+      if (log[0]?.head !== head) log.unshift({ head, text: `${noWithdraw} The fight goes on.` });
+      flash = "No withdrawing from this face. The beat report says why.";
+      render();
+    }
+
     function withdraw() {
+      if (phase === "order" && !cfg.canWithdraw) return refuseWithdraw();
       if (phase !== "order" || !cfg.canWithdraw) return;
       if (!confirmWithdraw) {
         confirmWithdraw = true;
@@ -536,7 +571,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         else if (k === "l") {
           const alive = face.ids.map((_, i) => i).filter((i) => face.bot(i).alive);
           setAim(alive[(alive.indexOf(lampAim) + 1) % alive.length]!);
-        } else if (k === "q" && cfg.canWithdraw) withdraw();
+        } else if (k === "q") withdraw();
         else used = false;
       }
       // The shell sounds the whistle on W and changes place on a digit: neither while a fight is on the floor.

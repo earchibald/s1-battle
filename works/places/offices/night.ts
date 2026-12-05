@@ -122,7 +122,7 @@ export function conditions(ctx: Ctx, dept?: Dept): Condition[] {
   return [
     ...(ff ? [{ on: true, label: "FIRST FLOOR", text: `The first floor is open by the town's charter: ${ff.name} takes callers this week beside the rota's department.` }] : []),
     ...(dept ? knockOns(ctx, dept).map((x) => ({ on: true, label: x.label, text: `${x.text} (${x.cause})` })) : []),
-    { on: lamp > 0, label: "LIGHTS", text: lamp > 0 ? `The lights are on: your tender's lamp counts ${lamp} higher tonight.` : "The lights are off: a tender's lamp is what it is." },
+    { on: lamp > 0, label: "LIGHTS", text: lamp > 0 ? `The lights are on: your tender's lamp counts ${lamp} higher tonight.` : "The lights are off: you see by the tender's lamp alone." },
     { on: rough > 1, label: "MACHINES", text: rough > 1 ? `The shutters are open: a machine runs rough in ${Math.round(Math.min(0.9, E.ROUGH * rough) * 100)} turns in 100, not 33.` : "Machines keep their rounds: one runs rough in a third of turns." },
     { on: dry, label: "BASEMENT", text: dry ? "The basement is dry: the Boiler House is open tonight, with dearer articles and the mains' files." : basementOpen(ctx) ? "The Boiler House in the basement is open." : "The basement is shut until week 6, or sooner if the town puts the pumps on the levels." },
     { on: lost, label: "LOST PROPERTY", text: lost ? "Lost Property is full: a stamp, a punch card and one other thing wait on the shelf by the lift." : "Lost Property is empty: the shelf by the lift is bare." },
@@ -405,7 +405,13 @@ export function docket(ctx: Ctx): DocketLine[] {
     const w = E.walksOut(S.night.visit, p.room);
     out.push({ span: "tonight", text: `You are clocked in at ${deptById(S.night.dept).name}: ${E.num(p.boxes, "box")} left, ${E.num(w, "walk")} to a lift.`, pay: `${E.pay(p)} cr safe so far`, mark: p.boxes <= w + 1, go: { place: "offices" } });
   } else {
-    out.push({ span: "tonight", text: `The Offices: ${dept.name} is open tonight. ${E.CH_IN} charge to clock in, about ${TYPICAL.charge} for the visit.`, pay: `about ${TYPICAL.perCharge} cr a charge, wage packets, punch tape`, go: { place: "offices" } });
+    // What the department holds tonight and what a visit has brought this caller, not a rate: a first visit brings out little of it.
+    const listed = preview(ctx, dept).rooms.reduce((n, r) => n + r.listed, 0), last = S.history[S.history.length - 1];
+    out.push({
+      span: "tonight", go: { place: "offices" },
+      text: `The Offices: ${dept.name} is open tonight. ${E.CH_IN} charge to clock in and ${E.CH_ROOM} for each room you have not been in: about ${TYPICAL.charge} charge to reach the back office and come out.`,
+      pay: `The directory lists about ${listed} cr. You keep what you carry out or send up a tube. ${last ? `Your last visit brought out ${last.pay} cr for ${last.charge} charge.` : "Expect little of it on a first visit."}`,
+    });
   }
   if (!S.opened.includes(dept.id)) {
     const first = (ctx.state.counts[DEED.strongroom(dept.id)] ?? []).length === 0;

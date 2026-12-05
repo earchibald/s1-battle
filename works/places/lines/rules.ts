@@ -10,6 +10,8 @@ import { CLASSES, type ClassLetter, type Fighter, type FightResult, type Kind } 
 export const ID = "lines";
 /** Charge to file a sealed claim. */
 export const CLAIM_CHARGE = 12;
+/** Credits to file a sealed claim: the Company's transfer fee. It goes back with the charge if the claim falls void. */
+export const CLAIM_FEE = 30;
 /** Charge for a practice bout at the bench. */
 export const PRACTICE_CHARGE = 3;
 /** Charge to fight a stray denned at a line. */
@@ -45,6 +47,8 @@ export interface Claim {
   fixtureId?: string;
   /** Charge the player paid, refunded if the claim falls void. */
   paid?: number;
+  /** Credits the player paid as the transfer fee, refunded with the charge. */
+  fee?: number;
 }
 
 /** One settled duel, kept for the board (results and replays). */
@@ -93,12 +97,12 @@ export interface Slice {
 
 export const KIND_NOTE: Record<Kind, string> = {
   saw: "A blade on an arm. Steady damage in contact, and it throws both machines about. A sound first machine.",
-  hammer: "Wind up, strike, recover. One heavy blow and a stun, then a long wait. Wants the other machine pinned.",
+  hammer: "One heavy blow and a stun, then a long wind-up before the next. Best against a machine already pinned.",
   grabber: "Jaws that take hold, crush and drag. Wins by hauling the other machine to the pit.",
   flipper: "A pneumatic plate. Little damage of its own; the landing and the walls do the work. Long recharge.",
-  spinner: "A whole-body spinner. Fearsome on the first hit and unsteady after it.",
+  spinner: "A whole-body spinner. Hits hardest on first contact and is unsteady after it.",
   torch: "A flame lance. Burns from a distance and keeps burning. Poor at close quarters.",
-  ram: "A wedge on a heavy chassis. Pushes, pins and shoves. The strongest brawler on a crowded floor.",
+  ram: "A wedge on a heavy chassis. Pushes the other machine about and pins it to the wall.",
 };
 
 const KEEPER_NAMES = ["BACK SCRATCHER", "SLOW KETTLE", "LANTERN JAW", "NIGHT SOIL", "OLD RELIABLE", "TALLY MAN", "FOUR BY TWO", "GREASE MONKEY", "BRASS NECK", "TIDE MARK"];
@@ -267,6 +271,7 @@ export function canFile(ctx: Ctx, line: WorksLine): { ok: boolean; why: string; 
   if (H === null) return { ok: false, why: "No hearing left this era.", hearing: H };
   if (claimsFor(ctx, line.id, H).length >= MAX_CLAIMS) return { ok: false, why: "The hearing is full.", hearing: H };
   if (ctx.state.player.charge < CLAIM_CHARGE) return { ok: false, why: `Needs ${CLAIM_CHARGE} charge.`, hearing: H };
+  if (ctx.state.player.credits < CLAIM_FEE) return { ok: false, why: `Needs ${CLAIM_FEE} cr for the transfer fee.`, hearing: H };
   return { ok: true, why: "", hearing: H };
 }
 
@@ -277,17 +282,18 @@ export function fileClaim(ctx: Ctx, lineId: string, machine: Machine = "bench", 
   const can = canFile(ctx, line);
   if (!can.ok && !(opts.free && can.why.startsWith("Needs"))) return { ok: false, why: can.why };
   if (!opts.free && !ctx.spendCharge(CLAIM_CHARGE, `Claim on Line ${line.id}`)) return { ok: false, why: `Needs ${CLAIM_CHARGE} charge.` };
+  if (!opts.free) ctx.spendCredits(CLAIM_FEE, `Transfer fee, Line ${line.id}`);
   const sl = slice(ctx);
   const c: Claim = {
     id: `c${ctx.state.clock.era}.${line.id}.${can.hearing}.${ctx.state.player.crewId}`, lineId: line.id, crewId: ctx.state.player.crewId,
-    who: "you", machine: machine === "shed" && sl.shed ? "shed" : "bench", hearing: can.hearing!, filed: ctx.state.clock.shift, paid: opts.free ? 0 : CLAIM_CHARGE,
+    who: "you", machine: machine === "shed" && sl.shed ? "shed" : "bench", hearing: can.hearing!, filed: ctx.state.clock.shift, paid: opts.free ? 0 : CLAIM_CHARGE, fee: opts.free ? 0 : CLAIM_FEE,
   };
   sl.claims.push(c);
   sl.stats.filed++;
   postReady(ctx);
   // The Induction card listens for this, so its row ticks and pays as the claim is sealed and not a whistle later.
   ctx.emit(EV_CLAIM, { who: "you", lineId: line.id, hearing: can.hearing });
-  ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}), heard ${hourLabel(ctx, can.hearing!)}.${opts.free ? "" : ` ${CLAIM_CHARGE} charge.`}`, { cause: ctx.state.player.name, place: ID });
+  ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}), heard ${hourLabel(ctx, can.hearing!)}.${opts.free ? "" : ` ${CLAIM_CHARGE} charge and the ${CLAIM_FEE} cr transfer fee.`}`, { cause: ctx.state.player.name, place: ID });
   return { ok: true, why: "" };
 }
 
@@ -324,6 +330,7 @@ export function postReady(ctx: Ctx): void {
       // The claimant holds the line by now: the claim falls void.
       sl.claims = sl.claims.filter((x) => x !== c);
       if (c.paid) { ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + c.paid); }
+      if (c.fee) ctx.addCredits(c.fee, "Transfer fee returned");
       continue;
     }
     const fx: Fixture = {
@@ -384,14 +391,20 @@ function companyCounterClaims(ctx: Ctx): void {
 function simFilers(ctx: Ctx): { who: string; crewId: string }[] {
   const out: { who: string; crewId: string }[] = [];
   for (const crew of ctx.state.crews ?? []) {
-    if (crew.isPlayers || crew.id === ctx.state.player.crewId) continue;
-    const keepers = crew.members.filter((id) => ctx.resident(id)?.habit === "keeper");
+    // Your own crew files too: its keepers by habit, never you.
+    const keepers = crew.members.filter((id) => id !== "you" && !ctx.resident(id)?.isPlayer && ctx.resident(id)?.habit === "keeper");
     // A crew with no keeper by habit still has someone who files now and then: its first member.
     if (keepers.length) for (const k of keepers) out.push({ who: k, crewId: crew.id });
-    else if (crew.members[0]) out.push({ who: crew.members[0], crewId: crew.id });
+    else {
+      const first = crew.members.find((id) => id !== "you" && !ctx.resident(id)?.isPlayer);
+      if (first) out.push({ who: first, crewId: crew.id });
+    }
   }
   return out;
 }
+/** Chance a shift that a keeper looks at the board: other crews', and the slower rate of your own crew-mates. */
+const SIM_FILE = 0.22;
+const MATE_FILE = 0.12;
 
 export function simFile(ctx: Ctx, maxNew = 2): number {
   const sl = slice(ctx);
@@ -401,8 +414,10 @@ export function simFile(ctx: Ctx, maxNew = 2): number {
   for (let i = filers.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [filers[i], filers[j]] = [filers[j], filers[i]]; }
   for (const f of filers) {
     if (filed >= maxNew) break;
-    if (rnd() > 0.22) continue;
-    const mine = crewFighter(ctx, f.crewId);
+    const own = f.crewId === ctx.state.player.crewId;
+    if (rnd() > (own ? MATE_FILE : SIM_FILE)) continue;
+    // A crew-mate's claim is fought by the crew's machine, which is yours.
+    const mine = own ? playerFighter(ctx) : crewFighter(ctx, f.crewId);
     const options = ctx.state.lines.filter((l) => {
       if (l.holder === f.crewId) return false;
       const H = fileableHearing(ctx, l);
@@ -421,6 +436,7 @@ export function simFile(ctx: Ctx, maxNew = 2): number {
     if (!best || best.p < 0.45 || rnd() > best.p) continue;
     const H = fileableHearing(ctx, best.line)!;
     sl.claims.push({ id: `c${ctx.state.clock.era}.${best.line.id}.${H}.${f.crewId}`, lineId: best.line.id, crewId: f.crewId, who: f.who, hearing: H, filed: ctx.state.clock.shift });
+    if (own) ctx.notice(`${whoName(ctx, f.who)} filed a claim for your crew on Line ${best.line.id} (${GOOD_LABEL[best.line.good]}), heard ${hourLabel(ctx, H)}. ${mine.name} stands for it.`, { cause: whoName(ctx, f.who), place: ID });
     filed++;
   }
   return filed;
@@ -498,7 +514,8 @@ export function fightDue(ctx: Ctx): number {
       const l = winner === "a" ? fx.b : fx.a;
       if (w) certify(ctx, w, l);
       // `who` filed the claim; `winnerWho` owns the machine that won (null for a draw, "company" for a gang), which is what the town counts.
-      const winnerWho = winner === "a" ? c?.who ?? "company" : winner === "b" ? fx.b.owner ?? "company" : null;
+      // A claim a crew-mate filed is stood for by your machine, so its win is yours.
+      const winnerWho = winner === "a" ? (fx.a.owner === "you" ? "you" : c?.who ?? "company") : winner === "b" ? fx.b.owner ?? "company" : null;
       ctx.emit(EV.hearing, { lineId, winner: w?.name ?? null, loser: w ? l.name : null, seed: fx.seed, who: c?.who ?? "company", winnerWho, classLetter: fx.a.grade ?? fx.b.grade });
       if (winner === "a" && c && (!best || res.seconds < best.secs)) best = { c, secs: res.seconds, fx };
       if (winner !== "a" && c?.crewId === "company") companyClaimBeaten = true;
@@ -762,7 +779,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     if (!line) continue;
     const a = playerFighter(ctx, c.machine ?? "bench"), b = holderEntry(ctx, line);
     const p = chance(ctx, a, b);
-    out.push({ span: span(c.hearing), text: `Your claim on Line ${line.id}, heard ${hourLabel(ctx, c.hearing)}: ${a.name} against ${fighterLabel(b)}, form ${Math.round(p * 100)}%`, pay: `Line ${line.id} makes ${GOOD_LABEL[line.good]}`, charge: 0, go: { place: ID, sub: "board" } });
+    out.push({ span: span(c.hearing), text: `${c.who === "you" ? "Your claim" : "Your crew's claim"} on Line ${line.id}, ${c.who === "you" ? "" : `filed by ${whoName(ctx, c.who)}, `}heard ${hourLabel(ctx, c.hearing)}: ${a.name} against ${fighterLabel(b)}, form ${Math.round(p * 100)}%`, pay: `Line ${line.id} makes ${GOOD_LABEL[line.good]}`, charge: 0, go: { place: ID, sub: "board" } });
   }
   for (const line of ctx.state.lines.filter((l) => l.holder === crew)) {
     const cs = claimsFor(ctx, line.id).filter((c) => c.crewId !== crew);
@@ -781,7 +798,7 @@ export function docket(ctx: Ctx): DocketLine[] {
       const p = chance(ctx, playerFighter(ctx), holderEntry(ctx, l));
       if (p < 0.4) continue;
       const H = fileableHearing(ctx, l)!;
-      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${CLAIM_CHARGE} charge`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
+      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
       break;
     }
   }

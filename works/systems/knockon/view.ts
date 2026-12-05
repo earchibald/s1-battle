@@ -4,14 +4,14 @@
  */
 import type { MainId } from "../../core/keys";
 import type { Ctx } from "../../core/types";
-import { button, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
+import { button, facts, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
 import {
   COLUMN_LABEL, FIRSTS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, PLACE_LABEL, lower,
   type Column, type PlaceId, type SettingDef,
 } from "./model";
 import {
   S, available, canTurn, countRows, crewLabel, digest, effective, firstsTaken, giveTurn, leadingCrew, liveRows, mainStanding,
-  markText, setupDemo, shares, strayRows, tally,
+  markText, setupDemo, shares, strayRows, tally, waiting,
 } from "./rules";
 
 const CSS = `
@@ -127,20 +127,43 @@ function mainBlock(ctx: Ctx, id: MainId): HTMLElement {
 }
 
 function mainsPanel(ctx: Ctx): HTMLElement {
-  const s = S(ctx), can = canTurn(ctx), mine = s.turns.you, open = MAIN_IDS.filter((id) => s.mains[id].unlocked);
+  const s = S(ctx), can = canTurn(ctx), mine = s.turns.you, open = MAIN_IDS.filter((id) => s.mains[id].unlocked), wait = waiting(ctx);
   const turn = mine && mine.main ? `Your turn this week is given: ${lower(MAINS[mine.main as MainId].name)}, ${MAINS[mine.main as MainId].settings.find((x) => x.id === mine.setting)?.label ?? mine.setting}.`
     : can.ok ? "Your turn this week is unspent." : can.why;
   return h("section.panel", { id: "ko-mains" }, h("h3.panel-title", "The mains"), h("div.panel-body",
-    para("Four pieces of plant in the Deep still feed the works above. Each has settings that help some residents at a cost to others. Once a main is open, every resident has one turn a week on any one main, given here at the pit top. The count closes Sunday 22.00, and each main takes the winning setting at Monday 06.00. A tie leaves it where it was. A resident who reaches a main in person can throw it by hand for three shifts."),
-    h("div.ko-turn", para(h("strong", turn), ` ${open.length} of 4 mains open. Turns given in ${s.ambition.weeks} of 6 weeks this era, ${s.ambition.won} of 3 on the winning side.`)),
+    para("Four mains in the Deep still feed the works above. Once a main is open, every resident has one turn a week on any one main, given here at the pit top. The count closes Sunday 22.00, and each main takes the winning setting at Monday 06.00. A tie leaves it where it was. A resident who reaches a main in person can throw it by hand for three shifts."),
+    wait
+      ? h("div.ko-turn", para(h("strong", turn), ` ${wait.opens}`), wait.above.length ? para(`Insets thrown above it: ${wait.aboveText}`) : null, para("You have no turn to give until then. Any resident's throw opens it, yours included."))
+      : h("div.ko-turn", para(h("strong", turn), ` ${open.length} of 4 mains open. Turns given in ${s.ambition.weeks} of 6 weeks this era, ${s.ambition.won} of 3 on the winning side.`)),
     MAIN_IDS.map((id) => mainBlock(ctx, id))));
+}
+
+/**
+ * Until the first main opens there is nothing on this screen for a resident to do. Say so, and say what each part of the
+ * board will show and what brings it.
+ */
+function earlyPanel(ctx: Ctx): HTMLElement | null {
+  const wait = waiting(ctx);
+  if (!wait) return null;
+  const s = S(ctx), thrown = wait.above.filter((a) => a.n > 0);
+  return h("section.panel", { id: "ko-early" }, h("h3.panel-title", "Nothing to do here yet"), h("div.panel-body",
+    para("This board is for reading until the first main opens. It fills as residents go below, and this is what each part will show."),
+    facts([
+      ["The mains", `${wait.opens} From then every resident has one turn a week on it, given on this screen.`],
+      ["Insets so far", thrown.length ? `${thrown.map((a) => `Level ${a.level} by ${a.names}`).join("; ")}. The cage starts a resident at the deepest inset they have thrown themselves.` : "None thrown yet, on any level."],
+      ["In force now", "A row appears when a count is crossed, an old hand is brought up or a main moves. Each names who caused it."],
+      ["Town counts", "A row appears the first time any resident does a deed: an inset thrown, a pit official beaten, a strongroom opened. The four insets that open a main are listed from the start."],
+      ["Abroad", "Empty until somebody meets a named stray in the Deep and leaves it standing."],
+      ["Head Office", `The file stands at ${s.head.file}. Nothing is answered before it reaches ${MARK_AT[0]}.`],
+      ["Yours to do", h("span", "Go below and throw an inset. Your first throw on each level pays 1 brass, and it is counted here under your name. ", link(ctx, "deep"))],
+    ])));
 }
 
 function effectsPanel(ctx: Ctx): HTMLElement {
   const rows = liveRows(ctx), passing = rows.filter((r) => !r.era), standing = rows.filter((r) => r.era);
   const what = (r: (typeof rows)[number]) => h("span", r.what, r.fresh ? h("span.ko-fresh", "new") : null);
   return h("section.panel", { id: "ko-effects" }, h("h3.panel-title", `In force now (${rows.length})`), h("div.panel-body",
-    note("Each row is something that is different in one place because of what somebody did in another. The button goes to the place it lands on."),
+    note("Each row names the resident or order that caused it. Press the place to go there."),
     passing.length ? table(["Where", "What is different", "Because", "Until"], passing.map((r) => [link(ctx, r.place), what(r), r.cause, r.until]))
       : note("Nothing is in force beyond the Company's own settings."),
     standing.length ? [
@@ -152,7 +175,7 @@ function effectsPanel(ctx: Ctx): HTMLElement {
 function countsPanel(ctx: Ctx): HTMLElement {
   const rows = countRows(ctx), sh = shares(ctx);
   return h("section.panel", { id: "ko-counts" }, h("h3.panel-title", "Town counts"), h("div.panel-body",
-    note(`Each deed counts once for each resident. The town is ${sh.town}: the first to do it lands one change, a tenth of the town (${sh.tenth}) a second, and half the town (${sh.half}) a third that lasts the era. Your own first pays you whether or not you were the town's first.`),
+    note(`Each deed counts once for each resident. The town is ${sh.town}: the first to do it brings one change, a tenth of the town (${sh.tenth}) a second, and half the town (${sh.half}) a third that lasts the era. Your own first pays you whether or not you were the town's first.`),
     rows.map((c) => h("div.ko-count",
       h("div", h("strong", c.label), h("br"), h("span.ko-where", c.first ? `first: ${c.first}` : "nobody yet"), " ", c.closed ? tag("closed", "dim") : c.you ? tag("you have", "good") : tag("you have not", "dim")),
       meter(c.n, c.half, [[1, "1"], [c.tenth, `${c.tenth}`], [c.half, `${c.half}`]], `${c.n} ${c.n === 1 ? "resident" : "residents"}`),
@@ -163,7 +186,7 @@ function countsPanel(ctx: Ctx): HTMLElement {
 function straysPanel(ctx: Ctx): HTMLElement {
   const rows = strayRows(ctx);
   return h("section.panel", { id: "ko-strays" }, h("h3.panel-title", "Abroad"), h("div.panel-body",
-    note("A named stray met in the Deep and escaped is woken. It walks up a level a shift toward the lines of the crew that woke it and dens beside one. The line still runs; the stray takes half of each shift's output and keeps it. Whoever clears it takes the bounty and everything it has eaten."),
+    note("A named stray met in the Deep and left unbeaten is woken. It walks up a level a shift toward the lines of the crew that woke it and dens beside one. The line still runs; the stray takes half of each shift's output and keeps it. Whoever clears it takes the bounty and everything it has taken."),
     rows.length ? table(["Stray", "Where it is", "Whose doing", "Hoard", "Bounty", "Go"], rows.map((y) => [
       h("span", h("strong", y.name), h("br"), y.party ? tag("Head Office", "bad") : tag(`Class ${y.grade}`, "note"), y.yours ? [" ", tag("yours to mind", "bad")] : null),
       y.where, y.woke, y.hoard, `${y.bounty} cr`,
@@ -176,7 +199,7 @@ function headPanel(ctx: Ctx): HTMLElement {
   const tones = { pending: "dim", announced: "note", live: "bad", done: "good" } as const;
   const words = { pending: "not reached", announced: "announced", live: "in force", done: "closed" } as const;
   return h("section.panel", { id: "ko-head" }, h("h3.panel-title", "Head Office"), h("div.panel-body",
-    note("Head Office keeps a file on the town. Lines taken, pit officials beaten, mains opened and strongrooms opened add to it. It has three marks. Each answer is announced ahead, falls on the crew that holds the most lines and not on the town, and carries something worth taking."),
+    note("Head Office keeps a file on the town. Lines taken, pit officials beaten, mains opened and strongrooms opened add to it. It has three marks. Each answer is posted ahead and falls on the crew that holds the most lines, not on the town. Each carries something to be won."),
     meter(Math.min(s.head.file, top), top, MARK_AT.map((v, i) => [v, `${["first", "second", "third"][i]} mark, ${v}`] as [number, string]), `file ${s.head.file}`),
     para(lead ? `${crewLabel(ctx, lead.crewId)} holds the most lines (${lead.count}). The next answer is aimed there.` : "No crew holds a line yet, so Head Office has nobody to aim at."),
     [0, 1, 2].map((i) => {
@@ -209,8 +232,9 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   const st = ctx.state;
   el.append(
     h("h2", "State of the Works"),
-    h("p.ko-lede", "What a resident does in one place changes the others, and each change names whoever caused it. This is the pit-top board: the four mains and the town's count on them, everything now in force and why, the town's tallies, what has come up from below, and what Head Office means to do about it."),
+    h("p.ko-lede", "The pit-top board. Whatever one resident does that changes another place is posted here, with their name."),
     screen(digest(ctx), { title: `State of the Works  |  Era ${st.clock.era}, Week ${ctx.week()}` }),
+    earlyPanel(ctx) ?? "",
     mainsPanel(ctx),
     effectsPanel(ctx),
     grid(countsPanel(ctx), h("div", straysPanel(ctx), headPanel(ctx))),

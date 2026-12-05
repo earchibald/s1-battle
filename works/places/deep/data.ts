@@ -152,7 +152,7 @@ export const KIT: KitDef[] = [
   { key: "canary", name: "Canary cage", place: "pocket", grade: "Works-modified", rule: "On arriving at a level, marks its worst face on the plan.", data: { canary: 1 }, drops: true },
   { key: "report-book", name: "Deputy's report book", place: "pocket", grade: "Works-modified", rule: "Shows the class plate of every face on a level, charted or not.", data: { plates: 1 }, drops: true },
   { key: "spare-cells", name: "Spare cells", place: "pocket", grade: "Pattern-shop", rule: "Six more cells. The cab rides heavy: the winder's check costs 2 charge more.", data: { cells: 6, check: 2 }, drops: true },
-  { key: "no-entry", name: "No-Entry board", place: "pocket", grade: "Presentation", registered: true, rule: "Once a descent, post one face off limits. Its inhabitants stay out and pay nothing. Not a boss.", data: { noentry: 1 }, boss: 1 },
+  { key: "no-entry", name: "No-Entry board", place: "pocket", grade: "Presentation", registered: true, rule: "Once a descent, post one face off limits. Its inhabitants stay out and pay nothing. Not at a post that holds a main.", data: { noentry: 1 }, boss: 1 },
   { key: "fob-watch", name: "Chairman's fob watch", place: "pocket", grade: "Presentation", registered: true, rule: "Once a descent, holds the cab's clock: six cells back.", data: { watch: 1 }, boss: 3 },
   { key: "seam-sample", name: "Sample, No. 4 Seam", place: "pocket", grade: "Presentation", registered: true, rule: "Weld charges mend double on the plan. Reported to Stores as a fault.", data: { mend2: 1 }, boss: 4 },
 ];
@@ -184,7 +184,7 @@ export const TUNE = {
   refugeMend: 0.35,
   patcherMend: 0.35,
   hotPlate: 0.06,
-  salvageBase: 30, salvagePerLevel: 2,
+  salvageBase: 55, salvagePerLevel: 2,
   crateWorth: 12,      // credits a crate is reckoned at when the check script values a take
   brassWorth: 15,
 };

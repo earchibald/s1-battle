@@ -1,9 +1,12 @@
 /** The letter of engagement: the first-visit guide, in the Company's voice. DOM-free (text only). */
 import type { WorldState } from "../../core/types";
 
-export interface Sheet { head: string; body: string[] }
+/** `sign` marks the sheet that carries the dotted line. */
+export interface Sheet { head: string; body: string[]; sign?: boolean }
 
 export function letter(st: WorldState): Sheet[] {
+  // A hand is "you" on the books until the letter is signed.
+  const signed = st.player.name !== "you";
   const crew = st.crews.find((c) => c.id === st.player.crewId);
   const mates = (crew?.members ?? []).filter((id) => id !== "you").map((id) => st.residents.find((r) => r.id === id)?.name ?? id);
   const street = st.residents.find((r) => r.id === "you")?.street ?? st.town.streets[0] ?? "";
@@ -13,9 +16,9 @@ export function letter(st: WorldState): Sheet[] {
     {
       head: "LETTER OF ENGAGEMENT",
       body: [
-        `Ref. ${ref}. To: ${st.player.name}, ${street}, ${st.town.name}.`,
+        `Ref. ${ref}. To: ${signed ? st.player.name : "the new hand"}, ${street}, ${st.town.name}.`,
         `You are engaged as a hand at the gate of the Works, on the books of ${crew?.name ?? "your branch"} with ${listOf(mates)}.`,
-        `${st.town.name} stands outside the fence. Everything inside it is Company property, worked by Company gangs on standing orders. A gang holds each of the twelve lines on the working floors until a crew files a claim on it and wins the hearing.`,
+        `${st.town.name} stands outside the fence. Everything inside the fence is Company property, worked by Company gangs on standing orders. A gang holds each of the twelve lines on the working floors until a crew files a claim on it and wins the hearing.`,
         "Keep this letter. It will not be issued twice.",
       ],
     },
@@ -30,7 +33,7 @@ export function letter(st: WorldState): Sheet[] {
       head: "THE WHISTLE AND YOUR CHARGE",
       body: [
         "The Works sounds three whistles a day: 06.00, 14.00 and 22.00. Nothing moves between whistles. When you have done what you came to do, sound it.",
-        `Each whistle issues ${st.player.chargePerShift} charge. The bank holds ${st.player.chargeMax}, a full day's worth, and anything over that is not carried. Every job states its charge before you start it. A shift's charge buys one good piece of work in one place: a descent of a few faces, a visit to the Offices, three or four runs, or a claim and a watch.`,
+        `Each whistle issues ${st.player.chargePerShift} charge. The bank holds ${st.player.chargeMax}, a full day's worth, and anything over that is not carried. Every job states its charge before you start it. A shift's charge covers one of these: a descent of a few faces, a visit to the Offices, three or four runs, or a claim and a watch.`,
         "Nothing is paid for turning up, and a missed day costs that day's work and no more.",
       ],
     },
@@ -41,7 +44,11 @@ export function letter(st: WorldState): Sheet[] {
         "After each whistle the Shift Report heads the docket: your doings first, then your crew's, the town's and the Company's.",
         "Your Induction card lists eight first jobs, one or two in each place, each paying a small sum once. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
         "By Order. Personnel Department.",
+        signed
+          ? "Signed and filed. The name stands on the books and is not changed."
+          : "Sign at the foot of this sheet. The Company, the Register and the wall will have you under that name, and it is not changed afterwards.",
       ],
+      sign: true,
     },
   ];
 }

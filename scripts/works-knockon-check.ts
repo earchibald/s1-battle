@@ -224,6 +224,57 @@ function mainsInvariant(ctx: Ctx, at: string): void {
 }
 function nameOfFirst(st: WorldState, deed: string): string { return st.residents.find((r) => r.id === st.counts[deed]?.[0])?.name ?? "?"; }
 
+/* ================================================================ A woken stray whose waker's crew holds no line */
+{
+  const fresh = () => {
+    const world = new World(newWorld(seed));
+    world.use(SYSTEMS.filter((x) => x.id === "knockon"));
+    for (const l of world.state.lines) l.holder = null;
+    return world;
+  };
+  const wakeAt = (world: World, crewId: string) => {
+    const st = world.state, who = crewId === st.player.crewId ? "you" : st.residents.find((r) => r.crewId === crewId)!.id;
+    st.strays.push({ name: "SHORT WEIGHT", kind: "saw", grade: "C", wokenBy: crewId, level: 1, hoard: {}, bounty: 0 });
+    world.ctx.emit(EV.strayWoken, { who, name: "SHORT WEIGHT", classLetter: "C", crewId });
+    world.soundWhistle();
+    return st.strays.find((x) => x.name === "SHORT WEIGHT")!;
+  };
+  // Nobody holds a line: it stands three shifts in the hall and goes back below, with a notice and no bounty left owing.
+  {
+    const world = fresh(), st = world.state;
+    const z = wakeAt(world, st.player.crewId);
+    ok(z.level === 0 && !z.lineId, "with no line held it waits at the pit top");
+    ok(st.notices.some((n) => /SHORT WEIGHT/.test(n.text) && /three shifts/.test(n.text)), "a notice says it is waiting, and for how long");
+    ok(strayRows(world.ctx).some((r) => /waiting in the hall/.test(JSON.stringify(r)) && /goes back below/.test(JSON.stringify(r))), "the screen says what it will do");
+    world.soundWhistle(); world.soundWhistle();
+    ok(st.strays.some((x) => x.name === "SHORT WEIGHT"), "it is still there after two shifts");
+    world.soundWhistle();
+    ok(!st.strays.some((x) => x.name === "SHORT WEIGHT"), "after three shifts with no line held it has gone back below");
+    ok(st.notices.some((n) => /SHORT WEIGHT stood three shifts/.test(n.text) && /withdrawn/.test(n.text)), "a notice says so, and that the bounty is withdrawn");
+    ok(!docket(world.ctx).some((l) => /SHORT WEIGHT/.test(l.text)), "and it is off the docket");
+  }
+  // Its waker's crew holds nothing but another crew does: three shifts, then the nearest held line.
+  {
+    const world = fresh(), st = world.state;
+    st.lines[4]!.holder = "crew3"; st.lines[4]!.heldSince = 0;
+    const z = wakeAt(world, st.player.crewId);
+    ok(z.level === 0 && !z.lineId, "it waits for its waker's crew while another crew holds a line");
+    world.soundWhistle(); world.soundWhistle();
+    ok(!z.lineId, "and is still waiting after two shifts");
+    world.soundWhistle();
+    eq(z.lineId, st.lines[4]!.id, "after three shifts it dens beside the nearest line held");
+    ok(lastHooter(st, /SHORT WEIGHT/) || st.notices.some((n) => /SHORT WEIGHT/.test(n.text) && /holds no line after three shifts/.test(n.text)), "and a notice says why it went there");
+  }
+  // The crew takes a line while it waits: it dens there at the next whistle.
+  {
+    const world = fresh(), st = world.state;
+    const z = wakeAt(world, st.player.crewId);
+    st.lines[2]!.holder = st.player.crewId; st.lines[2]!.heldSince = st.clock.shift;
+    world.soundWhistle();
+    eq(z.lineId, st.lines[2]!.id, "a line taken by its waker's crew while it waits is where it dens");
+  }
+}
+
 /* ================================================================ Part B: knock-on alone, exact timetables */
 {
   console.log("Part B: knock-on alone");

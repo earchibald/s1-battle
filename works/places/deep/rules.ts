@@ -109,6 +109,19 @@ export interface DeepState {
   named: string;
   /** Shift of the player's last ride on a free (express, by notice) cage: the notice is good for one ride a shift. */
   freeRode?: number;
+  /** Set once the player has fought the Stores Ganger, a new operator's first face. It outlasts the Audit. */
+  taught?: boolean;
+}
+/** A new operator's first face is this one unit, whatever the dice posted: an easy machine whose rush one call plainly answers. */
+export const GANGER: { name: string; kind: Kind; grade: ClassLetter; line: string } = {
+  name: "THE STORES GANGER", kind: "ram", grade: "A",
+  line: "Sweeps the racking aisle and rushes whatever is in it. It gives notice of a rush, and the lamp reads the notice.",
+};
+const isGanger = (f: FaceSt | undefined): boolean => !!f && f.role === "units" && f.units.length === 1 && f.units[0]!.name === GANGER.name;
+/** True at the threshold of the first face of a player who has fought none: the face screen says how a fight is run. */
+export function firstFace(ctx: Ctx): boolean {
+  const s = slice(ctx);
+  return !s.taught && isGanger(pendingFace(ctx)?.face);
 }
 function fresh(era: number): DeepState {
   return {
@@ -519,6 +532,8 @@ function dress(ctx: Ctx, d: { seed: number; dropped: UnitSpec[]; issue: Issue },
       if (!onRoad) guards.push(c.id);
       const first = level === 1 && c.id === plan.routeFaces[0];
       v.faces[c.id] = { units: unitsAt(ctx, rnd, level, c.id, base + (!onRoad && rnd() < 0.5 ? 1 : 0), first), role: "units", name: "", done: quiet ? 2 : 0, open: false, attempts: 0 };
+      // A player who has fought no face finds the Ganger at the first one on the road. The dice above are thrown all the same.
+      if (first && !s.taught) v.faces[c.id]!.units = [{ id: `u${c.id}-0`, kind: GANGER.kind, grade: GANGER.grade, name: GANGER.name }];
     } else if (c.kind === "boss") {
       const b = bossOn(level)!; const grade = CLASSES[clamp(base + 3, 0, 8)]!;
       v.faces[c.id] = { units: [{ id: `boss${level}`, kind: b.kind, grade, name: b.name }], role: "boss", name: b.name, done: noBoss ? 2 : 0, open: houseOpen(ctx, b.horizon), attempts: 0 };
@@ -659,7 +674,7 @@ export function canMove(ctx: Ctx, to: number): string | null {
   const plan = planOf(ctx, d.level); const here = plan.chambers[d.visit.at]!;
   if (!here.ways.includes(to)) return "No roadway from here to there.";
   if (wetShut(ctx, plan, here.id, to)) return "That gallery is under water until low tide.";
-  if (d.cells <= 0) return "The cab's cells are flat. Ring for the cage.";
+  if (d.cells <= 0) return "The cab's cells are flat. Signal the winder.";
   return null;
 }
 export type MoveResult = { ok: false; why: string } | { ok: true; what: "moved" | "threshold" | "ambush" };
@@ -677,6 +692,11 @@ export function move(ctx: Ctx, to: number): MoveResult {
   }
   const f = v.faces[to];
   if (f && f.done === 0) {
+    // The Ganger stands at whichever face a new player comes to first: if that is not where it was posted, they change places.
+    if (!slice(ctx).taught && f.role === "units" && !isGanger(f)) {
+      const other = Object.values(v.faces).find((x) => isGanger(x) && x.done === 0);
+      if (other) { const mine = f.units; f.units = other.units.map((u) => ({ ...u, id: `u${to}-0` })); other.units = mine; }
+    }
     f.attempts += 1;
     d.pending = { chamber: to, seed: hashStr(`face:${d.seed}:${d.level}:${to}:${f.attempts}`) % 1_000_000, ambush: f.role === "ambush" };
     chartIt(slice(ctx), d.level, to);
@@ -687,6 +707,7 @@ export function move(ctx: Ctx, to: number): MoveResult {
   return { ok: true, what: "moved" };
 }
 export function unitsText(f: FaceSt): string {
+  if (isGanger(f)) return `${GANGER.name}, Class ${f.units[0]!.grade} ${f.units[0]!.kind}`;
   if (f.role === "units" || f.role === "ambush") return f.units.map((u) => u.name).join(" and ");
   return `${f.name}, Class ${f.units[0]!.grade} ${f.units[0]!.kind}`;
 }
@@ -753,7 +774,11 @@ export function faceConfig(ctx: Ctx): FaceConfig | null {
   const d = slice(ctx).descent; const p = pendingFace(ctx);
   if (!d || !p) return null;
   const { face, chamber, named } = p;
+  const canWithdraw = face.role !== "ambush" && (named || !!d.issue.flags.withdraw);
   return {
+    // A new operator's first face: one refuge, and the face screen says what a beat, the lamp and an order are.
+    ...(firstFace(ctx) ? { firstTime: true, refuge: "A" as const } : {}),
+    ...(canWithdraw ? {} : { noWithdraw: face.role === "ambush" ? "There is no withdrawing from an ambush: it is between you and the road." : "The winder answers a withdrawal only from a named machine: a stray, a pit official or a post. A signal bell on the line lets you leave any face." }),
     seed: d.pending!.seed,
     title: `Level ${d.level}, ${chamber.name}: ${unitsText(face)}`,
     player: playerFighter(ctx),
@@ -762,14 +787,17 @@ export function faceConfig(ctx: Ctx): FaceConfig | null {
     tools: { ...d.tools },
     lampBonus: reach(ctx, d),
     floor: horizonOf(d.level).floor,
-    canWithdraw: face.role !== "ambush" && (named || !!d.issue.flags.withdraw),
+    canWithdraw,
   };
 }
 /** Settle a face without an operator: the machine fights each unit in turn on its own. Used headless and as a fallback. */
 export function autoFace(engine: Engine, cfg: FaceConfig): FaceOutcome {
   let cond = 1, secs = 0; const beaten: string[] = [];
   for (let i = 0; i < cfg.units.length; i++) {
-    const res = engine.runFight([cfg.player, cfg.units[i]!], cfg.seed + i * 7919);
+    let res = engine.runFight([cfg.player, cfg.units[i]!], cfg.seed + i * 7919);
+    // A first face is a set piece the machine wins if nothing is said to it (face/lesson.ts picks the fight from the
+    // seeds that follow). Settled alone it is picked the same way, so that a descent sent alone is the one a player gets.
+    for (let k = 1; cfg.firstTime && res.winner !== cfg.player.id && k < 12; k++) res = engine.runFight([cfg.player, cfg.units[i]!], cfg.seed + k * 101);
     secs += res.seconds;
     const left = clamp(res.condition[cfg.player.id] ?? 0, 0, 1);
     if (res.winner !== cfg.player.id) {
@@ -822,6 +850,8 @@ export function resolveFace(ctx: Ctx, o: FaceOutcome): void {
   const s = slice(ctx); const d = s.descent; const p = pendingFace(ctx);
   if (!d || !p) return;
   const { face, chamber } = p; const level = d.level; const H = horizonOf(level);
+  // Won, lost or left, the Ganger's fight is the one a new operator is told about. No face after it says it again.
+  if (isGanger(face)) s.taught = true;
   const rnd = mulberry(hashStr(`loot:${d.pending!.seed}`));
   d.tools = { weld: clamp(Math.round(o.toolsLeft?.weld ?? d.tools.weld), 0, d.tools.weld), fusee: clamp(Math.round(o.toolsLeft?.fusee ?? d.tools.fusee), 0, d.tools.fusee) };
   const left = clamp(Number.isFinite(o.condition) ? o.condition : 0, 0, 1);
@@ -924,7 +954,7 @@ export function slipPast(ctx: Ctx, how: "fusee" | "shot" | "noentry" | "open"): 
     const sal = Math.round(salvageFor(ctx, d.level) * face.units.length / 2); d.carried.salvage += sal;
     say(d, `The roof is down on ${where}. Salvage ${sal} cr from under it.`);
   } else {
-    if (face.role === "boss") return "A board does not move a boss.";
+    if (face.role === "boss") return "A board does not clear a post that holds a main.";
     if (!d.issue.flags.noentry || d.used.noentry) return "The board is already up somewhere.";
     d.used.noentry = 1; face.done = 2; d.pending = null; say(d, `NO ENTRY posted at ${where}. Its inhabitants stay out.`);
   }
@@ -986,7 +1016,7 @@ export function actions(ctx: Ctx): Act[] {
   if (d.tools.weld > 0 && d.condition < 1) out.push({ id: "weld", label: `Weld gun: mend ${pct(TUNE.weldMend * (d.issue.flags.mend2 ? 2 : 1))} (${d.tools.weld} left)` });
   if (d.issue.flags.patcher && !d.used.patcher && d.condition < 1) out.push({ id: "patcher", label: `Boiler patcher: mend ${pct(TUNE.patcherMend)} (2 cells)`, off: d.cells < 2 ? "Not enough cells." : undefined });
   if (d.issue.flags.watch && !d.used.watch && d.cells < d.cellsMax) out.push({ id: "watch", label: "Chairman's fob watch: six cells back" });
-  out.push({ id: "ring", label: "Ring for the cage", pays: "Up with everything you carry and everything banked.", tone: "warn" });
+  out.push({ id: "ring", label: "Signal the winder", pays: "Up with everything you carry and everything banked.", tone: "warn" });
   return out;
 }
 export function jobStatus(ctx: Ctx, hand: OldHand): { ready: boolean; text: string } {
@@ -1215,6 +1245,7 @@ export function docket(ctx: Ctx): DocketLine[] {
       span: openNow ? "tonight" : "week",
       text: openNow ? `Throw the inset switch on Level ${n}` : `${horizonOf(n).name} open in Week ${horizonOf(n).opensWeek}: the inset on Level ${n} is next`,
       pay: `The cage starts you there until the Audit. The ride from Level ${from} costs ${descentCost(ctx, from) + (n > from ? TUNE.shaft : 0)} charge`, go,
+      ...(openNow ? { charge: descentCost(ctx, from) + (n > from ? TUNE.shaft : 0) } : {}),
     });
   }
   const reachTo = Math.max(1, ...s.insets) + 1;

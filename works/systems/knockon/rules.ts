@@ -204,7 +204,7 @@ export function simulateTurns(ctx: Ctx, s: KnockonState): void {
   }
   open.forEach((id, i) => {
     const lead = ahead(s, id);
-    if (lead && lead !== before[i]) ctx.notice(`The count on ${lower(MAINS[id].name)} now favours ${settingDef(id, lead)!.label}: ${tallyText(s, id)}.`, { cause: "The town's turns at the pit top", place: ID, kind: "board" });
+    if (lead && lead !== before[i]) ctx.notice(`The count on ${lower(MAINS[id].name)}: ${settingDef(id, lead)!.label} now leads, ${tallyText(s, id)}.`, { cause: "The town's turns at the pit top", place: ID, kind: "board" });
   });
 }
 
@@ -332,7 +332,7 @@ export function deedLabel(s: KnockonState, deed: string): string {
   const { kind, arg } = parseDeed(deed);
   if (kind === "inset") return `Level ${arg} inset thrown`;
   if (kind === "official") return `${cap(s.names[deed] ?? "The pit official")} of Level ${arg} beaten`;
-  if (kind === "boss") return `${cap(s.names[deed] ?? "The boss")} of ${HORIZONS[Number(arg) - 1] ?? `horizon ${arg}`} beaten`;
+  if (kind === "boss") return `${cap(s.names[deed] ?? "The post")} of ${HORIZONS[Number(arg) - 1] ?? `horizon ${arg}`} beaten`;
   if (kind === "strongroom") return `${dept(arg)} strongroom opened`;
   return deed;
 }
@@ -348,13 +348,13 @@ export function deedBrings(deed: string, share: "first" | "tenth" | "half"): str
   if (kind === "inset") {
     const main = mainOfLevel(Number(arg));
     if (share === "first") return `the cage rides there at no charge for three shifts${main ? `, and ${lower(MAINS[main].name)} ${verb(main)} opened to the town's vote` : ""}`;
-    return share === "tenth" ? "the cage runs express: any resident may start a descent there" : "the Company gives the level up: its inhabitants stand a class lower for the era";
+    return share === "tenth" ? "the cage runs express: any resident may start a descent there" : "the Company gives up the level: its inhabitants stand a class lower for the era";
   }
   if (kind === "official") return share === "first" ? "Company gangs stand a class lower for three shifts" : share === "tenth" ? "his office in the Offices stands open to every visitor" : "he is recalled, and a relief takes the level";
   if (kind === "boss") {
     const main = mainOfHorizon(Number(arg));
     return share === "first" ? `the horizon is quiet for three shifts${main ? `, and ${lower(MAINS[main].name)} ${verb(main)} opened to the town's vote` : ""}`
-      : share === "tenth" ? "the town's turns on that main count double against the Company's setting" : "the post is abandoned: no boss there for the rest of the era";
+      : share === "tenth" ? "the town's turns on that main count double against the Company's setting" : "the post stands empty for the rest of the era";
   }
   if (kind === "strongroom") return share === "first" ? "the department's files go on the open shelves for a week" : share === "tenth" ? "the files stay on the open shelves for the era" : "the Audit clerk moves in, and the department is harder from then on";
   return "";
@@ -391,10 +391,10 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
     else if (share === "tenth" && main) {
       s.mains[main].double = true;
       said = eraLong(`The town's turns on ${lower(MAINS[main].name)} count double against the Company's setting.`, ID, []).what;
-    } else if (share === "half") said = eraLong(`The post in ${where} is abandoned: no boss there for the rest of the era.`, "deep", [[`deep.noBoss.H${h}`, 1]]).what;
+    } else if (share === "half") said = eraLong(`The post in ${where} stands empty for the rest of the era.`, "deep", [[`deep.noBoss.H${h}`, 1]]).what;
   } else if (kind === "strongroom") {
     if (share === "first") {
-      atOnce(`The watchman doubles his round in ${inDept(arg)}, and every drawer on the floor below is unlocked while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
+      atOnce(`The watchman doubles his round in ${inDept(arg)}, and every drawer on the floor below is left open while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
       said = addEffect(ctx, s, { what: `The ${dept(arg)} files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
     } else if (share === "tenth") said = eraLong(`The ${dept(arg)} files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
     else said = eraLong(`The Audit clerk has moved into ${inDept(arg)}: the department is harder from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
@@ -455,7 +455,7 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
     const him = name || "the pit official";
     p.articles.push({ id: `key-e${ctx.state.clock.era}-L${arg}`, name: `${cap(him)}'s key`, worth: 20, from: "the Deep", docket: `Taken from ${him} on Level ${arg}, ${ctx.when()}.` });
     text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth 20 cr).`;
-  } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the boss"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
+  } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the post"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
   else if (id === "strongroom") {
     p.punchTape += 2;
     ctx.state.flags[`knockon.files.${arg}`] = true;
@@ -534,23 +534,45 @@ function gangerBelow(ctx: Ctx, s: KnockonState, line: WorksLine, crewId: string)
   ctx.notice(`${line.gang.name}, put off Line ${line.id} by ${crewLabel(ctx, crewId)}, has gone below to Level ${level}. It stays there unless the shutters on No. 4 Seam are opened.`, { cause: crewLabel(ctx, crewId), place: "deep", kind: "board" });
 }
 
+/** Shifts a stray waits at the pit top for the crew it follows to hold a line. */
+export const TOP_WAIT = 3;
+/** How long a stray has stood at the pit top, in shifts. */
+function waitedAtTop(ctx: Ctx, note: StrayNote | undefined): number { return note?.topAt !== undefined ? Math.max(0, now(ctx) - note.topAt) : 0; }
+
+/**
+ * A stray at the pit top looks for a line. It dens beside one of the crew it follows. If that crew holds none it waits
+ * three shifts in the hall, then dens beside any line held; and if no line is held at all by then it goes back below.
+ */
 function den(ctx: Ctx, s: KnockonState, y: Stray, note: StrayNote, arriving: boolean): void {
   const held = ctx.state.lines.filter((l) => l.holder);
   const taken = new Set(ctx.state.strays.filter((x) => x !== y && x.lineId).map((x) => x.lineId));
   const own = held.filter((l) => l.holder === y.wokenBy);
-  const pool = own.length ? own : held;
+  const waited = waitedAtTop(ctx, note);
+  const follows = !!y.wokenBy && !note.party;
+  const pool = own.length ? own : follows && waited < TOP_WAIT ? [] : held;
   const free = pool.filter((l) => !taken.has(l.id));
   const from = free.length ? free : pool;
   const wokeTxt = note.party ? `sent by Head Office against ${crewLabel(ctx, y.wokenBy)}` : note.who ? `woken by ${whoOf(ctx, note.who)}` : y.wokenBy ? `it follows ${crewLabel(ctx, y.wokenBy)}` : "it walked by itself with the shutters open";
   if (!from.length) {
-    if (arriving) ctx.notice(`${y.name} has come up to the pit top and found no crew holding a line. It waits in the hall.`, { cause: wokeTxt, place: "lines", kind: "board" });
+    if (arriving) {
+      const then = held.length ? "If that crew holds none in three shifts, it dens beside the nearest line held." : "If no crew holds a line in three shifts, it goes back below.";
+      ctx.notice(follows
+        ? `${y.name} has come up to the pit top. ${crewLabel(ctx, y.wokenBy)} holds no line for it to den beside, so it waits in the hall. ${then}`
+        : `${y.name} has come up to the pit top and found no crew holding a line. It waits in the hall. ${then}`, { cause: wokeTxt, place: "lines", kind: "board" });
+    } else if (waited >= TOP_WAIT) {
+      // Three shifts and still no line anywhere: it is not abroad any longer.
+      ctx.state.strays = ctx.state.strays.filter((x) => x !== y);
+      delete s.strays[y.name];
+      ctx.notice(`${y.name} stood three shifts at the pit top and found no crew holding a line. It has gone back below, and the bounty of ${y.bounty} cr on it is withdrawn.`, { cause: wokeTxt, place: "deep", kind: "board" });
+    }
     return;
   }
   const line = from[Math.floor(ctx.rng("knockon.den")() * from.length)]!;
   y.lineId = line.id;
   note.dennedAt = now(ctx);
+  delete note.topAt;
   const whose = crewLabel(ctx, line.holder ?? "");
-  const stray = !own.length && y.wokenBy && !note.party ? ` ${crewLabel(ctx, y.wokenBy)} holds no line, so it went to the nearest.` : "";
+  const stray = !own.length && y.wokenBy && !note.party ? ` ${crewLabel(ctx, y.wokenBy)} holds no line${waited >= TOP_WAIT ? " after three shifts" : ""}, so it went to the nearest.` : "";
   if (note.party) {
     note.recallAt = now(ctx) + SHIFTS_PER_WEEK;
     hooter(ctx, `The Inspector's party has reached Line ${line.id}, held by ${whose}, and sits beside it until ${whenShort(ctx, note.recallAt)}. The line still runs; the party takes half of each shift's output. Whoever puts it off the line takes its sealed crates and ${y.bounty} cr.`, "Head Office, first mark", "lines");
@@ -578,10 +600,13 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
     if (y.level > 0) {
       y.level -= 1;
       y.bounty = Math.min(400, y.bounty + 4);
-      if (y.level === 0) den(ctx, s, y, note, true);
+      if (y.level === 0) { note.topAt = shift; den(ctx, s, y, note, true); }
       else if (y.level % 3 === 0) ctx.notice(`${y.name} has reached Level ${y.level}, walking up toward ${crewLabel(ctx, y.wokenBy)}. Bounty ${y.bounty} cr.`, { cause: note.who ? `woken by ${whoOf(ctx, note.who)}` : note.party ? "Head Office" : "the open shutters", place: "deep", kind: "board" });
-    } else if (!y.lineId) den(ctx, s, y, note, false);
-    else {
+    } else if (!y.lineId) {
+      // A game saved before the wait was counted: the three shifts run from now.
+      if (note.topAt === undefined) note.topAt = shift;
+      den(ctx, s, y, note, false);
+    } else {
       if (!note.party) y.bounty = Math.min(400, y.bounty + 8);
       const line = st.lines.find((l) => l.id === y.lineId), ours = line?.holder === st.player.crewId;
       const eaten = hoardCount(y);
@@ -614,6 +639,14 @@ export function walkStrays(ctx: Ctx, s: KnockonState): void {
   for (const name of Object.keys(s.strays)) if (!st.strays.some((y) => y.name === name) && !s.strays[name]!.pending && !s.strays[name]!.party) delete s.strays[name];
 }
 
+/** Where a stray at the pit top with no line stands, and what it does next. */
+function topText(ctx: Ctx, y: Stray, note: StrayNote | undefined): string {
+  const left = Math.max(1, TOP_WAIT - waitedAtTop(ctx, note)), inShifts = left === 1 ? "At the next whistle" : `In ${left} shifts`;
+  const anyHeld = ctx.state.lines.some((l) => l.holder);
+  const why = y.wokenBy && !note?.party ? `${crewLabel(ctx, y.wokenBy)} holds no line for it to den beside` : "No crew holds a line for it to den beside";
+  return `At the pit top, waiting in the hall. ${why}. ${inShifts} it ${anyHeld ? "dens beside the nearest line held" : "goes back below unless a crew holds a line by then"}.`;
+}
+
 export interface StrayRow { name: string; grade: string; where: string; woke: string; hoard: string; bounty: number; place: PlaceId; yours: boolean; party: boolean }
 export function strayRows(ctx: Ctx): StrayRow[] {
   const s = S(ctx), st = ctx.state;
@@ -621,7 +654,7 @@ export function strayRows(ctx: Ctx): StrayRow[] {
     const note = s.strays[y.name], line = st.lines.find((l) => l.id === y.lineId);
     const where = y.level > 0 ? `On Level ${y.level}, walking up. ${y.level} ${y.level === 1 ? "shift" : "shifts"} from the lines.`
       : y.lineId ? `${note?.party ? "Sitting" : "Denned"} beside Line ${y.lineId}${line?.holder ? `, held by ${crewLabel(ctx, line.holder)}` : ", now the Company's"}. Takes half of what it makes.`
-      : "At the pit top. No crew holds a line for it to den beside.";
+      : topText(ctx, y, note);
     const woke = note?.party ? `Sent by Head Office against ${crewLabel(ctx, y.wokenBy)}` : note?.who ? `Woken by ${whoOf(ctx, note.who)}` : y.wokenBy ? `Follows ${crewLabel(ctx, y.wokenBy)}` : "Walked by itself, the shutters being open";
     const yours = y.level > 0 ? y.wokenBy === st.player.crewId : line?.holder === st.player.crewId;
     return { name: y.name, grade: y.grade, where, woke, hoard: hoardText(y), bounty: y.bounty, place: y.level > 0 ? "deep" : "lines", yours, party: !!note?.party };
@@ -863,7 +896,7 @@ export function subscribe(ctx: Ctx): void {
     s.head.file += FILE_POINTS.boss;
     ctx.count(DEED.boss(h), who);
     const main = mainOfHorizon(h);
-    if (main) unlockMain(ctx, s, main, who, `${whoOf(ctx, who)} beat ${p?.name ?? "the boss"} of ${HORIZONS[h - 1] ?? "the horizon"}, and the main's house is open.`);
+    if (main) unlockMain(ctx, s, main, who, `${whoOf(ctx, who)} beat ${p?.name ?? "the post"} of ${HORIZONS[h - 1] ?? "the horizon"}, and the main's house is open.`);
     if (isYou(ctx, who)) payFirst(ctx, "boss", h, String(p?.name ?? ""));
   });
   ctx.on(EV.strongroom, (p) => {
@@ -937,6 +970,34 @@ export function mainStanding(ctx: Ctx, id: MainId): { setting: string; how: stri
   return { setting: set.label, how: `${how} Opened to the town by ${whoOf(ctx, m.unlockedBy)}.`, voted };
 }
 
+/** "sol, dot and 4 others", or "nobody". */
+function namesOf(ctx: Ctx, ids: string[], show = 3): string {
+  if (!ids.length) return "nobody";
+  const names = ids.slice(0, show).map((id) => nameOf(ctx, id)), more = ids.length - names.length;
+  if (more > 0) return `${names.join(", ")} and ${more} ${more === 1 ? "other" : "others"}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
+}
+export interface Waiting {
+  /** "The stores conveyor opens to the town's vote when the Level 3 inset is thrown. Thrown so far by: nobody." */
+  opens: string;
+  /** The insets above it, and who has thrown each. */
+  above: { level: number; names: string; n: number }[];
+  /** "Level 1 by sol and dot. Level 2 by nobody." */
+  aboveText: string;
+}
+/** While no main is open to the town: what opens the first, and who has thrown which inset on the way to it. Null once one is open. */
+export function waiting(ctx: Ctx): Waiting | null {
+  const s = S(ctx);
+  if (MAIN_IDS.some((id) => s.mains[id].unlocked)) return null;
+  const first = [...MAIN_IDS].sort((a, b) => MAINS[a].level - MAINS[b].level)[0]!, level = MAINS[first].level;
+  const by = (l: number) => ctx.state.counts?.[DEED.inset(l)] ?? [];
+  const above = Array.from({ length: level - 1 }, (_, i) => ({ level: i + 1, names: namesOf(ctx, by(i + 1)), n: by(i + 1).length }));
+  return {
+    opens: `${MAINS[first].name} ${verb(first) === "is" ? "opens" : "open"} to the town's vote when the Level ${level} inset is thrown. Thrown so far by: ${namesOf(ctx, by(level))}.`,
+    above, aboveText: above.map((a) => `Level ${a.level} by ${a.names}.`).join(" "),
+  };
+}
+
 /** Where a Head Office mark stands, in a sentence. */
 export function markText(ctx: Ctx, i: number): string {
   const s = S(ctx), mk = s.head.marks[i]!, at = MARK_AT[i]!;
@@ -978,9 +1039,11 @@ export function digest(ctx: Ctx): string[] {
     label = "";
   }
   if (company.length) out.push(`${pad(label)}${cap(company.length > 1 ? `${company.slice(0, -1).join(", ")} and ${company[company.length - 1]}` : company[0]!)}: with the Company.`);
+  const wait = waiting(ctx);
+  if (wait) out.push(`${pad("")}${wait.opens}`);
   const counts = countRows(ctx).filter((c) => c.n > 0).map((c) => c.next ? `${c.label}: ${c.n} of ${c.next.need} for ${c.next.share === "tenth" ? "a tenth" : "half"} of the town.` : `${c.label}: closed at ${c.n}.`);
   counts.slice(0, 6).forEach((c, i) => out.push(`${pad(i ? "" : "COUNTS")}${c}`));
-  if (!counts.length) out.push(`${pad("COUNTS")}Nothing counted yet this era.`);
+  if (!counts.length) out.push(`${pad("COUNTS")}Nothing counted yet this era. The count begins with the first inset thrown below.`);
   const hatches = s.effects.filter((e) => e.group.startsWith("hatch:")).map((e) => `${e.what.split(":")[0]!.replace(/ is open$/, "")}, open to ${whenShort(ctx, e.until)} (brought up by ${nameOf(ctx, e.by)})`);
   if (hatches.length) out.push(`${pad("HATCHES")}${hatches.join(". ")}.`);
   const abroad = strayRows(ctx).filter((y) => !y.party);

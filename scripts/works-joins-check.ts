@@ -45,12 +45,12 @@ const JOINS: [id: string, label: string, was?: string][] = [
   ["hearingPays", "Tote: a slip on the winner of a hearing pays"],
   ["taken", "Yard to Register, hooter and goals: a line taken is announced with its cause"],
   ["marshal", "Yard to town: a hearing counts for whoever won it", "the town counted whoever filed, win or lose; the yard now names the winner"],
-  ["output", "Yard to trade: a held line makes into its dock, a quarter to your store"],
+  ["output", "Yard to trade: a held line leaves your fifth on its dock to haul, and the crew hauls the rest to the gate"],
   ["haul", "Trade: your dock to your store to a sale"],
   ["wall", "Trade to town: dock, store, wall; the crate row ticks, 20 cr once"],
   ["ambition", "Town to ambitions: crates and the largest share are read from the town's book", "goals counted crates where the town counts shares; fixed in goals"],
   ["gate", "Trade to town: one gate price", "the town read a table trade never published; trade now publishes rates.gate"],
-  ["train", "Town on trade's price: the train pays the gate price times its multiplier"],
+  ["train", "Town on trade's price: a full train pays a quarter over trade's best bin, a short one four fifths of the gate"],
   ["meeting", "Town to Induction: a name on a charter ticks the meeting row at once, 15 cr once", "ticked a whistle late; the town now says so (town.meeting)"],
   ["founded", "Town: a charter at the meeting sets its flag, the Register and the hooter"],
   ["strayHalf", "Strays to trade: a stray beside your line takes half into its hoard"],
@@ -91,8 +91,13 @@ for (const ev of [EV.runSold, EV.placed, EV.lineTaken, EV.lineOutput, EV.hearing
   ctx.on(ev, (p) => (heard[ev] ??= []).push({ ...(p ?? {}), _shift: S().clock.shift }));
 }
 /** The gate prices and the multiplier as they stood when a train left. */
-let trainSnap: { gate: Record<string, number>; mult: number; full: boolean; shift: number } | null = null;
-ctx.on(EV.train, (p) => { trainSnap = { gate: { ...(TR.slice(ctx).rates.gate ?? {}) }, mult: TW.trainMult(TW.town(ctx), !!p?.full), full: !!p?.full, shift: S().clock.shift }; });
+// What the train pays a crate as it leaves: the export price when full (a quarter over the best bin), four fifths of the gate when short.
+let trainSnap: { pays: Record<string, number>; full: boolean; shift: number } | null = null;
+ctx.on(EV.train, (p) => {
+  const pays: Record<string, number> = {};
+  for (const g of Object.keys(TR.slice(ctx).rates.gate ?? {})) pays[g] = TW.trainPays(ctx, g as Good, !!p?.full);
+  trainSnap = { pays, full: !!p?.full, shift: S().clock.shift };
+});
 
 const noticeAt = (shift: number, test: (text: string) => boolean, place?: string) =>
   S().notices.find((n) => n.shift === shift && (!place || n.place === place) && test(n.text));
@@ -168,7 +173,8 @@ function tryClaim(): void {
   const pick = cands.find((c) => c.p >= 0.7) ?? [...cands].sort((a, b) => b.p - a.p)[0];
   if (!pick || pick.p < 0.5) return;
   const had = ind().claim !== undefined;
-  const d = deed("a claim", () => L.fileClaim(ctx, pick.l.id), () => 0);
+  // A claim costs its charge and the Company's transfer fee in credits.
+  const d = deed("a claim", () => L.fileClaim(ctx, pick.l.id), (r) => (r.ok ? -L.CLAIM_FEE : 0));
   if (!d.out.ok) return;
   claimsFiled++;
   const paid = d.extra;
@@ -453,10 +459,12 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
     // Two of your lines may make the same good: the store gains what all of them sent.
     const sent = (heard[EV.lineOutput] ?? []).filter((e) => e._shift === now && e.crewId === me && e.good === line.good).reduce((a, e) => a + e.toStore, 0);
     if (!ev.stray && room && !TR.slice(ctx).standing) {
-      // A dock that fills stops the count short, so the quarter is then of more than was booked as made.
-      const quarter = Math.floor(ev.crates * TR.SHARE_TO_STORE), full = TR.slice(ctx).lines[id]!.dock >= TR.DOCK_CAP;
-      join("output", ev.crates > 0 && (ev.toStore === quarter || (full && ev.toStore >= quarter)) && gained === sent && TR.slice(ctx).lines[id]!.lastMade === ev.crates,
-        `Line ${id} made ${ev.crates} ${line.good}: ${ev.toStore} to your store, the rest to its dock (${TR.slice(ctx).lines[id]!.dock} there now)`);
+      // Your share is a fifth, rounded up, and waits on the dock; a dock that fills stops the count short. Nothing comes home unhauled.
+      const full = TR.slice(ctx).lines[id]!.dock >= TR.DOCK_CAP;
+      const whole = ev.toDock + ev.toMates + ev.toStore + ev.stray === ev.crates;
+      const share = ev.toDock === Math.ceil((ev.toDock + ev.toMates) * TR.CREW_SHARE) || full;
+      join("output", ev.crates > 0 && whole && share && ev.toStore === 0 && gained === sent && TR.slice(ctx).lines[id]!.lastMade === ev.crates,
+        `Line ${id} made ${ev.crates} ${line.good}: ${ev.toDock} left on its dock for you (${TR.slice(ctx).lines[id]!.dock} there now), ${ev.toMates} hauled to the gate by the crew, none to your store`);
     }
     if (strayStage === 1 && id === strayLine) {
       const y = S().strays.find((x) => x.name === STRAY);
@@ -468,13 +476,13 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
   }
   // The train.
   if (trainStage === 1 && trainSnap && (trainSnap as { shift: number }).shift === now && !TW.town(ctx).orders.some((o) => o.id === trainId)) {
-    const snap = trainSnap as { gate: Record<string, number>; mult: number; full: boolean };
+    const snap = trainSnap as { pays: Record<string, number>; full: boolean };
     const mine = loads[trainId] ?? {};
-    const due = Math.round((Object.keys(mine) as Good[]).reduce((a, g) => a + (mine[g] ?? 0) * (snap.gate[g] ?? 0) * snap.mult, 0));
+    const due = Math.round((Object.keys(mine) as Good[]).reduce((a, g) => a + (mine[g] ?? 0) * (snap.pays[g] ?? 0), 0));
     const told = noticeAt(now, (x) => x.includes("train leaves") && x.includes("You are paid"), "town");
     const paid = Number(told?.text.match(/You are paid (\d+) cr/)?.[1] ?? -1);
-    const what = (Object.keys(mine) as Good[]).map((g) => `${mine[g]} ${g} at ${snap.gate[g]}`).join(", ");
-    join("train", paid === due && due > 0 && told?.cause === "The Despatch Office", `${what}, times ${snap.mult} (${snap.full ? "full" : "short"}): due ${due} cr, paid ${paid} cr`);
+    const what = (Object.keys(mine) as Good[]).map((g) => `${mine[g]} ${g} at ${snap.pays[g]} cr`).join(", ");
+    join("train", paid === due && due > 0 && told?.cause === "The Despatch Office", `${what} (${snap.full ? "full, the export price" : "short"}): due ${due} cr, paid ${paid} cr`);
     trainStage = 2;
   }
   // The meeting.
