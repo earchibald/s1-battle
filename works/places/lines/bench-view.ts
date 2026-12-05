@@ -1,0 +1,337 @@
+/** The bench's screen: parts within 60 points, the rule tree one rule at a time, a watched trial and fifty unwatched. */
+import type { Ctx } from "../../core/types";
+import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
+import {
+  BENCH_BUDGET, BENCH_LEVEL_COST, BENCH_MAX_LEVEL, BENCH_MAX_RULES, DRIVING, actionWords, benchCost, benchFigures, benchParts, benchSubjects, benchTechniques,
+  conditionChoices, conditionWords, drivingOf, partFigure, ruleWords, stockBench, targetChoices, targetingWords, validateBench,
+  type BenchBuild, type RuleTally, type Series,
+} from "../../engine/bench";
+import { button, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
+import {
+  FIT_CHARGE, SERIES_N, againstLabel, benchDraft, demoDraft, draftFighter, fitBuild, fittedBuild, keepFifty, keeperOf, lastFifty, lastTrial, sameBuild, setDraft,
+  sparringCrews, startFifty, tryOut, type Fifty, type Trial,
+} from "./bench";
+import { KIND_NOTE, PRACTICE_CHARGE, mmss } from "./rules";
+
+type Rule = BenchBuild["logic"]["rules"][number];
+type Cond = Rule["when"][number];
+
+let editing = -1;
+let against: string = "A";
+let againstKind: Kind = "saw";
+let demoDone = false;
+
+/** A share as a percentage. A last blow can be worth more condition than was left, so shares are capped at the whole. */
+const pct = (x: number) => `${Math.round(Math.min(1, Math.max(0, x)) * 100)}%`;
+const list = (xs: (string | number)[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** Run `fn` when the page has nothing better to do (or shortly, where the browser cannot say). Returns a cancel. */
+export function whenIdle(fn: () => void): () => void {
+  const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+  if (typeof w.requestIdleCallback === "function") {
+    const id = w.requestIdleCallback(fn, { timeout: 300 });
+    return () => w.cancelIdleCallback?.(id);
+  }
+  const id = setTimeout(fn, 25);
+  return () => clearTimeout(id);
+}
+
+/** Draw the bench into `el`. Returns a cleanup. `demo` loads a half-edited build once. */
+export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
+  const eng = ctx.engine;
+  if (demo && !demoDone) { demoDone = true; setDraft(ctx, demoDraft()); editing = 1; }
+  const root = h("div");
+  el.append(root);
+  let handle: { stop(): void } | null = null;
+  let cancelJob: (() => void) | null = null;
+  const stop = () => {
+    try { handle?.stop(); } catch { /* already stopped */ }
+    handle = null;
+    cancelJob?.();
+    cancelJob = null;
+  };
+
+  let first = true;
+  const paint = () => {
+    stop();
+    root.replaceChildren();
+    const d = benchDraft(ctx);
+    // Every later paint follows a change to the sheet: keep it with the game.
+    if (!first) ctx.save();
+    first = false;
+    const fitted = fittedBuild(ctx);
+    const changed = !sameBuild(d, fitted);
+    const cost = benchCost(d);
+    const v = validateBench(d);
+    const left = BENCH_BUDGET - cost.total;
+
+    // ---------------------------------------------------------------- parts and techniques
+    const presets = row(h("span", "Stock patterns: "), ...eng.kinds.map((k) => button(k, () => { setDraft(ctx, stockBench(k)); editing = -1; paint(); }, { tone: d.kind === k ? "go" : "plain", title: KIND_NOTE[k] ?? "" })));
+    const partRows = benchParts().map((p) => {
+      const lv = d.levels[p.key] ?? 0;
+      const up = lv < BENCH_MAX_LEVEL ? BENCH_LEVEL_COST[lv + 1]! - BENCH_LEVEL_COST[lv]! : 0;
+      return [
+        h("b", p.label),
+        h("span", h("span.dim", p.does), h("br"), h("span", `Now: ${partFigure(d, p.key)}.`)),
+        h("span", { style: { whiteSpace: "nowrap" } }, button("-", () => { d.levels[p.key] = lv - 1; paint(); }, { disabled: lv <= 0, title: "One level off" }), h("b", ` ${lv} `),
+          button("+", () => { d.levels[p.key] = lv + 1; paint(); }, { disabled: lv >= BENCH_MAX_LEVEL, title: lv < BENCH_MAX_LEVEL ? `The next level costs ${up} more` : "Top level" })),
+        `${BENCH_LEVEL_COST[lv]}`, lv < BENCH_MAX_LEVEL ? `+${up}` : "",
+      ];
+    });
+    const techRows = benchTechniques(d.kind).map((t) => {
+      const on = d.techniques.includes(t.m);
+      const used = d.logic.rules.filter((r) => r.maneuver === t.m).length;
+      return [
+        h("b", t.label), h("span.dim", t.does), `${t.cost}`,
+        t.required ? tag("always fitted", "dim") : on
+          ? button("Take off", () => { d.techniques = d.techniques.filter((m) => m !== t.m); paint(); }, { title: used ? `${used} rule${used > 1 ? "s" : ""} order it` : "" })
+          : button("Fit", () => { d.techniques.push(t.m); paint(); }),
+        on ? tag(used ? `fitted, in ${used} rule${used > 1 ? "s" : ""}` : "fitted, no rule orders it", used ? "good" : "note") : "",
+      ];
+    });
+    const total = h("p", h("b", `${cost.total} of ${BENCH_BUDGET} points spent`), ` (${cost.parts} on parts, ${cost.techniques} on techniques). `,
+      left >= 0 ? tag(`${left} to spend`, left ? "note" : "good") : tag(`${-left} over the allowance`, "bad"));
+    const stage = h("div.replay", { style: { minHeight: "200px", width: "100%" } });
+    root.append(panel(`Parts and techniques: ${ctx.state.player.bot.name}, ${d.kind}`,
+      presets, total,
+      grid(
+        h("div", table(["Part", "Does", "Level", "Points", "Next"], partRows)),
+        h("div", stage, para(h("b", benchFigures(d))),
+          note("The machine as the sheet stands, seen from above, nose up. The frame sets its size; armour shows as plate seams, traction as wider tracks, the wedge as a skirt at the nose. Weight comes from armour, frame, weapon power and the wedge, and slows the machine and its turning.")),
+      ),
+      table(["Technique", "Does", "Points", "", ""], techRows),
+      note("A technique is something a rule may order the machine to do. One no rule orders is points spent on nothing."),
+    ));
+    try { handle = eng.mountReplay(stage, [draftFighter(ctx, d)], 1, { portrait: true }); }
+    catch (e) { stage.textContent = `The drawing would not run: ${String(e)}`; }
+
+    // ---------------------------------------------------------------- the rule tree
+    const rules = d.logic.rules;
+    const ruleRows = rules.map((r, i) => {
+      const missing = !d.techniques.includes(r.maneuver);
+      return [
+        `${i + 1}`,
+        h("span", ruleWords(r), missing ? h("span", " ", tag("technique not fitted", "bad")) : null, drivingOf(r) !== "steady" ? h("span", " ", tag("weaving", "dim")) : null),
+        h("span", { style: { whiteSpace: "nowrap" } },
+          button("Up", () => { [rules[i - 1], rules[i]] = [rules[i]!, rules[i - 1]!]; editing = editing === i ? i - 1 : -1; paint(); }, { disabled: i === 0 }), " ",
+          button("Down", () => { [rules[i + 1], rules[i]] = [rules[i]!, rules[i + 1]!]; editing = editing === i ? i + 1 : -1; paint(); }, { disabled: i === rules.length - 1 }), " ",
+          button(editing === i ? "Done" : "Edit", () => { editing = editing === i ? -1 : i; paint(); }, { tone: editing === i ? "go" : "plain" }), " ",
+          button("Strike out", () => { rules.splice(i, 1); editing = -1; paint(); }, { tone: "warn" })),
+      ];
+    });
+    const lastOpen = rules.length > 0 && rules[rules.length - 1]!.when.length === 0;
+    root.append(panel("The rule tree",
+      para("The machine reads its card from the top several times a second and obeys the first rule whose conditions all hold. Order matters: a rule below one that always holds is never reached."),
+      rules.length ? table(["", "Rule", ""], ruleRows) : para("The card is blank. A machine with no rule closes and attacks."),
+      editing >= 0 && rules[editing] ? ruleEditor(d, rules[editing]!, editing, paint) : null,
+      row(button("Add a rule", () => {
+        let n = rules.length + 1;
+        while (rules.some((x) => x.id === `own${n}`)) n++;
+        const at = lastOpen ? rules.length - 1 : rules.length;
+        rules.splice(at, 0, { id: `own${n}`, when: [{ s: "target.dist", op: "<", v: 3 }], maneuver: "engage", target: "policy", danger: 0.2, dangerIfThreat: 0.5, note: "" });
+        editing = at; paint();
+      }, { disabled: rules.length >= BENCH_MAX_RULES }),
+        button("Stock card for this kind", () => { d.logic = stockBench(d.kind).logic; d.techniques = [...new Set([...d.techniques, ...stockBench(d.kind).techniques])]; editing = -1; paint(); })),
+      lastOpen ? null : note("No rule at the foot of the card holds always. When nothing matches, the machine closes and attacks."),
+      note(`The card holds ${BENCH_MAX_RULES} rules of up to four conditions each.`),
+      standingOrder(d, paint),
+    ));
+
+    // ---------------------------------------------------------------- fitting
+    root.append(panel("Fit this build",
+      !changed ? para(tag("fitted", "good"), " This is the build your machine carries now.")
+        : v.ok ? para(tag("legal for a hearing", "good"), ` ${cost.total} of ${BENCH_BUDGET} points. Not yet fitted: your machine still carries the old build.`)
+          : h("div", para(tag("not legal for a hearing", "bad")), screen(v.reasons, { title: "REFUSED BY THE YARD CLERK" })),
+      row(
+        button(`Fit this build (${FIT_CHARGE} charge)`, () => {
+          const r = fitBuild(ctx, d);
+          if (!r.ok) { toast(r.why[0] ?? "Refused.", "bad"); return; }
+          toast(`${ctx.state.player.bot.name} refitted. Its certificate starts again.`, "good");
+          ctx.redraw();
+        }, { tone: "go", disabled: !changed || !v.ok || ctx.state.player.charge < FIT_CHARGE }),
+        button("Put it back as fitted", () => { setDraft(ctx, fittedBuild(ctx)); editing = -1; paint(); }, { disabled: !changed }),
+      ),
+      note(`A refit takes ${FIT_CHARGE} charge and the machine's certificate starts again. The fitted build is the one that fights: at every hearing whose docket is still open, at a face in the Deep, and as keeper of your lines. An entry already sealed fights as it was sealed.`),
+    ));
+
+    // ---------------------------------------------------------------- trials
+    const crews = sparringCrews(ctx);
+    const oppSel = h("select", { onchange: (e: Event) => { against = (e.target as HTMLSelectElement).value; } },
+      CLASSES.map((c) => h("option", { value: c, selected: c === against }, `Company Class ${c}`)),
+      crews.map((c) => h("option", { value: c.id, selected: c.id === against }, `Keeper of ${c.label}`)));
+    const kindSel = h("select", { onchange: (e: Event) => { againstKind = (e.target as HTMLSelectElement).value as Kind; } },
+      eng.kinds.map((k) => h("option", { value: k, selected: k === againstKind }, k)));
+    const opponent = (): Fighter => (CLASSES as string[]).includes(against)
+      ? eng.company(againstKind, against as ClassLetter, { id: `trial-${againstKind}-${against}`, name: `Class ${against} ${againstKind}` })
+      : keeperOf(ctx, against);
+    const progress = h("p.note", "");
+    progress.hidden = true;
+    const fifty = lastFifty(ctx), one = lastTrial(ctx);
+    const fiftyBtn = button(`${SERIES_N} trials, unwatched (no charge)`, () => {
+      const opp = opponent();
+      const job = startFifty(ctx, d, opp);
+      if (!job) return;
+      cancelJob?.();
+      fiftyBtn.disabled = true;
+      progress.hidden = false;
+      const fitMe = changed ? draftFighter(ctx, fitted) : null;
+      const tick = () => {
+        cancelJob = null;
+        if (!job.done) {
+          job.step(14);
+          progress.textContent = `The clerk is running the trials against ${againstLabel(opp)}: ${job.played} of ${job.n}.`;
+          cancelJob = whenIdle(tick);
+          return;
+        }
+        // The fitted build's figure against the same opponent, from the same fifty fights, for comparison.
+        let fittedP: number | null = null;
+        if (fitMe) {
+          fittedP = eng.chanceSlice(fitMe, opp, SERIES_N, 14);
+          if (fittedP === null) { progress.textContent = "And the same trials for the build now fitted."; cancelJob = whenIdle(tick); return; }
+        }
+        keepFifty(ctx, d, job, fittedP);
+        paint();
+      };
+      cancelJob = whenIdle(tick);
+    }, { disabled: !v.ok, title: "The same trial fights the form guide is worked out from. A bout with no decision counts as half a win." });
+    root.append(panel("Trials",
+      row(h("label", "Against ", oppSel), h("label", " kind, for a Company unit ", kindSel), fiftyBtn,
+        button(`Watch one trial (${PRACTICE_CHARGE} charge)`, () => {
+          const t = tryOut(ctx, d, opponent());
+          if (!t) { toast(`Needs ${PRACTICE_CHARGE} charge.`, "bad"); return; }
+          if (t.certified) toast(`${ctx.state.player.bot.name} is certified to Class ${t.certified}.`, "good");
+          ctx.redraw();
+          watchTrial(ctx, t);
+        }, { tone: "go", disabled: !v.ok || ctx.state.player.charge < PRACTICE_CHARGE })),
+      progress,
+      note(`Both are fought by the build on the sheet, fitted or not, so a change can be tried before the charge is spent on fitting it. ${SERIES_N} unwatched trials give a figure and a table to set against the fitted build. One watched trial shows a single bout. A watched win over a Company class by the fitted build certifies the machine to that class.`),
+      fifty && fifty.sheet === JSON.stringify(d) ? fiftyTable(d, fifty, changed) : fifty ? note("The last fifty trials were run on a different sheet. Run them again for this one.") : null,
+      one ? trialTable(ctx, one) : null,
+    ));
+  };
+  paint();
+  return stop;
+}
+
+/** The standing order at the head of the card: which machine to go for when there is more than one. */
+function standingOrder(d: BenchBuild, paint: () => void): HTMLElement {
+  const t = d.logic.targeting;
+  const prefer = h("select", { onchange: (e: Event) => { t.prefer = (e.target as HTMLSelectElement).value as "nearest" | "weakest"; paint(); } },
+    h("option", { value: "nearest", selected: t.prefer === "nearest" }, "the nearest machine"), h("option", { value: "weakest", selected: t.prefer === "weakest" }, "the weakest machine"));
+  const belowChoices = [...new Set([0.2, 0.35, 0.5, 0.75, t.finishBelow])].sort((a, b) => a - b);
+  const below = h("select", { onchange: (e: Event) => { t.finishBelow = Number((e.target as HTMLSelectElement).value); paint(); } },
+    belowChoices.map((x) => h("option", { value: String(x), selected: x === t.finishBelow }, `below ${Math.round(x * 100)} per cent condition`)));
+  const withinChoices = [...new Set([2, 4, 6, 8, t.finishWithin])].sort((a, b) => a - b);
+  const within = h("select", { onchange: (e: Event) => { t.finishWithin = Number((e.target as HTMLSelectElement).value); paint(); } },
+    withinChoices.map((x) => h("option", { value: String(x), selected: x === t.finishWithin }, `${x} m further off`)));
+  return h("div.claim",
+    para(h("b", "Standing order: "), targetingWords(t)),
+    row(h("label", "Go for ", prefer), t.prefer === "nearest" ? h("label", " a weaker one once ", below) : null, h("label", t.prefer === "nearest" ? " and no more than " : " unless more than ", within)),
+    note("With one machine against you, as at a hearing, this changes nothing. It matters at a face in the Deep, where there may be several."),
+  );
+}
+
+function ruleEditor(d: BenchBuild, r: Rule, i: number, paint: () => void): HTMLElement {
+  const subjects = benchSubjects();
+  const condRows = r.when.map((c, ci) => {
+    const subjSel = h("select", { onchange: (e: Event) => {
+      const key = (e.target as HTMLSelectElement).value as Cond["s"];
+      r.when[ci] = conditionChoices(key)[0]!; paint();
+    } }, subjects.map((s) => h("option", { value: s.key, selected: s.key === c.s }, s.words)));
+    const choices = conditionChoices(c.s, c);
+    const valSel = h("select", { onchange: (e: Event) => { r.when[ci] = choices[Number((e.target as HTMLSelectElement).value)]!; paint(); } },
+      choices.map((x, xi) => h("option", { value: String(xi), selected: x.op === c.op && x.v === c.v }, conditionWords(x))));
+    return [ci === 0 ? "When" : "and", subjSel, valSel, button("Drop", () => { r.when.splice(ci, 1); paint(); })];
+  });
+  const actSel = h("select", { onchange: (e: Event) => { r.maneuver = (e.target as HTMLSelectElement).value as Rule["maneuver"]; paint(); } },
+    benchTechniques(d.kind).filter((t) => d.techniques.includes(t.m) || t.m === r.maneuver).map((t) => h("option", { value: t.m, selected: t.m === r.maneuver }, actionWords(t.m))));
+  const aimSel = h("select", { onchange: (e: Event) => { r.target = (e.target as HTMLSelectElement).value as Rule["target"]; paint(); } },
+    targetChoices().map((t) => h("option", { value: t.key, selected: t.key === r.target }, t.words)));
+  const drive = drivingOf(r);
+  const driveSel = h("select", { onchange: (e: Event) => {
+    const pick = DRIVING.find((x) => x.key === (e.target as HTMLSelectElement).value);
+    if (pick) { r.danger = pick.danger; r.dangerIfThreat = pick.dangerIfThreat; }
+    paint();
+  } }, DRIVING.map((x) => h("option", { value: x.key, selected: x.key === drive }, x.words)));
+  return h("div.claim",
+    para(h("b", `Rule ${i + 1}`), `: ${ruleWords(r)}`),
+    condRows.length ? table(["", "Looks at", "Holds when", ""], condRows) : para("No condition: this rule always holds. Keep it at the foot of the card."),
+    row(button("Add a condition", () => { r.when.push({ s: "me.hp", op: "<", v: 0.5 }); paint(); }, { disabled: r.when.length >= 4 }),
+      h("label", " then ", actSel)),
+    row(h("label", "Aimed at ", aimSel), h("label", " and ", driveSel)),
+    note("Only fitted techniques can be ordered. Fit another among the techniques above and it appears here."),
+  );
+}
+
+const ruleCells = (r: RuleTally, i: number, mark: boolean): (Node | string)[] => [
+  r.id === "default" ? "" : `${i + 1}`,
+  h("span", r.words, mark ? h("span", " ", tag("never reached", "bad")) : null),
+];
+
+function fiftyTable(d: BenchBuild, f: Fifty, changed: boolean): HTMLElement {
+  const rep = f.report;
+  const p = Math.round(rep.chance * 100);
+  const head = h("p", h("b", `${rep.n} trials against ${f.against}: `), `won ${rep.won}, lost ${rep.lost}${rep.drawn ? `, no decision ${rep.drawn}` : ""}. The sheet wins ${p} in 100`);
+  if (changed && f.fitted !== null) {
+    const up = rep.chance - f.fitted;
+    head.append(`; the build now fitted wins ${Math.round(f.fitted * 100)} in 100. `,
+      tag(Math.abs(up) < 0.07 ? "no clear difference" : up > 0 ? "the sheet is better" : "the fitted build is better", Math.abs(up) < 0.07 ? "dim" : up > 0 ? "good" : "bad"));
+  } else head.append(".");
+  // What the table says, in two or three plain lines a tinkerer can act on.
+  const reading: string[] = [];
+  const never = rep.rules.map((r, i) => ({ r, i })).filter((x) => x.r.bouts === 0 && x.r.id !== "default");
+  if (never.length) {
+    reading.push(`Rule${never.length > 1 ? "s" : ""} ${list(never.map((x) => x.i + 1))} never came up in ${rep.n} bouts against this opponent.`);
+    for (const x of never) {
+      const rule = d.logic.rules.find((q) => q.id === x.r.id);
+      const tech = rule ? benchTechniques(d.kind).find((t) => t.m === rule.maneuver) : undefined;
+      if (rule && tech && tech.cost > 0 && d.logic.rules.filter((q) => q.maneuver === rule.maneuver).length === 1) {
+        reading.push(`Rule ${x.i + 1} is the only one that orders the machine to ${tech.label}, a technique that costs ${tech.cost} point${tech.cost > 1 ? "s" : ""}.`);
+      }
+    }
+  }
+  const lostHow = rep.endings.filter((e) => e.how.startsWith("lost"))[0];
+  if (rep.lost > 0 && lostHow) {
+    const tail = /pit/.test(lostHow.how) ? "ended with it in the pit" : /judges/.test(lostHow.how) ? "went to the judges" : "ended with it wrecked";
+    reading.push(lostHow.n === rep.lost ? `${rep.lost === 1 ? "The one bout it lost" : `All ${rep.lost} bouts it lost`} ${tail}.` : `${lostHow.n} of the ${rep.lost} bouts it lost ${tail}.`);
+  }
+  const worst = rep.where[0];
+  if (worst) reading.push(`Most of what it loses goes to ${worst.where.charAt(0).toLowerCase()}${worst.where.slice(1)}: ${pct(worst.share)} of its condition a bout.`);
+  const costly = [...rep.rules].filter((r) => r.lost >= 0.1).sort((a, b) => (b.lost - b.taken) - (a.lost - a.taken))[0];
+  if (costly && costly.lost > costly.taken) {
+    const at = rep.rules.indexOf(costly);
+    reading.push(`${costly.id === "default" ? "With no rule holding" : `Under rule ${at + 1}`} it loses more than it takes: ${pct(costly.lost)} of its own condition a bout for ${pct(costly.taken)} of the other machine's.`);
+  }
+  return h("div",
+    head,
+    reading.length ? screen(reading, { title: "THE CLERK'S READING" }) : null,
+    h("h4", "What each rule did, a bout"),
+    table(["", "Rule", "Came up in", "In force", "Lost under it", "Took under it"], rep.rules.map((r, i) => [...ruleCells(r, i, r.bouts === 0 && r.id !== "default"), `${r.bouts} of ${rep.n}`, pct(r.share), pct(r.lost), pct(r.taken)])),
+    note("Lost and took are shares of a machine's full condition, averaged over the bouts. In force is the share of the fighting time. A fall into the pit is laid to the rule in force for most of the two seconds before it."),
+    grid(
+      h("div", h("h4", "How the bouts ended"), table(["", "Bouts"], rep.endings.map((e) => [e.how.charAt(0).toUpperCase() + e.how.slice(1), `${e.n}`]))),
+      h("div", h("h4", "Where its condition went, a bout"), table(["Lost to", "Of full condition"], rep.where.length ? rep.where.map((l) => [l.where, pct(l.share)]) : [["Nothing", "0%"]]),
+        note(`A bout lasted ${mmss(rep.seconds)} on average and left the machine ${pct(rep.left)} of its condition. The pit takes whatever condition a machine had left when it fell.`)),
+    ),
+  );
+}
+
+function trialTable(ctx: Ctx, t: Trial): HTMLElement {
+  const rep = t.report, res = rep.result;
+  const head = `${rep.outcome === "won" ? "WON" : rep.outcome === "lost" ? "LOST" : "NO DECISION"} against ${t.against}, ${res.reason}, ${mmss(res.seconds)}. Condition left ${pct(rep.left)}; taken off the other machine ${pct(Math.min(1, rep.dealt))}.`;
+  const lostRows = rep.lost.length ? rep.lost.map((l) => [l.where, pct(l.share)]) : [["Nothing", "0%"]];
+  return h("div",
+    screen([head, ...res.summary, ...(t.certified ? [`Certified to Class ${t.certified}.`] : [])], { title: "TRIAL SLIP, THE LAST WATCHED BOUT" }),
+    h("h4", "What each rule did in that bout"),
+    table(["", "Rule", "Took over", "In force", "Lost under it", "Took under it"], rep.rules.map((r, i) => [...ruleCells(r, i, r.fired === 0), `${r.fired}`, pct(r.share), pct(r.lost), pct(r.taken)])),
+    h("h4", "Where its condition went in that bout"), table(["Lost to", "Of full condition"], lostRows),
+    row(button("Watch it again", () => watchTrial(ctx, t))),
+  );
+}
+
+function watchTrial(ctx: Ctx, t: Trial): void {
+  const stage = h("div.replay", { style: { minHeight: "360px", width: "100%" } });
+  let handle: { stop(): void } | null = null;
+  modal(`Trial against ${t.against}`, stage, { wide: true, onclose: () => handle?.stop() });
+  try { handle = ctx.engine.mountReplay(stage, [t.a, t.b], t.seed); } catch (e) { stage.textContent = `The replay would not run: ${String(e)}`; }
+}

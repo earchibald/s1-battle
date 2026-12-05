@@ -1,0 +1,260 @@
+/**
+ * Headless check of a fight at a face in the Deep (works/places/deep/face): plays seeded fights with no orders and with
+ * a simple sensible operator, asserts that a fight replays exactly, that the lamp's forecast is what then happens, that
+ * the outcome handed to the descent adds up, and prints win rates so we know orders matter.
+ *
+ *   npx tsx scripts/works-face-check.ts [--n 40] [--refuge A|B] [--only aisle,class]
+ */
+import type { Fighter } from "../works/engine/api";
+import { engine } from "../works/engine/index";
+import { advise, adviser, pickLesson } from "../works/places/deep/face/lesson";
+import { theNet } from "../works/places/deep/face/machines";
+import { LEVEL_CLASS } from "../works/places/deep/data";
+import { fightLesson, playOut, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
+import { FLOORS, Face, MAX_BEATS, WATER, floorFor, type FaceSetup, type FloorKey, type RefugeKey } from "../works/places/deep/face/rules";
+import { forecast } from "../works/places/deep/face/words";
+
+const args = process.argv.slice(2);
+const opt = (k: string, d: string) => (args.includes(`--${k}`) ? args[args.indexOf(`--${k}`) + 1]! : d);
+const N = Number(opt("n", "40"));
+const REFUGE = opt("refuge", "B") as RefugeKey;
+const ONLY = args.includes("--only") ? opt("only", "").split(",") : null;
+/** Fights a level in the spread table (0 leaves it out), and the levels shown. */
+const TN = Number(opt("tn", "6"));
+const LEVELS_SHOWN = opt("levels", "1,2,5,8,11").split(",").map(Number);
+
+if (!theNet()) console.log("the trained model did not load: net brains fall back to their rule trees");
+
+let failures = 0;
+function check(ok: boolean, what: string) {
+  if (ok) return;
+  failures++;
+  console.error(`FAIL: ${what}`);
+}
+
+const you = (kind: Fighter["kind"]): Fighter => ({ id: "you-bot", name: "Cold Chisel", kind, points: 60, brain: "tree", owner: "you" });
+const unit = (id: string, name: string, kind: Fighter["kind"], points: number, more: Partial<Fighter> = {}): Fighter => ({ id, name, kind, points, brain: "tree", owner: "company", ...more });
+
+interface Matchup {
+  key: string;
+  title: string;
+  player: Fighter;
+  units: Fighter[];
+}
+const MATCHUPS: Matchup[] = [
+  { key: "aisle", title: "stock saw against a Company saw built to 80 points (rule trees)", player: you("saw"), units: [unit("u1", "Ganger", "saw", 80)] },
+  { key: "hall", title: "stock saw against a Company hammer built to 90 points", player: you("saw"), units: [unit("u1", "Banksman", "hammer", 90)] },
+  { key: "class", title: "stock saw against a Class G saw on the trained net", player: you("saw"), units: [unit("u1", "Overman", "saw", 60, { brain: "net", grade: "G" })] },
+  { key: "torch", title: "stock torch against a Class H hammer built to 70 points", player: you("torch"), units: [unit("u1", "Deputy", "hammer", 70, { brain: "net", grade: "H" })] },
+  { key: "pair", title: "stock saw against two units at 40 points each", player: you("saw"), units: [unit("u1", "Trammer", "saw", 40), unit("u2", "Putter", "hammer", 40)] },
+];
+
+const setupFor = (m: Matchup, seed: number, refuge: RefugeKey): FaceSetup => ({ seed, player: m.player, units: m.units, tools: { weld: 2, fusee: 2 }, refuge });
+
+function trace(m: Matchup, seed: number, op: Operator): string[] {
+  const face = new Face(setupFor(m, seed, REFUGE));
+  const out: string[] = [face.hash()];
+  let last = null;
+  while (!face.outcome) {
+    last = face.runBeat(op.pick(face, last));
+    out.push(face.hash());
+  }
+  return out;
+}
+
+const median = (xs: number[]) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+const pct = (x: number, n: number) => `${Math.round((100 * x) / Math.max(1, n))}%`.padStart(4);
+
+console.log(`${N} seeded fights a row, refuge ${REFUGE}, kit: weld gun 2, fusee 2. Beat: five seconds, a call holds 1.5 s.\n`);
+let pooled = { none: 0, thumb: 0, n: 0 };
+for (const m of MATCHUPS) {
+  if (ONLY && !ONLY.includes(m.key)) continue;
+  // 1. A fight replays exactly, with and without orders.
+  for (const op of [sayNothing, ruleOfThumb]) {
+    const a = trace(m, 7001, op);
+    const b = trace(m, 7001, op);
+    check(a.length === b.length && a.every((h, i) => h === b[i]), `${m.key}/${op.name}: the same seed and orders gave a different fight`);
+  }
+  check(trace(m, 7001, sayNothing).join() !== trace(m, 7002, sayNothing).join(), `${m.key}: two seeds gave the same fight`);
+  // 2. The lamp's forecast is what happens when the operator then says nothing.
+  {
+    const face = new Face(setupFor(m, 7003, REFUGE));
+    for (let i = 0; i < 4 && !face.outcome; i++) {
+      const f = forecast(face, face.lamp, "wait");
+      const copy = face.clone();
+      copy.runBeat({ lamp: face.lamp, act: "wait" });
+      const before = face.hash();
+      check(f !== null, `${m.key}: no forecast on beat ${i + 1}`);
+      check(face.hash() === before, `${m.key}: reading the lamp changed the fight`);
+      face.runBeat({ lamp: face.lamp, act: "wait" });
+      check(face.hash() === copy.hash(), `${m.key}: the forecast copy and the fight parted on beat ${i + 1}`);
+      const end = f?.path[f.path.length - 1];
+      const b = face.bot(f?.about ?? 0);
+      if (f && end && b.alive) check(Math.hypot(end.x - b.p.x, end.y - b.p.y) < 0.01, `${m.key}: the forecast's last position is not where the machine ended`);
+    }
+  }
+  // 3. Win rates.
+  console.log(`${m.key}: ${m.title}`);
+  for (const op of [sayNothing, ruleOfThumb]) {
+    let wins = 0;
+    let pits = 0;
+    let floor = 0;
+    let clockEnds = 0;
+    const beats: number[] = [];
+    const acts: Record<string, number> = {};
+    for (let i = 0; i < N; i++) {
+      const face = new Face(setupFor(m, 5000 + i, REFUGE));
+      const played = playOut(face, op);
+      const ids = [m.player.id, ...m.units.map((u) => u.id)];
+      const res = face.result(ids);
+      for (const o of played.orders) acts[face.resolve(o.act)] = (acts[face.resolve(o.act)] ?? 0) + 1;
+      if (res.won) wins++;
+      pits += res.pitted.length;
+      floor += res.beaten.length;
+      if (res.how === "clock") clockEnds++;
+      beats.push(res.beats);
+      check(res.beats >= 1 && res.beats <= MAX_BEATS, `${m.key}: ${res.beats} beats`);
+      check(res.beaten.every((id) => !res.pitted.includes(id)), `${m.key}: a unit is both beaten and pitted`);
+      check(res.toolsLeft.weld >= 0 && res.toolsLeft.weld <= 2 && res.toolsLeft.fusee >= 0 && res.toolsLeft.fusee <= 2, `${m.key}: tools left do not add up`);
+      check(res.condition >= 0 && res.condition <= 1, `${m.key}: condition ${res.condition}`);
+      check(!res.won || res.how === "knockout" || res.how === "pit" || res.how === "clock", `${m.key}: won by ${res.how}`);
+      check(!(res.won && res.how !== "clock") || res.beaten.length + res.pitted.length === m.units.length, `${m.key}: won with a unit unaccounted for`);
+      check(res.how !== "pit" || res.beaten.length === 0, `${m.key}: a pit win that pays salvage`);
+      if (op === sayNothing) check(res.toolsLeft.weld === 2 && res.toolsLeft.fusee === 2, `${m.key}: tools spent with no orders`);
+    }
+    if (op === sayNothing) pooled.none += wins;
+    else pooled.thumb += wins;
+    if (op === sayNothing) pooled.n += N;
+    const used = Object.entries(acts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ");
+    console.log(`  ${op.name.padEnd(14)} wins ${pct(wins, N)}   median ${String(median(beats)).padStart(2)} beats   units beaten on the floor ${floor}, down the pit ${pits}, on the clock ${clockEnds}   orders: ${used}`);
+  }
+}
+// 4. Withdrawing.
+{
+  const m = MATCHUPS[0]!;
+  const face = new Face(setupFor(m, 5000, REFUGE));
+  face.runBeat({ lamp: 1, act: "press" });
+  face.withdraw();
+  const res = face.result([m.player.id, "u1"]);
+  check(!res.won && res.how === "withdrew" && res.beats === 1, "withdrawing is not reported as withdrawn");
+  // An order that cannot be carried out is refused.
+  const f2 = new Face({ ...setupFor(m, 5000, "A"), tools: { weld: 0, fusee: 0 } });
+  check(f2.illegal({ lamp: 0, act: "weld" }) !== null && f2.illegal({ lamp: 1, act: "fusee" }) !== null, "an empty kit can still be used");
+  check(f2.illegal({ lamp: 1, act: "pit" }) !== null && f2.illegal({ lamp: 1, act: "burners" }) === null, "plant is not tied to the refuge");
+  f2.runBeat({ lamp: 1, act: "burners" });
+  check(f2.outcome !== null || f2.illegal({ lamp: 1, act: "burners" }) !== null, "plant can be worked twice");
+}
+// 5. A new operator's first face: the issue machine against the Stores Ganger from refuge A, as the descent sets it up.
+if (!ONLY) {
+  const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
+  const ganger = engine.company("ram", "A", { id: "u1-0", name: "THE STORES GANGER" });
+  const tries = 10;
+  let found = 0, silentCond = 0, toldCond = 0;
+  for (let i = 0; i < tries; i++) {
+    const setup: FaceSetup = { seed: 1000 + i * 7717, player, units: [ganger], tools: { weld: 2, fusee: 2 }, refuge: "A" };
+    const pick = pickLesson(setup);
+    check(pickLesson(setup).seed === pick.seed, "the first face is not the same fight when it is picked twice");
+    const silent = new Face({ ...setup, seed: pick.seed }), told = new Face({ ...setup, seed: pick.seed });
+    const first = advise(new Face({ ...setup, seed: pick.seed }));
+    playOut(silent, sayNothing); playOut(told, adviser);
+    check(!!silent.outcome?.win, `first face ${i}: saying nothing all through loses it`);
+    if (!pick.found) continue;
+    found++; silentCond += silent.own.hpFrac; toldCond += told.own.hpFrac;
+    check(["press", "tome", "hold"].includes(first.act), `first face ${i}: the first order advised is not a call (${first.act})`);
+    check(first.with.own < first.quiet.own, `first face ${i}: the call advised saves the machine nothing on beat 1`);
+    check(!!told.outcome?.win && told.own.hpFrac > silent.own.hpFrac, `first face ${i}: doing as the strip says is no better than saying nothing`);
+  }
+  console.log(`\nfirst face: a set piece in ${found} of ${tries}; left on the floor saying nothing ${pct(silentCond, found).trim()}, doing as the strip says ${pct(toldCond, found).trim()}`);
+  check(found >= tries * 0.7, `the first face is a set piece in only ${found} of ${tries} descents`);
+}
+// 6. Floors: charges, and the same fight twice on each floor.
+for (const fk of Object.keys(FLOORS) as FloorKey[]) {
+  const m = MATCHUPS[0]!;
+  const mk = () => new Face({ ...setupFor(m, 7001, REFUGE), floor: fk, level: 8 });
+  const a = mk(), b = mk();
+  playOut(a, skilled); playOut(b, skilled);
+  check(a.hash() === b.hash(), `${fk}: the same seed and orders gave a different fight`);
+  const f = mk();
+  const k = f.plant[0]!;
+  const n = FLOORS[fk].charges[k] ?? 1;
+  for (let i = 0; i < n && !f.outcome; i++) {
+    check(f.illegal({ lamp: 1, act: k }) === null, `${fk}: the ${k} was refused with charges left`);
+    f.runBeat({ lamp: 1, act: k });
+  }
+  check(f.outcome !== null || f.illegal({ lamp: 1, act: k }) !== null, `${fk}: the ${k} worked more than ${n} times`);
+}
+check(floorFor(1, 99) === "aisle" && floorFor(5, 12) === floorFor(5, 12), "the floor is not fixed by level and seed");
+// Horizon hazards: water in the Wet Levels and the pump lever, heat in the Hot End.
+{
+  const m = MATCHUPS[1]!;
+  const wet = new Face({ ...setupFor(m, 7001, REFUGE), level: 5, edge: 1 });
+  check(wet.illegal({ lamp: 1, act: "pump" }) !== null, "the pump lever can be thrown on a dry floor");
+  for (let i = 0; i < 3 && !wet.outcome; i++) wet.runBeat({ lamp: 1, act: "wait" });
+  check(!!wet.outcome || (wet.water === WATER.step && wet.waterNext() === 2 * WATER.step), `the water did not come on at the third beat (${wet.water} m)`);
+  if (!wet.outcome) {
+    wet.runBeat({ lamp: 1, act: "pump" });
+    check(wet.water === 0 && wet.waterNext() === 0, "the pump lever did not clear the floor");
+  }
+  const dry = new Face({ ...setupFor(m, 7001, REFUGE), level: 2, edge: 1 });
+  check(dry.illegal({ lamp: 1, act: "pump" }) !== null && dry.waterNext() === 0, "there is water above the Wet Levels");
+  const hot = new Face({ ...setupFor(m, 7001, REFUGE), level: 8, edge: 1 });
+  check(hot.horizon.weldFrac < wet.horizon.weldFrac && hot.horizon.burnMul > 1, "the Hot End does not tell on the weld gun and the burners");
+}
+// The after-fight line: worked out from the saved beats, the same twice, and it leaves the fight as it was.
+{
+  const m = MATCHUPS[0]!;
+  const face = new Face({ ...setupFor(m, 5004, REFUGE), floor: "trap", level: 5 });
+  const saved: SavedBeat[] = [];
+  let last = null;
+  while (!face.outcome) {
+    const o = ruleOfThumb.pick(face, last);
+    saved.push({ before: face.clone(), order: o });
+    last = face.runBeat(o);
+  }
+  const end = face.hash();
+  const line = fightLesson(saved);
+  check(line.startsWith("The report marks") && line === fightLesson(saved), "the after-fight line is not the same twice");
+  check(face.hash() === end, "working out the after-fight line changed the fight");
+  console.log(`\nafter-fight line, for example: ${line}`);
+}
+// 7. The spread: at each level, the issue saw against a unit of the level's posted class, on the floor the seed gives.
+if (TN > 0 && !ONLY) {
+  const LETTERS = "ABCDEFGHI";
+  const KINDS: Fighter["kind"][] = ["saw", "hammer", "ram"];
+  const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
+  console.log(`\nthe spread: ${TN} fights a level, issue saw, kit 2 and 2, refuge ${REFUGE}, floor by level and seed`);
+  console.log("level class  silent  thumb  skilled   by floor, skilled (thumb)");
+  const all = [0, 0, 0];
+  for (const level of LEVELS_SHOWN) {
+    const grade = LETTERS[LEVEL_CLASS[level] ?? 0]!;
+    const wins = [0, 0, 0];
+    const by: Record<string, [number, number, number]> = {};
+    for (let i = 0; i < TN; i++) {
+      const seed = 9000 + level * 131 + i;
+      const fk = floorFor(level, seed);
+      const u = engine.company(KINDS[i % KINDS.length]!, grade as never, { id: "u1", name: "THE UNIT" });
+      const row = (by[fk] ??= [0, 0, 0]);
+      row[2]++;
+      [sayNothing, ruleOfThumb, skilled].forEach((op, k) => {
+        const face = new Face({ seed, player, units: [u], tools: { weld: 2, fusee: 2 }, refuge: REFUGE, floor: fk, level });
+        playOut(face, op);
+        if (face.outcome?.win) {
+          wins[k]!++;
+          if (k === 2) row[0]++;
+          if (k === 1) row[1]++;
+        }
+      });
+    }
+    wins.forEach((w, k) => (all[k]! += w));
+    const floors = Object.entries(by).map(([k, v]) => `${k} ${pct(v[0], v[2]).trim()} (${pct(v[1], v[2]).trim()})`).join(", ");
+    console.log(`${String(level).padStart(5)} ${grade.padStart(5)}  ${pct(wins[0]!, TN)}   ${pct(wins[1]!, TN)}   ${pct(wins[2]!, TN)}     ${floors}`);
+  }
+  check(all[2]! > all[1]! && all[1]! > all[0]!, "over the levels shown, skill does not order the operators: silent, rule of thumb, skilled");
+}
+console.log(`\npooled: no orders ${pct(pooled.none, pooled.n).trim()}, rule of thumb ${pct(pooled.thumb, pooled.n).trim()} over ${pooled.n} fights each`);
+check(pooled.n === 0 || pooled.thumb > pooled.none, "a simple operator did no better than no operator: orders do not matter");
+console.log(failures ? `FAILED: ${failures}` : "ok");
+process.exit(failures ? 1 : 0);

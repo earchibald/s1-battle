@@ -1,0 +1,639 @@
+/**
+ * The Tote in the world: the public price on every fixture, the exhibition card it posts, the whistle (fight its own
+ * bouts, settle on results, the residents' bets, move the tape), notices, the Register, the docket, the neighbours
+ * and the Audit's card. DOM-free.
+ */
+import { EV } from "../../core/keys";
+import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture } from "../../core/types";
+import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
+import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
+import {
+  RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isUpcoming, legName, logit, markOf, net, newTote,
+  offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, settle, sigmoid, stamp, voidOpen,
+  type Desk, type How, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState, type Verdict,
+} from "./rules";
+
+export const ID = "tote";
+export function slice(ctx: Ctx): ToteState {
+  let t = ctx.place<ToteState>(ID, newTote);
+  // A slice of another shape (an older save) is thrown away: the prototype protects no saves.
+  if (t.v !== SHAPE) { t = newTote(); ctx.state.places[ID] = t; t.week.n = ctx.week(); t.era.n = ctx.state.clock.era; }
+  return t;
+}
+export const now = (ctx: Ctx) => ctx.state.clock.shift;
+export const ERA_END = SHIFTS_PER_ERA;
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WH = ["06.00", "14.00", "22.00"];
+export const dayName = (shift: number) => DAY_NAMES[Math.floor((shift % 21) / SHIFTS_PER_DAY)]!;
+export const when = (shift: number) => `${dayName(shift).slice(0, 3)} ${WH[shift % 3]}`;
+
+export function purse(ctx: Ctx, t: ToteState): Purse {
+  return {
+    take(who, n) {
+      if (who === "you") return ctx.spendCredits(n, "Stake at the Tote");
+      t.bank.punters -= n;
+      return true;
+    },
+    give(who, n) {
+      if (who === "you") ctx.addCredits(n, "Return from the Tote");
+      else t.bank.punters += n;
+    },
+  };
+}
+export const crewOf = (ctx: Ctx, who: string): string | undefined => (who === "you" ? ctx.state.player.crewId : ctx.resident(who)?.crewId);
+/** The rules' view of the world, built fresh each time (other systems replace the fixtures array). */
+export function desk(ctx: Ctx): Desk {
+  const t = slice(ctx);
+  return {
+    fixtures: ctx.state.fixtures ?? [], now: now(ctx), eraEnd: ERA_END, purse: purse(ctx, t),
+    crewOf: (who) => crewOf(ctx, who),
+    read: (f) => readChance(t.markets[f.id]?.pA ?? 0.5, t.form[formKey(f.a)], t.form[formKey(f.b)]),
+  };
+}
+
+export const whoName = (ctx: Ctx, who: string | undefined) =>
+  !who ? "" : who === "company" ? "The Company" : who === "you" ? ctx.state.player.name : ctx.resident(who)?.name ?? who;
+
+/** Fixtures on the board, soonest first. */
+export function board(ctx: Ctx): Fixture[] {
+  const t = slice(ctx);
+  return (ctx.state.fixtures ?? []).filter((f) => isUpcoming(t, f, now(ctx), ERA_END) && t.markets[f.id]).sort((a, b) => a.shift - b.shift || a.id.localeCompare(b.id));
+}
+
+// ---------------------------------------------------------------- the public price
+
+const isCompany = (f: Fighter) => f.owner === "company" || !!f.grade;
+/** The machine as the catalogue has it: the stock pattern of its kind, or the Company unit of its posted class. Never the build. */
+function catalogue(ctx: Ctx, f: Fighter): Fighter {
+  const kind = (ctx.engine.kinds.includes(f.kind) ? f.kind : "saw") as Kind;
+  return isCompany(f) ? ctx.engine.company(kind, f.grade ?? "F", { id: f.id, name: f.name }) : ctx.engine.stock(kind, { id: f.id, name: f.name });
+}
+/** A resident machine's certificate: the highest Company class it has beaten, as an index (-1 none). The yard's own for the player's machines. */
+export function certOf(ctx: Ctx, f: Fighter): number {
+  if (isCompany(f)) return -1;
+  if (f.owner === "you") {
+    const yard = ctx.state.places.lines as { cert?: Record<string, number>; shed?: { name: string; kind: string } | null } | undefined;
+    if (yard?.cert) {
+      const c = Number(yard.cert[yard.shed && f.name === yard.shed.name && f.kind === yard.shed.kind ? "shed" : "bench"]);
+      if (Number.isFinite(c)) return c;
+    }
+  }
+  return slice(ctx).form[formKey(f)]?.cert ?? -1;
+}
+/** A certificate above Class F says the machine is better than its pattern: the book moves by the ladder's measure of the gap. */
+function lift(ctx: Ctx, f: Fighter): number {
+  const c = certOf(ctx, f), F = CLASSES.indexOf("F");
+  if (c <= F) return 0;
+  return ((ctx.engine.classInfo(CLASSES[c]!).elo - ctx.engine.classInfo("F").elo) * Math.LN10) / 400;
+}
+/** The book's chance that `a` wins, from the catalogue and the certificates. It does not read a record, and it cannot read an entry. */
+export function publicChance(ctx: Ctx, f: Fixture): number {
+  let p = 0.5;
+  try { p = ctx.engine.winChance(catalogue(ctx, f.a), catalogue(ctx, f.b)); } catch (e) { console.warn("tote: winChance failed", e); }
+  return clampP(sigmoid(logit(clampP(p, 0.02)) + lift(ctx, f.a) - lift(ctx, f.b)), 0.02);
+}
+export function publicWords(ctx: Ctx, f: Fighter): string {
+  if (isCompany(f)) return `a Class ${f.grade ?? "?"} ${f.kind} as posted`;
+  const c = certOf(ctx, f);
+  return `a ${f.kind}${c >= 0 ? ` certified to Class ${CLASSES[c]}` : ""}`;
+}
+const basisOf = (ctx: Ctx, f: Fixture) => `${publicWords(ctx, f.a)} against ${publicWords(ctx, f.b)}`;
+
+/** Open a market on every fixture that has none, and keep every open market's public chance up with the public facts. */
+export function openMarkets(ctx: Ctx): void {
+  const t = slice(ctx);
+  for (const f of ctx.state.fixtures ?? []) {
+    if (!isUpcoming(t, f, now(ctx), ERA_END)) continue;
+    const p = publicChance(ctx, f), basis = basisOf(ctx, f);
+    const m = t.markets[f.id];
+    if (!m) t.markets[f.id] = openMarket(f.id, p, basis);
+    else { m.pA = p; m.basis = basis; }
+  }
+}
+
+// ---------------------------------------------------------------- the tape
+
+/** The town as this whistle left it, for the tape. */
+function digest(ctx: Ctx): string {
+  const st = ctx.state, p = st.player;
+  return [st.clock.era, st.clock.shift, p.credits, p.charge, p.brass, p.punchTape, st.town?.chest ?? 0, (st.lines ?? []).map((l) => l.holder ?? "-").join(","),
+    st.notices.length, st.register.length, (st.fixtures ?? []).filter((f) => f.result).length].join(":");
+}
+/** Give every fight not yet fought its seed from the tape as it stands. */
+export function stampAll(ctx: Ctx): void {
+  stamp(slice(ctx), ctx.state.fixtures ?? [], now(ctx));
+}
+
+// ---------------------------------------------------------------- the town ground card
+
+const UNIT_NAMES = ["STORES UNIT", "GATE UNIT", "WEIGHBRIDGE UNIT", "YARD UNIT"];
+function machineFor(ctx: Ctx, residentId: string): Fighter {
+  if (residentId === "you") {
+    const bot = ctx.state.player.bot;
+    const f = ctx.engine.stock(bot.kind as Kind, { id: "m-you", name: bot.name, owner: "you" });
+    if (bot.build !== undefined && bot.build !== null) f.build = JSON.parse(JSON.stringify(bot.build));
+    else delete f.build;
+    return f;
+  }
+  const idx = ctx.state.residents.findIndex((r) => r.id === residentId);
+  const r = ctx.state.residents[idx]!;
+  const m = residentMachine(r, idx, ctx.engine.kinds);
+  return ctx.engine.stock(m.kind as Kind, { id: `m-${r.id}`, name: m.name, owner: r.id, points: m.points });
+}
+/** How close two machines are to an even match by the catalogue. The matchmaker sees no more than the public does. */
+function gapOf(ctx: Ctx, a: Fighter, b: Fighter): number {
+  try { return Math.abs(ctx.engine.winChance(catalogue(ctx, a), catalogue(ctx, b)) - 0.5); } catch { return 0.5; }
+}
+
+/** Post the town ground's exhibition bouts for today and the next three days, once per day. */
+export function postCard(ctx: Ctx): Fixture[] {
+  const t = slice(ctx), era = ctx.state.clock.era, n = now(ctx);
+  const posted: Fixture[] = [];
+  const today = Math.floor(n / SHIFTS_PER_DAY);
+  for (let d = today; d <= today + 3; d++) {
+    if (d * SHIFTS_PER_DAY >= ERA_END) break;
+    const key = `${era}:${d}`;
+    if (t.cards.includes(key)) continue;
+    t.cards.push(key);
+    const dow = d % 7;
+    const saturday = dow === 5;
+    const rnd = ctx.rng(`tote.card.${d}`);
+    const others = ctx.state.residents.filter((r) => !r.isPlayer);
+    const keepers = others.filter((r) => r.habit === "keeper");
+    // A machine fights once a day on the town ground.
+    const used: string[] = [];
+    const pick = (avoid: string[]): string => {
+      const pool = (rnd() < 0.6 && keepers.length ? keepers : others).filter((r) => !avoid.includes(r.id) && !used.includes(r.id));
+      return (pool.length ? pool : others)[Math.floor(rnd() * (pool.length || others.length))]!.id;
+    };
+    // The matchmaker tries five opponents and takes the closest-matched by the catalogue, so the card is worth a look.
+    const closest = (a: Fighter, avoid: string[]): Fighter => {
+      let best = Infinity, b = machineFor(ctx, pick(avoid));
+      for (let k = 0; k < 5; k++) {
+        const cand = k === 0 ? b : machineFor(ctx, pick(avoid));
+        const gap = gapOf(ctx, a, cand);
+        if (gap < best) { best = gap; b = cand; }
+      }
+      if (b.owner) used.push(b.owner);
+      return b;
+    };
+    const whistles = saturday ? [1, 1, 2] : [1, 2];
+    whistles.forEach((w, i) => {
+      const shift = d * SHIFTS_PER_DAY + w;
+      if (shift <= n) return;
+      const id = `tote-${era}-${shift}-${i}`;
+      if (ctx.state.fixtures.some((f) => f.id === id)) return;
+      const aId = pick([]);
+      used.push(aId);
+      let a = machineFor(ctx, aId), b: Fighter;
+      let title: string, stake: string;
+      if (saturday && i === 2) {
+        // The open challenge: the player's own machine against a resident's, on Saturday night.
+        a = machineFor(ctx, "you");
+        b = closest(a, []);
+        title = "Saturday card, the open challenge";
+        stake = "The Marshal's ribbon and the form book. Your own machine: you may back it, never bet against it.";
+      } else if (!saturday && rnd() < 0.3) {
+        // The Company sends whichever of Classes C to F makes the closest bout of it.
+        const kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
+        const unitName = UNIT_NAMES[Math.floor(rnd() * UNIT_NAMES.length)]!;
+        let grade: ClassLetter = "D", best = Infinity;
+        for (const g of ["C", "D", "E", "F"] as ClassLetter[]) {
+          const gap = gapOf(ctx, a, ctx.engine.company(kind, g, { id: `co-${id}`, name: unitName }));
+          if (gap < best) { best = gap; grade = g; }
+        }
+        b = ctx.engine.company(kind, grade, { id: `co-${id}`, name: unitName });
+        title = "Company exhibition, the town ground";
+        stake = `No line rides on it. A Class ${grade} unit sent down by the Company to try the keepers.`;
+      } else {
+        b = closest(a, [aId]);
+        title = saturday ? `Saturday card, bout ${i + 1}` : "Exhibition, the town ground";
+        stake = saturday ? "No line rides on it. Fought before the Saturday crowd." : "No line rides on it.";
+      }
+      // The seed here is a placeholder: the tape gives the fight its seed, and gives it again each time the tape moves.
+      const fx: Fixture = { id, shift, title, by: ID, a, b, seed: 0, stake };
+      ctx.state.fixtures.push(fx);
+      posted.push(fx);
+    });
+  }
+  if (t.cards.length > 20) t.cards.splice(0, t.cards.length - 20);
+  return posted;
+}
+
+/** Until the early price closes, the resident's machine on the Tote's own card is the machine as it stands at the bench. */
+function refreshEntries(ctx: Ctx): void {
+  const n = now(ctx);
+  for (const f of ctx.state.fixtures ?? []) {
+    if (f.by !== ID || f.result || !earlyOpen(f, n)) continue;
+    for (const side of ["a", "b"] as Side[]) {
+      if (f[side].owner !== "you") continue;
+      const fresh = machineFor(ctx, "you");
+      fresh.id = f[side].id;
+      f[side] = fresh;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the whistle
+
+/** Fight the Tote's own bouts that are due. Returns the reports, by fixture id. */
+export function fightCard(ctx: Ctx): Map<string, FightReport> {
+  const out = new Map<string, FightReport>();
+  for (const f of ctx.state.fixtures ?? []) {
+    if (f.by !== ID || f.result || f.shift > now(ctx)) continue;
+    const r = fightReport(f.a, f.b, f.seed);
+    f.result = { winner: r.winner === "a" ? f.a.id : r.winner === "b" ? f.b.id : null, seconds: r.seconds, summary: r.summary };
+    out.set(f.id, r);
+  }
+  return out;
+}
+
+/** Who is on what, by side, largest first. */
+function backersOf(t: ToteState, fid: string): Record<Side, [string, number, number][]> {
+  const out: Record<Side, [string, number, number][]> = { a: [], b: [] };
+  for (const s of t.slips) {
+    if (s.status !== "open" || s.legs.length !== 1 || s.legs[0]!.fid !== fid) continue;
+    const l = s.legs[0]!;
+    const had = out[l.side].find((x) => x[0] === s.who && x[2] === (l.price ? 0 : 1));
+    if (had) had[1] += s.stake; else out[l.side].push([s.who, s.stake, l.price ? 0 : 1]);
+  }
+  for (const side of ["a", "b"] as Side[]) { out[side].sort((p, q) => q[1] - p[1]); out[side].splice(8); }
+  return out;
+}
+/** Who is on a fight, by name. Nothing until the fight is closed. */
+export function backers(ctx: Ctx, f: Fixture): Record<Side, [string, number, number][]> | null {
+  return isClosed(f, now(ctx)) ? backersOf(slice(ctx), f.id) : null;
+}
+
+function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
+  const era = ctx.state.clock.era;
+  for (const s of slips) {
+    ctx.emit(EV.bet, { who: s.who, stake: s.stake, returned: s.paid });
+    const name = whoName(ctx, s.who);
+    const what = s.legs.length > 1 ? `${s.legs.length === 2 ? "a double" : "a treble"}` : s.legs[0]!.label;
+    const fight = (s.why ?? "").replace(/^(Came in|Lost)\. /, "");
+    if (s.who === "you") {
+      const verdict = s.status === "won" ? `came in: ${s.paid} cr returned on ${s.stake}. ${fight}`
+        : s.status === "void" ? `is void: ${s.stake} cr back. ${fight}` : `lost: ${s.stake} cr staked. ${fight}`;
+      ctx.notice(`The Tote: your slip on ${what} ${verdict}`.trim(), { place: ID, cause: "The Tote" });
+    } else if (s.who === t.follow) {
+      const verdict = s.status === "won" ? `came in, ${s.paid} cr back on ${s.stake}` : s.status === "void" ? "came back void" : `lost, ${s.stake} cr staked`;
+      ctx.notice(`${name}, whom you follow at the Tote, had a slip on ${what}: it ${verdict}.`, { place: ID, cause: name });
+    } else if (s.status === "won" && s.paid >= 400 && s.paid - s.stake >= 250) {
+      ctx.notice(`${name} drew ${s.paid} cr from the Tote on ${what}.`, { place: ID, cause: name, kind: "board" });
+    }
+    if (s.status === "won" && s.paid >= 400 && (!t.best || t.best.era !== era || s.paid > t.best.amount)) {
+      t.best = { era, amount: s.paid, who: s.who, what };
+      ctx.enter(`Biggest return at the Tote this era: ${s.paid} cr on ${what}`, name, { place: ID, record: true });
+    }
+  }
+}
+
+/** Settle every fixture that has a result, and void the ones that were never fought. */
+export function settleAll(ctx: Ctx, reports: Map<string, FightReport> = new Map()): Slip[] {
+  const t = slice(ctx), n = now(ctx), d = desk(ctx);
+  const out: Slip[] = [];
+  const byId = new Map((ctx.state.fixtures ?? []).map((f) => [f.id, f]));
+  let chest = 0;
+  for (const fid of Object.keys(t.markets)) {
+    const f = byId.get(fid), m = t.markets[fid]!;
+    let v: Verdict | null = null, how: How | "void" = "void", rep: FightReport | undefined;
+    if (f?.result) {
+      const w: Side | null = f.result.winner === f.a.id ? "a" : f.result.winner === f.b.id ? "b" : null;
+      if (w === null && !(f.result.seconds > 0)) {
+        // Posted and never fought: the Audit's claim on a line that had already gone back, for one.
+        v = { o: "void", line: /^Not (heard|fought)/.test(f.result.summary) ? f.result.summary : "Not fought." };
+      } else {
+        rep = reports.get(fid);
+        // A fight another system fought is run again here on the same seed for its report. If that is not the fight that was posted, the result stands and the report is left out.
+        if (!rep) { try { rep = fightReport(f.a, f.b, f.seed); } catch { rep = undefined; } }
+        if (rep && rep.winner !== w) rep = undefined;
+        how = rep ? rep.how : w ? "ko" : "draw";
+        const line = rep ? lineOf(rep, f.a, f.b) : w ? `${w === "a" ? f.a.name : f.b.name} beat ${w === "a" ? f.b.name : f.a.name}.` : "No decision.";
+        v = { o: w ?? "void", line: w ? line : `Drawn. ${line}`, marks: { a: markOf(f.a), b: markOf(f.b) } };
+        if (rep) noteFight(t, f.a, f.b, f.shift, rep, m.pA);
+      }
+    } else if (!f || f.shift < n - 1 || f.shift >= ERA_END) v = { o: "void", line: "Not fought." };
+    if (!v) continue;
+    if (f) {
+      const rec: ResultRec = {
+        fid, shift: f.shift, era: ctx.state.clock.era, title: f.title, by: f.by, a: f.a, b: f.b, seed: f.seed, outcome: v.o, how,
+        seconds: f.result?.seconds ?? 0, line: v.line, pubA: m.pA, closeA: offer(m, "a"), closeB: offer(m, "b"), poolA: m.pool.a, poolB: m.pool.b,
+        on: backersOf(t, fid),
+      };
+      t.results.push(rec);
+      if (t.results.length > 30) t.results.splice(0, t.results.length - 30);
+    }
+    const r = settle(t, d, fid, v);
+    chest += r.chest;
+    out.push(...r.slips);
+    delete t.markets[fid];
+    if (f && f.by === ID) ctx.notice(`${f.title}: ${v.line}`, { place: ID, kind: "board", cause: "The town ground" });
+  }
+  if (chest > 0 && ctx.state.town) ctx.state.town.chest += chest;
+  announce(ctx, t, out);
+  return out;
+}
+
+function prune(ctx: Ctx): void {
+  const t = slice(ctx), n = now(ctx);
+  // Settled slips: the player's last 30 are kept for the slip's rows; the residents' live on in the results and the tallies.
+  const mine = t.slips.filter((s) => s.who === "you" && s.status !== "open");
+  const keepMine = new Set(mine.slice(-30).map((s) => s.id));
+  t.slips = t.slips.filter((s) => s.status === "open" || keepMine.has(s.id));
+  // A slip fought and not read is filed for the resident after two days.
+  for (const s of t.slips) if (s.who === "you" && s.status !== "open" && !s.read && (s.settled ?? 0) < n - 6) s.read = true;
+  for (const [fid, d] of Object.entries(t.done)) if (d.shift < n - 42 || d.shift > n) delete t.done[fid];
+  const ids = new Set((ctx.state.fixtures ?? []).map((f) => f.id));
+  t.skip = t.skip.filter((id) => ids.has(id));
+  // The Tote's own bouts are taken down a week after they are fought.
+  ctx.state.fixtures = (ctx.state.fixtures ?? []).filter((f) => !(f.by === ID && f.result && f.shift < n - 21));
+}
+
+export function onWhistle(ctx: Ctx): void {
+  const t = slice(ctx);
+  if (t.week.n !== ctx.week()) rollWeek(ctx);
+  if (t.era.n !== ctx.state.clock.era) t.era = { n: ctx.state.clock.era, tally: {} };
+  const reports = fightCard(ctx);
+  settleAll(ctx, reports);
+  postCard(ctx);
+  refreshEntries(ctx);
+  openMarkets(ctx);
+  punterBets(t, desk(ctx), ctx.state.residents, ctx.rng("tote.punters"));
+  prune(ctx);
+}
+
+/**
+ * After every system has had its whistle: settle what was fought after the Tote's turn, price what was posted after
+ * it, take the town as the whistle left it into the tape, and seed every fight not yet fought from the tape.
+ */
+export function closeWhistle(ctx: Ctx): void {
+  const t = slice(ctx);
+  settleAll(ctx);
+  openMarkets(ctx);
+  advance(t, digest(ctx));
+  stampAll(ctx);
+}
+
+export function rollWeek(ctx: Ctx): void {
+  const t = slice(ctx);
+  if (t.week.n === ctx.week()) return;
+  const rows = Object.entries(t.week.tally).map(([who, x]) => ({ who, n: net(x) })).sort((a, b) => b.n - a.n);
+  if (rows.length && rows[0]!.n > 0) {
+    const name = whoName(ctx, rows[0]!.who);
+    ctx.notice(`The tipsters' table, Week ${t.week.n}: ${name} finished ahead, ${rows[0]!.n} cr up on the week.`, { place: ID, cause: name, kind: "board" });
+  }
+  t.lastWeek = t.week;
+  t.week = { n: ctx.week(), tally: {} };
+}
+
+/** The gates shut. Anything fought is settled; a slip still open is on a fight never fought, and its stake goes back. */
+export function onAudit(ctx: Ctx): void {
+  const t = slice(ctx);
+  settleAll(ctx);
+  const back = voidOpen(t, desk(ctx), "Not fought before the gates shut. The stake is returned.");
+  for (const s of back) ctx.emit(EV.bet, { who: s.who, stake: s.stake, returned: s.paid });
+  const mine = back.filter((s) => s.who === "you").reduce((n, s) => n + s.stake, 0);
+  if (mine > 0) ctx.notice(`The Tote returned ${mine} cr of your stakes on fights not fought before the gates shut. The Tote writes nothing off: the credits went back to your purse, and the Audit cleared the purse.`, { place: ID, cause: "The Tote" });
+  for (const f of ctx.state.fixtures ?? []) if (!f.result && !t.done[f.id]) t.skip.push(f.id);
+  ctx.state.fixtures = (ctx.state.fixtures ?? []).filter((f) => f.by !== ID);
+  t.markets = {};
+  t.cards = [];
+  t.best = null;
+  t.era = { n: ctx.state.clock.era + 1, tally: {} };
+}
+
+// ---------------------------------------------------------------- place a slip (used by the screen and the check)
+
+export function placeSlip(ctx: Ctx, req: SlipRequest) {
+  const t = slice(ctx);
+  const res = place(t, desk(ctx), req);
+  if (res.ok) {
+    // The slip is in the tape: every fight not yet fought now has another seed.
+    stampAll(ctx);
+    // The Induction card listens for this, so "Put on a slip" ticks and pays as the slip is taken.
+    if (req.who === "you") ctx.emit("tote.placed", { who: "you", stake: req.stake, slipId: res.slip!.id });
+  }
+  return res;
+}
+export function quoteSlip(ctx: Ctx, req: SlipRequest) {
+  return quote(slice(ctx), desk(ctx), req);
+}
+/** Why the resident may not take a side, if they may not. */
+export function barredWhy(ctx: Ctx, f: Fixture, side: Side): string | undefined {
+  const d = desk(ctx), barred = barredSide(d, f, "you");
+  if (barred === "both") return "Both machines are your crew's. No bet.";
+  if (barred === side) return "You may back a machine of your own crew. You may not bet against one.";
+  const backed = side === "a" ? f.a : f.b;
+  if (ofCrew(d, "you", backed) && refitted(slice(ctx), backed)) return `${backed.name} has been refitted since it last fought in public. The Tote takes your stake on it once it has fought as it stands.`;
+  return undefined;
+}
+/** File the resident's fought slips under Paid. */
+export function fileRead(ctx: Ctx): number {
+  let n = 0;
+  for (const s of slice(ctx).slips) if (s.who === "you" && s.status !== "open" && !s.read) { s.read = true; n++; }
+  return n;
+}
+
+// ---------------------------------------------------------------- the slip's rows and the strip
+
+export type Row = "open" | "closed" | "fought" | "paid";
+/** Which row a slip of the resident's is on: open, closed (its next fight is at the next whistle), fought (settled, not yet read), paid. */
+export function rowOf(ctx: Ctx, s: Slip): Row {
+  if (s.status !== "open") return s.read ? "paid" : "fought";
+  const t = slice(ctx), n = now(ctx);
+  const next = s.legs.filter((l) => !t.done[l.fid]).map((l) => l.at).sort((a, b) => a - b)[0];
+  return next !== undefined && next - n <= RULES.earlyCloses ? "closed" : "open";
+}
+export const mySlips = (ctx: Ctx) => slice(ctx).slips.filter((s) => s.who === "you");
+/** What an open slip returns if it comes in (indicative for the pool). */
+export function wouldReturn(t: ToteState, s: Slip): number {
+  return s.legs[0]!.price === null ? poolShare(t, s) : returnAt(s.stake, s.legs.filter((l) => !l.x).map((l) => l.price!));
+}
+
+export interface StripLine { text: string; open: number; unread: number; fid?: string }
+/**
+ * The slip shut, as one line. On the yard and the docket it leads with the resident's next fight and its price; on
+ * the other screens it is a count. Null when there is nothing to say (or on the Tote's own screen, which is the board).
+ */
+export function stripLine(ctx: Ctx, placeId: string): StripLine | null {
+  if (placeId === ID) return null;
+  const t = slice(ctx), n = now(ctx);
+  const mine = mySlips(ctx);
+  const open = mine.filter((s) => s.status === "open"), unread = mine.filter((s) => s.status !== "open" && !s.read);
+  const count = `${open.length} open${unread.length ? `, ${unread.length} fought and to read` : ""}`;
+  if (placeId !== "lines" && placeId !== "goals") return open.length || unread.length ? { text: count, open: open.length, unread: unread.length } : null;
+  // Your own machine's next fight first; failing that, the next fight you have a slip on.
+  const fx = board(ctx);
+  const own = fx.find((f) => f.a.owner === "you" || f.b.owner === "you");
+  const backed = fx.find((f) => open.some((s) => s.legs.some((l) => l.fid === f.id)));
+  const f = own ?? backed;
+  if (!f) return open.length || unread.length ? { text: count, open: open.length, unread: unread.length } : null;
+  const m = t.markets[f.id]!;
+  const on = open.filter((s) => s.legs.some((l) => l.fid === f.id));
+  const leg = on[0]?.legs.find((l) => l.fid === f.id);
+  const side: Side = leg ? leg.side : f.a.owner === "you" ? "a" : f.b.owner === "you" ? "b" : "a";
+  const fr = leg ? leg.price : earlyOpen(f, n) ? offer(m, side) : null;
+  const price = fr ? fracText(fr) : leg ? "pool" : earlyOpen(f, n) ? "no early price" : "pool only";
+  const staked = on.reduce((x, s) => x + s.stake, 0);
+  const title = f.title.replace(/^Hearing, /, "").replace(/^The Audit, /, "Audit, ").replace(/, the town ground$/, "");
+  return { text: `${when(f.shift)} ${title} | ${side === "a" ? f.a.name : f.b.name} ${price}, ${staked ? `${staked} on` : "nothing on"}  |  ${count}`, open: open.length, unread: unread.length, fid: f.id };
+}
+
+// ---------------------------------------------------------------- neighbours
+
+export interface Tipster { who: string; week: Tally; era: Tally }
+/** Every resident with a slip this era, furthest ahead on the era first. */
+export function tipsters(ctx: Ctx): Tipster[] {
+  const t = slice(ctx), zero: Tally = { staked: 0, returned: 0, back: 0, slips: 0, won: 0 };
+  return Object.entries(t.era.tally).map(([who, era]) => ({ who, era, week: t.week.tally[who] ?? zero })).sort((p, q) => net(q.era) - net(p.era) || p.who.localeCompare(q.who));
+}
+/** Follow one neighbour's slips (or none). Only a resident of this town, never yourself. */
+export function follow(ctx: Ctx, who: string | null): void {
+  const t = slice(ctx);
+  t.follow = who && who !== "you" && ctx.resident(who) ? who : null;
+}
+/** A neighbour's slips on fights already closed or fought, newest first: what the board lets anyone see. */
+export function neighbourSlips(ctx: Ctx, who: string): { when: number; text: string; fid: string; result?: ResultRec; closed: boolean }[] {
+  const t = slice(ctx), n = now(ctx), out: { when: number; text: string; fid: string; result?: ResultRec; closed: boolean }[] = [];
+  for (const f of board(ctx)) {
+    if (!isClosed(f, n)) continue;
+    for (const s of t.slips) {
+      const l = s.legs[0]!;
+      if (s.who !== who || s.status !== "open" || s.legs.length !== 1 || l.fid !== f.id) continue;
+      out.push({ when: f.shift, fid: f.id, closed: true, text: `${s.stake} cr on ${legName(l)} at ${l.price ? fracText(l.price) : "the pool"}, ${f.title}` });
+    }
+  }
+  for (const r of [...t.results].reverse()) {
+    for (const side of ["a", "b"] as Side[]) {
+      for (const [w, stake, pool] of r.on[side]) {
+        if (w !== who) continue;
+        const name = side === "a" ? r.a.name : r.b.name;
+        out.push({ when: r.shift, fid: r.fid, result: r, closed: false, text: `${stake} cr on ${name}${pool ? " in the pool" : ""}, ${r.title}: ${r.outcome === "void" ? "void, stake back" : r.outcome === side ? "came in" : "lost"}` });
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the Audit's card
+
+export interface AuditCard { fixtures: Fixture[]; held: number; total: number; atStake: { lineId: string; good: string; crew: string; shift: number }[]; filed: number; heldOff: number; lost: number }
+/** The Company's claims in weeks 7 and 8, with the town's lines at stake. Null when the Audit has nothing on the board. */
+export function auditCard(ctx: Ctx): AuditCard | null {
+  const fx = board(ctx).filter((f) => f.by === "audit");
+  const a = ctx.state.places.audit as { filed?: number; held?: number; lost?: number; posted?: boolean } | undefined;
+  if (!fx.length && !(a?.filed && ctx.mod("audit.march", 0) > 0)) return null;
+  const lines = ctx.state.lines ?? [];
+  const atStake = fx.map((f) => {
+    const line = lines.find((l) => l.id === (f.id.split(".")[1] ?? ""));
+    return { lineId: line?.id ?? f.title.replace(/^.*Line /, ""), good: line?.good ?? "", crew: line?.holder ? ctx.crew(line.holder)?.name ?? line.holder : "the Company", shift: f.shift };
+  });
+  return { fixtures: fx, held: lines.filter((l) => l.holder).length, total: lines.length, atStake, filed: a?.filed ?? 0, heldOff: a?.held ?? 0, lost: a?.lost ?? 0 };
+}
+
+// ---------------------------------------------------------------- docket and badge
+
+export const todayFixtures = (ctx: Ctx) => board(ctx).filter((f) => f.shift - now(ctx) <= SHIFTS_PER_DAY);
+
+export function docket(ctx: Ctx): DocketLine[] {
+  const t = slice(ctx), n = now(ctx);
+  const out: DocketLine[] = [];
+  const all = mySlips(ctx);
+  // Fought and not yet read.
+  const unread = all.filter((s) => s.status !== "open" && !s.read);
+  if (unread.length) {
+    const won = unread.filter((s) => s.status === "won"), back = unread.filter((s) => s.status === "void");
+    const one = unread.length === 1 ? unread[0]! : null;
+    out.push({
+      span: "yours", mark: true,
+      text: one ? `Your slip on ${one.legs.length > 1 ? "a multiple" : one.legs[0]!.label} was fought. ${one.why ?? ""}`.trim()
+        : `${unread.length} slips of yours were fought: ${won.length} came in${back.length ? `, ${back.length} came back void` : ""}. The Grandstand says how each went`,
+      pay: `${unread.reduce((x, s) => x + s.paid, 0)} cr returned on ${unread.reduce((x, s) => x + s.stake, 0)} cr staked, already in your purse`,
+      go: { place: ID, sub: "slips" }, charge: 0,
+    });
+  }
+  const mine = all.filter((s) => s.status === "open");
+  // One line a selection: a single names the machine it is against (a line may hear two claims at one hearing, with the
+  // same keeper in both), and two slips on the same selection share a line.
+  const said = new Map<string, { line: DocketLine; rets: number[] }>();
+  for (const s of mine) {
+    const pending = s.legs.filter((l) => !t.done[l.fid]);
+    const fx = pending.map((l) => ctx.state.fixtures.find((f) => f.id === l.fid)).filter((f): f is Fixture => !!f);
+    if (!fx.length || !fx.every((f) => f.shift === n + 1)) continue;
+    const pool = s.legs[0]!.price === null;
+    const ret = wouldReturn(t, s);
+    const single = s.legs.length === 1 ? s.legs[0]! : null;
+    const what = single ? `${single.label} against ${single.side === "a" ? fx[0]!.b.name : fx[0]!.a.name}` : `a ${s.legs.length === 2 ? "double" : "treble"}`;
+    const had = said.get(what);
+    if (had) {
+      had.rets.push(ret);
+      had.line.text = `Your ${had.rets.length} slips on ${what} are closed and settle at the next whistle`;
+      had.line.pay = `${had.rets.join(" cr and ")} cr if they come in`;
+      continue;
+    }
+    if (said.size >= 2) break;
+    const line: DocketLine = {
+      span: "yours", mark: true,
+      text: `Your slip on ${what} is closed and settles at the next whistle`,
+      pay: pool ? `about ${ret} cr if it comes in` : `${ret} cr if it comes in`,
+      go: { place: ID, sub: "slips" }, charge: 0,
+    };
+    said.set(what, { line, rets: [ret] });
+    out.push(line);
+  }
+  // The neighbour you follow, on a fight now closed.
+  if (t.follow) {
+    const theirs = neighbourSlips(ctx, t.follow).find((x) => x.closed);
+    if (theirs) out.push({ span: "tonight", text: `${whoName(ctx, t.follow)}, whom you follow, has ${theirs.text}, ${when(theirs.when)}`, pay: "the pool is open until the bell", go: { place: ID, sub: `fixture:${theirs.fid}` }, charge: 0 });
+  }
+  // The closest-priced fight of the day.
+  let best: { f: Fixture; gap: number } | null = null;
+  for (const f of todayFixtures(ctx)) {
+    const gap = Math.abs(t.markets[f.id]!.pA - 0.5);
+    if (!best || gap < best.gap) best = { f, gap };
+  }
+  if (best) {
+    const f = best.f, m = t.markets[f.id]!;
+    const fa = offer(m, "a"), fb = offer(m, "b");
+    const early = earlyOpen(f, n) && fa && fb;
+    // The shorter price, which is the book's favourite.
+    const fav: Side = fa && fb && fa[0] * fb[1] <= fb[0] * fa[1] ? "a" : "b";
+    const fr = fav === "a" ? fa : fb;
+    out.push({
+      span: "tonight",
+      text: early
+        ? `On the Tote: ${f.title}, ${dayName(f.shift)} ${WH[f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
+        : `On the Tote: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
+      pay: early && fr ? `${returnAt(100, [fr])} cr back on a 100 cr stake on ${fav === "a" ? f.a.name : f.b.name}`
+        : m.pool.a + m.pool.b > 0 ? `a share of a ${m.pool.a + m.pool.b} cr pool` : "nothing staked yet",
+      go: { place: ID, sub: `fixture:${f.id}` }, charge: 0,
+    });
+  }
+  return out;
+}
+
+/** What a pool slip would be paid if its side won with the pool as it stands. */
+export function poolShare(t: ToteState, s: Slip): number {
+  const m = t.markets[s.legs[0]!.fid];
+  if (!m) return 0;
+  const side = s.legs[0]!.side, other = side === "a" ? "b" : "a";
+  if (m.pool[side] <= 0 || m.pool[other] <= 0) return s.stake;
+  const total = m.pool.a + m.pool.b;
+  return Math.floor((s.stake * (total - rakeOf(total, m.pool[other]).rake)) / m.pool[side]);
+}
+
+/** The resident's book: this week and this era, what is held, and the room left under the limits. */
+export function myBook(ctx: Ctx): { week: Tally; era: Tally; last: Tally | null; held: number; openN: number; room: number } {
+  const t = slice(ctx), zero: Tally = { staked: 0, returned: 0, back: 0, slips: 0, won: 0 };
+  const open = mySlips(ctx).filter((s) => s.status === "open");
+  const week = t.week.tally.you ?? zero;
+  return { week, era: t.era.tally.you ?? zero, last: t.lastWeek?.tally.you ?? null, held: open.reduce((n, s) => n + s.stake, 0), openN: open.length, room: Math.max(0, RULES.weekLimit - atRisk(week)) };
+}
+
+export function badge(ctx: Ctx): string | undefined {
+  const unread = mySlips(ctx).filter((s) => s.status !== "open" && !s.read).length;
+  if (unread) return `${unread} to read`;
+  const n = todayFixtures(ctx).length;
+  return n ? `${n} today` : undefined;
+}

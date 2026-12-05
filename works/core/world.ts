@@ -1,0 +1,229 @@
+/**
+ * World creation, the clock, and the services (Ctx) every system is handed. OWNED BY THE COORDINATOR.
+ * DOM-free: the shell passes UI hooks in; the headless check passes none.
+ */
+import { engine } from "../engine/index";
+import { CLASSES, KINDS } from "../engine/api";
+import { EV } from "./keys";
+import {
+  GOODS, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK,
+  type Crew, type Ctx, type DocketLine, type Good, type Handler, type Resident, type System, type WorksLine, type WorldState,
+} from "./types";
+
+export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export const WHISTLES = ["06.00", "14.00", "22.00"];
+export const SAVE_KEY = "the-works-prototype-v1";
+
+export function mulberry(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+const CREW_NAMES = ["Branch 07", "Branch 12", "Branch 19", "Branch 23", "Branch 31"];
+const STREETS = ["Gasworks Row", "Tally Street", "Weighbridge Lane", "Coke Yard", "Signal Terrace"];
+const NAMES = ["mara", "ox", "len", "dot", "pim", "greta", "sol", "wren", "tab", "ida", "bram", "nell", "fitch", "ada", "col", "june", "rook", "hal", "vi", "mott", "enid", "gus", "peg"];
+const HABITS: Resident["habit"][] = ["hauler", "keeper", "builder", "delver", "clerk", "punter"];
+
+export function newWorld(seed = 1961, playerName = "you"): WorldState {
+  const rnd = mulberry(seed);
+  const crews: Crew[] = CREW_NAMES.map((name, i) => ({ id: `crew${i}`, name, branch: Number(name.split(" ")[1]), members: [], isPlayers: i === 0 }));
+  const residents: Resident[] = [{ id: "you", name: playerName, crewId: "crew0", street: STREETS[0]!, habit: "keeper", isPlayer: true }];
+  NAMES.forEach((name, i) => {
+    // The player's crew gets three crew-mates; the rest are spread over the other four crews.
+    const crewIdx = i < 3 ? 0 : 1 + ((i - 3) % 4);
+    residents.push({ id: `r${i}`, name, crewId: `crew${crewIdx}`, street: STREETS[crewIdx]!, habit: HABITS[Math.floor(rnd() * HABITS.length)]! });
+  });
+  for (const r of residents) crews.find((c) => c.id === r.crewId)!.members.push(r.id);
+  // Four districts of three lines. Every district lacks at least one made good, so hauling between them pays.
+  const DISTRICTS = ["7", "12", "17", "23"];
+  const MADE: Good[][] = [["plate", "windings", "lenses"], ["windings", "cells", "toolsteel"], ["cells", "plate", "lenses"], ["plate", "windings", "toolsteel"]];
+  const lines: WorksLine[] = [];
+  DISTRICTS.forEach((d, di) => {
+    ["A", "B", "C"].forEach((letter, li) => {
+      const kind = KINDS[Math.floor(rnd() * KINDS.length)]!;
+      // Gangs start between Class A and Class F; nearer districts are easier.
+      const grade = CLASSES[Math.min(8, di + li)]!;
+      lines.push({
+        id: `${d}-${letter}`, district: d, good: MADE[di]![li]!, holder: null,
+        gang: { kind, grade, name: `GANGER ${d}${letter}` },
+        hearing: { day: (di * 2 + li) % 7, whistle: 1 + (li % 2) },
+      });
+    });
+  });
+  const store = Object.fromEntries(GOODS.map((g) => [g, 0])) as Record<Good, number>;
+  return {
+    version: 1, seed, clock: { era: 1, shift: 0 },
+    player: {
+      id: "you", name: playerName, crewId: "crew0", credits: 600, charge: 27, chargeMax: 81, chargePerShift: 27,
+      store, brass: 0, punchTape: 0, articles: [], kit: [], tickets: [], bot: { name: "TIN OPENER", kind: "saw" },
+    },
+    residents, crews, town: { name: "Gatehouse", chest: 4000, streets: STREETS },
+    mods: [], flags: {}, notices: [], register: [], counts: {}, lines, fixtures: [], strays: [], places: {}, tutorial: { step: 0, done: false },
+  };
+}
+
+export interface Hooks { go?(place: string, sub?: string): void; redraw?(): void; save?(): void }
+
+export class World {
+  state: WorldState;
+  systems: System[] = [];
+  ctx: Ctx;
+  private handlers = new Map<string, Handler[]>();
+  private streams = new Map<string, () => number>();
+
+  constructor(state: WorldState, hooks: Hooks = {}) {
+    this.state = state;
+    const self = this;
+    const week = (s = self.state.clock.shift) => Math.floor(s / SHIFTS_PER_WEEK) + 1;
+    const day = (s = self.state.clock.shift) => Math.floor((s % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY);
+    const whistle = (s = self.state.clock.shift) => s % SHIFTS_PER_DAY;
+    this.ctx = {
+      get state() { return self.state; },
+      engine,
+      place<T>(id: string, init: () => T): T {
+        if (self.state.places[id] === undefined) self.state.places[id] = init();
+        return self.state.places[id] as T;
+      },
+      rng(tag: string) {
+        const key = `${self.state.clock.era}:${self.state.clock.shift}:${tag}`;
+        let s = self.streams.get(key);
+        if (!s) { s = mulberry(hashStr(`${self.state.seed}:${key}`)); self.streams.set(key, s); }
+        return s;
+      },
+      seedFor(tag: string) {
+        return hashStr(`${self.state.seed}:${self.state.clock.era}:${self.state.clock.shift}:${tag}`) % 1_000_000;
+      },
+      spendCharge(n, _why) {
+        if (!(n >= 0)) return false;
+        if (self.state.player.charge < n) return false;
+        self.state.player.charge -= n;
+        return true;
+      },
+      addCredits(n, _why) { if (n > 0) self.state.player.credits += Math.round(n); },
+      spendCredits(n, _why) {
+        if (!(n >= 0)) return false;
+        if (self.state.player.credits < n) return false;
+        self.state.player.credits -= Math.round(n);
+        return true;
+      },
+      addGoods(g, n) { if (n > 0) self.state.player.store[g] = (self.state.player.store[g] ?? 0) + Math.floor(n); },
+      takeGoods(g, n) {
+        if (!(n >= 0) || Math.floor(n) !== n) return false;
+        if ((self.state.player.store[g] ?? 0) < n) return false;
+        self.state.player.store[g] -= n;
+        return true;
+      },
+      notice(text, opts = {}) {
+        self.state.notices.push({ shift: self.state.clock.shift, text, kind: "report", ...opts });
+        if (self.state.notices.length > 400) self.state.notices.splice(0, self.state.notices.length - 400);
+      },
+      enter(what, who, opts = {}) {
+        const same = self.state.register.filter((e) => e.what === what && e.era === self.state.clock.era && !e.record);
+        if (!opts.record && same.length >= 3) return;
+        const rank = opts.record ? undefined : ((same.length + 1) as 1 | 2 | 3);
+        self.state.register.push({ shift: self.state.clock.shift, era: self.state.clock.era, what, who, rank, ...opts });
+      },
+      count(deed, residentId) {
+        const list = (self.state.counts[deed] ??= []);
+        if (!list.includes(residentId)) {
+          list.push(residentId);
+          const n = list.length, town = self.state.residents.length;
+          for (const [label, need] of [["first", 1], ["tenth", Math.max(2, Math.ceil(town / 10))], ["half", Math.ceil(town / 2)]] as const) {
+            if (n === need) self.ctx.emit(EV.countCrossed, { deed, n, share: label, who: residentId });
+          }
+        }
+        return list.length;
+      },
+      emit(event, payload) {
+        for (const h of self.handlers.get(event) ?? []) {
+          try { h(payload, self.ctx); } catch (e) { console.error(`handler for ${event} failed`, e); }
+        }
+      },
+      on(event, h) {
+        const list = self.handlers.get(event) ?? [];
+        list.push(h);
+        self.handlers.set(event, list);
+      },
+      mod(key, fallback) {
+        const live = self.state.mods.filter((m) => m.key === key);
+        const additive = fallback === 0;
+        if (!live.length) return fallback ?? 1;
+        return additive ? live.reduce((a, m) => a + m.value, 0) : live.reduce((a, m) => a * m.value, 1);
+      },
+      setMod(key, value, cause, untilShift) {
+        self.state.mods = self.state.mods.filter((m) => !(m.key === key && m.cause === cause));
+        self.state.mods.push({ key, value, cause, untilShift });
+      },
+      clearMod(key, cause) {
+        self.state.mods = self.state.mods.filter((m) => !(m.key === key && (cause === undefined || m.cause === cause)));
+      },
+      resident(id) { return self.state.residents.find((r) => r.id === id); },
+      crew(id) { return self.state.crews.find((c) => c.id === id); },
+      when(s = self.state.clock.shift) { return `Era ${self.state.clock.era}, Week ${week(s)}, ${DAYS[day(s)]} ${WHISTLES[whistle(s)]}`; },
+      week, day, whistle,
+      docket() { return self.docket(); },
+      systems() { return self.systems.map((x) => ({ id: x.id, title: x.title, blurb: x.blurb, nav: x.nav })); },
+      go(place, sub) { hooks.go?.(place, sub); },
+      redraw() { hooks.redraw?.(); },
+      save() { hooks.save?.(); },
+      headless: !hooks.redraw,
+    };
+  }
+
+  use(systems: System[]): this {
+    this.systems = [...systems].sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+    for (const s of this.systems) {
+      try { s.init?.(this.ctx); } catch (e) { console.error(`init of ${s.id} failed`, e); }
+    }
+    return this;
+  }
+
+  /** Advance one shift. */
+  soundWhistle(): void {
+    const st = this.state;
+    st.clock.shift += 1;
+    this.streams.clear();
+    if (st.clock.shift >= SHIFTS_PER_ERA) {
+      this.ctx.notice(`The Audit closes Era ${st.clock.era}. Balances are cleared.`, { kind: "hooter", cause: "The Company" });
+      this.ctx.emit(EV.audit, { era: st.clock.era });
+      st.clock.era += 1;
+      st.clock.shift = 0;
+      st.player.credits = 600;
+      for (const g of GOODS) st.player.store[g] = 0;
+      st.counts = {};
+      // The Register keeps this era and the two before it.
+      st.register = st.register.filter((e) => e.era >= st.clock.era - 2);
+    }
+    st.mods = st.mods.filter((m) => m.untilShift === undefined || m.untilShift > st.clock.shift);
+    st.player.charge = Math.min(st.player.chargeMax, st.player.charge + st.player.chargePerShift);
+    if (st.clock.shift % SHIFTS_PER_WEEK === 0) this.ctx.emit(EV.monday, { week: this.ctx.week() });
+    for (const s of this.systems) {
+      try { s.onWhistle?.(this.ctx); } catch (e) { console.error(`onWhistle of ${s.id} failed`, e); }
+    }
+    this.ctx.emit(EV.whistle, { shift: st.clock.shift });
+  }
+
+  private inDocket = false;
+  docket(): DocketLine[] {
+    if (this.inDocket) return [];
+    this.inDocket = true;
+    const out: DocketLine[] = [];
+    try {
+      for (const s of this.systems) {
+        try { for (const l of s.docket?.(this.ctx) ?? []) out.push({ ...l, from: l.from ?? s.id }); } catch (e) { console.error(`docket of ${s.id} failed`, e); }
+      }
+    } finally { this.inDocket = false; }
+    return out;
+  }
+}
