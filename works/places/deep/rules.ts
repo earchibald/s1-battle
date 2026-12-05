@@ -1229,7 +1229,7 @@ export function nextInset(ctx: Ctx): number | null {
 export function docket(ctx: Ctx): DocketLine[] {
   const s = slice(ctx); const out: DocketLine[] = []; const go = { place: "deep" };
   const d = s.descent; const week = ctx.week();
-  if (d) out.push({ span: "yours", text: `You are below on Level ${d.level}. Unbanked: ${carryText(d.carried)}`, pay: "Banked at a refuge or brought up by the cage, it is yours", mark: true, go });
+  if (d) out.push({ span: "yours", text: `You are below on Level ${d.level}. Unbanked: ${carryText(d.carried)}`, pay: "what you carry, once banked at a refuge or brought up by the cage", mark: true, go });
   const mine = ctx.state.strays.filter((x) => x.wokenBy === ctx.state.player.crewId);
   for (const x of mine.slice(0, 1)) {
     const hoard = GOODS.reduce((n, g) => n + (x.hoard[g] ?? 0), 0);
@@ -1244,21 +1244,21 @@ export function docket(ctx: Ctx): DocketLine[] {
     out.push({
       span: openNow ? "tonight" : "week",
       text: openNow ? `Throw the inset switch on Level ${n}` : `${horizonOf(n).name} open in Week ${horizonOf(n).opensWeek}: the inset on Level ${n} is next`,
-      pay: `The cage starts you there until the Audit. The ride from Level ${from} costs ${descentCost(ctx, from) + (n > from ? TUNE.shaft : 0)} charge`, go,
+      pay: `a cage start on Level ${n} until the Audit; the ride from Level ${from} costs ${descentCost(ctx, from) + (n > from ? TUNE.shaft : 0)} charge`, go,
       ...(openNow ? { charge: descentCost(ctx, from) + (n > from ? TUNE.shaft : 0) } : {}),
     });
   }
   const reachTo = Math.max(1, ...s.insets) + 1;
   const o = OFFICIALS.find((x) => !s.beaten.officials.includes(x.level) && x.level <= reachTo && horizonOpen(ctx, x.level));
-  if (o) out.push({ span: "week", text: `${o.name} keeps ${o.post} on Level ${o.level}, Class ${classOf(ctx, o.level, 2)}`, pay: `About 120 cr of salvage, ${5 + o.level} brass, a Pattern-shop piece and his key`, go });
+  if (o) out.push({ span: "week", text: `${o.name} keeps ${o.post} on Level ${o.level}, Class ${classOf(ctx, o.level, 2)}`, pay: `about 120 cr of salvage, ${5 + o.level} brass, a Pattern-shop piece and his key`, go });
   for (const h of openHatches(ctx)) {
     if (jobDoneThisWeek(ctx, h.id) || out.length >= 5) continue;
-    out.push({ span: "week", text: `${h.name}, Level ${h.level}: ${h.job[0]!.toLowerCase()}${h.job.slice(1)}`, pay: h.pays, go });
+    out.push({ span: "week", text: `${h.name}, Level ${h.level}: ${h.job[0]!.toLowerCase()}${h.job.slice(1)}`, pay: h.pays.replace(/\. (\w)/, (_, c: string) => `; ${c.toLowerCase()}`), go });
   }
   const m = MAINS.find((x) => houseOpen(ctx, horizonOf(x.level).n) && s.threw[x.id]?.week !== week && x.level <= reachTo);
   if (m && out.length < 6) {
     const cur = mainSetting(ctx, m); const to = cur.setting === m.settings[0] ? m.settings[1] : m.settings[0];
-    out.push({ span: "week", text: `${m.house[0]!.toUpperCase()}${m.house.slice(1)} on Level ${m.level} stands open and you have not thrown the lever this week`, pay: `Thrown ${m.label[to]} for three shifts. ${m.above[to] ?? ""}`, go });
+    out.push({ span: "week", text: `${m.house[0]!.toUpperCase()}${m.house.slice(1)} on Level ${m.level} stands open and you have not thrown the lever this week`, pay: `three shifts of ${m.name[0]!.toLowerCase()}${m.name.slice(1)} ${m.label[to]}. ${m.above[to] ?? ""}`.trim(), go });
   }
   return out.slice(0, 6);
 }

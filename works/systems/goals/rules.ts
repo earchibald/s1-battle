@@ -1013,7 +1013,7 @@ export function whose(st: WorldState, who: string): "you" | "crew" | null {
   if (r) return r.crewId === crew.id ? "crew" : null;
   // Several names ("mara, june, hal") or a name with its branch ("mott (Branch 12)").
   const tokens = who.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  if (tokens.includes(st.player.name.toLowerCase())) return "you";
+  if (tokens.includes(st.player.name.toLowerCase()) || tokens.includes("you")) return "you";
   if (who.toLowerCase().includes(crew.name.toLowerCase())) return "crew";
   const mates = st.residents.filter((x) => x.crewId === crew.id).map((x) => x.name.toLowerCase());
   return tokens.some((t) => mates.includes(t)) ? "crew" : null;

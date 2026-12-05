@@ -272,7 +272,7 @@ function storePanel(ctx: Ctx, redo: () => void): HTMLElement {
   const rows = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).map((g) => [GOOD_LABEL[g], String(st.player.store[g]), button("Load", () => { form = { from: "store", good: g, crates: Math.min(HOLD, st.player.store[g]), to: form.good === g ? form.to : "gate" }; redo(); })]);
   return h("div", bar(tot, cap, `${tot} of ${cap} crates`),
     rows.length ? table(["Good", "Crates", ""], rows) : note("Empty."),
-    note(`The yard's store holds 40 crates for each member of your crew. A line your crew holds leaves a fifth of what it makes on its dock for you to haul; the rest of the crew hauls the rest to the gate. The wall takes its crates from this store.`),
+    note(`The yard's store holds 40 crates for each member of your crew. A line your crew holds leaves a quarter of what it makes on its dock for you to haul; the rest of the crew hauls the rest to the gate. The wall takes its crates from this store.`),
     storeBonus(st) ? note(`In force: your attic, fitted out at your house in the town. ${storeBonus(st)} more crates kept at home, counted in the ${cap}.`) : null);
 }
 function gatePanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {

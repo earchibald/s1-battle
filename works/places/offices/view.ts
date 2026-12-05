@@ -133,7 +133,12 @@ function arrowDefs(): SVGElement {
   const mk = (id: string, col: string) => sv("marker", { id, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, sv("path", { d: "M0 0 L10 5 L0 10 z", fill: col }));
   return sv("defs", {}, mk("ofc-arr", "#e6eee3"), ...Object.entries(M_COL).map(([n, c]) => mk("ofc-arr-" + n.replace(/\W/g, ""), c)), mk("ofc-arr-w", "#f0d36a"));
 }
-const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "." : s);
+/** Text for a box n 11px characters wide: a little over is squeezed to the box, far over is cut at a word, never mid-word. */
+const fit = (x: number, y: number, s: string, n: number, cls: string, extra: Record<string, unknown> = {}) => {
+  const cw = cls === "ofc-s" ? 5.75 : cls === "ofc-ink" ? 5.4 : 6.6, box = n * 6.7, most = Math.floor((box * 1.3) / cw);
+  const t = s.length > most ? s.slice(0, most + 1).replace(/[\s,;:]+\S*$/, "") : s;
+  return txt(x, y, t, cls, t.length * cw > box ? { ...extra, textLength: box, lengthAdjust: "spacingAndGlyphs" } : extra);
+};
 
 // ---- the department as a plan
 
@@ -394,7 +399,7 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
       const hgt = lines.length * 12 + 6;
       const gi = sv("g", { onclick: click ?? undefined }, sv("rect", { x: x + 4, y: y - 11, width: sw - 8, height: hgt, rx: 2, fill: "#10231d", stroke: "#3c5a4e" }), sv("title", {}, tip));
       if (icon) gi.append(icon);
-      lines.forEach(([t, cls], i) => gi.append(txt(x + 24, y + i * 12, short(t, chars), cls)));
+      lines.forEach(([t, cls], i) => gi.append(fit(x + 24, y + i * 12, t, chars, cls)));
       svg.append(gi);
       y += hgt + 4;
     };
@@ -426,7 +431,7 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
     for (const cv of room.cover.filter((c) => c.spot === sp)) {
       const cy = fy + fh - 30, inIt = p.cover === cv.name;
       const gc = sv("g", { onclick: () => pick(["hide", cv.name]) }, sv("rect", { x: x + 4, y: cy, width: sw - 8, height: 26, rx: 5, fill: inIt ? "#2a2a12" : "#0e1e19", stroke: "#f0b63a", "stroke-dasharray": "5 3" }), sv("title", {}, `Hide in the ${cv.name}`),
-        txt(x + 10, cy + 11, "COVER", "ofc-s", { fill: "#f0b63a" }), txt(x + 10, cy + 22, short(cv.name, chars), "ofc-amb"));
+        txt(x + 10, cy + 11, "COVER", "ofc-s", { fill: "#f0b63a" }), fit(x + 10, cy + 22, cv.name, chars, "ofc-amb"));
       svg.append(gc);
     }
   });
@@ -470,7 +475,7 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
     if (bad) svg.append(sv("rect", { x: gx + st.spot * sw + 2, y: y - lh / 2 + 3, width: sw - 4, height: lh - 6, class: "ofc-danger" }));
     svg.append(youToken(x, y - 8, 10, st.cover !== null && !st.entering));
     if (bot && bot[0] === c && bot[1] !== "hold") svg.append(tenderToken(x + 24, y - 8, 7));
-    svg.append(txt(Math.min(x, W - 34 - (sw * 0.3)), y + 20, short(st.cover ? `in ${st.cover}` : actText(st.act, room, p), Math.floor(sw * 0.95 / 6.7)), bad ? "ofc-red" : "ofc-amb", { "text-anchor": "middle" }));
+    svg.append(fit(Math.min(x, W - 34 - (sw * 0.3)), y + 20, st.cover ? `in ${st.cover}` : actText(st.act, room, p), Math.floor(sw * 0.95 / 6.7), bad ? "ofc-red" : "ofc-amb", { "text-anchor": "middle" }));
   });
   const legendY = ly + 3 * (lh + 4) + 14;
   let lx = gx;

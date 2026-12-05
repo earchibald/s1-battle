@@ -884,10 +884,12 @@ export function subscribe(ctx: Ctx): void {
   ctx.on(EV.official, (p) => {
     const s = S(ctx), who = String(p?.who ?? ""), level = Number(p?.level);
     if (!who || !(level >= 1)) return;
-    if (p?.name) s.names[DEED.official(level)] = String(p.name);
+    // The Deep prints its officials' names in capitals on the plan ("THE OVERMAN"); in running text he is "the Overman".
+    const name = String(p?.name ?? "").replace(/^THE /, "the ").replace(/\b([A-Z])([A-Z']+)\b/g, (_, a: string, b: string) => a + b.toLowerCase());
+    if (name) s.names[DEED.official(level)] = name;
     s.head.file += FILE_POINTS.official;
     ctx.count(DEED.official(level), who);
-    if (isYou(ctx, who)) payFirst(ctx, "official", level, String(p?.name ?? ""));
+    if (isYou(ctx, who)) payFirst(ctx, "official", level, name);
   });
   ctx.on(EV.boss, (p) => {
     const s = S(ctx), who = String(p?.who ?? ""), h = Number(p?.horizon);
@@ -1144,7 +1146,7 @@ export function setupDemo(ctx: Ctx): void {
   ctx.emit(EV.inset, { who: c.id, level: 3 });
   ctx.emit(EV.inset, { who: mate.id, level: 4 });
   ctx.emit(EV.inset, { who: b.id, level: 6 });
-  ctx.emit(EV.official, { who: c.id, level: 2, name: "the Overman" });
+  ctx.emit(EV.official, { who: c.id, level: 6, name: "THE OVERMAN" });
   ctx.emit(EV.strongroom, { who: c.id, dept: "Wages" });
   for (const r of others.slice(0, 13)) { const t = chooseTurn(s, r, rnd); if (t) s.turns[r.id] = t; }
   ctx.emit(EV.mainThrown, { who: a.id, main: "pumps", setting: "levels" });

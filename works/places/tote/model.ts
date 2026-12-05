@@ -306,7 +306,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     const line: DocketLine = {
       span: "yours", mark: true,
       text: `Your slip on ${what} settles at the next whistle`,
-      pay: pool ? `about ${ret} cr if it comes in` : `returns ${ret} cr if it comes in`,
+      pay: pool ? `about ${ret} cr if it comes in` : `${ret} cr if it comes in`,
       go: { place: ID, sub: "slips" },
     };
     said.set(what, { line, rets: [ret] });
@@ -330,8 +330,9 @@ export function docket(ctx: Ctx): DocketLine[] {
       text: early
         ? `On the Tote: ${f.title}, ${dayName(f.shift)} ${["06.00", "14.00", "22.00"][f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
         : `On the Tote: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
-      pay: early && fr ? `10 cr on ${fav === "a" ? f.a.name : f.b.name} returns ${returnAt(10, [fr])} cr` : `pool ${m.pool.a + m.pool.b} cr`,
-      go: { place: ID, sub: `fixture:${f.id}` },
+      pay: early && fr ? `${returnAt(10, [fr])} cr back on a 10 cr stake on ${fav === "a" ? f.a.name : f.b.name}`
+        : m.pool.a + m.pool.b > 0 ? `a share of a ${m.pool.a + m.pool.b} cr pool` : "nothing staked yet",
+      go: { place: ID, sub: `fixture:${f.id}` }, charge: 0,
     });
   }
   return out;

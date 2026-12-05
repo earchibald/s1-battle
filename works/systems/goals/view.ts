@@ -249,6 +249,12 @@ function drawRegister(ctx: Ctx): HTMLElement {
   if (!pages.some((pg) => pg.era === st.clock.era)) wrap.append(h("section.g-reg-era", h("div.g-card-head", h("b", `ERA ${st.clock.era}`)), h("div.g-card-body", note("The page for this era is blank. Every line of it is open."))));
   // Your entries carry your signed name with "(you)" after it; an unsigned hand is plain "you", which needs no mark.
   const mark = (who: string) => { const w = whose(st, who); return w === "you" ? (isSigned(st) ? h("span.g-who-you", " (you)") : null) : w === "crew" ? h("span.g-who-crew", " (your crew)") : null; };
+  // In a joint entry ("sol made the number; mara was first") the mark goes straight after your name, not at the end.
+  const named = (who: string) => {
+    const shown = shownWho(st, who), n = st.player.name;
+    const at = isSigned(st) && shown !== n ? shown.search(new RegExp(`(?<![a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i")) : -1;
+    return at < 0 ? [h("span.g-reg-who", shown), mark(who)] : [h("span.g-reg-who", shown.slice(0, at + n.length)), h("span.g-who-you", " (you)"), shown.slice(at + n.length)];
+  };
   for (const pg of pages) {
     const sec = h("section.g-reg-era", h("div.g-card-head", h("b", `ERA ${pg.era}`)));
     const body = h("div.g-card-body");
@@ -257,11 +263,11 @@ function drawRegister(ctx: Ctx): HTMLElement {
         h("tbody", pg.firsts.map((f) => h("tr", h("td", f.what), [0, 1, 2].map((i) => {
           const e = f.entries[i];
           if (!e) return h("td.g-open", "open");
-          return h(`td.g-rank${i + 1}${whose(st, e.who) ? ".g-mine" : ""}`, h("span.g-reg-who", shownWho(st, e.who)), mark(e.who), h("div.g-meta", e.era === st.clock.era ? weekWhen(e.shift) : `Week ${Math.floor(e.shift / 21) + 1}`));
+          return h(`td.g-rank${i + 1}${whose(st, e.who) ? ".g-mine" : ""}`, named(e.who), h("div.g-meta", e.era === st.clock.era ? weekWhen(e.shift) : `Week ${Math.floor(e.shift / 21) + 1}`));
         }))))));
     }
     if (pg.records.length) {
-      body.append(h("div.g-k", "RECORDS"), ...pg.records.map((r) => h(`div.g-rec${whose(st, r.who) ? ".g-mine" : ""}`, `${r.what}: ${shownWho(st, r.who)}`, mark(r.who), h("span.g-meta", `  ${weekWhen(r.shift)}`))));
+      body.append(h("div.g-k", "RECORDS"), ...pg.records.map((r) => h(`div.g-rec${whose(st, r.who) ? ".g-mine" : ""}`, `${r.what}: `, named(r.who), h("span.g-meta", `  ${weekWhen(r.shift)}`))));
     }
     sec.append(body);
     wrap.append(sec);
@@ -269,7 +275,7 @@ function drawRegister(ctx: Ctx): HTMLElement {
   const all = allTime(st);
   if (all.length) {
     wrap.append(h("section.g-reg-era", h("div.g-card-head", h("b", "ALL TIME"), h("span.g-meta", "  The Audit leaves this page alone.")),
-      h("div.g-card-body", all.map((e) => h(`div.g-rec${whose(st, e.who) ? ".g-mine" : ""}`, `${e.what}: ${shownWho(st, e.who)}`, mark(e.who), h("span.g-meta", `  Era ${e.era}`))))));
+      h("div.g-card-body", all.map((e) => h(`div.g-rec${whose(st, e.who) ? ".g-mine" : ""}`, `${e.what}: `, named(e.who), h("span.g-meta", `  Era ${e.era}`))))));
   }
   return wrap;
 }

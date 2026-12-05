@@ -176,7 +176,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ["Still wants", tally(Object.entries(stillNeeds(sc)).flatMap(([g, n]) => Array(n).fill(g)))],
         ["Left", `${left} crate${left === 1 ? "" : "s"} to topping out`],
         ["Standing", def.effect],
-        ["Takings", def.takings ? `${def.takings} cr a week; about ${est} cr a week for every 10 shares once it stands` : "none: a public work, no dividend"],
+        ["Takings", def.takings ? `${def.takings} cr a week; ${est ? `about ${est} cr` : "under 1 cr"} a week for every 10 shares once it stands` : "none: a public work, no dividend"],
         ["Chosen", sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${whoOf(ctx, sc.chosenBy)}`],
       ]),
     ),

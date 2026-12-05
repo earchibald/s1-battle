@@ -45,7 +45,7 @@ const JOINS: [id: string, label: string, was?: string][] = [
   ["hearingPays", "Tote: a slip on the winner of a hearing pays"],
   ["taken", "Yard to Register, hooter and goals: a line taken is announced with its cause"],
   ["marshal", "Yard to town: a hearing counts for whoever won it", "the town counted whoever filed, win or lose; the yard now names the winner"],
-  ["output", "Yard to trade: a held line leaves your fifth on its dock to haul, and the crew hauls the rest to the gate"],
+  ["output", "Yard to trade: a held line leaves your quarter on its dock to haul, and the crew hauls the rest to the gate"],
   ["haul", "Trade: your dock to your store to a sale"],
   ["wall", "Trade to town: dock, store, wall; the crate row ticks, 20 cr once"],
   ["ambition", "Town to ambitions: crates and the largest share are read from the town's book", "goals counted crates where the town counts shares; fixed in goals"],
@@ -459,7 +459,7 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
     // Two of your lines may make the same good: the store gains what all of them sent.
     const sent = (heard[EV.lineOutput] ?? []).filter((e) => e._shift === now && e.crewId === me && e.good === line.good).reduce((a, e) => a + e.toStore, 0);
     if (!ev.stray && room && !TR.slice(ctx).standing) {
-      // Your share is a fifth, rounded up, and waits on the dock; a dock that fills stops the count short. Nothing comes home unhauled.
+      // Your share is a quarter, rounded up, and waits on the dock; a dock that fills stops the count short. Nothing comes home unhauled.
       const full = TR.slice(ctx).lines[id]!.dock >= TR.DOCK_CAP;
       const whole = ev.toDock + ev.toMates + ev.toStore + ev.stray === ev.crates;
       const share = ev.toDock === Math.ceil((ev.toDock + ev.toMates) * TR.CREW_SHARE) || full;

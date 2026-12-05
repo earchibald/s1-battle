@@ -214,7 +214,9 @@ function headPanel(ctx: Ctx): HTMLElement {
 function cardPanel(ctx: Ctx): HTMLElement {
   const s = S(ctx);
   return h("section.panel.ko-card", { id: "ko-card" }, h("h3.panel-title", `Era card, Era ${ctx.state.clock.era}`), h("div.panel-body",
-    note("Drawn at the Audit from what the town did last era. It stands for all eight weeks."),
+    note(ctx.state.clock.era > 1
+      ? "Drawn at the Audit from what the town did last era. It stands for all eight weeks."
+      : "The first era's card, drawn at the founding of the Works. It stands for all eight weeks; later cards are drawn at each Audit from what the town did."),
     h("ul", s.card.map((c) => h("li", c.text, " ", c.place === "knockon" ? null : link(ctx, c.place)))),
     h("h4.ko-where", { style: { margin: "12px 0 4px" } }, "Your own firsts this era"),
     note("The first time you do each of these you are paid on the spot. Being the first in the whole town pays 20 cr on top."),

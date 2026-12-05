@@ -46,7 +46,7 @@ export const FAVOURS_OWED_PER_MEMBER = 2;
 /** Nothing a line makes comes home by itself: a crate has to be hauled off the dock. */
 export const SHARE_TO_STORE = 0;
 /** Your share of what a line your crew holds makes, left on its dock for you. The rest of the crew hauls the rest to the gate. */
-export const CREW_SHARE = 0.2;
+export const CREW_SHARE = 0.25;
 
 export const RECIPE: Record<Good, Good[]> = {
   grit: [], coolant: [], plate: ["grit"], windings: ["plate"], cells: ["windings", "coolant"], lenses: ["grit", "coolant"], toolsteel: ["plate", "cells"],
@@ -672,7 +672,7 @@ export function payOwed(ctx: Ctx, favourId: string): string | null {
     } else s.ledger.out += HOLD;
   }
   f.paid = st.clock.shift; f.paidBy = "you"; f.red = false;
-  ctx.notice(`You paid ${whoName(ctx, f.heldBy)} the favour your crew owed. Struck through in the ledger.`, { place: "trade", cause: "you" });
+  ctx.notice(`You paid ${whoName(ctx, f.heldBy)} the favour your crew owed. Struck through in the ledger.`, { place: "trade", cause: ctx.state.player.name });
   return null;
 }
 
@@ -1159,8 +1159,8 @@ export function setupDemo(ctx: Ctx): void {
   const standingSpec = dockRun ?? plateRun?.spec;
   if (!s.standing && standingSpec) s.standing = { spec: { ...standingSpec }, set: st.clock.shift, sent: 0, held: "" };
   if (!s.runs.length) {
-    if (plateRun) s.runs.push({ shift: st.clock.shift - 1, label: plateRun.q.label, crates: plateRun.q.crates, charge: plateRun.q.charge, net: plateRun.q.net });
-    s.runs.push({ shift: st.clock.shift - 2, label: "20 windings from your store to the gate", crates: 20, charge: 7, net: 20 * gatePay(st, s, "windings") });
+    if (plateRun) s.runs.push({ shift: Math.max(0, st.clock.shift - 1), label: plateRun.q.label, crates: plateRun.q.crates, charge: plateRun.q.charge, net: plateRun.q.net });
+    s.runs.push({ shift: Math.max(0, st.clock.shift - 2), label: "20 windings from your store to the gate", crates: 20, charge: 7, net: 20 * gatePay(st, s, "windings") });
   }
   void byId;
   s.demoAt = st.clock.shift;
