@@ -13,4 +13,4 @@ These are design models for the larger game the arena is meant to become a part 
 
 A scripted player is not a person. These say whether a number is in the right country. They do not say whether anything is fun.
 
-The measurements made in the arena itself are separate and are TypeScript: `scripts/companion-fights.ts` (30-point fights), `scripts/difficulty-ladder.ts` (graded opponents), `scripts/hearing-formats.ts` (duels against four on the floor).
+The measurements made in the arena itself are separate and are TypeScript: `scripts/companion-fights.ts` (30-point fights), `scripts/difficulty-ladder.ts` (graded opponents), `scripts/hearing-formats.ts` (duels against four on the floor), and `scripts/delve-face.ts` (a fight in the Deep with an operator giving one order every five seconds: playable by hand as text with the rules in `FACE-RULES.md`, and measured with scripted operators by `measure`).
