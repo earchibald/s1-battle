@@ -1,0 +1,123 @@
+/**
+ * Shared names: events, world modifiers and counted deeds. OWNED BY THE COORDINATOR.
+ * A place emits the events it owns and reads the modifiers that concern it. Knock-on effects subscribe and set modifiers.
+ * Unknown keys are legal (they are strings); these are the ones other systems rely on.
+ */
+
+/** Events. Payload shapes are in the comments. `who` is a resident id ("you" for the player). */
+export const EV = {
+  /** {shift} after every system's onWhistle has run. */
+  whistle: "whistle",
+  /** {week} at Monday's first whistle, before systems run. */
+  monday: "monday",
+  /** {era} when the Audit closes an era. */
+  audit: "audit",
+
+  /** {lineId, crewId, fromCrewId|null, who} a line changed hands at a hearing. */
+  lineTaken: "lines.taken",
+  /** {lineId, winner, loser, seed, who, classLetter?} any hearing settled (winner/loser are fighter names). */
+  hearing: "lines.hearing",
+  /** {lineId, good, crates} a held line produced. */
+  lineOutput: "lines.output",
+
+  /** {who, good, crates, credits, road} a run sold. */
+  runSold: "trade.sold",
+  /** {who, wantId, crewId} a want was filled. */
+  wantFilled: "trade.wantFilled",
+  /** {week} the Monday schedule of rates was posted. */
+  rates: "trade.rates",
+
+  /** {who, crates, schemeId} crates placed on the wall. */
+  placed: "town.placed",
+  /** {schemeId, name} a scheme topped out. */
+  toppedOut: "town.toppedOut",
+  /** {what, who} a founding passed at a town meeting ("clerk", "treasurer", "marshal", "mayoralty", "school", "relief", "memorial", ...). */
+  founded: "town.founded",
+  /** {full: boolean} the goods train left. */
+  train: "town.train",
+
+  /** {who, level} a level's inset switch thrown (first time for that resident this era). */
+  inset: "deep.inset",
+  /** {who, horizon} a resident went below a horizon for the first time. */
+  horizon: "deep.horizon",
+  /** {who, level, name} a pit official beaten. */
+  official: "deep.official",
+  /** {who, horizon, name} a horizon's boss beaten. */
+  boss: "deep.boss",
+  /** {who, name, classLetter, crewId} a named stray met and escaped: it is now woken. */
+  strayWoken: "deep.strayWoken",
+  /** {who, name} a woken stray cleared. */
+  strayCleared: "deep.strayCleared",
+  /** {who, id} an old hand's job closed. */
+  oldHand: "deep.oldHand",
+  /** {who, main, setting} a main thrown by hand (main: "conveyor" | "pumps" | "dampers" | "shutters"). */
+  mainThrown: "deep.mainThrown",
+
+  /** {who, dept} a department's strongroom opened. */
+  strongroom: "offices.strongroom",
+  /** {who, kind, target} a memo stamped ("retiming" | "stocktake" | "survey" | "worksOrder" | "mainsOrder"). */
+  memo: "offices.memo",
+  /** {who, pay, charge, shownOut} a visit ended. */
+  visit: "offices.visit",
+
+  /** {who, stake, returned} a bet settled. */
+  bet: "tote.settled",
+
+  /** {main, setting, cause} a main's setting changed (set by knock-on). */
+  mainSet: "knockon.mainSet",
+  /** {deed, n, share} a town count crossed a threshold. */
+  countCrossed: "knockon.count",
+} as const;
+
+/**
+ * World modifiers. Read with ctx.mod(key, fallback). Multiplicative keys default to 1, additive ones to 0.
+ * Set by knock-on effects unless noted.
+ */
+export const MOD = {
+  /** x Company lines' output (conveyor: to the lines 2, to the gate 0.5). */
+  companyOutput: "lines.companyOutput",
+  /** + classes added to Company gangs' posted class (conveyor to the gate: -1; an official beaten: -1 for three shifts). */
+  gangClass: "lines.gangClass",
+  /** x every line's output (shutters open 1.25). */
+  lineOutput: "lines.output",
+  /** x brine wells' coolant output (pumps on the wells 2, on the levels 0.5). */
+  wellsOutput: "trade.wellsOutput",
+  /** x glass and steel (lenses, tool steel) lines' output (dampers on the town 0.67). */
+  glassSteelOutput: "trade.glassSteelOutput",
+  /** 1 when a second export order runs on Tuesdays (pumps on the levels). */
+  secondExport: "town.secondExport",
+  /** x crates a scheme's fit-out row needs (dampers on the town 0.75). */
+  fitOut: "town.fitOut",
+  /** 1 when a Stores hatch in town sells winder's checks and Stores issue kit (conveyor to the gate). */
+  storesHatch: "town.storesHatch",
+  /** 1 when the basement of the Offices is dry and open (pumps on the levels). */
+  basementDry: "offices.basementDry",
+  /** + lamp spots in the Offices and the Deep (dampers on the town, the lamp room hatch). */
+  lamp: "lamp.bonus",
+  /** x how often Offices machines leave their rounds (shutters open 2). */
+  machinesRough: "offices.rough",
+  /** 1 when Lost Property is full (conveyor to the gate). */
+  lostProperty: "offices.lostProperty",
+  /** + classes added to every inhabitant of the Deep (shutters open +1; a level given up -1 via "deep.class.L<level>"). */
+  deepClass: "deep.class",
+  /** x what caches in the Old Stores hold (conveyor: lines 1, gate 0.5). */
+  cache: "deep.cache",
+  /** 1 when levels 4 to 6 are at low tide all week (pumps on the levels). */
+  lowTide: "deep.lowTide",
+  /** 1 when every stray walks (shutters open). */
+  straysWalk: "deep.straysWalk",
+  /** Level the cage rides to free of charge for three shifts ("deep.freeCage" value = level). */
+  freeCage: "deep.freeCage",
+  /** x charge a charted hall costs in the home district (a Tram Shed: -1 handled by trade). */
+  tram: "trade.tram",
+} as const;
+
+/** Deeds counted for the town (ctx.count). Suffix with a level, horizon or department. */
+export const DEED = {
+  inset: (level: number) => `inset.${level}`,
+  official: (level: number) => `official.${level}`,
+  boss: (horizon: number) => `boss.${horizon}`,
+  strongroom: (dept: string) => `strongroom.${dept}`,
+} as const;
+
+export type MainId = "conveyor" | "pumps" | "dampers" | "shutters";
