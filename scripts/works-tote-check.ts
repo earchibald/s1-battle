@@ -118,7 +118,7 @@ const openStakes = (t: ToteState) => t.slips.filter((s) => s.status === "open").
   // Residents pile in on one side: the price on that side shortens.
   const pp: Purse = { take: () => true, give: () => {} };
   const even = fx.slice(1).sort((p, q) => Math.abs(t.markets[p.id]!.pA - 0.5) - Math.abs(t.markets[q.id]!.pA - 0.5))[0]!;
-  for (let i = 0; i < 30; i++) place(t, ctx.state.fixtures, pp, { who: `x${i}`, legs: [{ fid: even.id, side: "a" }], stake: 40 }, 0, ERA_END);
+  for (let i = 0; i < 30; i++) place(t, ctx.state.fixtures, pp, { who: `x${i}`, legs: [{ fid: even.id, side: "a" }], stake: 400 }, 0, ERA_END);
   const m1 = t.markets[even.id]!;
   const fresh = offer(openMarket("z", m1.pA), "a")!;
   ok(decimal(offer(m1, "a") ?? [0, 1]) < decimal(fresh), `the price shortens as money comes in on a side (${fresh.join("/")} to ${(offer(m1, "a") ?? [0, 1]).join("/")})`);

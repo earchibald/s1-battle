@@ -59,7 +59,7 @@ for (const seed of seeds) {
     // The player files on every Company-held line it can, with the stock machine on the bench.
     for (const l of ctx.state.lines) {
       if (l.holder) continue;
-      if (R.canFile(ctx, l).ok) R.fileClaim(ctx, l.id, "bench");
+      if (ctx.state.player.credits < R.CLAIM_FEE) ctx.addCredits(R.CLAIM_FEE, "check: fee in hand, so the purse does not thin the sample"); if (R.canFile(ctx, l).ok) R.fileClaim(ctx, l.id, "bench");
     }
     world.docket();
     lines.badge?.(ctx);
@@ -107,7 +107,7 @@ for (const seed of seeds) {
     tries++;
   }
   check(ctx.state.strays.length === 0 && cleared === 1, "a Class A stray is cleared within eight tries");
-  check(ctx.state.player.store.plate >= 6 && ctx.state.player.credits >= 350, "bounty and hoard paid into the store");
+  check(ctx.state.player.store.plate >= 6 && ctx.state.player.credits >= 650, "bounty and hoard paid into the store");
   ctx.state.player.charge = 81;
   const p = R.practice(ctx, "I", "saw");
   check(!!p && ctx.state.player.charge === 81 - R.PRACTICE_CHARGE, "a practice bout costs its charge");

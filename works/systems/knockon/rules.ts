@@ -460,9 +460,9 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
     p.punchTape += 2;
     ctx.state.flags[`knockon.files.${arg}`] = true;
     text = `Your first time into the ${arg} strongroom. 2 punch tape, and the department's files are yours to read for the era.`;
-  } else if (id === "line") { ctx.addCredits(30, "First line taken"); text = "Your first line taken this era. The Company returns its transfer fee: 30 cr."; }
-  else if (id === "run") { ctx.addCredits(10, "First run sold"); text = "Your first run sold this era. A carman's first-load allowance: 10 cr."; }
-  else if (id === "wall") { ctx.addCredits(10, "First crates on the wall"); text = "Your first crates on the wall this era. 10 cr against the Clerk's receipt."; }
+  } else if (id === "line") { ctx.addCredits(300, "First line taken"); text = "Your first line taken this era. The Company returns its transfer fee: 300 cr."; }
+  else if (id === "run") { ctx.addCredits(100, "First run sold"); text = "Your first run sold this era. A carman's first-load allowance: 100 cr."; }
+  else if (id === "wall") { ctx.addCredits(100, "First crates on the wall"); text = "Your first crates on the wall this era. 100 cr against the Clerk's receipt."; }
   if (text) say(ctx, text, def.place);
   return true;
 }

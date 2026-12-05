@@ -581,21 +581,21 @@ export function checkAmbition(ctx: Ctx): boolean {
 
 export interface InductionRow { id: string; title: string; place: string; /** The view of the place where the deed is done. */ sub?: string; pay: number; about: string; events: string[] }
 export const INDUCTION: InductionRow[] = [
-  { id: "claim", title: "File a claim on a line", place: "lines", pay: 30, events: ["lines.claim", "lines.filed", "lines.claimFiled"],
+  { id: "claim", title: "File a claim on a line", place: "lines", pay: 300, events: ["lines.claim", "lines.filed", "lines.claimFiled"],
     about: "The yard keeps your machine. Every line starts the era with a Company gang on it; a crew takes one by filing a claim and winning the hearing." },
-  { id: "run", title: "Sell a run", place: "trade", pay: 20, events: [EV.runSold],
+  { id: "run", title: "Sell a run", place: "trade", pay: 200, events: [EV.runSold],
     about: "A run carries crates across the working floors and sells them at a bin, at the rate posted on Monday." },
-  { id: "crate", title: "Place a crate on the wall", place: "town", sub: "scheme", pay: 20, events: [EV.placed],
+  { id: "crate", title: "Place a crate on the wall", place: "town", sub: "scheme", pay: 200, events: [EV.placed],
     about: "The town builds one scheme at a time from its residents' crates. Each crate carries your name and earns a share." },
-  { id: "inset", title: "Ride to Level 1 and throw the inset", place: "deep", pay: 40, events: [EV.inset],
+  { id: "inset", title: "Ride to Level 1 and throw the inset", place: "deep", pay: 400, events: [EV.inset],
     about: "The Deep is twelve levels under the works, reached by the cage. A thrown inset opens the level and is counted for the town." },
-  { id: "offices", title: "Clock in at the Offices", place: "offices", pay: 30, events: [EV.visit],
+  { id: "offices", title: "Clock in at the Offices", place: "offices", pay: 300, events: [EV.visit],
     about: "At night the Offices hold what the Company filed. A visit is a few turns past the night watchman. What you bring out is yours." },
-  { id: "slip", title: "Put on a slip", place: "tote", pay: 15, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
+  { id: "slip", title: "Put on a slip", place: "tote", pay: 150, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
     about: "The Tote in the Grandstand takes a stake on any fight on the calendar. It pays in credits only." },
-  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: 15, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
+  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: 150, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
     about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone. A main takes turns once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
-  { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: 15, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
+  { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: 150, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
     about: "The streets meet on the last Sunday of each fortnight to found chairs and public works by charter. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);

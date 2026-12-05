@@ -219,7 +219,7 @@ function cardPanel(ctx: Ctx): HTMLElement {
       : "The first era's card, drawn at the founding of the Works. It stands for all eight weeks; later cards are drawn at each Audit from what the town did."),
     h("ul", s.card.map((c) => h("li", c.text, " ", c.place === "knockon" ? null : link(ctx, c.place)))),
     h("h4.ko-where", { style: { margin: "12px 0 4px" } }, "Your own firsts this era"),
-    note("The first time you do each of these you are paid on the spot. Being the first in the whole town pays 20 cr on top."),
+    note("The first time you do each of these you are paid on the spot. Being the first in the whole town pays 200 cr on top."),
     table(["Your first time", "Pays", "Taken", ""], FIRSTS.map((f) => {
       const n = firstsTaken(s, f.id);
       return [f.label, `${cap(f.pays)}${f.per === "once" ? "" : `, ${f.per}`}`, n ? tag(f.per === "once" ? "paid" : `${n} paid`, "good") : tag("open", "dim"), link(ctx, f.place)];

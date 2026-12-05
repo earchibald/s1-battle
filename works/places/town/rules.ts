@@ -208,7 +208,7 @@ function putCrate(ctx: Ctx, sc: Scheme, r: number, i: number, who: string): { sh
     bump(sc.bonds, who);
   }
   if (gained) { bump(sc.shares, who, gained); bump(s.fort.shares, who, gained); }
-  if (s.prize?.key === "wallMoney" && ctx.state.town.chest >= 2) { take(ctx, "chest", 2); give(ctx, who, 2); }
+  if (s.prize?.key === "wallMoney" && ctx.state.town.chest >= 20) { take(ctx, "chest", 20); give(ctx, who, 20); }
   if (who === "you") s.placedWeek = ctx.week();
   if (last) { sc.lastBy = who; topOut(ctx, sc); }
   return { shares: gained, bonds, last };
@@ -451,7 +451,7 @@ function depart(ctx: Ctx, o: TrainOrder): void {
   if (full) {
     give(ctx, "chest", value * T.chestLevy, "train");
     if (s.prize?.key === "trainBonus") {
-      for (const [who, n] of tops) { if (!take(ctx, "chest", 3 * n)) break; give(ctx, who, 3 * n); }
+      for (const [who, n] of tops) { if (!take(ctx, "chest", 30 * n)) break; give(ctx, who, 30 * n); }
     }
     ctx.enter("Filled the goods train", nameOf(ctx, tops[0]?.[0]), { place: "town" });
   }
@@ -676,7 +676,7 @@ export function lend(ctx: Ctx, who: string, amount: number): string | null {
   const iss = s.issue;
   if (!iss || iss.left <= 0) return "No bond issue is open.";
   amount = Math.min(amount, iss.left);
-  if (amount < T.bondUnit) return "Bonds are sold in fifties.";
+  if (amount < T.bondUnit) return "Bonds are sold in five hundreds.";
   amount -= amount % T.bondUnit;
   if (!take(ctx, who, amount)) return "Not enough credits.";
   give(ctx, "chest", amount);
@@ -739,9 +739,9 @@ export function fitRoom(ctx: Ctx, key: string): string | null {
   return null;
 }
 export const HATCH = [
-  { key: "check", name: "Winder's check", price: 30, piece: { name: "Winder's check", place: "pocket" as const, rule: "One ride of the cage to any level you have reached, free of charge.", uses: 1 } },
-  { key: "lamp", name: "Stores issue lamp", price: 110, piece: { name: "Stores lamp", place: "lamp" as const, rule: "Lights the spot in front of you.", uses: undefined } },
-  { key: "fusee", name: "Stores issue fusees, box of three", price: 45, piece: { name: "Fusees", place: "tool" as const, rule: "Lights a face for one beat.", uses: 3 } },
+  { key: "check", name: "Winder's check", price: 300, piece: { name: "Winder's check", place: "pocket" as const, rule: "One ride of the cage to any level you have reached, free of charge.", uses: 1 } },
+  { key: "lamp", name: "Stores issue lamp", price: 1100, piece: { name: "Stores lamp", place: "lamp" as const, rule: "Lights the spot in front of you.", uses: undefined } },
+  { key: "fusee", name: "Stores issue fusees, box of three", price: 450, piece: { name: "Fusees", place: "tool" as const, rule: "Lights a face for one beat.", uses: 3 } },
 ];
 export const hatchOpen = (ctx: Ctx) => ctx.mod(MOD.storesHatch, 0) >= 1;
 export function buyHatch(ctx: Ctx, key: string): string | null {
@@ -828,7 +828,7 @@ function monday(ctx: Ctx): void {
   if (tre) {
     const due = now + T.bondWeeks * SHIFTS_PER_WEEK;
     if (wk + T.bondWeeks <= WEEKS_PER_ERA) s.issue = { rate: s.prize?.key === "bondsHigh" ? 0.12 : T.bondRate, due, left: T.bondIssue, by: tre };
-    const n = commission(ctx, tre === "you" ? s.commission : ctx.state.town.chest >= 300 ? 8 : 0);
+    const n = commission(ctx, tre === "you" ? s.commission : ctx.state.town.chest >= 3000 ? 8 : 0);
     ctx.notice(`The Treasurer, ${nameOf(ctx, tre)}, ${s.issue ? `opens a bond issue of ${T.bondIssue} cr at ${Math.round(s.issue.rate * 100)} in the hundred, repaid ${whenShort(ctx, due)}` : "opens no bonds this late in the era"}${n ? `, and commissions ${plural(n, "crate")} for the wall from the chest` : ""}.`,
       { place: "town", cause: nameOf(ctx, tre), kind: "board" });
   }
@@ -861,7 +861,7 @@ function simulate(ctx: Ctx): void {
     const rolls = r.habit === "builder" || r.habit === "hauler" ? 2 : 1;
     const p = r.habit === "builder" ? 0.5 : r.habit === "hauler" ? 0.55 : 0.35;
     for (let k = 0; k < rolls; k++) if (rnd() < p) { const g = goods[Math.floor(rnd() * goods.length)]!; st[g] = (st[g] ?? 0) + 1; bump(s.ledger.gSrc, "works"); }
-    give(ctx, r.id, r.habit === "hauler" ? 5 : r.habit === "clerk" ? 4 : 3, "works");
+    give(ctx, r.id, r.habit === "hauler" ? 50 : r.habit === "clerk" ? 40 : 30, "works");
     // The train.
     const loadP = r.habit === "hauler" ? 1 : r.habit === "builder" ? 0.1 : 0.3;
     for (const o of s.orders) if (rnd() < loadP) for (const x of o.goods) load(ctx, o, r.id, x.g, r.habit === "hauler" ? 3 : 1);
@@ -896,12 +896,12 @@ function simulate(ctx: Ctx): void {
   if (s.charter) {
     for (const r of order) {
       const p = r.habit === "clerk" ? 0.1 : r.habit === "builder" ? 0.06 : 0.025;
-      if (rnd() < p && (s.purse[r.id] ?? 0) >= 30) subscribe(ctx, r.id, 5 * (2 + Math.floor(rnd() * 4)));
+      if (rnd() < p && (s.purse[r.id] ?? 0) >= 300) subscribe(ctx, r.id, 50 * (2 + Math.floor(rnd() * 4)));
     }
   }
   // Bonds.
   if (s.issue && s.issue.left > 0) {
-    for (const r of order) if (r.habit === "clerk" && (s.purse[r.id] ?? 0) >= 150 && rnd() < 0.15) lend(ctx, r.id, T.bondUnit);
+    for (const r of order) if (r.habit === "clerk" && (s.purse[r.id] ?? 0) >= 1500 && rnd() < 0.15) lend(ctx, r.id, T.bondUnit);
   }
   // An election: residents stand.
   const e = s.election;
@@ -936,9 +936,9 @@ export function audit(ctx: Ctx): void {
   if (s.pickBy >= 0) s.pickBy = 0;
   ctx.state.mods.forEach((m) => { if (m.cause.startsWith("Mayor") && m.untilShift !== undefined) m.untilShift = Math.max(1, m.untilShift - per); });
   for (const [id, st] of Object.entries(s.stock)) { bump(s.ledger.gSink, "audit", sum(st)); s.stock[id] = {}; }
-  for (const id of Object.keys(s.purse)) { const d = (s.purse[id] ?? 0) - 100; if (d > 0) bump(s.ledger.sink, "audit", d); else bump(s.ledger.src, "audit", -d); s.purse[id] = 100; }
-  // The core sets the player's credits to 100 right after this event.
-  const pd = ctx.state.player.credits - 100;
+  for (const id of Object.keys(s.purse)) { const d = (s.purse[id] ?? 0) - 1000; if (d > 0) bump(s.ledger.sink, "audit", d); else bump(s.ledger.src, "audit", -d); s.purse[id] = 1000; }
+  // The core sets the player's credits to 600 right after this event.
+  const pd = ctx.state.player.credits - 600;
   if (pd > 0) bump(s.ledger.sink, "audit", pd); else bump(s.ledger.src, "audit", -pd);
   s.prize = null;
   s.fort = { shares: {}, fullLoad: {}, wins: {}, placed: {} };
@@ -957,7 +957,7 @@ export function onHearing(ctx: Ctx, p: { lineId?: string; loser?: string; winner
 
 export function setup(ctx: Ctx): void {
   const s = town(ctx);
-  for (const r of sims(ctx)) { if (s.purse[r.id] === undefined) { s.purse[r.id] = 100; bump(s.ledger.src, "start", 100); } s.stock[r.id] ??= {}; }
+  for (const r of sims(ctx)) { if (s.purse[r.id] === undefined) { s.purse[r.id] = 1000; bump(s.ledger.src, "start", 1000); } s.stock[r.id] ??= {}; }
   if (!s.schemes.length && !s.draw.length) drawNext(ctx);
   if (!s.orders.length && ctx.day() <= 4) postOrders(ctx, weekStart(ctx));
 }
@@ -1035,7 +1035,7 @@ export function demo(ctx: Ctx): boolean {
   if (s.charter) { handBack(ctx, s.charter); s.charter = null; s.election = null; }
   for (const k of ["clerk", "treasurer"] as const) {
     if (s.founded[k]) continue;
-    const subs: [string, number][] = people.slice(k === "clerk" ? 0 : 7, k === "clerk" ? 6 : 14).map((r, i) => [r.id, 80 - i * 10]);
+    const subs: [string, number][] = people.slice(k === "clerk" ? 0 : 7, k === "clerk" ? 6 : 14).map((r, i) => [r.id, 800 - i * 100]);
     s.founded[k] = { shift: ctx.state.clock.shift, era: ctx.state.clock.era, raisedBy: people[k === "clerk" ? 2 : 5]!.id, founders: subs };
     ctx.state.flags[`town.founded.${k}`] = true;
     ctx.emit(EV.founded, { what: k, who: s.founded[k]!.raisedBy });
@@ -1064,7 +1064,7 @@ export function demo(ctx: Ctx): boolean {
   // A charter for the Marshal, half subscribed.
   if (!s.charter && available(s).length) {
     raiseCharter(ctx, available(s)[0]!, people[3]!.id);
-    for (let i = 0; i < 8; i++) subscribe(ctx, people[(i * 3) % people.length]!.id, 20);
+    for (let i = 0; i < 8; i++) subscribe(ctx, people[(i * 3) % people.length]!.id, 200);
   }
   // A train loading.
   if (!s.orders.length) postOrders(ctx, weekStart(ctx));

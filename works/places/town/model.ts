@@ -121,18 +121,18 @@ const F: Good[] = ["grit", "plate"];
 /** The wall's plan: three terraces of 24 bays, 72 in all, every bay already allotted to a scheme. */
 export const SCHEMES: SchemeDef[] = [
   // Lower terrace
-  { key: "tramShed", name: "Tram Shed", width: 6, terrace: 0, bay: 0, mix: [F, ["plate", "windings"], ["cells", "windings", "coolant"]], takings: 30, roof: "saw", tone: "brick",
+  { key: "tramShed", name: "Tram Shed", width: 6, terrace: 0, bay: 0, mix: [F, ["plate", "windings"], ["cells", "windings", "coolant"]], takings: 300, roof: "saw", tone: "brick",
     effect: "Fares from the gate. A charted hall in the home district costs a fifth less charge." },
-  { key: "marketHall", name: "Market Hall", width: 6, terrace: 0, bay: 6, mix: [F, ["plate", "toolsteel"], ["lenses", "coolant"]], takings: 36, roof: "gable", tone: "stone",
+  { key: "marketHall", name: "Market Hall", width: 6, terrace: 0, bay: 6, mix: [F, ["plate", "toolsteel"], ["lenses", "coolant"]], takings: 360, roof: "gable", tone: "stone",
     effect: "Stalls let on Saturdays. Takings paid weekly to holders." },
-  { key: "terrace", name: "Terrace of four houses", width: 4, terrace: 0, bay: 12, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 24, roof: "chimneys", tone: "brick",
+  { key: "terrace", name: "Terrace of four houses", width: 4, terrace: 0, bay: 12, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 240, roof: "chimneys", tone: "brick",
     effect: "Four houses let to Company hands. Rents paid weekly to holders." },
-  { key: "railwayHalt", name: "Railway Halt", width: 4, terrace: 0, bay: 16, mix: [F, ["plate", "toolsteel"], ["cells", "windings"]], takings: 12, roof: "flat", tone: "timber",
+  { key: "railwayHalt", name: "Railway Halt", width: 4, terrace: 0, bay: 16, mix: [F, ["plate", "toolsteel"], ["cells", "windings"]], takings: 120, roof: "flat", tone: "timber",
     effect: "A second export order leaves on Tuesdays." },
-  { key: "gasHolder", name: "Gas Holder", width: 4, terrace: 0, bay: 20, mix: [F, ["plate", "toolsteel"], ["coolant", "cells"]], takings: 16, roof: "tank", tone: "iron",
+  { key: "gasHolder", name: "Gas Holder", width: 4, terrace: 0, bay: 20, mix: [F, ["plate", "toolsteel"], ["coolant", "cells"]], takings: 160, roof: "tank", tone: "iron",
     effect: "Gas in the mains. A scheme's fit-out row needs about a sixth fewer crates." },
   // Middle terrace
-  { key: "baths", name: "Baths", width: 5, terrace: 1, bay: 0, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 20, roof: "lantern", tone: "stone",
+  { key: "baths", name: "Baths", width: 5, terrace: 1, bay: 0, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 200, roof: "lantern", tone: "stone",
     effect: "Each Monday, whoever placed a crate on the wall last week starts with a full charge bank." },
   { key: "schoolhouse", name: "School", width: 5, terrace: 1, bay: 5, mix: [F, ["windings", "plate"], ["lenses", "cells"]], takings: 0, roof: "gable", tone: "brick",
     effect: "A ticket holder may sit beside a newcomer's practical once a week." },
@@ -142,12 +142,12 @@ export const SCHEMES: SchemeDef[] = [
     effect: "Once the memorial is founded, every machine wrecked in a hearing is cut into the stone." },
   { key: "clockTower", name: "Clock Tower", width: 3, terrace: 1, bay: 15, mix: [F, ["plate", "toolsteel"], ["lenses", "windings"]], takings: 0, roof: "clock", tone: "stone",
     effect: "Meetings start on time. A charter's fee is a tenth lower." },
-  { key: "readingRoom", name: "Reading Room", width: 3, terrace: 1, bay: 18, mix: [F, ["plate", "windings"], ["lenses", "coolant"]], takings: 6, roof: "gable", tone: "timber",
+  { key: "readingRoom", name: "Reading Room", width: 3, terrace: 1, bay: 18, mix: [F, ["plate", "windings"], ["lenses", "coolant"]], takings: 60, roof: "gable", tone: "timber",
     effect: "The Clerk posts next week's rates early, on Sunday." },
-  { key: "weighbridge", name: "Weighbridge", width: 3, terrace: 1, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "cells"]], takings: 8, roof: "flat", tone: "iron",
+  { key: "weighbridge", name: "Weighbridge", width: 3, terrace: 1, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "cells"]], takings: 80, roof: "flat", tone: "iron",
     effect: "Every wagon weighed. A full train pays 1.35 times the best bin on the schedule, not 1.25." },
   // Upper terrace
-  { key: "ropeWalk", name: "Rope Walk", width: 5, terrace: 2, bay: 0, mix: [F, ["windings", "plate"], ["windings", "coolant"]], takings: 10, roof: "flat", tone: "timber",
+  { key: "ropeWalk", name: "Rope Walk", width: 5, terrace: 2, bay: 0, mix: [F, ["windings", "plate"], ["windings", "coolant"]], takings: 100, roof: "flat", tone: "timber",
     effect: "New rope for the cage. It starts two levels lower." },
   { key: "windingHouse", name: "Winding House", width: 4, terrace: 2, bay: 5, mix: [F, ["plate", "toolsteel"], ["windings", "cells"]], takings: 0, roof: "gable", tone: "brick",
     effect: "Opens the first floor of the Offices." },
@@ -157,7 +157,7 @@ export const SCHEMES: SchemeDef[] = [
     effect: "A fire at a line is put out before it spreads." },
   { key: "signalBox", name: "Signal Box", width: 2, terrace: 2, bay: 17, mix: [F, ["toolsteel", "windings"], ["lenses", "windings"]], takings: 0, roof: "gable", tone: "timber",
     effect: "The Despatch Office posts the export order on Sunday night, a day early." },
-  { key: "bandstand", name: "Bandstand", width: 2, terrace: 2, bay: 19, mix: [F, ["toolsteel", "plate"], ["windings", "lenses"]], takings: 4, roof: "arch", tone: "iron",
+  { key: "bandstand", name: "Bandstand", width: 2, terrace: 2, bay: 19, mix: [F, ["toolsteel", "plate"], ["windings", "lenses"]], takings: 40, roof: "arch", tone: "iron",
     effect: "Saturday's bout in public. The Marshal's bounty is half as much again." },
   { key: "footbridge", name: "Footbridge", width: 3, terrace: 2, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "coolant"]], takings: 0, roof: "arch", tone: "iron",
     effect: "Stands between two streets. On later schemes a bond earns two shares each, not one." },
@@ -171,13 +171,13 @@ export const SLOTS_PER_BAY = 4;
 export interface CharterDef { key: CharterKey; name: string; fee: number; gives: string; chair?: ChairKey }
 /** In founding order. The three chairs come first and in this order; the rest in any order after. */
 export const CHARTERS: CharterDef[] = [
-  { key: "clerk", name: "the Clerk of Works", fee: 240, chair: "clerk", gives: "A chair. The Clerk picks the next scheme from the three drawn. Until then the lot picks." },
-  { key: "treasurer", name: "the Treasurer", fee: 320, chair: "treasurer", gives: "A chair. The Treasurer opens a bond issue each Monday and commissions crates from the chest. Until then the chest only fills." },
-  { key: "marshal", name: "the Marshal", fee: 320, chair: "marshal", gives: "A chair. The Marshal posts a bounty from the chest on a stray at the lines each Monday." },
-  { key: "mayoralty", name: "the mayoralty", fee: 480, chair: "mayor", gives: "A Mayor elected by the streets for four weeks, who picks one benefit for the town from a short prize list." },
-  { key: "school", name: "the school", fee: 400, gives: "A ticket holder may sit beside a newcomer's practical and work one item of plant for them, once a week for each teacher." },
-  { key: "relief", name: "the relief", fee: 400, gives: "A crew that holds no line draws two crates of feed a week from the chest. Ends when it takes a line." },
-  { key: "memorial", name: "the memorial", fee: 240, gives: "Every machine wrecked in a hearing is cut into the memorial, with the fight." },
+  { key: "clerk", name: "the Clerk of Works", fee: 2400, chair: "clerk", gives: "A chair. The Clerk picks the next scheme from the three drawn. Until then the lot picks." },
+  { key: "treasurer", name: "the Treasurer", fee: 3200, chair: "treasurer", gives: "A chair. The Treasurer opens a bond issue each Monday and commissions crates from the chest. Until then the chest only fills." },
+  { key: "marshal", name: "the Marshal", fee: 3200, chair: "marshal", gives: "A chair. The Marshal posts a bounty from the chest on a stray at the lines each Monday." },
+  { key: "mayoralty", name: "the mayoralty", fee: 4800, chair: "mayor", gives: "A Mayor elected by the streets for four weeks, who picks one benefit for the town from a short prize list." },
+  { key: "school", name: "the school", fee: 4000, gives: "A ticket holder may sit beside a newcomer's practical and work one item of plant for them, once a week for each teacher." },
+  { key: "relief", name: "the relief", fee: 4000, gives: "A crew that holds no line draws two crates of feed a week from the chest. Ends when it takes a line." },
+  { key: "memorial", name: "the memorial", fee: 2400, gives: "Every machine wrecked in a hearing is cut into the memorial, with the fight." },
 ];
 export const CHARTER_BY_KEY = Object.fromEntries(CHARTERS.map((c) => [c.key, c])) as Record<CharterKey, CharterDef>;
 
@@ -191,8 +191,8 @@ export const CHAIR_DOES: Record<ChairKey, string> = {
 
 export interface PrizeDef { key: string; name: string; does: string }
 export const PRIZES: PrizeDef[] = [
-  { key: "wallMoney", name: "Wall money", does: "The chest pays 2 cr for every crate placed on the wall." },
-  { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 3 cr a crate to every loader when the train leaves full." },
+  { key: "wallMoney", name: "Wall money", does: "The chest pays 20 cr for every crate placed on the wall." },
+  { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 30 cr a crate to every loader when the train leaves full." },
   { key: "lampsLit", name: "Lamps lit", does: "Every lamp sees one spot farther, in the Deep and the Offices." },
   { key: "fares", name: "Fares cut", does: "A charted hall in the home district costs a tenth less charge." },
   { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the Mayor's term pay 12 in the hundred." },
@@ -202,9 +202,9 @@ export const PRIZE_BY_KEY = Object.fromEntries(PRIZES.map((p) => [p.key, p])) as
 
 export interface RoomDef { key: string; name: string; goods: Partial<Record<Good, number>>; credits: number; gives: string }
 export const ROOMS: RoomDef[] = [
-  { key: "kitchen", name: "Back kitchen", goods: { coolant: 6, plate: 4 }, credits: 60, gives: "A range fitted. Your charge bank holds 6 more." },
-  { key: "attic", name: "Attic", goods: { plate: 8, windings: 6 }, credits: 80, gives: "Boarded and shelved. Your store holds twenty more crates." },
-  { key: "shed", name: "Shed", goods: { toolsteel: 4, plate: 4 }, credits: 60, gives: "Your machine stands at the shed door where the street can see it." },
+  { key: "kitchen", name: "Back kitchen", goods: { coolant: 6, plate: 4 }, credits: 600, gives: "A range fitted. Your charge bank holds 6 more." },
+  { key: "attic", name: "Attic", goods: { plate: 8, windings: 6 }, credits: 800, gives: "Boarded and shelved. Your store holds twenty more crates." },
+  { key: "shed", name: "Shed", goods: { toolsteel: 4, plate: 4 }, credits: 600, gives: "Your machine stands at the shed door where the street can see it." },
 ];
 
 /** The gate price the train pays on, when the trade system posts none. */
@@ -230,12 +230,12 @@ export const T = {
   orderBase: 26,
   orderSpread: 14,
   tuesdayNeed: 20,
-  bondUnit: 50,
+  bondUnit: 500,
   bondRate: 0.1,
   bondWeeks: 2,
-  bondIssue: 400,
+  bondIssue: 4000,
   commissionMax: 12,
-  bounty: 40,
+  bounty: 400,
   takingsToHolders: 0.75,
   /** Sim residents keep at most this many crates of a good; the rest go to the gate. */
   stockCap: 8,

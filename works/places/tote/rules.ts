@@ -36,9 +36,9 @@ export const RULES = {
   /** No early price on a side the trial fights make less likely than this (or more likely than 1 - this). */
   offerFloor: 0.06,
   /** The most one account may stake on one fight, across all its slips (doubles count against every leg). */
-  fightLimit: 50,
+  fightLimit: 500,
   /** The most the book stands to lose on one side of one fight at fixed odds. */
-  liabilityCap: 1500,
+  liabilityCap: 15000,
   /** At the liability cap a side's odds are cut by this share. */
   shade: 0.5,
   /** The pool's rake, in percent, and the share of the rake that goes to the town chest (1 / chestDiv). */
@@ -46,7 +46,7 @@ export const RULES = {
   chestDiv: 3,
   /** Most legs on a multiple (a double or a treble), and the most a multiple may return. */
   maxLegs: 3,
-  maxMultipleReturn: 1000,
+  maxMultipleReturn: 10000,
   /** The early price closes this many shifts before the fight; the pool takes money until the bell. */
   earlyCloses: 1,
 };
@@ -428,7 +428,7 @@ export function punterBets(t: ToteState, fixtures: Fixture[], residents: Residen
       const mine = open.find((f) => f.a.owner === r.id || f.b.owner === r.id);
       if (mine && rnd() < 0.5 && stakedOn(t, r.id, mine.id) === 0) {
         const side: Side = mine.a.owner === r.id ? "a" : "b";
-        const res = place(t, fixtures, purse, { who: r.id, legs: [{ fid: mine.id, side, pool: !earlyOpen(mine, now) }], stake: 10 + Math.floor(rnd() * 21) }, now, eraEnd);
+        const res = place(t, fixtures, purse, { who: r.id, legs: [{ fid: mine.id, side, pool: !earlyOpen(mine, now) }], stake: 100 + 10 * Math.floor(rnd() * 21) }, now, eraEnd);
         if (res.slip) out.push(res.slip);
       }
       continue;
@@ -445,7 +445,7 @@ export function punterBets(t: ToteState, fixtures: Fixture[], residents: Residen
       const fr = earlyOpen(f, now) ? offer(m, side) : null;
       const usePool = !fr || pv * decimal(fr) < 1.02 || rnd() < 0.35;
       const room = RULES.fightLimit - stakedOn(t, r.id, f.id);
-      const stake = Math.min(room, 5 + Math.floor(rnd() * 26));
+      const stake = Math.min(room, 50 + 10 * Math.floor(rnd() * 26));
       if (stake < 1) continue;
       const res = place(t, fixtures, purse, { who: r.id, legs: [{ fid: f.id, side, pool: usePool }], stake }, now, eraEnd);
       if (res.slip) out.push(res.slip);

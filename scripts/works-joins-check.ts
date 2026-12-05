@@ -35,11 +35,11 @@ console.error = (...a: unknown[]) => { errors++; origError(...a); };
 
 /** Every join looked at, in the order of the table. `was` says what was wrong before the integration pass, if anything. */
 const JOINS: [id: string, label: string, was?: string][] = [
-  ["claim", "Yard to Induction: a claim ticks its row as it is sealed, 30 cr once", "ticked a whistle late; the yard now says so (lines.filed)"],
+  ["claim", "Yard to Induction: a claim ticks its row as it is sealed, 300 cr once", "ticked a whistle late; the yard now says so (lines.filed)"],
   ["market", "Yard to Tote: a hearing posted by a claim is priced at once", "no price until the next whistle; the Tote now opens on lines.filed"],
   ["claimDocket", "Yard to docket: your claim is on the docket and leads to the board"],
-  ["slip", "Tote to Induction: a slip ticks its row as it is taken, 15 cr once", "ticked at settlement; the Tote now says so (tote.placed)"],
-  ["run", "Trade to Induction: a run sold ticks its row, 20 cr once"],
+  ["slip", "Tote to Induction: a slip ticks its row as it is taken, 150 cr once", "ticked at settlement; the Tote now says so (tote.placed)"],
+  ["run", "Trade to Induction: a run sold ticks its row, 200 cr once"],
   ["road", "Trade to ambitions: a road is where from and where to, not the load", "the road carried the crate count; fixed in trade"],
   ["settle", "Yard to Tote: a hearing is fought and its slips settled at the same whistle"],
   ["hearingPays", "Tote: a slip on the winner of a hearing pays"],
@@ -47,11 +47,11 @@ const JOINS: [id: string, label: string, was?: string][] = [
   ["marshal", "Yard to town: a hearing counts for whoever won it", "the town counted whoever filed, win or lose; the yard now names the winner"],
   ["output", "Yard to trade: a held line leaves your quarter on its dock to haul, and the crew hauls the rest to the gate"],
   ["haul", "Trade: your dock to your store to a sale"],
-  ["wall", "Trade to town: dock, store, wall; the crate row ticks, 20 cr once"],
+  ["wall", "Trade to town: dock, store, wall; the crate row ticks, 200 cr once"],
   ["ambition", "Town to ambitions: crates and the largest share are read from the town's book", "goals counted crates where the town counts shares; fixed in goals"],
   ["gate", "Trade to town: one gate price", "the town read a table trade never published; trade now publishes rates.gate"],
   ["train", "Town on trade's price: a full train pays a quarter over trade's best bin, a short one four fifths of the gate"],
-  ["meeting", "Town to Induction: a name on a charter ticks the meeting row at once, 15 cr once", "ticked a whistle late; the town now says so (town.meeting)"],
+  ["meeting", "Town to Induction: a name on a charter ticks the meeting row at once, 150 cr once", "ticked a whistle late; the town now says so (town.meeting)"],
   ["founded", "Town: a charter at the meeting sets its flag, the Register and the hooter"],
   ["strayHalf", "Strays to trade: a stray beside your line takes half into its hoard"],
   ["strayPaid", "Yard to knockon: clearing a stray pays the bounty once and the hoard to your store"],
@@ -179,7 +179,7 @@ function tryClaim(): void {
   claimsFiled++;
   const paid = d.extra;
   if (!had) {
-    join("claim", ind().claim !== undefined && d.card === 30 && paid === d.card + d.firsts, `Line ${pick.l.id} (form ${Math.round(pick.p * 100)}%), heard ${L.hourLabel(ctx, pick.H)}; ${d.card} cr from the card on filing`);
+    join("claim", ind().claim !== undefined && d.card === 300 && paid === d.card + d.firsts, `Line ${pick.l.id} (form ${Math.round(pick.p * 100)}%), heard ${L.hourLabel(ctx, pick.H)}; ${d.card} cr from the card on filing`);
     join("claimDocket", world.docket().some((l) => l.from === "lines" && l.go?.place === "lines" && l.go.sub === "board" && l.text.includes(`Your claim on Line ${pick.l.id}`)));
   } else {
     once.claim = paid === 0;
@@ -207,7 +207,7 @@ function trySlips(): void {
     }, (out) => (out.ok ? -stake : 0));
     const r = d.out, extra = d.extra;
     if (!r.ok || !r.slip) continue;
-    if (!had) join("slip", ind().slip !== undefined && d.card === 15 && extra === d.card + d.firsts, `${stake} cr on ${r.slip.legs[0]!.label}; ${d.card} cr from the card at once`);
+    if (!had) join("slip", ind().slip !== undefined && d.card === 150 && extra === d.card + d.firsts, `${stake} cr on ${r.slip.legs[0]!.label}; ${d.card} cr from the card at once`);
     else { once.slip = extra === 0; if (extra !== 0) join("slip", false, `a second slip paid ${extra} cr`); }
     mySlips.push({ id: r.slip.id, fid: f.id, own, side, done: false });
   }
@@ -224,7 +224,7 @@ function trySale(fromStoreOnly = false): boolean {
   sales++;
   const evs = (heard[EV.runSold] ?? []).filter((e) => e.who === "you"), ev = evs[evs.length - 1];
   if (!had) {
-    join("run", ind().run !== undefined && d.card === 20 && extra === d.card + d.firsts && evs.length === n0 + 1, `${q.label}: net ${q.net} cr for ${q.charge} charge, and ${d.card} cr from the card`);
+    join("run", ind().run !== undefined && d.card === 200 && extra === d.card + d.firsts && evs.length === n0 + 1, `${q.label}: net ${q.net} cr for ${q.charge} charge, and ${d.card} cr from the card`);
     const road = `${TR.srcLabel(ctx, pick.spec.from)} to ${TR.dstLabel(ctx, pick.spec.to)}`;
     join("road", !!ev && ev.road === road && !/\d+ .+ from /.test(String(ev.road)) && G.slice(ctx).amb.n[`road.${road}`] === 1, `"${ev?.road}"`);
   } else { once.run = extra === 0; if (extra !== 0) join("run", false, `a second sale paid ${extra} cr over its net`); }
@@ -273,7 +273,7 @@ function tryWall(): void {
   const booked = store(wallGood) === s0 - r.crates && (sc.crates.you ?? 0) === crates0 + r.crates && (sc.shares.you ?? 0) === shares0 + r.shares
     && evs.length === n0 + 1 && ev?.crates === r.crates && ev?.schemeId === sc.key;
   if (!had) {
-    join("wall", booked && ind().crate !== undefined && d.card === 20 && extra === 20, `${r.crates} ${wallGood} from ${TR.srcLabel(ctx, wallFrom)} by way of the store: ${r.shares} shares, 20 cr from the card`);
+    join("wall", booked && ind().crate !== undefined && d.card === 200 && extra === 200, `${r.crates} ${wallGood} from ${TR.srcLabel(ctx, wallFrom)} by way of the store: ${r.shares} shares, 200 cr from the card`);
     wallStage = 2;
   } else {
     once.crate = extra === 0;
@@ -321,7 +321,7 @@ function tryCharter(): void {
     const d = deed("a charter raised", () => TW.raiseCharter(ctx, what, "you"), () => 0);
     if (d.out) return;
     charterStage = 1;
-    if (!had) join("meeting", ind().meeting !== undefined && d.card === 15 && d.extra === d.card + d.firsts, `raised the charter for ${what}; ${d.card} cr from the card at once`);
+    if (!had) join("meeting", ind().meeting !== undefined && d.card === 150 && d.extra === d.card + d.firsts, `raised the charter for ${what}; ${d.card} cr from the card at once`);
   }
   const c = s.charter;
   if (!c) return;
@@ -331,7 +331,7 @@ function tryCharter(): void {
     if (!d.out) {
       subsMade++;
       const extra = d.extra;
-      if (!had) join("meeting", ind().meeting !== undefined && d.card === 15 && extra === d.card + d.firsts, `10 cr to the charter for ${c.what}; ${d.card} cr from the card at once`);
+      if (!had) join("meeting", ind().meeting !== undefined && d.card === 150 && extra === d.card + d.firsts, `10 cr to the charter for ${c.what}; ${d.card} cr from the card at once`);
       else { once.meeting = extra === 0; if (extra !== 0) join("meeting", false, `a second subscription paid ${extra} cr`); }
     }
   }
@@ -584,7 +584,7 @@ function build(w: World, key: string): boolean {
     early ? `Week ${early.week}'s rates posted ${earlyAt} by ${early.by}, ${early.moves.length} moves; Monday's schedule ${kept ? "kept to them" : "did not keep to them"}` : "nothing was posted on Sunday");
 
   // The attic.
-  c.addGoods("plate", 8); c.addGoods("windings", 6); c.addCredits(100, "check");
+  c.addGoods("plate", 8); c.addGoods("windings", 6); c.addCredits(1000, "check");
   const cap0 = TR.storeCap(w.state);
   const err = TW.fitRoom(c, "attic");
   join("attic", !err && w.state.flags["town.storeBonus"] === 20 && TR.storeCap(w.state) === cap0 + 20, `store limit ${cap0} before the attic, ${TR.storeCap(w.state)} after`);

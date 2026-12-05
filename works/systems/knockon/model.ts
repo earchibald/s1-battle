@@ -168,12 +168,12 @@ export const FIRSTS: FirstDef[] = [
   { id: "official", label: "Beat a pit official", pays: "his key, to carry home (worth 20 cr)", per: "each level", place: "deep" },
   { id: "boss", label: "Beat the post at the foot of a horizon", pays: "3 brass, and your name on the main's house", per: "each horizon", place: "deep" },
   { id: "strongroom", label: "Open a department's strongroom", pays: "2 punch tape, and the files are yours to read", per: "each department", place: "offices" },
-  { id: "line", label: "Take a line at a hearing", pays: "30 cr, the Company's transfer fee returned", per: "once", place: "lines" },
-  { id: "run", label: "Sell a run", pays: "10 cr, a carman's first-load allowance", per: "once", place: "trade" },
-  { id: "wall", label: "Place crates on the wall", pays: "10 cr against the Clerk's receipt", per: "once", place: "town" },
+  { id: "line", label: "Take a line at a hearing", pays: "300 cr, the Company's transfer fee returned", per: "once", place: "lines" },
+  { id: "run", label: "Sell a run", pays: "100 cr, a carman's first-load allowance", per: "once", place: "trade" },
+  { id: "wall", label: "Place crates on the wall", pays: "100 cr against the Clerk's receipt", per: "once", place: "town" },
 ];
 /** Paid on top when the player is the first in the whole town at a counted deed. */
-export const FIRST_IN_TOWN_CREDITS = 20;
+export const FIRST_IN_TOWN_CREDITS = 200;
 
 /** Head Office: points on the file for each deed, and the file's three marks. */
 export const FILE_POINTS = { lineFromCompany: 2, lineFromCrew: 1, official: 2, boss: 3, mainOpened: 3, strongroom: 2, mondayPerLine: 1 };
@@ -194,9 +194,9 @@ export const MARK_WIN = [
   "nothing. The mains alone decide what it brings.",
 ];
 export const PARTY_NAME = "INSPECTOR'S PARTY";
-export const PARTY_BOUNTY = 60;
+export const PARTY_BOUNTY = 600;
 export const PARTY_CRATES = 12;
-export const MARK2_REWARD = 80;
+export const MARK2_REWARD = 800;
 
 /** Named strays that walk by themselves while the shutters stand open. */
 export const SEAM_STRAYS = ["LAST ORDERS", "SHORT WEIGHT", "DOUBLE SHIFT", "NIGHT SOIL", "KNOCK OFF", "SPARE LAD"];

@@ -13,7 +13,7 @@ interface Sel { fid: string; side: Side; pool: boolean }
 let draft: Sel[] = [];
 let stakes: Record<string, number> = {};
 let multiple = false;
-let multiStake = 10;
+let multiStake = 100;
 let lastError = "";
 let watchedFor = "";
 
@@ -73,7 +73,7 @@ function toggle(ctx: Ctx, sel: Sel): void {
     // One selection a fight on the slip.
     draft = draft.filter((s) => s.fid !== sel.fid);
     draft.push(sel);
-    stakes[k] ??= 10;
+    stakes[k] ??= 100;
   }
   lastError = "";
   ctx.redraw();
@@ -98,7 +98,7 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
       const onPool = draft.some((s) => s.fid === f.id && s.side === side && s.pool);
       const no = barred === side ? "You may back your own machine, never bet against it." : undefined;
       const priceBtn = fr
-        ? button(fracText(fr), () => toggle(ctx, { fid: f.id, side, pool: false }), { disabled: !!no, title: no ?? `Early price: 10 returns ${returnAt(10, [fr])} cr` })
+        ? button(fracText(fr), () => toggle(ctx, { fid: f.id, side, pool: false }), { disabled: !!no, title: no ?? `Early price: 100 returns ${returnAt(100, [fr])} cr` })
         : h("span.tote-sub", early ? "not offered" : "closed");
       if (onFixed) priceBtn.classList.add("tote-on");
       const imp = poolImplied(m, side);
@@ -111,7 +111,7 @@ function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
         h("td", machine(ctx, fighter)),
         h("td", formLine(t, formKey(fighter))),
         h("td", priceBtn),
-        h("td", poolBtn, h("div.tote-sub", `${m.pool[side]} cr on${poolReturn(m, side, 10) ? `, 10 cr pays ${poolReturn(m, side, 10)} cr` : ""}`)),
+        h("td", poolBtn, h("div.tote-sub", `${m.pool[side]} cr on${poolReturn(m, side, 100) ? `, 100 cr pays ${poolReturn(m, side, 100)} cr` : ""}`)),
         i === 0 ? h("td.tote-narrow-hide", { rowSpan: 2 }, h("div.tote-sub", `Pool ${total} cr`), h("div.tote-sub", `Chance ${pct(sideChance(m, "a"))} : ${pct(sideChance(m, "b"))}`)) : null,
       ));
     });
@@ -130,7 +130,7 @@ function requests(): { req: SlipRequest; label: string }[] {
   if (multiple && fixed.length >= 2 && fixed.length === draft.length) {
     return [{ req: { who: "you", legs: fixed.map((s) => ({ fid: s.fid, side: s.side })), stake: multiStake }, label: fixed.length === 2 ? "Double" : "Treble" }];
   }
-  return draft.map((s) => ({ req: { who: "you", legs: [{ fid: s.fid, side: s.side, pool: s.pool }], stake: stakes[selKey(s)] ?? 10 }, label: s.pool ? "Pool single" : "Single" }));
+  return draft.map((s) => ({ req: { who: "you", legs: [{ fid: s.fid, side: s.side, pool: s.pool }], stake: stakes[selKey(s)] ?? 100 }, label: s.pool ? "Pool single" : "Single" }));
 }
 
 function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
@@ -153,7 +153,7 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
       h("div.row", h("span.tote-m", s.side === "a" ? f.a.name : f.b.name), h("span.tote-sub", `${when(f.shift)}, ${f.title}`)),
       h("div.row",
         h("span", s.pool ? `Pool, about ${poolImplied(m, s.side) ? fmt.odds(poolImplied(m, s.side)!) : "no price yet"}` : `Early price ${fr ? fracText(fr) : "gone"}`),
-        multiple ? null : [h("span.tote-sub", "stake"), stakeInput(stakes[selKey(s)] ?? 10, (n) => { stakes[selKey(s)] = n; })],
+        multiple ? null : [h("span.tote-sub", "stake"), stakeInput(stakes[selKey(s)] ?? 100, (n) => { stakes[selKey(s)] = n; })],
         button("Take off", () => toggle(ctx, s))));
   });
   const reqs = requests();
@@ -309,7 +309,7 @@ function recordsTab(ctx: Ctx, t: ToteState): HTMLElement {
         note("Last five results, oldest first, for the machines that fought most recently.")),
       panel("Records",
         facts([
-          ["Biggest return this era", t.best ? `${t.best.amount} cr, ${whoName(ctx, t.best.who)}, on ${t.best.what}` : "none over 100 cr yet"],
+          ["Biggest return this era", t.best ? `${t.best.amount} cr, ${whoName(ctx, t.best.who)}, on ${t.best.what}` : "none over 1,000 cr yet"],
           ["The Tote's book", `${t.bank.house >= 0 ? "+" : ""}${t.bank.house} cr to the house`],
           ["Rake to the town chest", `${t.bank.chest} cr`],
           ["Residents' purse", `${t.bank.punters >= 0 ? "+" : ""}${t.bank.punters} cr on the era`],
@@ -368,19 +368,19 @@ function setupDemo(ctx: Ctx): void {
     if (first) {
       const r = ctx.engine.runFight([first.a, first.b], first.seed);
       const side: Side = r.winner === first.b.id ? "b" : "a";
-      placeSlip(ctx, { who: "you", legs: [{ fid: first.id, side }], stake: 20 });
+      placeSlip(ctx, { who: "you", legs: [{ fid: first.id, side }], stake: 200 });
       first.result = { winner: r.winner, seconds: r.seconds, summary: r.summary.join(" ") };
       settleAll(ctx);
     }
     const rest = open();
     const under = (f: Fixture): Side => (t.markets[f.id]!.pA >= 0.5 ? "b" : "a");
-    if (rest[0]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[0].id, side: under(rest[0]) }], stake: 15 });
-    if (rest[1]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[1].id, side: "a", pool: true }], stake: 10 });
+    if (rest[0]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[0].id, side: under(rest[0]) }], stake: 150 });
+    if (rest[1]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[1].id, side: "a", pool: true }], stake: 100 });
     draft = [];
     if (rest[2]) draft.push({ fid: rest[2].id, side: "a", pool: false });
     if (rest[3]) draft.push({ fid: rest[3].id, side: "b", pool: false });
     multiple = draft.length === 2;
-    multiStake = 10;
+    multiStake = 100;
     setTimeout(() => ctx.redraw(), 0);
   }
 }

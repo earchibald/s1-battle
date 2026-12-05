@@ -172,10 +172,10 @@ function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
         : oneSided ? `is void, as nobody backed the other side of the pool: ${s.stake} cr back`
         : s.status === "void" ? `is void (no result): ${s.stake} cr back` : `lost: ${s.stake} cr staked`;
       ctx.notice(`The Tote: your slip on ${what} ${verdict}.`, { place: ID, cause: "The Tote" });
-    } else if (s.status === "won" && s.paid >= 100 && s.paid - s.stake >= 50) {
+    } else if (s.status === "won" && s.paid >= 1000 && s.paid - s.stake >= 500) {
       ctx.notice(`${name} drew ${s.paid} cr from the Tote on ${what}.`, { place: ID, cause: name, kind: "board" });
     }
-    if (s.status === "won" && s.paid >= 100 && (!t.best || t.best.era !== era || s.paid > t.best.amount)) {
+    if (s.status === "won" && s.paid >= 1000 && (!t.best || t.best.era !== era || s.paid > t.best.amount)) {
       t.best = { era, amount: s.paid, who: s.who, what };
       ctx.enter(`Biggest return at the Tote this era: ${s.paid} cr on ${what}`, name, { place: ID, record: true });
     }
@@ -330,7 +330,7 @@ export function docket(ctx: Ctx): DocketLine[] {
       text: early
         ? `On the Tote: ${f.title}, ${dayName(f.shift)} ${["06.00", "14.00", "22.00"][f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
         : `On the Tote: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
-      pay: early && fr ? `${returnAt(10, [fr])} cr back on a 10 cr stake on ${fav === "a" ? f.a.name : f.b.name}`
+      pay: early && fr ? `${returnAt(100, [fr])} cr back on a 100 cr stake on ${fav === "a" ? f.a.name : f.b.name}`
         : m.pool.a + m.pool.b > 0 ? `a share of a ${m.pool.a + m.pool.b} cr pool` : "nothing staked yet",
       go: { place: ID, sub: `fixture:${f.id}` }, charge: 0,
     });

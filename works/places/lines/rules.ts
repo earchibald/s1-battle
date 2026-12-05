@@ -11,7 +11,7 @@ export const ID = "lines";
 /** Charge to file a sealed claim. */
 export const CLAIM_CHARGE = 12;
 /** Credits to file a sealed claim: the Company's transfer fee. It goes back with the charge if the claim falls void. */
-export const CLAIM_FEE = 30;
+export const CLAIM_FEE = 300;
 /** Charge for a practice bout at the bench. */
 export const PRACTICE_CHARGE = 3;
 /** Charge to fight a stray denned at a line. */

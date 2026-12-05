@@ -65,10 +65,10 @@ export function newWorld(seed = 1961, playerName = "you"): WorldState {
   return {
     version: 1, seed, clock: { era: 1, shift: 0 },
     player: {
-      id: "you", name: playerName, crewId: "crew0", credits: 300, charge: 27, chargeMax: 81, chargePerShift: 27,
+      id: "you", name: playerName, crewId: "crew0", credits: 600, charge: 27, chargeMax: 81, chargePerShift: 27,
       store, brass: 0, punchTape: 0, articles: [], kit: [], tickets: [], bot: { name: "TIN OPENER", kind: "saw" },
     },
-    residents, crews, town: { name: "Gatehouse", chest: 400, streets: STREETS },
+    residents, crews, town: { name: "Gatehouse", chest: 4000, streets: STREETS },
     mods: [], flags: {}, notices: [], register: [], counts: {}, lines, fixtures: [], strays: [], places: {}, tutorial: { step: 0, done: false },
   };
 }
@@ -199,7 +199,7 @@ export class World {
       this.ctx.emit(EV.audit, { era: st.clock.era });
       st.clock.era += 1;
       st.clock.shift = 0;
-      st.player.credits = 100;
+      st.player.credits = 600;
       for (const g of GOODS) st.player.store[g] = 0;
       st.counts = {};
       // The Register keeps this era and the two before it.

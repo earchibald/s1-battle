@@ -1,0 +1,299 @@
+# Voice and cast
+
+:::lede
+This part replaces the concept's faceless "house" with the Company and its offices, and sets the writing style for each text surface in the game. The language guidance is from Gemini 4 Neon, which reviewed the concept and then this book.
+:::
+
+## The Company
+
+The game's theme, proposed by the reader of the Schell book: the bosses are gone and the machine keeps running, so the people at the gate make their own law and settle everything in the open.
+
+In the concept a "house" ran rival crews, set prices, matched trades, staked bets and topped up the money supply, which kept management in charge as an invisible referee. The house is now the Company: the absent owner, whose plant and paperwork continue to operate. Each former house function belongs to a specific Company office or machine.
+
+| Former house function | Now | Text style |
+|---|---|---|
+| Rival crews run by rule | Company gangs: units still working lines on standing orders. They hold every line at the start of an era, and crews take lines from them. | Docket entries only; no dialogue |
+| Ferals in dens | Company units that have left their rota, called strays by crews. They carry the Company's class plates. | A class plate |
+| Counters and payroll | The Cashier's Office, which pays for goods delivered and sends the Friday train | Bills of lading |
+| The bookmaker | The Tote, a totalisator in the Grandstand that takes bets on any docket fight | Odds and a bell |
+| Yard work for players with no funds | The Foreman, on the yard's tannoy | Short and exact |
+| Office machines | The night watchman, the commissionaire, the Auditor, and any machine that has earned a name | Memoranda |
+| The eight-week wipe | The Audit. Every eight weeks the Company closes its books and takes everything inside the gates back into stock, since on paper it is still Company property. The town is outside the fence and keeps what it built. | A notice, By Order |
+
+Company gangs give a three-person crew fights from day one at visible difficulty grades (see [Opponents](#opponents)). The Company stays out of rankings, chairs, prizes and calls on the Offices, so it serves only as the incumbent that crews displace.
+
+## Style by surface
+
+| Surface | Speaker | Avoid |
+|---|---|---|
+| Factory notices | The Company's clerical plant, printing circulars from templates last revised in 1958, signed By Order or by an office | Admitting that anyone has gone; jokes; softened hazards |
+| Memos from the Offices | Automated middle management (the Chief Clerk, the Caretaker, Establishments), offended by muddy boots, pencil signatures and missing chits | Shouting, threats, surrealism |
+| The town's own writing | A parish council crossed with a railway institute: dates, names, iron railings, polite point-scoring | Admiration for the factory; sentiment |
+| The Shift Report | Your crew's timekeeper, typing a handover for people with two minutes before work | Cheering, lecturing, explaining rules, recommending routes |
+| Buttons and labels | Brass plates and yard stencils, using the shortest exact word | Software jargon; extra words added for flavour |
+| Errors | A storeman behind a wire hatch, stating what failed and what is missing | Apologies |
+| Design documents | One engineer writing to another: the rule, the reason, the risk | Slogans |
+
+## Checks for a line
+
+1. Delete the last sentence. If the meaning survives, leave it deleted.
+2. If two clauses mirror each other, flatten them into one plain statement.
+3. Name the object instead of the mood: "a flange gone on the Bay 11 coolant return", not "old machinery misbehaving".
+4. Do not explain the joke. A notice signed By Order needs no comment on the empty office.
+5. Read it aloud in a Midlands or Yorkshire accent.
+6. Use British industrial vocabulary: lino, spanner, load shedding, rota, branch, lift, chitty, foolscap, working to rule.
+
+## Reference lines
+
+Neon wrote these for the game on request. They set the standard for in-game text.
+
+```
+NOTICE TO HANDS. The pit door on Floor 14-C has seized open. Maintenance has been
+notified (Ref. 1971/804). Keep clear of the rim. — By Order.
+
+COOLANT MAIN — BAY 11. A flange has gone on the overhead return. Flooding is
+ankle-deep on the west gangway; traction will be poor. No claim will be entertained
+for wet windings. — Plant Maintenance.
+
+SLIDING DOORS. Whoever wedged the south conveyor gate open with a broken spindle is
+to remove it before the next shift. The conveyor does not stop for spindles.
+— Millwrights.
+```
+
+```
+FROM THE CHIEF CLERK. Entry to the Drawing Office after 17:30 requires Form 12-C
+countersigned in ink. Pencil is not ink. The brass set-square you dropped has been
+returned to the cabinet.
+
+ESTABLISHMENTS DEPT. Visitors are reminded that the pneumatic tube is for
+inter-departmental correspondence, not cast-iron desk lamps. The blockage in Pipe 3
+has been cleared and noted against your name.
+
+NOTICE OF EJECTION — REF. NW/88. The night watchman is not a guide, a porter, or a
+debating society. When the torch is shone in your face, the proper reply is your
+surname and department.
+```
+
+```
+16-B: coolant 34, not 39. Below limit (40); held and carried on along pipe.
+21-C: north bulkhead welded shut (wants saw, grade 3+). Logged and turned back.
+16-C: range spent (7 of 7). Shutting down with 18 grit aboard; waiting for the last tram.
+```
+
+```
+len refused Branch 12's toll at Junction 3. Heard Thursday 16.00: STOCK NO. 3 lost in 14 s, and the toll was paid twice over.
+ox and juno were shown out of Accounts. Three parcels came up the tube; a brass clock stayed on the carpet.
+juno missed the 16.00 whistle by four minutes and left 30 charge on the bench; bank now full at 120.
+```
+
+```
+THE BANDSTAND — Raised Run 3, Shift 151, for no good reason and at considerable cost
+in windings. Plays at the Fair. Do not lean on the railings.
+
+BENCH (GATE APPROACH) — Placed by Branch 07 in memory of TIN OPENER (Run 3, 29 wins),
+who went down the 14-C pit on the final bell and kept the line anyway.
+```
+
+Robot names in this register: COLD CHISEL, LUMP HAMMER, BUMP STOP, WHITWORTH, CLINKER, SLACK WIRE, TEA BREAK, BRASS NECK, WORK TO RULE, LAST ORDERS. Names for office machines that have earned one: OLD BUFFER, MISS CRIBBS, STAMP DUTY, LATE POST, MIND THE STEP, CLOSING TIME.
+
+## Terms changed in this book
+
+The concept document still uses the old terms.
+
+| Old | New | Reason |
+|---|---|---|
+| Local 07 | Branch 07; "crew" in ordinary speech | "Local" is American union usage |
+| the house | the Company | It collided with a house on a street |
+| feral | stray; "unregistered unit" on notices | |
+| brownout | load shedding | |
+| companion | tender | The small machine that runs beside the main one |
+| give, thanks | put in, shares | "Give" implied a free transfer, when contributors are earning a stake |
+| project | scheme | |
+| expedition | a visit | Too grand for walking upstairs to an office. "A call" was tried and collided with a call to your bot |
+| find | article; a parcel once it is in a tube | |
+| telemetry | the log | |
+| sighting (of a price) | a quote, with its age | Prices are quoted. Trade has since dropped quotes, and a sighting now means what a robot saw on a dock or in a bin, with the shift. |
+| overclock, pick'em, commit | overtime order, the pools, ready | |
+
+Terms introduced in this book and then corrected on Neon's second review:
+
+| First choice | Now | Neon's objection |
+|---|---|---|
+| court day | hearing day | A production line does not "sit" |
+| camp | outstation | Mountaineering, in an indoor works |
+| canister | tally tin | Science-fiction loot. "Dispatch box" was tried and belongs to Parliament |
+| the far gate | No. 1 Gate | A fantasy final-boss name |
+| the wake | the winding-up, with a destructor | A wake is a vigil over a body |
+| the charter | the by-law | Medieval, or a board-game card |
+| the contractor's variation | the variation order | Wordy |
+| the course (in week 8) | the monument course | It collided with a course of an ordinary scheme |
+
+Terms corrected on Neon's third review, which covered the Deep, progression, the Tote, the Offices and the screens:
+
+| First choice | Now | Neon's objection |
+|---|---|---|
+| a delve | a descent; you "go down" | From fantasy games. This was your word, so say if you want it back |
+| stratum | horizon | A geology textbook. Horizon mining is the Coal Board's own term |
+| fixtures | plant | An estate agent's word |
+| the rig, mounts, keepsake | the kit, places, pocket | Mech games and relics |
+| common, uncommon, rare, exclusive, unique | stores issue, works-modified, pattern-shop, presentation, registered | The grades you asked for, under names a storeman would use. The mapping is stated in The Deep |
+| the bell (to leave the Deep) | signal the winder, with a winder's check | It collided with the bell that starts a hearing |
+| the Seam | No. 4 Seam | A capitalised mystery |
+| works chamber | plant room | |
+| the Director's chair | the Control Desk | Hollywood, and the Company has directors of its own |
+| undermanagers | pit officials | An undermanager ranked above all four titles. One senior boss keeps the name |
+| the card (three trades) | your book | "Card" meant four different objects |
+| the card (free forecast), the gallery card | the coupon, the slate | As on a pools coupon |
+| the round and its counts (the Offices) | a turn of three beats | "Round" is the watchman's |
+| plates (the Offices' locks) | seals | Bots already have plates |
+| case files | pending files | Detective fiction |
+| Repeat | Same run | A button on a tape deck |
+| hold out | stand over | |
+| a job (on the working floors) | a run | "Job" is kept for a docket from a board |
+
+Gear was renamed in the same review: the patch gun is a weld gun, the arc flare a fusee, and so on through the table in The Deep. Prices on the Tote are fractions and times are written 16.00.
+
+Unchanged because they work: charge, yard, street, docket, hearing, rota, keeper, waybill, chest, Clerk of Works, tin, marks, and from this book the wall, a bond, topped out, down tools, the tip, Company gang, class plate, the Tote, the cab, the refuge, the face, an inset, brass, tickets, trades, a practical, standing orders, the slip, the pool, the treble and the sweep.
+
+Three choices are left to you: whether credits become scrip, whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits robot orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.
+
+## Texts drafted by Neon
+
+After three reviews in which Neon found my prose machine-written, I reversed the job. I gave Neon the facts for ten texts the game needs and asked it to write them, and I checked the result for accuracy. Six are below as it wrote them. I changed two things: the refused-toll notice follows the junction rule as it now stands, and the Shift Report says level 5, because Neon noticed that my brief reported the same first descent twice.
+
+Neon carried every fact, listed each detail it invented (form numbers, a serial number, a clerk's initials), and caught two errors in my brief: Shift 112 falls in week six at 21 shifts a week, and the docket line for the scheme stated no pay. It added no jokes and no flourish. I think these are better than the reference lines I wrote above, and that the game's text should be made this way: the designer supplies the facts, Neon drafts, and a person edits {mine}.
+
+```
+THE COMPANY
+SCHEDULE OF RATES - WEEK 5
+Form R.14
+
+Posted at the gate.
+
+1. Dock rates (credits):
+Grit: 30 (no change).
+Coolant: 30 (no change).
+Plate: 30 (no change).
+Windings: 33 (up one step from 30; windings docks stood empty on 13/21 shifts).
+Cells: 27 (down one step from 30; cells docks stood full on 12/21 shifts).
+
+2. Feed premium:
+12 credits (down from 15; credits held per resident in the town exceed
+the Company's figure).
+
+3. Bins:
+A bin pays the dock rate plus the feed premium.
+
+These rates hold until next Monday.
+
+By Order of the Company.
+```
+
+```
+THE REGISTER
+Era 3, Week 6 (Folio 14)
+
+FIRSTS ENTERED
+First hearing won from a Class C unit: mara, TIN OPENER, Shift 31.
+First descent to level 4: len and ox, Shift 58.
+First full train: Week 2.
+First seal opened in Accounts: juno, Shift 77.
+
+FIRSTS STILL OPEN
+First hearing won from Class D: no entry.
+First descent to level 7: no entry.
+First Shot-firer III: no entry.
+
+RECORDS
+Shortest winning hearing: 0:19 (COLD CHISEL, Branch 12).
+Longest a line has been held: 4 weeks (Line 2, Branch 07).
+Largest share of a Monday lot: 80/120 windings (pim).
+```
+
+```
+NOTICE OF REFUSED TOLL (Ref. J3/09)
+To: len, Branch 07
+
+STOCK NO. 3 was sent across Junction 3, held by Branch 12, with 20 crates
+of plate and refused the toll of 6 credits a crate (120 credits).
+
+The 120 credits are held. The refusal will be heard on Junction 3's
+hearing day, Thursday 16.00: STOCK NO. 3 v LUMP HAMMER (keeper, Branch 12).
+
+If the keeper wins, Branch 12 takes the 120 held and as much again as a
+fine. If the refuser wins, the 120 is returned and they cross free until
+the following hearing day.
+
+REF. J3/09  RESULT: STOCK NO. 3 lost in 14 seconds; len pays 240 credits.
+```
+
+```
+================================================================
+THE COMPANY                                          CLASS PLATE
+UNIT: SAW                                               CLASS: D
+SERIAL NO.: 418-D
+----------------------------------------------------------------
+CONDITION AT LAST EXAM:
+CHASSIS: 6 POINTS UNDER STOCK
+SELECTOR: WORN (SLIPS BETWEEN MOVES IT RATES CLOSE TOGETHER)
+================================================================
+
+BENCH  TIN OPENER v Class D saw (418-D), 50 trial fights: 31 won, 19 lost.
+```
+
+```
+ARTICLE DOCKET                                   NO. 108
+--------------------------------------------------------
+Article:  Brass desk lamp
+From:     Accounts, first floor, the Offices
+Shift:    88
+By:       mara, with juno
+Remarks:  Brought out past the night watchman on his
+          second round.
+
+========================================
+LINE 9 HEARING                 SHIFT 112
+TIN OPENER BEAT COMPANY CLASS C SAW
+TIME: 0:31
+========================================
+```
+
+```
+Shift Report, Shift 112, 16.00.
+TIN OPENER held Line 9 against a Class C saw in 0:31.
+The train stands at cells 20/75 with two days to go; the Rope Walk is at 62/120.
+len and ox made the era's first descent to level 5.
+No. 6 Foundry Row (pim's house) has a new lamp over the door; pim has
+finished a term as Treasurer.
+```
+
+For the first visit, in plain interface text: "The docket lists what you can aim for tonight, this week, and this era. Every line shows what it pays before you commit. You have 120 charge a day; 40 arrives at each whistle."
+
+Neon was told to use the book's terms and to list the ones it thought wrong for the period. I have applied none of these, because each runs through every part and three earlier passes have already moved a good many words. They are yours to decide.
+
+| Term in the book | Neon would use | Its reason |
+|---|---|---|
+| credits | tokens, checks or chits | A credit was a ledger entry. As money it is a game's word. |
+| charge | units or allowance | "120 charge" is stamina phrasing, and the word already means a shot-firer's charge and a furnace's. |
+| docket (for hearings) | cause list | A British docket was a stores voucher. The court sense is American. |
+| dock | loading bank, bay or stage | A works had a loading bank. A dock was for ships. |
+| the Board Meeting | Town Meeting or General Meeting | A board meeting is for directors. I have kept it for week eight alone, when the town sits in the Company's boardroom, and the fortnightly meetings are town meetings. |
+| Clerk of Works | Town Clerk or Registrar | A clerk of works inspected a building site. That suits the chair that picks the scheme and does not suit keeping the Minutes. |
+| the Marshal | Steward or Referee | Marshal is military or American. |
+| keeper | holder | The defender of a title is its holder. |
+| practical | trade test | "Practical" alone is school slang. |
+| Shot-firer II, III | | The real certificates were not graded. |
+
+It also noted that a totalisator pays a dividend and does not quote fractional odds, which bears on the Tote's early price.
+
+## Neon's notes on the writing
+
+Neon reviewed the concept and listed the habits that marked it as machine-written: arguments forced into two-part contrasts, paragraphs closed with a short verdict, "nobody", "nothing" and "never" used for firmness, headings that argue a case, bullets that each open with a two-word label and a full stop, repeated disclaimers, runs of equal-length sentences, and "a person" where "you" belongs.
+
+It then reviewed the first draft of this book and found most of those habits still present, plus new ones adopted while avoiding the old: long sentences joined with "and", a mock-plain idiom ("pleasant to handle", "the thing it is for"), "wants" applied to every slot and door, sections that open by narrating the previous draft and citing reviewers, a minimum-version paragraph ending each part on a question, and verdicts moved from paragraphs into table cells. Its summary was that the draft read like a model editing itself against a checklist. The five parts it reviewed were rewritten with its line edits and its replacement screens.
+
+A third review covered the nine parts written after that. Its verdict was that they still read as machine-written. The banned habits had come back in other forms: a contrast split across two sentences, table columns stamped from one sentence, ledes that list the headings beneath them, changes credited to "both reviewers", and a flat run of same-length statements. It also found terms taken from fantasy games and several words doing two jobs. Its line edits and term changes have been applied to those nine parts. Trade was written afterwards and has not been checked. The concept document has not been rewritten.
+
+A fourth review covered the six sections written after that: the Aim, Knock-on effects, how residents speak, favours, the measured fight in the Deep and the fifth version of the Offices. The verdict was the same. It found the test reports and tables of mechanics better than before, where numbers keep a sentence concrete, and the framing paragraphs no better: presenter counts, firm negatives, "and" where "because" or "but" belonged, and tidy closing verdicts. Its 68 line edits have been applied, with its trade jargon taken out, and the Aim at the head of the Overview is now Neon's rewrite of mine.
+
+After four reviews the pattern is that each pass removes the habits Neon named and Neon then finds others. I do not expect a fifth pass by the same method to end differently. The player-facing text matters most, and the surest way to get it right is for Neon to draft it from the rules and for a person to edit it {mine}.
