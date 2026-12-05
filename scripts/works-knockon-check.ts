@@ -18,6 +18,10 @@ import {
   EV_TURN, canTurn, countRows, digest, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
 } from "../works/systems/knockon/rules";
 
+import { MARCH_FROM, VOTE_FROM, giveVote, leading, postAt, tally as resolutionTally, turnsGiven, type AuditState } from "../works/systems/audit/rules";
+import { STAND_CHARGE, auditClaims, auditLine, canStand, standFor, type Slice as YardSlice } from "../works/places/lines/rules";
+const wsDocket = (w: World) => w.docket().filter((l) => l.go?.place === "lines");
+
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
@@ -408,6 +412,139 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ok(w3.state.strays.some((x) => x.level === 0 && x.lineId), "demo: one stray denned");
   eq(k3.head.marks[0]!.state, "live", "demo: one Head Office mark");
   console.log(digest(w3.ctx).map((l) => `  | ${l}`).join("\n"));
+}
+
+// --- the Audit: a whole era with every system, then the first week of the next
+if (!only) {
+  const wa = new World(newWorld(seed));
+  wa.use(SYSTEMS);
+  const sa = wa.state, au = () => sa.places.audit as AuditState;
+  const ids = sa.lines.map((l) => l.id).join(",");
+  let weeks7 = 0, weeks8 = 0, toldDaily = 0, yardDocket = 0, standCards = 0;
+  while (sa.clock.shift < SHIFTS_PER_ERA - 1) {
+    wa.soundWhistle();
+    const n = sa.clock.shift;
+    if (n === MARCH_FROM - 1) ok(!au().posted, "the Audit is not posted before Monday of week 7");
+    if (n === MARCH_FROM) {
+      ok(au().posted, "the Audit is posted at Monday of week 7");
+      ok(lastHooter(sa, /^The Audit is posted\. 42 whistles to the gates/), "a hooter line posts it with the countdown");
+      ok(sa.notices.some((x) => x.shift === n && /Cleared at the gates: credits and crates\. Kept: tickets, kit, articles/.test(x.text)), "the standing notice says what is cleared and kept");
+      eq(Object.values(au().goingIn).reduce((a, b) => a + b, 0), sa.lines.filter((l) => l.holder).length, "what each crew holds going in adds up to the lines held");
+      ok(wa.docket().some((l) => l.from === "audit" && /whistles to the gates/.test(l.text)), "the docket carries the countdown");
+    }
+    if (n >= MARCH_FROM) {
+      const fresh = sa.fixtures.filter((f) => f.by === "audit" && f.shift === n + 3).length;
+      if (n < VOTE_FROM) weeks7 += fresh; else weeks8 += fresh;
+      if (n % 3 === 0 && lastHooter(sa, /^The Audit, to every crew\. The town holds \d+ of 12 lines/)?.shift === n) toldDaily++;
+      ok(sa.fixtures.every((f) => f.by !== "audit" || f.result || f.shift > n), `shift ${n}: every Company claim that is due has been heard`);
+      eq(wa.ctx.mod(MOD.auditMarch, 0), 1, `shift ${n}: the march modifier is set for other places to read`);
+      const open = sa.fixtures.filter((f) => f.by === "audit" && !f.result).length;
+      eq(au().filed, au().held + au().lost + au().voided + open, `shift ${n}: claims filed are held, lost, void or still on the calendar`);
+      // the town on one side: nothing stands in the yard against a line a crew holds
+      const yardClaims = (sa.places.lines as YardSlice).claims;
+      ok(yardClaims.every((c) => !sa.lines.find((l) => l.id === c.lineId)?.holder), `shift ${n}: no claim stands in the yard against a held line`);
+      ok(sa.fixtures.every((f) => f.by !== "lines" || f.result || !sa.lines.find((l) => l.id === f.id.split(".")[1])?.holder), `shift ${n}: no hearing is posted against a held line`);
+      // the yard writes these and signs them as the Audit's, which is where the docket looks for its first card in weeks 7 and 8
+      const yardLines = wa.docket().filter((l) => l.from === "audit" && l.go?.place === "lines");
+      if (yardLines.some((l) => /^(The Audit claims your crew's Line|Stand .+ for Branch \d+ at Line)/.test(l.text))) yardDocket++;
+      if (yardLines.some((l) => l.span === "tonight" && l.mark && (l.charge ?? 0) > 0 && /^Stand /.test(l.text))) standCards++;
+    }
+    eq(sa.lines.map((l) => l.id).join(","), ids, `shift ${n}: the twelve lines are the same twelve`);
+  }
+  ok(weeks7 >= 10, `Company claims are filed in week 7 (${weeks7})`);
+  ok(weeks8 >= 10, `Company claims are filed in week 8 (${weeks8})`);
+  ok(yardDocket >= 10, `the yard's docket carries the Audit's claims (${yardDocket} shifts of 42)`);
+  console.log(`  | the yard offered a stand for a neighbour's line, with its charge, on ${standCards} of 42 shifts`);
+  const yardBoard = (sa.places.lines as YardSlice).board.filter((b) => b.id.startsWith("au"));
+  ok(yardBoard.length >= 5, `the yard's results carry the Audit's slips, to be watched (${yardBoard.length} on the board)`);
+  ok(yardBoard.every((b) => b.aCrew === "company" && b.kind === "hearing" && !!b.reason), "each slip names the Company as claimant and how the fight ended");
+  eq(toldDaily, 14, "the town's crews are told together every morning of the two weeks");
+  const heldAtEnd = sa.lines.filter((l) => l.holder).map((l) => l.id);
+  ok(heldAtEnd.length >= 1 && heldAtEnd.length <= 8, `an unattended town holds some lines at the last whistle, not all (${heldAtEnd.length} of 12)`);
+  eq(Object.keys(au().votes).length, sa.residents.length - 1, "every simulated resident has given one turn on the resolution");
+  eq(Object.values(resolutionTally(au())).reduce((a, b) => a + b, 0), turnsGiven(au()), "the turns on the three resolutions add up to the turns given");
+  // the Board floor: whoever opens the Secretary's strongroom has read the drafts, and their turn counts double
+  const trainBefore = resolutionTally(au()).train!;
+  wa.ctx.emit(EV.strongroom, { who: "you", dept: "secretary" });
+  ok(au().drafts.includes("you"), "opening the Secretary's strongroom is noted against the resolution");
+  ok(giveVote(wa.ctx, "you", "train"), "the resident gives one turn");
+  ok(!giveVote(wa.ctx, "you", "notice"), "and only one");
+  eq(resolutionTally(au()).train, trainBefore + 2, "a turn given with the drafts read counts double");
+  eq(Object.values(resolutionTally(au())).reduce((a, b) => a + b, 0), turnsGiven(au()), "and the count still adds up");
+  const lead = leading(au()), era1 = sa.clock.era;
+  wa.soundWhistle();
+  eq(sa.clock.era, era1 + 1, "the era turns");
+  const pic = au().pictures[au().pictures.length - 1];
+  ok(pic && pic.era === era1, "the town's picture exists after the rollover");
+  eq(pic?.held.map((l) => l.lineId).join(","), heldAtEnd.join(","), "the picture shows the lines as they stood at the gates");
+  eq(pic?.residents.length, sa.residents.length, "every resident is in the picture by name");
+  ok((pic?.residents.filter((r) => !/No deed entered/.test(r.deed)).length ?? 0) >= 6, "residents have a best deed entered");
+  ok(sa.register.some((e) => e.era === era1 && e.record && e.what === `Lines held at the gates, Era ${era1}` && e.who === `${heldAtEnd.length} of 12`), "the Register keeps the lines held at the gates");
+  eq(sa.register.filter((e) => e.era === era1 && /^Held Line .* at the gates/.test(e.what)).length, heldAtEnd.length, "each line held is entered with its crew");
+  eq(au().inForce?.id, lead.def.id, "the leading resolution is in force in the new era");
+  eq(au().inForce?.passedIn, era1, "and names the era that passed it");
+  ok(lastHooter(sa, /^Resolved by the town/), "the winner is announced on the hooter");
+  ok(lastHooter(sa, /^Era 2 opens\. In force by the town's resolution: .*Carried over: tickets, kit, articles and what the town built\. Cleared: credits and crates\./), "the new era's first whistle says what carried over and what the resolution changed");
+  eq(mods(sa, MOD.auditMarch).length, 0, "the Company's march is over in the new era");
+  ok(wa.docket().some((l) => l.from === "audit" && /^Carried over from Era 1/.test(l.text)), "the first docket of the new era says what carried over");
+  ok(wa.docket().some((l) => l.from === "audit" && /^In force by resolution of Era 1/.test(l.text)), "and what the resolution changed");
+  eq(sa.fixtures.filter((f) => f.by === "audit").length, 0, "no Company claim is carried over the gates");
+  eq(au().filed, 0, "the new era's Audit starts from nothing");
+  if (au().inForce?.id === "train") ok(mods(sa, MOD.secondExport).some((m) => m.cause === `Resolution of Era ${era1}`), "train: the second export order is a modifier with its cause shown");
+  if (au().inForce?.id === "notice") eq(postAt(wa.ctx), MARCH_FROM - SHIFTS_PER_WEEK, "notice: the Audit will be posted a week sooner");
+  console.log(`  | the Audit: ${weeks7 + weeks8} claims, ${heldAtEnd.length} of 12 lines held at the gates, resolved: ${lead.def.name} (${lead.votes} of ${lead.of})`);
+
+  // each resolution, forced, does what it says in era 2
+  for (const id of ["train", "notice", "saturday"] as const) {
+    const wr = new World(newWorld(seed));
+    wr.use(SYSTEMS.filter((x) => x.id === "audit"));
+    const ar = wr.state.places.audit as AuditState;
+    wr.state.clock.era = 2;
+    ar.inForce = { id, passedIn: 1, votes: 12, of: 24 };
+    wr.state.player.charge = 0;
+    let satCharge = -1, satOutput = 1, sunOutput = 1;
+    for (let n = 0; n < MARCH_FROM - SHIFTS_PER_WEEK; n++) {
+      wr.soundWhistle();
+      if (wr.state.clock.shift === 17) { satCharge = wr.state.player.charge; satOutput = wr.ctx.mod(MOD.lineOutput, 1); }
+      if (wr.state.clock.shift === 18) sunOutput = wr.ctx.mod(MOD.lineOutput, 1);
+      wr.state.player.charge = 0;
+    }
+    ok(Math.abs(satOutput - (id === "saturday" ? 4 / 3 : 1)) < 1e-9, `${id}: every held line's output on a Saturday is x${satOutput.toFixed(2)}`);
+    eq(sunOutput, 1, `${id}: and back to the usual on Sunday`);
+    if (id === "train") ok(wr.ctx.mod(MOD.secondExport, 0) >= 1, "train, in force: the town's second export order is on");
+    else eq(wr.ctx.mod(MOD.secondExport, 0), 0, `${id}: no second export order`);
+    eq(ar.posted, id === "notice", `${id}: the Audit ${id === "notice" ? "is" : "is not"} posted at Monday of week 6`);
+    eq(satCharge, id === "saturday" ? 54 : 27, `${id}: charge drawn at Saturday 22.00`);
+  }
+
+  // a resident stands a machine for a neighbour's line: charge is spent once, the entry is theirs, and the yard files the slip
+  const ws = new World(newWorld(seed));
+  ws.use(SYSTEMS);
+  while (ws.state.clock.shift < MARCH_FROM + 2) ws.soundWhistle();
+  const cs = ws.ctx, ss = ws.state, as = ss.places.audit as AuditState;
+  const target = auditClaims(cs).find((f) => { const l = auditLine(cs, f); return !!l?.holder && l.holder !== ss.player.crewId; });
+  ok(target, "a Company claim stands against another crew's line");
+  if (target) {
+    const line = auditLine(cs, target)!, crewId = line.holder!, bId = target.b.id;
+    ss.player.charge = 20;
+    ok(canStand(cs, target, "bench").ok && canStand(cs, target, "bench").charge === STAND_CHARGE, `standing for a neighbour costs ${STAND_CHARGE} charge`);
+    ok(!canStand(cs, target, "shed").ok, "an empty shed stands nobody");
+    ok(standFor(cs, target.id, "bench").ok, "the resident stands the bench machine for it");
+    eq(ss.player.charge, 20 - STAND_CHARGE, "the charge is spent");
+    eq(target.b.owner, "you", "the entry on the calendar is the resident's machine");
+    eq(target.b.id, bId, "under the fighter id the Tote priced");
+    ok(standFor(cs, target.id, "bench").ok && ss.player.charge === 20 - STAND_CHARGE, "standing again costs nothing more");
+    ok(wsDocket(ws).some((l) => new RegExp(`stands for .+ at Line ${line.id}`).test(l.text)), "the yard's docket says your machine stands there");
+    const heldBefore = as.held, lostBefore = as.lost;
+    while (!target.result && ss.clock.shift < SHIFTS_PER_ERA - 1) ws.soundWhistle();
+    eq(as.stood.held + as.stood.lost, 1, "the Audit counts one claim stood for a neighbour");
+    eq(as.held + as.lost - heldBefore - lostBefore >= 1, true, "and it was heard");
+    const slip = (ss.places.lines as YardSlice).board.find((b) => b.id === target.id);
+    ok(slip?.yours && slip.b.owner === "you" && slip.bCrew === crewId, "the yard files the slip under your crew, for the line's holder");
+    eq(line.holder, target.result?.winner === target.a.id ? null : crewId, "the line stays with its crew if your machine won, and goes back to the Company if it lost");
+    ok(ss.notices.some((x) => x.kind === "hooter" && new RegExp(`The Audit, Line ${line.id}: .*${ss.player.name}'s`).test(x.text)), "the result is on the hooter with the resident's name");
+    ok(!(ss.places.lines as YardSlice).stands?.[target.id], "the stand is struck off once heard");
+  }
 }
 
 console.log(failures ? `FAILED: ${failures} of ${checks} checks` : `ok: ${checks} checks`);

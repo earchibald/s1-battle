@@ -103,7 +103,7 @@ function play(strategy: Strategy): Result {
     if (strategy === "planner") {
       // Your crew's own crates only, to whatever pays best a charge on this week's schedule and the board.
       for (let k = 0; k < 6; k++) {
-        const opts = R.bestRuns(ctx, 40).filter((o) => o.q.charge <= st.player.charge && o.q.buy === 0 && o.q.toll <= st.player.credits && o.q.crates >= 15 && (o.spec.from === "store" || o.spec.from.startsWith("dock:")));
+        const opts = R.bestRuns(ctx, 40).filter((o) => o.q.charge <= st.player.charge && o.q.buy + o.q.toll <= st.player.credits && o.q.crates >= 15 && (o.spec.from === "store" || (o.spec.from.startsWith("dock:") && R.lineById(st, o.spec.from.slice(5))?.holder === st.player.crewId)));
         if (!opts[0] || !send(opts[0].spec)) break;
       }
     } else if (strategy === "company") {

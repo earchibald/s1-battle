@@ -13,9 +13,9 @@ import { town as townSystem } from "../works/places/town/index";
 import { SYSTEMS } from "../works/systems";
 import {
   available, badge, current, demo, docket, fitRoom, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, stand, subscribe,
-  town, vote, buyHatch, clerkPick, pickPrize,
+  town, vote, buyHatch, clerkPick, pickPrize, placeMonument, stillNeeds, agenda,
 } from "../works/places/town/rules";
-import { SCHEME_BY_KEY } from "../works/places/town/model";
+import { SCARCE, SCHEME_BY_KEY } from "../works/places/town/model";
 
 const args = process.argv.slice(2);
 const seed0 = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -77,13 +77,13 @@ function play(w: World, i: number): void {
   }
   for (const o of s.orders) for (const x of o.goods) if (ctx.state.player.store[x.g] > 0 && playerLoad(ctx, o.id, x.g, 2) === null) did.loaded = (did.loaded ?? 0) + 1;
   if (!s.charter && available(s).length && i % 7 === 3 && raiseCharter(ctx, available(s)[0]!, "you") === null) did.raised = (did.raised ?? 0) + 1;
-  if (s.charter && ctx.state.player.credits > 120 && subscribe(ctx, "you", 20) === null) did.subscribed = (did.subscribed ?? 0) + 1;
+  if (s.charter && ctx.state.player.credits > 600 && subscribe(ctx, "you", 100) === null) did.subscribed = (did.subscribed ?? 0) + 1;
   if (s.election) {
     if (!s.election.candidates.includes("you") && stand(ctx, "you") === null) did.stood = (did.stood ?? 0) + 1;
     if (!s.election.votes.you && vote(ctx, "you", "you") === null) did.voted = (did.voted ?? 0) + 1;
   }
-  if (s.issue && ctx.state.player.credits > 200 && lend(ctx, "you", 50) === null) did.lent = (did.lent ?? 0) + 1;
-  if (!s.house.rooms.includes("kitchen") && fitRoom(ctx, "kitchen") === null) did.kitchen = ctx.state.player.chargeMax;
+  if (s.issue && ctx.state.player.credits > 1500 && lend(ctx, "you", 500) === null) did.lent = (did.lent ?? 0) + 1;
+  if (!s.house.rooms.includes("kitchen") && ctx.state.player.credits >= 1000 && fitRoom(ctx, "kitchen") === null) did.kitchen = ctx.state.player.chargeMax;
   if (s.draw.length && !current(s) && s.chairs.clerk?.holder === "you" && clerkPick(ctx, s.draw[1] ?? s.draw[0]!) === null) did.clerkPicks = (did.clerkPicks ?? 0) + 1;
   if (s.chairs.mayor?.holder === "you" && !s.prize && s.prizeDraw.length && pickPrize(ctx, s.prizeDraw[0]!, "you") === null) did.prizes = (did.prizes ?? 0) + 1;
   if (i === 60) { ctx.setMod(MOD.storesHatch, 1, "check", ctx.state.clock.shift + 3); if (buyHatch(ctx, "check") === null) did.hatch = ctx.state.player.kit.length; }
@@ -96,7 +96,7 @@ for (let k = 0; k < nSeeds; k++) {
   all.push(st);
   console.log(`  seed ${seed0 + k}: first chair at shift ${st.firstChair} (week ${Math.floor(st.firstChair / SHIFTS_PER_WEEK) + 1}), topped out ${st.topped}/${st.total}, trains ${st.full} full ${st.short} short, founded ${st.foundings.join(" ")}, mayor ${st.mayor}, chest ${st.chest}`);
   check(st.firstChair >= 0 && st.firstChair <= 3 * SHIFTS_PER_WEEK + 3, `seed ${seed0 + k}: first chair within about three weeks (got ${st.firstChair})`);
-  check(st.topped >= 4 && st.topped < st.total, `seed ${seed0 + k}: several schemes but not all (got ${st.topped})`);
+  check(st.topped >= 3 && st.topped <= 10, `seed ${seed0 + k}: three to ten schemes by week 8, the wall waiting on scarce goods (got ${st.topped})`);
 }
 check(all.some((x) => x.full > 0) && all.some((x) => x.short > 0), "trains leave both full and short");
 check(all.reduce((a, x) => a + x.full, 0) > 0 && all.reduce((a, x) => a + x.short, 0) > 0, "full and short trains over the seeds");
@@ -108,6 +108,72 @@ console.log(`  player: ${JSON.stringify(did)}`);
 check((did.placed ?? 0) > 20 && (did.loaded ?? 0) > 5 && (did.subscribed ?? 0) > 0 && (did.voted ?? 0) > 0, "the player places, loads, subscribes and votes");
 check((did.kitchen ?? 0) === 87, "a back kitchen adds 6 to the charge bank");
 check((did.hatch ?? 0) === 1, "the Stores hatch sells a winder's check");
+
+// Pace: three eras unattended, then with a resident who places a few crates a day, one of them a scarce good.
+function pace(seed: number, perDay: number): { marks: number[]; chose: number; plates: number; plateEra1: number; share: number[]; monument: number } {
+  const w = new World(newWorld(seed)).use([townSystem]);
+  const ctx = w.ctx;
+  let base = baseOf(w), era0 = ctx.state.clock.era;
+  const marks: number[] = [];
+  let chose = 0;
+  for (let i = 0; i < SHIFTS_PER_ERA * 3; i++) {
+    w.soundWhistle();
+    const s = town(ctx);
+    if (ctx.state.clock.era !== era0) { era0 = ctx.state.clock.era; base = baseOf(w); }
+    if (perDay && i % 3 === 0) {
+      const sc = current(s);
+      if (sc) {
+        let n = perDay, scarce = 1;
+        const gs = (Object.keys(stillNeeds(sc)) as Good[]).sort((a, b) => Number(SCARCE.includes(b)) - Number(SCARCE.includes(a)));
+        for (const g of gs) {
+          while (n > 0 && current(s) === sc && openSlots(sc, g).length) {
+            if (SCARCE.includes(g)) { if (scarce <= 0) break; scarce--; }
+            ctx.addGoods(g, 1);
+            const r = playerPlace(ctx, g, 1);
+            if (!r.ok) { ctx.takeGoods(g, 1); break; }
+            n--;
+          }
+        }
+      } else if (s.monument) { ctx.addGoods("plate", perDay); placeMonument(ctx, "you", "plate", perDay); }
+    }
+    if (!current(s) && s.draw.length && s.chairs.clerk?.holder === "you" && clerkPick(ctx, s.draw[s.draw.length - 1]!) === null) chose++;
+    conserved(w, base, `pace seed ${seed} shift ${i}`);
+    if ((i + 2) % SHIFTS_PER_ERA === 0) marks.push(s.schemes.filter((x) => x.toppedOut !== undefined).length);
+  }
+  const s = town(ctx);
+  const mine = s.schemes.filter((x) => x.toppedOut !== undefined && x.topHolder === "you");
+  const share = s.schemes.filter((x) => x.chosenBy === "you").map((x) => Math.round((100 * (x.shares.you ?? 0)) / Math.max(1, sum(x.shares))));
+  return { marks, chose, plates: mine.length, plateEra1: mine.filter((x) => (x.toppedOut ?? 0) < SHIFTS_PER_ERA && x.no <= marks[0]!).length, share, monument: s.monument?.total ?? 0 };
+}
+console.log("Pace, schemes topped out at the end of eras 1, 2 and 3 (era 1 ends with week 8):");
+for (let k = 0; k < nSeeds; k++) {
+  const a = pace(seed0 + k, 0), b = pace(seed0 + k, 3);
+  console.log(`  seed ${seed0 + k}: unattended ${a.marks.join(" / ")}, monument ${a.monument}; with a resident placing 3 a day ${b.marks.join(" / ")}, chose ${b.chose} schemes, plate on ${b.plates} (${b.plateEra1} in era 1), share in the schemes chosen ${b.share.join(" ")} percent, monument ${b.monument}`);
+  check(a.marks[1]! < 19 && a.marks[2]! >= 15, `seed ${seed0 + k}: an unattended wall takes about three eras (got ${a.marks.join("/")})`);
+  check(b.plateEra1 >= 1, `seed ${seed0 + k}: a resident tops one out as its largest shareholder within an era (got ${b.plateEra1})`);
+  check(b.chose >= 1 && b.plates >= 1, `seed ${seed0 + k}: a resident who works at it chooses a scheme and takes a plate (chose ${b.chose}, plates ${b.plates})`);
+  check(b.monument > 0, `seed ${seed0 + k}: the monument takes crates once the wall is finished`);
+}
+{
+  const w = new World(newWorld(seed0)).use([townSystem]);
+  for (let i = 0; i < 2 * SHIFTS_PER_WEEK - 3; i++) w.soundWhistle();
+  const ag = agenda(w.ctx);
+  console.log("Agenda before the first meeting:");
+  for (const x of ag) console.log(`  ${x}`);
+  w.soundWhistle(); w.soundWhistle(); w.soundWhistle(); w.soundWhistle();
+  const lm = town(w.ctx).lastMeeting;
+  console.log("The meeting as minuted:");
+  for (const x of lm?.lines ?? []) console.log(`  ${x}`);
+  check(ag.length >= 1 && !!lm && lm.lines.length >= 1, "a meeting posts an agenda and leaves a minute");
+  for (let i = 0; i < 4 * SHIFTS_PER_WEEK - 4; i++) w.soundWhistle();
+  console.log("Agenda before the week 6 meeting:");
+  for (const x of agenda(w.ctx)) console.log(`  ${x}`);
+  w.soundWhistle(); w.soundWhistle(); w.soundWhistle();
+  console.log("The week 6 meeting as minuted:");
+  for (const x of town(w.ctx).lastMeeting?.lines ?? []) console.log(`  ${x}`);
+  const held = Object.values(town(w.ctx).chairs).map((x) => x!.holder);
+  check(new Set(held).size === held.length, `no resident holds two chairs (${held.join(" ")})`);
+}
 
 // The demo route on a fresh world, and a week of everything with every system.
 const dw = new World(newWorld(seed0)).use([townSystem]);

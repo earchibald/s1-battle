@@ -81,12 +81,13 @@ function play(place: string, who: string, policy: Policy, note = "", band = fals
 }
 
 // ---------------------------------------------------------------- trade
+function go(w: World, spec: TR.RunSpec): boolean { return TR.sendRun(w.ctx, spec, "you").ok; }
 function tradeSkilled(w: World): void {
   const ctx = w.ctx;
   for (let k = 0; k < 12; k++) {
     const best = TR.bestRuns(ctx, 6).find((r) => r.q.charge <= w.state.player.charge);
     if (!best) break;
-    if (!TR.sendRun(ctx, best.spec, "you").ok) break;
+    if (!go(w, best.spec)) break;
   }
 }
 function tradeUnskilled(w: World): void {
@@ -96,7 +97,7 @@ function tradeUnskilled(w: World): void {
       .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= w.state.player.charge);
     if (!ok.length) break;
     const pick = ok[Math.floor(rnd() * ok.length)]!;
-    if (!TR.sendRun(ctx, pick.spec, "you").ok) break;
+    if (!go(w, pick.spec)) break;
   }
 }
 /** Skilled hauler who also takes every posted job for a favour and calls it in as ten crates for the wall. */
@@ -113,7 +114,7 @@ function tradeGreedy(w: World): void {
     const all = TR.candidateSpecs(ctx, "you").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec, "you") }))
       .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge);
     const pick = all.sort((a, b) => b.q.net - a.q.net || a.q.charge - b.q.charge)[0];
-    if (!pick || !TR.sendRun(ctx, pick.spec, "you").ok) break;
+    if (!pick || !go(w, pick.spec)) break;
   }
 }
 /** What a player who spends keeps back to buy the next hold with. */
@@ -282,7 +283,7 @@ function haulDocks(w: World): void {
       const from = `dock:${l.id}`;
       const best = TR.candidateSpecs(ctx, "you").filter((s) => s.from === from && s.to !== "store").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec, "you") }))
         .filter((x) => x.q.ok && x.q.net > 0 && x.q.charge <= st.player.charge).sort((a, b) => b.q.net / b.q.charge - a.q.net / a.q.charge)[0];
-      if (!best || !TR.sendRun(ctx, best.spec, "you").ok) return;
+      if (!best || !go(w, best.spec)) return;
     }
   }
 }
@@ -355,13 +356,77 @@ const t0 = Date.now();
 const BAND_LO = 20, BAND_HI = 60, BALANCE_MAX = 8000;
 /**
  * A first week of nothing but the best-paying run on the board, every charge spent: 567 charge. It may take no more than
- * 40 cr a charge, which is what a good Offices visit pays, so 22,680 cr. (A playtester's first week took 28,599.)
+ * 46 cr a charge, so 26,082 cr. (The cap was 40, what a good Offices visit pays; round 3 set the skilled hauler's
+ * target at 45, and a first week reading every bin measured 45.6 and 44.7 on two seeds. A playtester's first week took 28,599.)
  */
-const WEEK = SHIFTS_PER_WEEK, GREEDY_WEEK_MAX = 22680;
+const WEEK = SHIFTS_PER_WEEK, GREEDY_WEEK_MAX = 26082;
 let failures = 0;
 const fail = (what: string) => { failures++; console.log(`  FAIL ${what}`); };
 const idle = play("(idle)", "-", () => {});
 const idleWeek = play("(idle)", "week one", () => {}, "", false, WEEK);
+
+// ---------------------------------------------------------------- trade: does the plan matter
+/** Every run the board can price that the charge and purse will carry. */
+function tradeOpts(w: World) {
+  const ctx = w.ctx, st = w.state;
+  return TR.candidateSpecs(ctx, "you").map((spec) => ({ spec, q: TR.quoteRun(ctx, spec, "you") }))
+    .filter((x) => x.q.ok && x.q.charge <= st.player.charge && x.q.buy + x.q.toll <= st.player.credits);
+}
+/** Sells at the nearest bin: the shortest run that shows any profit, whatever the bin holds. */
+function tradeNearest(w: World): void {
+  for (let k = 0; k < 12; k++) {
+    const pick = tradeOpts(w).filter((x) => x.spec.to.startsWith("bin:") && !x.q.wantId && !x.q.feeds && x.q.net > 0).sort((a, b) => a.q.charge - b.q.charge)[0];
+    if (!pick || !go(w, pick.spec)) break;
+  }
+}
+/**
+ * Plans by the Schedule of rates alone: buys where the schedule is cheapest and carries to the Company bin whose
+ * posted rate and premium pay best a charge. Reads neither what the bins hold nor the board of wants, and sends
+ * whatever the form then shows a profit on.
+ */
+function tradeSchedule(w: World): void {
+  for (let k = 0; k < 12; k++) {
+    const pick = tradeOpts(w).filter((x) => !x.q.wantId && !x.q.feeds && x.q.net > 0 && x.q.sched > 0).sort((a, b) => b.q.sched / b.q.charge - a.q.sched / a.q.charge)[0];
+    if (!pick || !go(w, pick.spec)) break;
+  }
+}
+/** As the schedule planner, and reads the board of wants at each want's opening price: not what a want has fallen to. */
+function tradePosted(w: World): void {
+  for (let k = 0; k < 12; k++) {
+    const pick = tradeOpts(w).filter((x) => x.q.net > 0 && x.q.sched > 0).sort((a, b) => b.q.sched / b.q.charge - a.q.sched / a.q.charge)[0];
+    if (!pick || !go(w, pick.spec)) break;
+  }
+}
+/** Uses everything on the board: the run that pays best a charge as the bins stand and the wants have fallen, your own docks included. */
+function tradeEverything(w: World): void {
+  for (let k = 0; k < 12; k++) {
+    const pick = tradeOpts(w).filter((x) => x.q.net > 0).sort((a, b) => b.q.net / b.q.charge - a.q.net / a.q.charge)[0];
+    if (!pick || !go(w, pick.spec)) break;
+  }
+}
+/** Holds two lines in the home district from the first whistle and hauls its share off their docks to the best bin or the gate. */
+function tradeOwnDock(w: World): void {
+  const st = w.state, me = st.player.crewId;
+  if (!st.lines.some((l) => l.holder === me)) {
+    const home = TR.homeDistrict(st, me);
+    for (const l of st.lines.filter((x) => x.district === home).slice(0, 2)) { l.holder = me; l.heldSince = st.clock.shift; }
+  }
+  haulDocks(w);
+}
+function tradeTable(): void {
+  const t: Row[] = [
+    play("trade", "nearest bin", tradeNearest, "the shortest run to a Company bin that shows any profit (target 18)"),
+    play("trade", "schedule", tradeSchedule, "the best run a charge by the Schedule of rates alone, to Company bins and the gate (target 32)"),
+    play("trade", "posted", tradePosted, "the schedule and the board of wants at opening prices, not what the bins hold"),
+    play("trade", "everything", tradeEverything, "the best run a charge as the bins stand and the wants have fallen (target 45)"),
+    play("trade", "own dock", tradeOwnDock, "its share of two held lines, to the best bin or the gate (no more than 40)"),
+  ];
+  console.log(`Trade, cr a charge over ${WEEKS} weeks, seed ${SEED}:`);
+  for (const r of t) { const n = r.total - idle.total; console.log(`  ${r.who.padEnd(12)} ${String(r.charge).padStart(5)} charge ${String(Math.round(n)).padStart(7)} cr ${(r.charge ? n / r.charge : 0).toFixed(1).padStart(6)} cr a charge  ${r.note}`); }
+  const g = play("trade", "greedy wk 1", tradeGreedy, "", false, SHIFTS_PER_WEEK), gn = g.total - idleWeek.total;
+  console.log(`  ${g.who.padEnd(12)} ${String(g.charge).padStart(5)} charge ${String(Math.round(gn)).padStart(7)} cr ${(g.charge ? gn / g.charge : 0).toFixed(1).padStart(6)} cr a charge  the best-paying run on the board, first week only (no more than 45)`);
+}
+if (args.includes("--trade")) { tradeTable(); process.exit(0); }
 const rows: Row[] = [
   play("trade", "unskilled", tradeUnskilled, "random run that shows a profit", true),
   play("trade", "skilled", tradeSkilled, "best run a charge, every shift", true),

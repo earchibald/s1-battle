@@ -253,12 +253,37 @@ for (const tender of Object.keys(PAPER)) {
   ok(callers.length > 5, "the other callers post notices");
   ok(callers.every((x) => !!x.cause), "every caller's notice names its cause");
   ok(seen.some((x) => x.startsWith("visit:r")) && seen.some((x) => x === "visit:you"), "visits are announced for the player and for residents");
-  ok(N.rotaDept(ctx).id === "accounts", "week 4 opens Accounts");
-  ok(N.rotaDept(ctx, -1)?.id === "secretary" && N.rotaDept(ctx, 21 * 8)?.id === "enquiries", "the rota holds across the turn of an era");
+  // The floors: one department a floor a week. Ground alternates; the second floor opens in week 3; the first needs the town's flag.
+  ok(N.rotaDept(ctx).id === "post", "week 4 opens the Post Room on the ground floor");
+  ok(N.rotaDept(ctx, -1)?.id === "post" && N.rotaDept(ctx, 21 * 8)?.id === "enquiries", "the rota holds across the turn of an era");
+  ok(N.openTonight(ctx).some((d) => d.floor === "Second floor") && !N.openTonight(ctx).some((d) => d.floor === "First floor"), "week 4: second floor open, first floor shut without a Winding house");
+  ok(N.floors(ctx).length === 5 && N.floors(ctx).every((f) => f.why.length > 10 && !!f.cause), "every floor states at the door why it is open or shut, and who caused it");
+  st.flags["offices.firstFloor"] = true;
+  ok(N.openTonight(ctx).some((d) => d.floor === "First floor"), "a Winding house opens the first floor");
+  ok(!N.openTonight(ctx).some((d) => d.basement), "week 4: the basement is shut while the pumps are off the levels");
   ctx.setMod("offices.basementDry", 1, "check");
   ok(N.openTonight(ctx).some((d) => d.basement), "a dry basement opens the Boiler House");
-  S.outTray.push({ kind: "mainsOrder", from: "The Boiler House", shift: st.clock.shift });
-  ok(N.postMemo(ctx, 0, N.memoTargets(ctx, "mainsOrder")[3]!).ok && seen.includes("memo:mainsOrder"), "a stamped form posts as a memo");
+  ok(N.cardOf(N.BASEMENT) < E.CARD && N.BASEMENT.gen.mult > 1, "a deeper floor is a shorter card and dearer articles");
+  // Memos: every kind has a department that files its form, posts once, and is announced once.
+  const kinds: E.MemoKind[] = ["retiming", "stocktake", "survey", "worksOrder", "mainsOrder"];
+  for (const k of kinds) {
+    ok([...N.ROTA, N.BASEMENT].some((d) => d.gen.forms.includes(k)), `form for ${k} is filed in some department`);
+    ok(N.MEMO[k].does.length > 10 && N.MEMO_WHERE[k].length > 10, `${k} says what it does and where`);
+    world.soundWhistle();
+    S.outTray.push({ kind: k, from: "the check", shift: st.clock.shift });
+    const n0 = seen.filter((x) => x === `memo:${k}`).length;
+    ok(N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && seen.filter((x) => x === `memo:${k}`).length === n0 + 1 && S.outTray.length === 0, `${k}: a stamped form posts as a memo, once`);
+    ok(!N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok, `${k}: the same form does not post twice`);
+  }
+  // Pending files: closed over two visits, a record from one department and a seal from another.
+  ok(N.FILES.length >= 2 && N.fileStatus(ctx).every((f) => f.needs.length >= 2), "pending files each want two things or more");
+  ok(N.FILES.every((f) => f.needs.every((n) => N.deptById(n.dept).id === n.dept)), "every pending file names real departments");
+  ok(st.flags["offices.plaque.spoons"] === true && st.player.articles.filter((a) => a.id.includes("-pf-")).length === 1, "closing the canteen spoons puts up one plaque and releases one article");
+  ok(S.filesClosed.includes("spoons"), "three weeks on the ground floor close PF 61/114");
+  ok(st.register.some((r) => JSON.stringify(r).includes("PF 61/114")), "a closed file is entered in the Register");
+  ok(!S.filesClosed.includes("board"), "a file wanting the second floor and the basement is not closed from the ground floor");
+  console.log("pending files after 3 weeks of ground-floor visits: " + N.fileStatus(ctx).map((f) => `${f.file.ref} ${f.closed ? "closed" : f.needs.filter((n) => n.have).length + "/" + f.needs.length}`).join(", "));
+  ok(S.debrief !== null && Array.isArray(S.debrief.advice) && S.debrief.advice.length <= 3, "the docket carries up to three lines of advice");
   const before = st.player.articles.length;
   if (before) { const c = st.player.credits, a = st.player.articles[0]!; N.sell(ctx, a.id); ok(st.player.credits === c + a.worth && st.player.articles.length === before - 1, "an article sells at the hatch for its valuation"); }
   console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 3 weeks: ${(paid / spent).toFixed(1)} cr a charge, ${Math.round(paid / visitsDone)} cr and ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
@@ -292,6 +317,26 @@ for (const seed of [7, 8, 9, 10, 11, 12]) {
   ok(S.night!.card.length === p.turns + p.walks, `seed ${seed}: the card on the screen has a box for every turn and walk`);
   ok(pl.credits - credits0 === S.debrief!.credits && S.debrief!.pay === E.pay(p), `seed ${seed}: credits and pay agree with the rules`);
   ok(S.log.length > 5 && S.log.every((l) => !/undefined|NaN|[·—]/.test(l)), `seed ${seed}: the night book reads cleanly`);
+}
+
+// Every kind of memo, earned as the screen earns it: the form stamped at the head's desk, walked out, in the out-tray, posted once.
+for (const k of ["retiming", "stocktake", "survey", "worksOrder", "mainsOrder"] as E.MemoKind[]) {
+  const world = new World(newWorld(31));
+  world.use([offices]);
+  const ctx = world.ctx, S = N.sl(ctx);
+  let fired = 0;
+  ctx.on(EV.memo, (p) => { if (p.kind === k) fired++; });
+  ok(N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok, `${k}: clocking in`);
+  const s = S.night!.visit, p = N.me(ctx)!;
+  for (const r of s.rooms) { r.door = null; for (const t of r.things) if (t.t === "machine") t.gone = true; }
+  const form: E.Art = { id: 424242, name: E.FORMS[k], value: 60, hands: 1, tube: true, paper: true, memo: k };
+  p.hands.push(form); p.pockets.push(E.art(E.mkRng(3), "stamp"));
+  p.room = 6; p.entered = [0, 1, 2, 3, 4, 5, 6]; s.watch = 0; s.rest = 2; s.dir = 1;
+  ok(N.playTurn(ctx, { me: [["memo", "#424242"], ["stay", null], ["stay", null]], bot: null }).ok && form.stamped === true, `${k}: the form is stamped at the head's desk`);
+  p.room = 3;
+  ok(N.free(ctx, "leave").ok && S.outTray.length === 1 && S.outTray[0]!.kind === k && S.debrief!.memos.includes(k), `${k}: a stamped form walked out lands in the out-tray and on the docket`);
+  ok(S.debrief!.items.some((it) => it.fate === "out-tray") && S.debrief!.credits === 0, `${k}: a memo is held, not sold`);
+  ok(N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && fired === 1 && S.outTray.length === 0 && !N.postMemo(ctx, 0, N.memoTargets(ctx, k)[0]!).ok && fired === 1, `${k}: posted, it fires once`);
 }
 
 console.log(failures ? `\nFAILED: ${failures} checks` : "\nok");

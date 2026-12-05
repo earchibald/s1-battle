@@ -37,6 +37,9 @@ const cfg: FaceConfig = {
   floor: q.get("floor") ?? "aisle",
   canWithdraw: q.get("withdraw") !== "0",
 };
+// ?type=aisle|trap|switch|bench : force the floor type. Left off, it follows the level in the title and the seed.
+const type = q.get("type");
+if (type === "aisle" || type === "trap" || type === "switch" || type === "bench") cfg.faceFloor = type;
 const refuge = q.get("refuge");
 if (refuge === "A" || refuge === "B") cfg.refuge = refuge;
 

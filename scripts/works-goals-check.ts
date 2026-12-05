@@ -13,7 +13,9 @@ import { goals } from "../works/systems/goals/index";
 import {
   AMB_PAY_TAPE, GROUP_ORDER, INDUCTION, INDUCTION_TOTAL, ambProgress, assemble, board, buildReport, inductionDone, markedCount,
   ownLines, pickAmbition, putStamp, rate, registerByEra, slice,
+  knownFor, machineWords, neighbours, recordMet, reportView, residentCard, tonightCards, weekStrip,
 } from "../works/systems/goals/rules";
+import { bench, garage } from "../works/engine/index";
 import { applyDemo } from "../works/systems/goals/demo";
 
 const args = process.argv.slice(2);
@@ -81,7 +83,7 @@ ok(putStamp(ctx, townItem, "COMMENDED"), "you can stamp another resident's notic
 ok(!putStamp(ctx, townItem, "COMMENDED"), "the same stamp cannot go on twice");
 ok(putStamp(ctx, townItem, "NOTED"), "a different stamp can");
 ok(!putStamp(ctx, yourItem, "NOTED"), "you cannot stamp your own deed");
-ok(s.stampedBy[outsider.id] === 2, "the stamped resident is remembered");
+ok(s.stamps[outsider.id]!.given.commended === 1 && s.stamps[outsider.id]!.given.noted === 1, "the stamps given to a resident are counted by kind");
 
 // --- Induction: each row ticks once and pays once.
 let inducted = 0;
@@ -202,6 +204,92 @@ ok(p2 && p2.done === 2 && p2.total === 4, "demo: ambition half done");
 const top = s2.reports[s2.reports.length - 1]!;
 ok(top && top.items[0]?.g === "hooter" && new Set(top.items.map((i) => i.g)).size >= 4, "demo: a Shift Report with a hooter and four groups");
 buildReport(w2.ctx);
+
+// --- Neighbours and the first screen: a third town, run to Monday 06.00 of Week 3 with nobody playing.
+const w3 = new World(newWorld(seed));
+w3.use(SYSTEMS);
+const c3 = w3.ctx, st3 = w3.state, s3 = slice(c3);
+// Every report of the fortnight is read as it is made (only the last eight are kept).
+let dull = 0, lively = 0, lost = 0, longest = 0;
+for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
+  w3.soundWhistle();
+  const rep = s3.reports[s3.reports.length - 1]!;
+  const v = reportView(st3, rep);
+  const n = v.touches.length + v.hooters.length + v.people.reduce((a, p) => a + p.items.length, 0) + (v.town ? 1 : 0) + v.rest.length;
+  if (n !== rep.items.length) lost++;
+  const rows = v.touches.length + v.hooters.length + v.people.length + (v.town ? 1 : 0);
+  if (v.dull) { dull++; if (rows > 1) lost++; } else { lively++; longest = Math.max(longest, rows - v.touches.length - v.hooters.length); }
+}
+ok(lost === 0, "the report read by person loses no line, and a dull shift is said in one");
+ok(dull >= 5 && lively >= 5, `a fortnight has dull shifts and lively ones (${dull} dull, ${lively} lively)`);
+ok(longest <= 4, `a lively report names three neighbours and one town line at most (${longest})`);
+const mon = s3.reports[s3.reports.length - 1]!;
+ok(mon.shift % SHIFTS_PER_WEEK === 0 && !!mon.week && mon.week.length >= 1 && mon.week.length <= 4, `Monday's report carries the week in the town, four lines at most (${mon.week?.length})`);
+ok(s3.reports.filter((r) => r.week).length === 1, "of the eight reports kept, only Monday 06.00's carries the week");
+const by3 = assemble(c3, (c3 as any).docket?.() ?? [], null);
+const cards3 = tonightCards(c3, by3);
+ok(cards3.length >= 1 && cards3.length <= 3, `tonight leads with one to three jobs (${cards3.length})`);
+ok(cards3.every((c) => (c.line.charge ?? 0) <= st3.player.charge), "every job on tonight's cards is within the charge in hand");
+ok(new Set(cards3.map((c) => `${c.line.go!.place}/${c.kicker ?? ""}`)).size === cards3.length, "tonight's cards are one to a place");
+ok(!cards3.some((c) => c.urgent), "no Audit card before week 7");
+const strip3 = weekStrip(c3);
+ok(strip3.length >= 2 && strip3.every((d, i) => i === 0 || d.shift >= strip3[i - 1]!.shift), "the week's dated things are in time order");
+ok(!strip3.some((d) => d.gates), "no count to the gates before the Audit is posted");
+const nb = neighbours(st3);
+ok(nb.length === 23 && nb.every((r) => residentCard(c3, r.id) !== null), "every one of the 23 neighbours has a card");
+ok(residentCard(c3, "you") === null, "there is no neighbour's card for the resident themself");
+// Each card is a person: after a fortnight most have a count of their own, and no two read the same.
+const cards = nb.map((r) => residentCard(c3, r.id)!);
+ok(cards.filter((c) => c.era.length > 0).length >= 18, `most neighbours have an era counted from what they did (${cards.filter((c) => c.era.length > 0).length} of 23)`);
+ok(new Set(cards.map((c) => `${c.trade}|${c.era.join(" ")}`)).size === cards.length, "no two neighbours' cards read the same");
+ok(cards.filter((c) => c.known).length >= 18, "most neighbours are known for something");
+ok(cards.filter((c) => !/None seen/.test(c.machine)).length >= 4, "machines seen on the calendar are entered on their owners' cards");
+// Stamps: the count exchanged with each resident is kept in a plain shape for other systems to read.
+const item3 = s3.reports.flatMap((r) => r.items).find((it) => it.who)!;
+ok(!!item3 && putStamp(c3, item3, "COMMENDED") && residentCard(c3, item3.who!)!.commended === 1, "a Commended is entered on the neighbour's card for the era");
+ok(putStamp(c3, item3, "OBLIGED"), "an Obliged goes on the same line");
+const book3 = (st3.places as any).goals.stamps[item3.who!];
+ok(book3.given.commended === 1 && book3.given.obliged === 1 && book3.given.noted === 0 && book3.got.noted === 0, "state.places.goals.stamps[id] is { given: {noted, obliged, commended}, got: {...} }");
+ok(residentCard(c3, item3.who!)!.between.some((t) => /1 Obliged, 1 Commended/.test(t)), "the card says what stamps stand between you");
+// A fight with your crew's machine on one side and a neighbour's on the other is kept after the calendar forgets it.
+const rival = nb.find((r) => r.crewId !== st3.player.crewId)!;
+st3.fixtures.push({ id: "check.met", shift: st3.clock.shift, title: "Hearing, Line CHECK", by: "check", seed: 1, stake: "", a: { id: "check-a", name: "CHECK RIVAL", kind: "ram", points: 60, brain: "tree", owner: rival.id }, b: { id: "check-b", name: "TIN OPENER", kind: "saw", points: 60, brain: "tree", owner: "you" }, result: { winner: "check-b", seconds: 30, summary: "" } });
+recordMet(c3); recordMet(c3);
+ok(/CHECK RIVAL, a ram on the stock pattern/.test(residentCard(c3, rival.id)!.machine), `a machine seen on the calendar is named on its owner's card with its build (${residentCard(c3, rival.id)!.machine})`);
+st3.fixtures = st3.fixtures.filter((f) => f.id !== "check.met");
+recordMet(c3);
+const metCard = residentCard(c3, rival.id)!;
+ok(s3.people[rival.id]!.met.fights === 1 && s3.people[rival.id]!.met.won === 1, "a fight between you and a neighbour is counted once and kept");
+ok(metCard.between.some((t) => /1 fight .* your side won it/.test(t)), `the card says who won (${metCard.between.join(" | ")})`);
+// Points left on the bench are a job for tonight.
+const kind3 = st3.player.bot.kind as any;
+const thin = garage.stockBuild(kind3) as any;
+for (const k of Object.keys(thin.levels)) if (thin.levels[k] > 0) thin.levels[k] -= 1;
+bench.fit("you", kind3, thin);
+const benchLine = ownLines(c3).find((l) => l.go?.sub === "bench");
+ok(!!benchLine && /points unspent on the bench/.test(benchLine.text), `points unspent on the bench go on the docket (${benchLine?.text})`);
+ok(tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null)).some((c) => c.kicker === "THE BENCH"), "and are one of tonight's cards");
+ok(/your own pattern/.test(machineWords(c3, "you", st3.player.bot).text), "the docket names the build you fitted");
+bench.fit("you", kind3, null);
+ok(!ownLines(c3).some((l) => l.go?.sub === "bench"), "the stock saw, two points under its allowance, has no bench job");
+
+// --- Weeks 7 and 8: the Audit leads tonight's cards and the strip counts the whistles to the gates.
+for (let i = st3.clock.shift; i < 6 * SHIFTS_PER_WEEK + 4; i++) w3.soundWhistle();
+const by7 = assemble(c3, (c3 as any).docket?.() ?? [], null);
+const cards7 = tonightCards(c3, by7);
+ok(cards7.length <= 3 && !!cards7[0]?.urgent && (cards7[0].line as any).from === "audit", `in week 7 the first of tonight's cards is the Audit's most urgent job (${cards7[0]?.head})`);
+const strip7 = weekStrip(c3);
+ok(!!strip7[0]?.gates && strip7[0].when === `${SHIFTS_PER_ERA - st3.clock.shift} whistles`, `the week's strip opens with the count to the gates (${strip7[0]?.when})`);
+for (let i = st3.clock.shift; i < 7 * SHIFTS_PER_WEEK + 9; i++) w3.soundWhistle();
+const cards8 = tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null));
+ok(!!cards8[0]?.urgent, `and in week 8 (${cards8[0]?.head})`);
+// A neighbour's era is put by at the Audit as one line, and the count begins again.
+const knownEra1 = nb.filter((r) => s3.people[r.id] && knownFor(s3.people[r.id]!.t) !== null).length;
+for (let i = st3.clock.shift; i < SHIFTS_PER_ERA + 2; i++) w3.soundWhistle();
+const cardsEra2 = nb.map((r) => residentCard(c3, r.id)!);
+ok(knownEra1 >= 18 && cardsEra2.filter((c) => c.past.some((t) => /^Era 1: /.test(t))).length >= 18, "at the Audit each neighbour's era is put by as one line");
+ok(JSON.stringify(s3).length < 60_000, `with 23 neighbours counted the slice stays small (${JSON.stringify(s3).length} bytes)`);
+ok(JSON.stringify(JSON.parse(JSON.stringify(st3))) === JSON.stringify(st3), "the third town survives JSON");
 
 console.log(`goals check: ${passes} passed, ${failures} failed, ${errors} console errors from goals, ${foreign} from other systems; ${ctx.when()}`);
 process.exit(failures || errors ? 1 : 0);

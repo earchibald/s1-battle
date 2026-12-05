@@ -16,7 +16,7 @@ In the concept a "house" ran rival crews, set prices, matched trades, staked bet
 | Ferals in dens | Company units that have left their rota, called strays by crews. They carry the Company's class plates. | A class plate |
 | Counters and payroll | The Cashier's Office, which pays for goods delivered and sends the Friday train | Bills of lading |
 | The bookmaker | The Tote, a totalisator in the Grandstand that takes bets on any docket fight | Odds and a bell |
-| Yard work for players with no funds | The Foreman, on the yard's tannoy | Short and exact |
+| Yard work for residents with no funds | The Foreman, on the yard's tannoy | Short and exact |
 | Office machines | The night watchman, the commissionaire, the Auditor, and any machine that has earned a name | Memoranda |
 | The eight-week wipe | The Audit. Every eight weeks the Company closes its books and takes everything inside the gates back into stock, since on paper it is still Company property. The town is outside the fence and keeps what it built. | A notice, By Order |
 
@@ -32,6 +32,7 @@ Company gangs give a three-person crew fights from day one at visible difficulty
 | The Shift Report | Your crew's timekeeper, typing a handover for people with two minutes before work | Cheering, lecturing, explaining rules, recommending routes |
 | Buttons and labels | Brass plates and yard stencils, using the shortest exact word | Software jargon; extra words added for flavour |
 | Errors | A storeman behind a wire hatch, stating what failed and what is missing | Apologies |
+| The letter of engagement and the Induction card {new} | Personnel, writing to a new hand who has not yet signed | A welcome; describing the game |
 | Design documents | One engineer writing to another: the rule, the reason, the risk | Slogans |
 
 ## Checks for a line
@@ -81,9 +82,9 @@ surname and department.
 ```
 
 ```
-len refused Branch 12's toll at Junction 3. Heard Thursday 16.00: STOCK NO. 3 lost in 14 s, and the toll was paid twice over.
+len refused Branch 12's toll at Junction 3. Heard Thursday 14.00: STOCK NO. 3 lost in 14 s, and the toll was paid twice over.
 ox and juno were shown out of Accounts. Three parcels came up the tube; a brass clock stayed on the carpet.
-juno missed the 16.00 whistle by four minutes and left 30 charge on the bench; bank now full at 120.
+juno missed the 14.00 whistle by four minutes and left 27 charge on the bench; bank now full at 81.
 ```
 
 ```
@@ -94,7 +95,7 @@ BENCH (GATE APPROACH) — Placed by Branch 07 in memory of TIN OPENER (Run 3, 29
 who went down the 14-C pit on the final bell and kept the line anyway.
 ```
 
-Robot names in this register: COLD CHISEL, LUMP HAMMER, BUMP STOP, WHITWORTH, CLINKER, SLACK WIRE, TEA BREAK, BRASS NECK, WORK TO RULE, LAST ORDERS. Names for office machines that have earned one: OLD BUFFER, MISS CRIBBS, STAMP DUTY, LATE POST, MIND THE STEP, CLOSING TIME.
+Names for a resident's machine in this register: COLD CHISEL, LUMP HAMMER, BUMP STOP, WHITWORTH, CLINKER, SLACK WIRE, TEA BREAK, BRASS NECK, WORK TO RULE, LAST ORDERS. Names for office machines that have earned one: OLD BUFFER, MISS CRIBBS, STAMP DUTY, LATE POST, MIND THE STEP, CLOSING TIME.
 
 ## Terms changed in this book
 
@@ -109,10 +110,10 @@ The concept document still uses the old terms.
 | companion | tender | The small machine that runs beside the main one |
 | give, thanks | put in, shares | "Give" implied a free transfer, when contributors are earning a stake |
 | project | scheme | |
-| expedition | a visit | Too grand for walking upstairs to an office. "A call" was tried and collided with a call to your bot |
+| expedition | a visit | Too grand for walking upstairs to an office. "A call" was tried and collided with a call to your machine |
 | find | article; a parcel once it is in a tube | |
 | telemetry | the log | |
-| sighting (of a price) | a quote, with its age | Prices are quoted. Trade has since dropped quotes, and a sighting now means what a robot saw on a dock or in a bin, with the shift. |
+| sighting (of a price) | a quote, with its age | Prices are quoted. Trade has since dropped quotes, and a sighting now means what a machine saw on a dock or in a bin, with the shift. |
 | overclock, pick'em, commit | overtime order, the pools, ready | |
 
 Terms introduced in this book and then corrected on Neon's second review:
@@ -145,17 +146,31 @@ Terms corrected on Neon's third review, which covered the Deep, progression, the
 | the card (three trades) | your book | "Card" meant four different objects |
 | the card (free forecast), the gallery card | the coupon, the slate | As on a pools coupon |
 | the round and its counts (the Offices) | a turn of three beats | "Round" is the watchman's |
-| plates (the Offices' locks) | seals | Bots already have plates |
+| plates (the Offices' locks) | seals | Machines already have plates |
 | case files | pending files | Detective fiction |
 | Repeat | Same run | A button on a tape deck |
 | hold out | stand over | |
 | a job (on the working floors) | a run | "Job" is kept for a docket from a board |
 
-Gear was renamed in the same review: the patch gun is a weld gun, the arc flare a fusee, and so on through the table in The Deep. Prices on the Tote are fractions and times are written 16.00.
+Gear was renamed in the same review: the patch gun is a weld gun, the arc flare a fusee, and so on through the table in The Deep. Prices on the Tote are fractions and times are written as 14.00.
+
+Terms the prototype settled by having to print them {new}. Eleven agents wrote its text to one page of voice rules taken from this part, and these are the rules that page had to add:
+
+| The book said | The prototype says | Why |
+|---|---|---|
+| bot, robot | machine | A works has machines. Every screen says machine, and the book now does too. |
+| player | resident; "the new hand" until the letter of engagement is signed | The person is on the Company's books. A resident who has not signed is "you" on every list. |
+| credits, written out | `300 cr` | A ledger's column |
+| a hearing at 16.00, 120 charge a day | 14.00, and a bank of 81 | The way of writing a time was confirmed in use. The three whistles are 06.00, 14.00 and 22.00, and 27 charge arrives at each. The reference lines in this part and the mock-ups elsewhere now carry those figures {changed}. Neon's remark on "120 charge" further down is left as Neon made it. |
+| free speech between residents | Three stamps on a notice: NOTED, OBLIGED, COMMENDED | The first version of [Progression](#progress)'s printed forms |
+| a bond (between crates) | Also the Treasurer's loan from residents | A collision the build introduced. One of them needs another word. |
+| the by-law, for the charter | A charter is what a founding is raised on | Neon's objection was to a charter as a rule of the town. As a paper bought from the Company it reads correctly, and Goals and rewards already used it so. |
+
+The page also bars "vs", "tier", "loop", "level up", "XP" and "quest" from anything a resident reads, along with exclamation marks and dashes used as punctuation. When I first wrote this table I had not gone back through the book to change bot to machine and player to resident, and I asked before doing it, since "bot" is in the concept and in your own comments. You said to do it, and the fifteen parts have now been brought into line {changed}. The old words remain in three kinds of place: a table that gives a term and what replaced it, a sentence that quotes the concept or a reviewer, and a sentence about game design in general, where a player is still a player and blind playtesters keep their name.
 
 Unchanged because they work: charge, yard, street, docket, hearing, rota, keeper, waybill, chest, Clerk of Works, tin, marks, and from this book the wall, a bond, topped out, down tools, the tip, Company gang, class plate, the Tote, the cab, the refuge, the face, an inset, brass, tickets, trades, a practical, standing orders, the slip, the pool, the treble and the sweep.
 
-Three choices are left to you: whether credits become scrip, whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits robot orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.
+Three choices are left to you: whether credits become scrip, whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits a machine's orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.
 
 ## Texts drafted by Neon
 
@@ -218,7 +233,7 @@ STOCK NO. 3 was sent across Junction 3, held by Branch 12, with 20 crates
 of plate and refused the toll of 6 credits a crate (120 credits).
 
 The 120 credits are held. The refusal will be heard on Junction 3's
-hearing day, Thursday 16.00: STOCK NO. 3 v LUMP HAMMER (keeper, Branch 12).
+hearing day, Thursday 14.00: STOCK NO. 3 v LUMP HAMMER (keeper, Branch 12).
 
 If the keeper wins, Branch 12 takes the 120 held and as much again as a
 fine. If the refuser wins, the 120 is returned and they cross free until
@@ -259,7 +274,7 @@ TIME: 0:31
 ```
 
 ```
-Shift Report, Shift 112, 16.00.
+Shift Report, Shift 112, 14.00.
 TIN OPENER held Line 9 against a Class C saw in 0:31.
 The train stands at cells 20/75 with two days to go; the Rope Walk is at 62/120.
 len and ox made the era's first descent to level 5.
@@ -267,7 +282,7 @@ No. 6 Foundry Row (pim's house) has a new lamp over the door; pim has
 finished a term as Treasurer.
 ```
 
-For the first visit, in plain interface text: "The docket lists what you can aim for tonight, this week, and this era. Every line shows what it pays before you commit. You have 120 charge a day; 40 arrives at each whistle."
+For the first visit, in plain interface text: "The docket lists what you can aim for tonight, this week, and this era. Every line shows what it pays before you commit. You have 81 charge a day; 27 arrives at each whistle."
 
 Neon was told to use the book's terms and to list the ones it thought wrong for the period. I have applied none of these, because each runs through every part and three earlier passes have already moved a good many words. They are yours to decide.
 
@@ -296,4 +311,4 @@ A third review covered the nine parts written after that. Its verdict was that t
 
 A fourth review covered the six sections written after that: the Aim, Knock-on effects, how residents speak, favours, the measured fight in the Deep and the fifth version of the Offices. The verdict was the same. It found the test reports and tables of mechanics better than before, where numbers keep a sentence concrete, and the framing paragraphs no better: presenter counts, firm negatives, "and" where "because" or "but" belonged, and tidy closing verdicts. Its 68 line edits have been applied, with its trade jargon taken out, and the Aim at the head of the Overview is now Neon's rewrite of mine.
 
-After four reviews the pattern is that each pass removes the habits Neon named and Neon then finds others. I do not expect a fifth pass by the same method to end differently. The player-facing text matters most, and the surest way to get it right is for Neon to draft it from the rules and for a person to edit it {mine}.
+After four reviews the pattern is that each pass removes the habits Neon named and Neon then finds others. I do not expect a fifth pass by the same method to end differently. The text a resident reads matters most, and the surest way to get it right is for Neon to draft it from the rules and for a person to edit it {mine}.

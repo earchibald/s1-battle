@@ -39,6 +39,22 @@ export function drawWall(ctx: Ctx, on: WallHandlers): SVGElement {
     svg("text", { x: 14, y: 22, class: "tw-h" }, `THE WALL | ${ctx.state.town.name.toUpperCase()}`),
     svg("text", { x: 1186, y: 22, class: "tw-dim", "text-anchor": "end" }, `${standing.length} of ${SCHEMES.length} schemes standing | ${baysBuilt} of 72 bays built`),
   );
+  let monument: SVGElement | null = null;
+  // The monument stands at the end of the lower terrace once the wall is finished: one band a course, with no top.
+  if (s.monument) {
+    const m = s.monument;
+    const courses = Math.floor(m.total / 24);
+    const shown = Math.min(courses, 92), mx = 1160, mw = 30, g0 = GROUND[0]!;
+    const grp = svg("g", { class: "tw-click" }, title(`The monument. ${courses} courses, ${m.total} crates, ${m.crates.you ?? 0} of them yours. Any crate adds to it.`));
+    grp.append(svg("rect", { x: mx - 3, y: g0 - 6, width: mw + 6, height: 6, fill: "#968b70", stroke: "#1b2622" }));
+    for (let k = 0; k < shown; k++) grp.append(svg("rect", { x: mx + Math.min(8, k * 0.12), y: g0 - 10 - k * 4, width: mw - 2 * Math.min(8, k * 0.12), height: 4, fill: k % 2 ? "#b9ae93" : "#a89d82", stroke: "#1b2622", "stroke-width": 0.5 }));
+    // The course under way, as far as it has got.
+    grp.append(svg("rect", { x: mx + Math.min(8, shown * 0.12), y: g0 - 10 - shown * 4, width: ((mw - 2 * Math.min(8, shown * 0.12)) * (m.total % 24)) / 24, height: 4, fill: "#f0b63a", stroke: (m.crates.you ?? 0) > 0 ? "#ffffff" : "#1b2622", "stroke-width": 0.6 }));
+    grp.append(svg("text", { x: 1196, y: g0 + 13, "text-anchor": "end", class: "tw-plot" }, "MONUMENT"));
+    grp.append(svg("text", { x: 1196, y: g0 - 18 - shown * 4, "text-anchor": "end", class: "tw-dim tw-small" }, `course ${courses}`));
+    grp.addEventListener("click", () => ctx.go("town", "scheme"));
+    monument = grp;
+  }
   // The hill and its retaining walls.
   // Earth banks stepping down the hill between the terraces.
   for (let t = 1; t < 3; t++) {
@@ -63,6 +79,7 @@ export function drawWall(ctx: Ctx, on: WallHandlers): SVGElement {
     else if (sc) root.append(scaffold(ctx, def, sc, on));
     else root.append(plot(def, on));
   }
+  if (monument) root.append(monument);
   return root;
 }
 
@@ -183,8 +200,10 @@ function building(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGEl
   const label = w < 100 ? def.name.split(" ")[0]!.toUpperCase() : def.name.toUpperCase();
   grp.append(svg("rect", { x: x + 3, y: by, width: w - 6, height: 13, fill: "#1d2a25", opacity: 0.9 }));
   grp.append(svg("text", { x: x + w / 2, y: by + 10, "text-anchor": "middle", class: "tw-name" }, label));
-  const plate = w < 100 ? `${nameOf(ctx, sc.lastBy)}` : `topped out by ${nameOf(ctx, sc.lastBy)}`;
-  grp.append(svg("rect", { x: x + 3, y: g - 13, width: Math.min(w - 6, plate.length * 5.6 + 10), height: 11, fill: "#efe9d6", stroke: "#8a7f60" }));
+  // The plate is the largest shareholder's; a resident's own plate or star is outlined in white, as their crates are.
+  const yoursHere = sc.topHolder === "you" || sc.lastBy === "you";
+  const plate = sc.topHolder === "you" ? (w < 100 ? "YOUR PLATE" : `YOUR PLATE, ${sc.shares.you ?? 0} shares`) : sc.lastBy === "you" ? "YOUR STAR" : w < 100 ? `${nameOf(ctx, sc.topHolder ?? sc.lastBy)}` : `plate: ${nameOf(ctx, sc.topHolder ?? sc.lastBy)}`;
+  grp.append(svg("rect", { x: x + 3, y: g - 13, width: Math.min(w - 6, plate.length * 5.6 + 10), height: 11, fill: "#efe9d6", stroke: yoursHere ? "#ffffff" : "#8a7f60", "stroke-width": yoursHere ? 2 : 1 }));
   grp.append(svg("text", { x: x + 8, y: g - 4.5, class: "tw-plate" }, plate));
   grp.addEventListener("click", () => on.built(sc));
   return grp;

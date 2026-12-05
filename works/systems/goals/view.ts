@@ -7,7 +7,8 @@ import {
   AMB_PAY_TAPE, INDUCTION, STAMPS, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
   SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, pending, pickAmbition, putStamp,
   registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
-  weekWhen, whose, type GLine, type Group, type Report, type ReportItem, type Stamp,
+  brief, machineWords, neighbours, reportView, residentCard, tonightCards, weekStrip,
+  weekWhen, whose, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
 } from "./rules";
 
 // Transient UI state (not world state).
@@ -42,15 +43,18 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     return () => clearTimeout(t);
   }
   const firstVisit = st.tutorial.step === 0 && (sub === undefined || sub === "");
-  const tab = firstVisit ? "letter" : sub === "register" || sub === "board" || sub === "letter" ? sub : "docket";
+  const whoId = sub?.startsWith("who-") ? sub.slice(4) : null;
+  const tab = firstVisit ? "letter" : whoId ? "who" : sub === "register" || sub === "board" || sub === "letter" ? sub : "docket";
 
-  el.append(h("div.g-head", h("h2", tab === "letter" ? "Personnel" : "Docket"), h("span.g-when", ctx.when())));
-  if (!firstVisit) el.append(h("div.g-tabs", TABS.map(([label, to]) => {
+  // On a narrow screen the docket's own heading is left off: the strip above has the place and the hour.
+  el.append(h(`div.g-head${tab === "docket" ? ".g-head-docket" : ""}`, h("h2", tab === "letter" ? "Personnel" : "Docket"), h("span.g-when", ctx.when())));
+  if (!firstVisit) el.append(h(`div.g-tabs${tab === "docket" ? ".g-tabs-docket" : ""}`, TABS.map(([label, to]) => {
     const on = (to ?? "docket") === tab;
     return h(`button.g-tab${on ? ".on" : ""}`, { type: "button", onclick: () => ctx.go("goals", to) }, label);
   })));
 
-  if (tab === "letter") el.append(drawLetter(ctx, firstVisit));
+  if (whoId && tab === "who") el.append(drawResident(ctx, whoId));
+  else if (tab === "letter") el.append(drawLetter(ctx, firstVisit));
   else if (tab === "register") el.append(drawRegister(ctx));
   else if (tab === "board") el.append(drawBoard(ctx));
   else drawDocket(el, ctx, s);
@@ -69,46 +73,188 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const by = assemble(ctx, ext, visit.seen);
   s.seen = keysOf(by); s.seenAt = abs;
 
-  const shiftsLeft = Math.floor(p.charge / 9);
-  el.append(h("div.g-charge",
-    h("div.g-charge-n", h("b", `CHARGE ${p.charge}/${p.chargeMax}`), bar(p.charge, p.chargeMax, `${p.charge}/${p.chargeMax}`)),
-    h("div.g-charge-t",
-      `${p.chargePerShift} arrives at each whistle; the bank holds ${p.chargeMax}. A shift's charge covers one of these: a descent of a few faces, an Offices visit, three or four runs, or a claim and a watch.`,
-      shiftsLeft === 0 ? " You have less than a claim's worth left; the next whistle brings more." : ""),
-  ));
+  // Three sizes of thing. Large: tonight's two or three jobs. Middle: one-line rows (yours, the week, the ambition,
+  // the Induction card, the report when it is quiet). Small: everything else, folded under the rows it belongs to.
+  const last = s.reports[s.reports.length - 1];
+  // The report leads only when it has news about you. Monday's, with the week in it, and one with a hooter come
+  // straight after tonight's jobs. A dull shift's report is two lines at the foot.
+  const lv = last ? reportView(st, last) : null;
+  const lead = !!lv && lv.touches.length > 0;
+  const after = !lead && !!lv && !lv.dull;
+  if (lead) el.append(drawReport(ctx, s.reports, true));
 
-  el.append(drawReport(ctx, s.reports));
+  // TONIGHT
+  const cards = tonightCards(ctx, by);
+  const spent = !cards.some((c) => (c.line.charge ?? 0) > 0);
+  el.append(h("section.g-tonight",
+    h("div.g-tonight-head", h("h3", "Tonight"),
+      h("span.g-tonight-charge", h("b", `${p.charge} charge`), " in hand.", h("span.g-wide", ` ${p.chargePerShift} arrives at each whistle; the bank holds ${p.chargeMax}.`), h("span.g-narrow", ` ${p.chargePerShift} more at each whistle.`),
+        spent ? " Not enough for a paying job: these cost none." : "")),
+    cards.length ? h("div.g-jobs", cards.map((c, i) => jobCard(ctx, c, i === 0))) : h("div.g-empty", "Nothing on tonight. The next whistle brings more.")));
 
-  const bands = h("div.g-bands");
-  const band = (label: string, intro: Node | string | null, lines: GLine[], extra?: Node[]) => {
-    bands.append(h("div.g-band",
-      h("div.g-band-label", label),
-      h("div.g-band-body", intro ? h("div.g-band-intro", intro) : null, extra ?? [], lines.length ? lines.map((l) => drawLine(ctx, l)) : extra?.length ? null : h("div.g-empty", "Nothing on."))));
-  };
-  band("YOURS", null, by.yours, standing(ctx, s, ext));
-  band("TONIGHT", `Within this shift's charge, best pay first. You have ${p.charge} charge.`, by.tonight);
-  band("THIS WEEK", null, by.week);
-  band("THIS ERA", null, by.era);
-  el.append(bands);
+  // YOURS, the ambition, the Induction card: one line each, opening to the whole of it.
+  const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
+  const held = st.lines.filter((l) => l.holder === p.crewId);
+  const isAmb = (l: GLine) => l.src === "goals" && (l.text.startsWith("Ambition:") || /^Pick your (next )?ambition/.test(l.text));
+  const yours = by.yours.filter((l) => !isAmb(l));
+  const mw = machineWords(ctx, "you", p.bot);
+  const rows = h("div.g-rows");
+  rows.append(fold("yours", [h("span.g-k", "YOURS"), h("span.g-row-sum",
+    `${p.credits} cr, ${crates} ${crates === 1 ? "crate" : "crates"}, ${p.brass} brass, ${p.punchTape} punch tape. ${held.length ? `Your crew holds ${held.map((l) => l.id).join(", ")}.` : "Your crew holds no line."} `,
+    h("span.g-wide", `${mw.text}.`)),
+    yours.some((l) => l.mark) ? h("span.g-new", `${yours.filter((l) => l.mark).length} new`) : null],
+    () => [...standing(ctx, s, ext, mw.text), ...yours.map((l) => drawLine(ctx, l))], yours.some((l) => l.mark)));
+  const prog = ambProgress(st, s.amb);
+  const offers = s.amb.offered.filter((id) => !s.amb.kept.includes(id)).length;
+  rows.append(fold("amb", [h("span.g-k", "AMBITION"),
+    prog ? h("span.g-row-sum", `${titleFor(st, prog.def)}. ${prog.done} of ${prog.total}. Next: ${prog.next}.`)
+      : h("span.g-row-sum", offers ? `None taken for Era ${st.clock.era}. ${offers} on offer, each paying ${AMB_PAY_TAPE} punch tape and an article.` : `Every ambition on offer this era is kept.`),
+    !prog && offers ? h("span.g-new", "pick one") : null],
+    () => [drawAmbition(ctx, s)]));
+  const n = inductionDone(s);
+  const nextRow = INDUCTION.find((r) => s.ind[r.id] === undefined);
+  rows.append(fold("ind", [h("span.g-k", "INDUCTION"), h("span.g-pips", INDUCTION.map((r) => h(`i${s.ind[r.id] !== undefined ? ".on" : ""}`))),
+    h("span.g-row-sum", s.inducted ? "Stamped INDUCTED. All eight rows signed off." : `${n} of ${INDUCTION.length}. ${nextRow ? `Next: ${nextRow.title.charAt(0).toLowerCase()}${nextRow.title.slice(1)}, ${nextRow.pay} cr once.` : ""}`)],
+    () => [drawInduction(ctx, s)]));
+  el.append(rows);
 
-  el.append(h("div.g-cards", drawAmbition(ctx, s), drawInduction(ctx, s)));
+  if (after) el.append(drawReport(ctx, s.reports, false));
+
+  // THIS WEEK: the dated things, in time order. Once the Audit is posted, the count to the gates leads.
+  const strip = weekStrip(ctx);
+  if (strip.length) el.append(h("section.g-week", h("div.g-k", "THIS WEEK"),
+    h("div.g-chips", strip.map((d) => h(`button.g-chip${d.gates ? ".gates" : ""}${d.yours ? ".yours" : ""}${d.shift === st.clock.shift ? ".now" : ""}`, { type: "button", disabled: !d.go, onclick: () => d.go && ctx.go(d.go.place, d.go.sub) },
+      h("b", d.when), h("span", names(ctx, d.what)))))));
+
+  // Everything else that could be done, in its three bands, folded.
+  const shown = new Set(cards.map((c) => c.line));
+  const more = { tonight: by.tonight.filter((l) => !shown.has(l)), week: by.week.filter((l) => !shown.has(l)), era: by.era.filter((l) => !isAmb(l) && !shown.has(l)) };
+  const fresh = [...more.tonight, ...more.week, ...more.era].filter((l) => l.mark).length;
+  el.append(h("div.g-rows", fold("more", [h("span.g-k", "MORE"), h("span.g-row-sum", `More you could do: ${more.tonight.length} tonight, ${more.week.length} this week, ${more.era.length} this era.`), fresh && visit.seen ? h("span.g-new", `${fresh} new`) : null],
+    () => {
+      const bands = h("div.g-bands");
+      const band = (label: string, intro: string | null, lines: GLine[]) => bands.append(h("div.g-band", h("div.g-band-label", label),
+        h("div.g-band-body", intro ? h("div.g-band-intro", intro) : null, lines.length ? lines.map((l) => drawLine(ctx, l)) : h("div.g-empty", "Nothing more."))));
+      band("TONIGHT", "Best pay for the charge first.", more.tonight);
+      band("THIS WEEK", null, more.week);
+      band("THIS ERA", null, more.era);
+      return [bands];
+    })));
+
+  if (!lead && !after) el.append(drawReport(ctx, s.reports, false));
   el.append(h("div.g-foot", button("Read the letter of engagement again", () => ctx.go("goals", "letter"))));
 }
 
-function standing(ctx: Ctx, s: ReturnType<typeof slice>, ext: DocketLine[]): Node[] {
+/** Go to a sheet of the docket and read it from its head (the shell goes to the top only when the place changes). */
+function turnTo(ctx: Ctx, sub?: string): void {
+  ctx.go("goals", sub);
+  if (typeof window !== "undefined") window.scrollTo(0, 0);
+}
+
+/** Which folds are open, kept across redraws. */
+const open: Record<string, boolean> = {};
+function fold(id: string, summary: (Node | null)[], body: () => Node[], openFirst = false): HTMLElement {
+  const isOpen = open[id] ?? openFirst;
+  const d = h(`details.g-fold.g-fold-${id}`, h("summary", summary, h("span.g-fold-cue", isOpen ? "close" : "open")), isOpen ? h("div.g-fold-body", body()) : null) as HTMLDetailsElement;
+  d.open = isOpen;
+  d.addEventListener("toggle", () => {
+    if (d.open === (open[id] ?? openFirst)) return;
+    open[id] = d.open;
+    const old = d.querySelector(".g-fold-body");
+    if (d.open && !old) d.append(h("div.g-fold-body", body()));
+    const cue = d.querySelector(".g-fold-cue"); if (cue) cue.textContent = d.open ? "close" : "open";
+  });
+  return d;
+}
+
+/** Which of tonight's cards are opened out on a narrow screen (on a wide one they are always whole). */
+const jobOpen: Record<string, boolean> = {};
+function jobCard(ctx: Ctx, c: TonightCard, first: boolean): HTMLElement {
+  const l = c.line, go = l.go!;
+  const place = PLACE_NAME[go.place] ?? go.place;
+  const dest = go.sub === "bench" ? "the bench" : go.place === "knockon" && go.sub === "audit" ? "the Audit" : place;
+  const id = `${go.place}/${go.sub ?? ""}/${c.head}`;
+  const extra = !!c.more || !!c.induction;
+  const goBtn = button(`Go to ${dest}`, () => ctx.go(go.place, go.sub), { tone: first ? "go" : "plain" });
+  goBtn.classList.add("g-job-go");
+  const card = h(`div.g-job${first ? ".first" : ""}${c.urgent ? ".urgent" : ""}${jobOpen[id] ? ".open" : ""}`,
+    h("div.g-job-place", h("span", c.kicker ?? place.replace(/^the /, "").toUpperCase()),
+      l.charge !== undefined ? h("span.g-job-charge", l.charge === 0 ? "no charge" : `${l.about ? "about " : ""}${l.charge} charge`) : null),
+    h("div.g-job-head", names(ctx, c.head)),
+    c.more ? h("div.g-job-more", names(ctx, c.more)) : null,
+    l.pay ? h("div.g-job-pay", h("span", "pays "), l.pay) : null,
+    c.induction ? h("div.g-job-ind", `Induction: ${c.induction.pay} cr more, once, for the first.`) : null,
+    h("div.g-job-foot", goBtn,
+      extra ? h("button.g-job-toggle", { type: "button", "aria-expanded": jobOpen[id] ? "true" : "false", onclick: () => { jobOpen[id] = !jobOpen[id]; card.classList.toggle("open", jobOpen[id]); (card.querySelector(".g-job-toggle") as HTMLElement).textContent = jobOpen[id] ? "less" : "more"; } }, jobOpen[id] ? "less" : "more") : null));
+  return card;
+}
+
+/** A line of print with every neighbour's name in it made something to press: it opens their card. */
+function names(ctx: Ctx, text: string): (Node | string)[] {
+  const list = neighbours(ctx.state);
+  if (!list.length) return [text];
+  const re = new RegExp(`(?<![A-Za-z0-9])(${list.map((r) => r.name).join("|")})(?![A-Za-z0-9])`, "g");
+  const out: (Node | string)[] = [];
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    const r = list.find((x) => x.name === m[1])!;
+    if (m.index! > at) out.push(text.slice(at, m.index));
+    out.push(nameBtn(ctx, r.id, r.name));
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+function nameBtn(ctx: Ctx, id: string, name: string): HTMLElement {
+  return h("button.g-name", { type: "button", title: `Open ${name}'s card`, onclick: (e: Event) => { e.stopPropagation(); turnTo(ctx, `who-${id}`); } }, name);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The resident card
+
+function drawResident(ctx: Ctx, id: string): HTMLElement {
+  const st = ctx.state;
+  const c = residentCard(ctx, id);
+  if (!c) return h("div", note("Personnel has no card under that name."), button("Back to the docket", () => ctx.go("goals")));
+  const sec = (label: string, lines: (Node | string)[][], empty: string) => h("div.g-who-sec", h("div.g-k", label), lines.length ? lines.map((l) => h("div.g-who-line", l)) : h("div.g-who-line.g-dim", empty));
+  const era: (Node | string)[][] = [
+    ...c.era.map((t) => [t]),
+    ...(c.entries.length ? [[h("span.g-who-when", "Register"), `${c.entries.join("; ")}${c.moreEntries ? `; and ${c.moreEntries} more` : ""}.`]] : []),
+  ];
+  return h("div.g-who-wrap",
+    h("section.g-who",
+      h("div.g-who-co", `PERSONNEL | RESIDENT'S CARD | ${st.town.name.toUpperCase()}`),
+      h("div.g-who-head", h("div.g-who-name", c.r.name), c.commended ? h("span.g-stamp.g-stamp-commended", { title: "Entered by you this era" }, c.commended > 1 ? `COMMENDED x${c.commended}` : "COMMENDED") : null,
+        c.mate ? h("span.g-who-mate", "YOUR CREW") : null),
+      c.known ? h("div.g-who-known", h("span.g-k", "KNOWN FOR"), c.known) : null,
+      h("div.g-who-facts",
+        h("div", h("span.g-k", "CREW"), `${c.crew}, ${c.r.street}`),
+        h("div", h("span.g-k", "TRADE"), c.trade),
+        h("div", h("span.g-k", "MACHINE"), c.machine)),
+      sec("BETWEEN YOU", c.between.map((t) => [t]), `Nothing yet. No favour either way, no stamp, no fight between your machines.`),
+      sec(`ERA ${st.clock.era}`, era, "Nothing counted under this name yet."),
+      c.deeds.length ? sec("LATELY", c.deeds.map((d) => [h("span.g-who-when", d.when), ...names(ctx, d.t)]), "") : null,
+      c.past.length ? sec("BEFORE", c.past.map((t) => [t]), "") : null,
+      sec("HOLDS", c.holds.map((t) => [t]), ""),
+      h("div.g-who-foot", "Stamp a line of theirs in the Shift Report or on the notice board. A Commended is entered here for the era.")),
+    h("div.row", button("Back to the docket", () => turnTo(ctx), { tone: "go" }), button("Notice board", () => turnTo(ctx, "board"))));
+}
+
+function standing(ctx: Ctx, s: ReturnType<typeof slice>, ext: DocketLine[], machine: string): Node[] {
   const st = ctx.state, p = st.player;
   const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
   const held = st.lines.filter((l) => l.holder === p.crewId);
   const out: Node[] = [];
   out.push(h("div.g-stand", h("span.g-k", "HOLDING"), `${p.credits} cr, ${crates} ${crates === 1 ? "crate" : "crates"}, ${p.brass} brass, ${p.punchTape} punch tape, ${p.articles.length} article${p.articles.length === 1 ? "" : "s"} on the mantelpiece.`));
+  out.push(h("div.g-stand", h("span.g-k", "MACHINE"), `${machine}. `, h("button.g-name", { type: "button", onclick: () => ctx.go("lines", "bench") }, "The bench")));
   out.push(h("div.g-stand", h("span.g-k", "LINES"), held.length
     ? `Your crew holds ${held.map((l) => `${l.id} (${l.good}${l.heldSince !== undefined ? `, since ${shortWhen(l.heldSince)}` : ""})`).join(", ")}.`
     : "Your crew holds no line. Every line is still with the Company or another crew."));
   // Fights on the calendar with your crew's machines in them. A hearing the yard lists below is not said twice.
   const fights = pending(ctx, ext);
-  if (fights.length) out.push(h("div.g-stand", h("span.g-k", "FIGHTS DUE"), `${fights.slice(0, 3).join("; ")}${fights.length > 3 ? `; and ${fights.length - 3} more` : ""}. ${fights.length === 1 ? "It is fought at its whistle without you; the Tote takes stakes on it." : "They are fought at their whistle without you; the Tote takes stakes on them."}`));
+  if (fights.length) out.push(h("div.g-stand", h("span.g-k", "FIGHTS DUE"), names(ctx, `${fights.slice(0, 3).join("; ")}${fights.length > 3 ? `; and ${fights.length - 3} more` : ""}. `), fights.length === 1 ? "It is fought at its whistle without you; the Tote takes stakes on it." : "They are fought at their whistle without you; the Tote takes stakes on them."));
   const recent = s.cameIn.filter((c) => c.era === st.clock.era && st.clock.shift - c.shift <= 21).slice(-3).reverse();
-  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), ` ${c.who} stamped "${toYou(st, c.text)}" (${shortWhen(c.shift)})`]))));
+  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), " ", names(ctx, c.who), ` stamped "${toYou(st, c.text)}" (${shortWhen(c.shift)})`]))));
   return out;
 }
 
@@ -121,60 +267,83 @@ function drawLine(ctx: Ctx, l: GLine): HTMLElement {
   const short = l.charge !== undefined && l.charge > ctx.state.player.charge;
   const meta = [l.pay ? `pays ${l.pay}` : null, l.span === "tonight" || l.charge !== undefined ? chargeText(l) : null].filter(Boolean).join(" | ");
   const go = l.go;
+  const dest = go ? (go.sub === "bench" ? "the bench" : PLACE_NAME[go.place] ?? go.place) : "";
   return h(`div.g-line${l.mark ? ".marked" : ""}`,
     h("span.g-mark", l.mark ? ">" : ""),
-    h("div.g-line-t", h("div", l.text), meta ? h("div.g-meta", meta, short ? h("span.g-short", " | short of charge") : null) : null),
-    go && !(go.place === "goals" && !go.sub) ? button(go.place === "goals" && go.sub === "letter" ? "Open the letter" : `Go to ${PLACE_NAME[go.place] ?? go.place}`, () => ctx.go(go.place, go.sub)) : null);
+    h("div.g-line-t", h("div", names(ctx, l.text)), meta ? h("div.g-meta", meta, short ? h("span.g-short", " | short of charge") : null) : null),
+    go && !(go.place === "goals" && !go.sub) ? button(go.place === "goals" && go.sub === "letter" ? "Open the letter" : `Go to ${dest}`, () => ctx.go(go.place, go.sub)) : null);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The Shift Report
 
-function drawReport(ctx: Ctx, reports: Report[]): HTMLElement {
+function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   const st = ctx.state;
   if (!reports.length) {
-    return h("section.g-report", h("div.g-report-head", h("b", "SHIFT REPORT")),
-      h("div.g-report-body", note("No whistle has sounded since you were engaged. The first Shift Report comes with the first whistle.")));
+    return h("section.g-report.g-quiet", h("div.g-report-head", h("b", "SHIFT REPORT"), h("span.g-report-sum", "No whistle has sounded since you were engaged. The first report comes with the first whistle.")));
   }
   reportBack = Math.max(0, Math.min(reportBack, reports.length - 1));
   const rep = reports[reports.length - 1 - reportBack]!;
   const when = rep.era === st.clock.era ? weekWhen(rep.shift) : `Era ${rep.era}, ${weekWhen(rep.shift)}`;
-  const counts = countByGroup(rep);
+  const v = reportView(st, rep);
+  const posted = `${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} posted`;
   const head = h("div.g-report-head",
     h("b", `SHIFT REPORT | ${when}`),
-    h("span.g-report-sum", `${counts.yours} yours, ${counts.crew} your crew's, ${counts.town} the town's, ${counts.company} the Company's`),
+    h("span.g-report-sum", v.dull ? `A quiet shift: nothing about you, nothing on the hooter. ${cap1(posted)}.`
+      : `${v.touches.length ? `${v.touches.length} about you` : "nothing about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
     h("span.g-report-nav",
       button("Earlier", () => { reportBack++; ctx.redraw(); }, { disabled: reportBack >= reports.length - 1 }),
       button("Later", () => { reportBack--; ctx.redraw(); }, { disabled: reportBack === 0 }),
     ));
+  // What changed in your own holding. Charge arrives at every whistle and is said only when the bank was full and it spilled.
   const delta: string[] = [];
   const d = (label: string, a: number, b: number, unit = "") => { if (a !== b) delta.push(`${label} ${a}${unit} to ${b}${unit}`); };
   d("credits", rep.prev.credits, rep.now.credits, " cr"); d("crates", rep.prev.crates, rep.now.crates); d("brass", rep.prev.brass, rep.now.brass); d("punch tape", rep.prev.tape, rep.now.tape);
-  d("charge", rep.prev.charge, rep.now.charge);
+  const p = st.player;
+  const spilled = rep.prev.charge >= p.chargeMax && rep.now.charge >= p.chargeMax;
   const body = h("div.g-report-body");
   if (delta.length) body.append(h("div.g-delta", `Since the whistle before: ${delta.join(", ")}.`));
-  const crewName = st.crews.find((c) => c.id === st.player.crewId)?.name ?? "";
-  for (const g of ["hooter", "yours", "crew", "town", "company"] as Group[]) {
-    const items = rep.items.filter((i) => i.g === g);
-    if (!items.length) continue;
-    body.append(h(`div.g-group.g-group-${g}`,
-      h("div.g-group-head", g === "crew" ? `${GROUP_HEAD[g]} (${crewName})` : GROUP_HEAD[g]),
-      items.map((it) => reportRow(ctx, it))));
+  if (spilled) body.append(h("div.g-delta.g-spill", `The bank was full at the whistle: ${p.chargePerShift} charge spilled.`));
+  if (rep.week?.length) body.append(h("div.g-group.g-group-week",
+    h("div.g-group-head", "THE WEEK IN THE TOWN"), rep.week.map((w) => h("div.g-row", h("div.g-row-t", names(ctx, w.t))))));
+  if (v.touches.length) body.append(h("div.g-group.g-group-yours",
+    h("div.g-group-head", "ABOUT YOU"), v.touches.map((it) => reportRow(ctx, it))));
+  // A hooter is read out by its head. The whole of it is on the notice board and on the hooter line above.
+  if (v.hooters.length) body.append(h("div.g-group.g-group-hooter",
+    h("div.g-group-head", GROUP_HEAD.hooter), v.hooters.map((it) => reportRow(ctx, { ...it, t: brief(it.t) }, true))));
+  const personRow = (pn: PersonNews) => h("div.g-row", h("div.g-row-t", nameBtn(ctx, pn.who, pn.name), h("span.g-cause", ` ${pn.crew}${pn.mate ? ", your crew" : ""}: `),
+    names(ctx, pn.deeds.join("; ")), pn.more ? `; and ${pn.more} more` : "", "."), stampsFor(ctx, pn.items[0]!));
+  if (v.dull) {
+    // One line: the best of a quiet shift.
+    if (v.people[0]) body.append(personRow(v.people[0]));
+    else if (v.town) body.append(reportRow(ctx, v.town));
+  } else {
+    if (v.people.length) body.append(h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), v.people.map(personRow)));
+    if (v.town) body.append(h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town)));
   }
-  if (!rep.items.length) body.append(note("A quiet shift. Nothing was posted."));
-  return h("section.g-report", head, body);
+  if (!rep.items.length) body.append(note("Nothing was posted."));
+  if (v.rest.length) body.append(fold(`rest${reportBack}`, [h("span.g-row-sum", `${v.dull && !v.people.length && !v.town ? "Posted this shift" : "The rest of the shift"}: ${v.rest.length} ${v.rest.length === 1 ? "line" : "lines"}.`)], () => {
+    const out: Node[] = [];
+    for (const g of ["town", "company"] as Group[]) {
+      const items = v.rest.filter((i) => (g === "town" ? i.g !== "company" : i.g === "company"));
+      if (items.length) out.push(h(`div.g-group.g-group-${g}`, h("div.g-group-head", GROUP_HEAD[g]), items.map((it) => reportRow(ctx, it))));
+    }
+    return out;
+  }));
+  return h(`section.g-report${lead ? ".g-lead" : ""}${v.dull ? ".g-dull" : ""}`, head, body);
 }
+const cap1 = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
 
-function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string; g?: Group }): HTMLElement {
+function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: string; g?: Group }, plain = false): HTMLElement {
   // Under YOURS a notice of your own deed is read back to you ("You filed a claim"), and its cause, which is you, is
   // left off. Everywhere else the notice stands as it was posted, with your signed name in it.
   const st = ctx.state, yours = it.g === "yours";
-  const cause = yours && isYou(st, it.c) ? null : h("span.g-cause", ` (${shownWho(st, it.c)})`);
-  return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : it.t.replace(/(^|[.:] )you /g, "$1You "), cause), stampsFor(ctx, it));
+  const cause = plain || (yours && isYou(st, it.c)) || it.t.startsWith(`${it.c} `) || it.t.includes(it.c) ? null : h("span.g-cause", " (", names(ctx, shownWho(st, it.c)), ")");
+  return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : names(ctx, it.t.replace(/(^|[.:] )you /g, "$1You ")), cause), stampsFor(ctx, it));
 }
 function stampsFor(ctx: Ctx, it: { key: string; who?: string }): HTMLElement | null {
   if (!it.who) return null;
-  const put = slice(ctx).stamps[it.key] ?? [];
+  const put = slice(ctx).put[it.key] ?? [];
   return h("div.g-stamps", STAMPS.map((sp: Stamp) => put.includes(sp)
     ? h(`span.g-stamp.g-stamp-${sp.toLowerCase()}`, { title: "You stamped this" }, sp)
     : h("button.g-stamp-btn", { type: "button", title: `Stamp it ${sp}. A stamp pays nothing; it goes on their docket with your name.`, onclick: () => { if (putStamp(ctx, it, sp)) { toast(`Stamped ${sp}.`); ctx.redraw(); } } }, sp)));
@@ -253,7 +422,7 @@ function drawRegister(ctx: Ctx): HTMLElement {
   const named = (who: string) => {
     const shown = shownWho(st, who), n = st.player.name;
     const at = isSigned(st) && shown !== n ? shown.search(new RegExp(`(?<![a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i")) : -1;
-    return at < 0 ? [h("span.g-reg-who", shown), mark(who)] : [h("span.g-reg-who", shown.slice(0, at + n.length)), h("span.g-who-you", " (you)"), shown.slice(at + n.length)];
+    return at < 0 ? [h("span.g-reg-who", names(ctx, shown)), mark(who)] : [h("span.g-reg-who", shown.slice(0, at + n.length)), h("span.g-who-you", " (you)"), shown.slice(at + n.length)];
   };
   for (const pg of pages) {
     const sec = h("section.g-reg-era", h("div.g-card-head", h("b", `ERA ${pg.era}`)));
@@ -288,7 +457,7 @@ function drawBoard(ctx: Ctx): HTMLElement {
   if (!list.length) body.append(note("Nothing pinned up this week."));
   for (const d of list) {
     body.append(h(`div.g-row${d.n.kind === "hooter" ? ".g-hoot" : ""}`,
-      h("div.g-row-t", h("span.g-meta", `${d.era === st.clock.era ? shortWhen(d.n.shift) : `Era ${d.era}`}  `), d.n.text, h("span.g-cause", ` (${shownWho(st, d.c)})`)),
+      h("div.g-row-t", h("span.g-meta", `${d.era === st.clock.era ? shortWhen(d.n.shift) : `Era ${d.era}`}  `), names(ctx, d.n.text), h("span.g-cause", " (", names(ctx, shownWho(st, d.c)), ")")),
       stampsFor(ctx, d)));
   }
   wrap.append(body);
@@ -308,7 +477,7 @@ function drawLetter(ctx: Ctx, firstVisit: boolean): HTMLElement {
     if (st.tutorial.step === 0) st.tutorial.step = 1;
     sheet = 0;
     ctx.save();
-    ctx.go("goals");
+    turnTo(ctx);
   };
   // The button that puts an unsigned letter away signs it with what is on the dotted line.
   const signAndPutAway = () => {
@@ -444,7 +613,115 @@ function ensureStyle(): void {
 .g-sign-name { font: italic 600 20px var(--sans); color: #1d2f5e; border-bottom: 2px solid var(--paper-ink); padding: 2px 10px; }
 .g-sign-note { font-size: 11.5px; color: #6c6650; }
 .g-sign-fault { flex-basis: 100%; min-height: 1.2em; font-size: 12.5px; color: #a02a1c; }
+.g-report.g-quiet .g-report-head { border-bottom: none; }
+.g-report.g-lead { border-left: 5px solid var(--amber); }
+.g-group-week .g-row-t { font-weight: 600; }
+.g-group-week { background: #f3ecd4; padding: 4px 8px; border-radius: 2px; }
+.g-tonight { margin-bottom: 14px; }
+.g-tonight-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.g-tonight-head h3 { font: 26px var(--head); letter-spacing: 0.05em; text-transform: uppercase; margin: 0; color: var(--amber); }
+.g-tonight-charge { font-size: 13px; color: var(--dim); }
+.g-tonight-charge b { font: 600 14px var(--mono); color: var(--amber); }
+.g-jobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.g-job { display: flex; flex-direction: column; gap: 6px; background: var(--bg2); border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 6px; padding: 10px 12px 12px; min-width: 0; }
+.g-job.first { border-top-color: var(--amber); }
+.g-job-place { display: flex; justify-content: space-between; gap: 8px; font: 11.5px var(--mono); letter-spacing: 0.1em; color: var(--dim); }
+.g-job-charge { color: var(--amber); letter-spacing: 0.04em; }
+.g-job-head { font: 600 17px/1.25 var(--sans); color: #fff6dd; }
+.g-job-more { font-size: 12.5px; color: var(--dim); }
+.g-job-pay { font: 13px/1.4 var(--mono); color: var(--ink); }
+.g-job-pay span { color: var(--dim); }
+.g-job-ind { font: 12px var(--mono); color: var(--good); }
+.g-job.urgent { border-top-color: var(--red); background: linear-gradient(180deg, rgba(200,70,50,0.14), var(--bg2) 46px); }
+.g-job.urgent .g-job-place > span:first-child { color: #ff9c86; font-weight: 700; }
+.g-job-foot { margin-top: auto; display: flex; gap: 8px; align-items: center; padding-top: 2px; }
+.g-narrow { display: none; }
+.g-job-toggle { display: none; font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; cursor: pointer; }
+.g-chip.gates { border-color: var(--red); border-left: 3px solid var(--red); background: rgba(200,70,50,0.12); max-width: 330px; }
+.g-chip.gates b { color: #ff9c86; font-size: 13px; }
+.g-delta.g-spill { color: #8a3a12; }
+.g-report.g-dull .g-report-head { padding: 6px 12px; }
+.g-report.g-dull .g-report-body { padding: 6px 12px 6px; }
+.g-who-known { font: 600 15px/1.35 var(--sans); margin: 4px 0 8px; }
+.g-who-known .g-k { font-weight: 400; }
+.g-rows { border: 1px solid var(--line); border-radius: 6px; background: var(--bg2); margin-bottom: 14px; }
+details.g-fold { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin: 0; padding: 0; background: none; }
+details.g-fold:first-child { border-top: none; }
+details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 8px 12px; cursor: pointer; list-style: none; font: 14px/1.4 var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink); border: 0; margin: 0; }
+.g-report details.g-fold > summary { color: #5e6a5f; }
+.g-fold > summary::-webkit-details-marker { display: none; }
+.g-fold > summary:hover { background: rgba(255,255,255,0.03); }
+.g-row-sum { flex: 1; min-width: 200px; }
+.g-fold-cue { font: 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 0 6px; }
+.g-fold-body { padding: 4px 12px 10px; }
+.g-fold-body .g-card, .g-fold-body .g-bands { margin-bottom: 0; border: none; background: none; }
+.g-fold-body .g-card-head { padding-left: 0; }
+.g-fold-body .g-card-body { padding: 8px 0 0; }
+.g-fold-body .g-stand { padding-left: 0; }
+.g-new { font: 700 11px var(--mono); letter-spacing: 0.06em; color: #1a1a12; background: var(--amber); border-radius: 3px; padding: 0 6px; }
+.g-pips { display: inline-flex; gap: 3px; align-self: center; }
+.g-pips i { width: 9px; height: 9px; border: 1px solid var(--dim); border-radius: 1px; }
+.g-pips i.on { background: var(--good); border-color: var(--good); }
+.g-report details.g-fold { border-top: 1px dashed #9a927a; margin-top: 6px; }
+.g-report details.g-fold > summary { padding: 6px 0 2px; font: 12.5px var(--mono); color: #5e6a5f; }
+.g-group-hooter .g-row { margin-bottom: 2px; }
+.g-report .g-fold-cue { color: #5e6a5f; border-color: #9a927a; }
+.g-report .g-fold-body { padding: 2px 0 0; }
+.g-week { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
+.g-week > .g-k { min-width: 0; padding-top: 7px; white-space: nowrap; }
+.g-chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.g-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; max-width: 230px; background: var(--bg2); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; cursor: pointer; font: 12.5px/1.3 var(--sans); }
+.g-chip b { font: 600 11.5px var(--mono); color: var(--dim); letter-spacing: 0.04em; }
+.g-chip.yours { border-left: 3px solid var(--amber); }
+.g-chip.yours b { color: var(--amber); }
+.g-chip:disabled { cursor: default; }
+.g-name { font: inherit; color: inherit; background: none; border: none; border-bottom: 1px dotted currentColor; padding: 0; cursor: pointer; font-weight: 600; }
+.g-name:hover { border-bottom-style: solid; }
+.g-who-wrap { max-width: 640px; margin: 10px auto; }
+.g-who { background: var(--paper); color: var(--paper-ink); padding: 20px 24px 14px; border-radius: 2px; box-shadow: 0 6px 24px rgba(0,0,0,0.45); font: 13.5px/1.5 var(--mono); margin-bottom: 12px; }
+.g-who-co { font-size: 11px; letter-spacing: 0.14em; color: #6c6650; border-bottom: 2px solid var(--paper-ink); padding-bottom: 6px; margin-bottom: 10px; }
+.g-who-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.g-who-name { font: 34px var(--head); letter-spacing: 0.05em; text-transform: uppercase; }
+.g-who-mate { font: 700 11px var(--mono); letter-spacing: 0.1em; border: 1px solid var(--paper-ink); padding: 0 6px; }
+.g-who .g-k { color: #6c6650; }
+.g-who-facts { margin: 6px 0 10px; }
+.g-who-sec { border-top: 1px dashed #9a927a; padding: 8px 0; }
+.g-who-line { padding: 1px 0; }
+.g-who-when { color: #6c6650; margin-right: 8px; }
+.g-dim { color: #6c6650; }
+.g-who-foot { border-top: 1px dashed #9a927a; padding-top: 8px; font-size: 11.5px; color: #6c6650; }
+.g-who .g-stamp { font-size: 13px; padding: 1px 6px; }
 @media (max-width: 640px) {
+  .g-week { flex-direction: column; gap: 4px; }
+  .g-chip { max-width: none; flex: 1 1 46%; }
+  .g-chip.gates { max-width: none; flex: 1 1 100%; }
+  .g-who { padding: 14px 14px 10px; }
+  /* The first screen on a telephone: no second heading, the tabs on one line, and tonight's jobs as a stack of
+     three short cards (place and charge, the job, what it pays), each opening out on "more". */
+  .g-head-docket { display: none; }
+  .g-tabs-docket { flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; scrollbar-width: none; }
+  .g-tabs-docket .g-tab { flex: none; padding: 5px 8px; font-size: 11.5px; white-space: nowrap; }
+  .g-wide { display: none; }
+  .g-narrow { display: inline; }
+  .g-tonight { margin-bottom: 10px; }
+  .g-tonight-head { margin-bottom: 5px; gap: 10px; }
+  .g-tonight-head h3 { font-size: 21px; }
+  .g-jobs { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .g-job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 6px 10px 7px; border-top-width: 1px; border-left: 4px solid var(--line); }
+  .g-job.first { border-left-color: var(--amber); }
+  .g-job.urgent { border-left-color: var(--red); background: rgba(200,70,50,0.10); }
+  .g-job-place { grid-column: 1; justify-content: flex-start; gap: 10px; font-size: 10.5px; }
+  .g-job-head { grid-column: 1; font-size: 14.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .g-job-pay { grid-column: 1; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+  .g-job-more, .g-job-ind { grid-column: 1 / -1; display: none; }
+  .g-job-foot { grid-column: 2; grid-row: 1 / span 3; flex-direction: column; align-items: stretch; justify-content: center; margin: 0; padding: 0; gap: 5px; max-width: 124px; }
+  .g-job-foot .btn { white-space: normal; font-size: 11px; padding: 6px 7px; line-height: 1.2; }
+  .g-job-toggle { display: block; }
+  .g-job.open .g-job-head { display: block; }
+  .g-job.open .g-job-pay { white-space: normal; }
+  .g-job.open .g-job-more, .g-job.open .g-job-ind { display: block; }
+  details.g-fold > summary { padding: 7px 10px; }
+  .g-row-sum { min-width: 0; flex-basis: 60%; }
   .g-band { grid-template-columns: 1fr; }
   .g-band-label { border-right: none; border-bottom: 1px dashed var(--line); padding: 6px 10px; }
   .g-band-body { padding: 4px 8px 8px; }

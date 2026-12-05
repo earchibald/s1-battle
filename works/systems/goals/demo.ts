@@ -4,7 +4,7 @@
  */
 import { EV } from "../../core/keys";
 import type { Ctx } from "../../core/types";
-import { isSigned, pickAmbition, signLetter, slice, suggestedName } from "./rules";
+import { isSigned, pickAmbition, signLetter, slice, stampBook, suggestedName } from "./rules";
 
 export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   const s = slice(ctx), st = ctx.state;
@@ -52,4 +52,5 @@ export function applyDemo(ctx: Ctx, whistle?: () => void): void {
   const text = `${st.player.name} hauled 9 crates of windings from 7-A to the 17-C bin. 108 cr.`;
   ctx.notice(`${by} stamped it OBLIGED: ${text}`, { cause: by, place: "goals" });
   s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: by, stamp: "OBLIGED", text });
+  if (outsiders[5]) stampBook(ctx, outsiders[5].id).got.obliged++;
 }

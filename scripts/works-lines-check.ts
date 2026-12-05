@@ -14,6 +14,7 @@ import { CLASSES } from "../works/engine/api";
 import { SYSTEMS } from "../works/systems";
 import { lines } from "../works/places/lines/index";
 import * as R from "../works/places/lines/rules";
+import * as Bench from "../works/places/lines/bench";
 
 const args = process.argv.slice(2);
 const seeds = (args.includes("--seeds") ? args[args.indexOf("--seeds") + 1]! : "1961,7,42").split(",").map(Number);
@@ -148,6 +149,56 @@ check(easy.n >= 12 && hard.n >= 8, `enough hearings to judge (${easy.n} easy, ${
 check(easy.r >= 0.7, "a stock machine wins most hearings against Class A to C");
 check(hard.r <= easy.r - 0.15, "and clearly fewer against Class F and up");
 check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtures a day for the Tote");
+
+// The bench: a build of the resident's own is refused when illegal, costs charge to fit, saves, and is the machine every place gets.
+{
+  const world = new World(newWorld(1961));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  const d = Bench.benchDraft(ctx);
+  const stockOdds = R.chance(ctx, R.playerFighter(ctx), ctx.engine.company("saw", "E"));
+  d.levels.armor = 5; d.levels.frame = 5;
+  const refused = Bench.fitBuild(ctx, d);
+  check(!refused.ok && /over the allowance of 60/.test(refused.why.join(" ")) && ctx.state.player.bot.build === undefined, `an over-spent sheet is refused and nothing is fitted (${refused.why.join(" ")})`);
+  for (const k of Object.keys(d.levels) as (keyof typeof d.levels)[]) d.levels[k] = 1;
+  const charge = ctx.state.player.charge;
+  const fitted = Bench.fitBuild(ctx, d);
+  check(fitted.ok && ctx.state.player.charge === charge - Bench.FIT_CHARGE, "a legal sheet is fitted for its charge");
+  check(JSON.stringify(R.playerFighter(ctx).build) === JSON.stringify(d), "the yard's entry carries the fitted build");
+  check(JSON.stringify(ctx.engine.stock(ctx.state.player.bot.kind as "saw", { id: "x", owner: "you" }).build) === JSON.stringify(d), "and so does the machine any other place asks the engine for");
+  const back = JSON.parse(JSON.stringify(ctx.state));
+  check(JSON.stringify(back.player.bot.build) === JSON.stringify(d) && JSON.stringify(back.places.lines.draft) === JSON.stringify(d), "the build and the sheet save as plain JSON");
+  const t1 = Date.now();
+  const weakOdds = R.chance(ctx, R.playerFighter(ctx), ctx.engine.company("saw", "E"));
+  const cellMs = Date.now() - t1;
+  check(weakOdds < stockOdds, `a stripped build shows as worse form (${Math.round(weakOdds * 100)}% against ${Math.round(stockOdds * 100)}% stock)`);
+  const t = Bench.tryOut(ctx, d, ctx.engine.company("hammer", "A"));
+  check(!!t && t.report.rules.length >= d.logic.rules.length && JSON.stringify(ctx.engine.runFight([t.a, t.b], t.seed)) === JSON.stringify(t.report.result), "a trial bout is the fight the replay shows, with its rules tallied");
+  check(!!t && (t.report.outcome !== "won" || (t.certified === "A" && R.certText(ctx, "bench") === "certified to Class A")), "a watched win by the fitted build over a Company class certifies it");
+  // Fifty unwatched trials cost nothing and give the form guide's own figure for the pairing.
+  const before = ctx.state.player.charge;
+  const eOpp = ctx.engine.company("saw", "E");
+  const job = Bench.startFifty(ctx, d, eOpp)!;
+  while (!job.step(20)) { /* a slice at a time, as the screen does */ }
+  const fifty = Bench.keepFifty(ctx, d, job, null);
+  check(ctx.state.player.charge === before && fifty.report.n === Bench.SERIES_N, "fifty trials are free and all counted");
+  check(fifty.report.chance === ctx.engine.winChance(R.playerFighter(ctx), eOpp, Bench.SERIES_N), "and their figure is the engine's for the fitted machine");
+  // The form guide a slice at a time gives the figure the whole sample does.
+  const fOpp = ctx.engine.company("flipper", "B");
+  let stepped: number | undefined, steps = 0;
+  while ((stepped = R.chanceStep(ctx, R.playerFighter(ctx), fOpp, 24, 10)) === undefined) steps++;
+  check(steps >= 1 && stepped === R.cachedChance(ctx, R.playerFighter(ctx), fOpp), `a form cell worked out in ${steps + 1} slices is kept with the game`);
+  // A sheet that would be refused never reaches a fight, whatever a save says.
+  const good = ctx.state.player.bot.build;
+  ctx.state.player.bot.build = { kind: "saw", levels: { armor: 5, motor: 5, frame: 5, steering: 5, power: 5, cycle: 5, wedge: 5, traction: 5, gyro: 5, sensors: 5 }, techniques: ["engage"], logic: { targeting: { prefer: "nearest", finishBelow: 0.3, finishWithin: 4 }, rules: [] } };
+  Bench.syncFitted(ctx);
+  check(R.playerFighter(ctx).build === undefined && ctx.engine.stock("saw", { owner: "you" }).build === undefined, "an illegal build in a save fights as the stock pattern everywhere");
+  ctx.state.player.bot.build = good;
+  Bench.syncFitted(ctx);
+  for (let i = 0; i < 6; i++) world.soundWhistle();
+  check(JSON.stringify(ctx.state.player.bot.build) === JSON.stringify(d), "the fitted build survives the whistles");
+  console.log(`bench: stock form ${Math.round(stockOdds * 100)}%, stripped build ${Math.round(weakOdds * 100)}% against a Class E saw; one form cell of an own build sampled in ${cellMs} ms`);
+}
 
 console.log(failures ? `FAILED: ${failures}` : "ok");
 process.exit(failures ? 1 : 0);

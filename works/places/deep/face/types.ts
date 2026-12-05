@@ -30,6 +30,10 @@ export interface FaceConfig {
    * plainly right (./lesson.ts). One unit only.
    */
   firstTime?: boolean;
+  /** Optional. The level the face is on. Left out, it is read from `title` ("Level 5, ..."), else Level 1. */
+  level?: number;
+  /** Optional. Force the floor type (the demo page). Left out, it is fixed by the level and the seed. */
+  faceFloor?: "aisle" | "trap" | "switch" | "bench";
 }
 export interface FaceOutcome {
   won: boolean;

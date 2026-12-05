@@ -128,6 +128,8 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   for (const th of room.things) if (th.t === "read" && !th.read && workLeft > 1 && ms.some((m) => m.name === th.of && !m.known)) acts.push(["read", th.name]);
   const readVal = 25 + (more ? READ_MORE : 0.08) * Object.values(boxes).reduce((a, v) => a + (v.mode ? v.evs.reduce((x, y) => x + y, 0) : 0), 0);
   const arrive = E.projectWatch(s, 1)[0] === idx && idx !== 0;
+  // Where the watchman keeps no book his torch cannot be dodged: to be in cover when he walks in is worth nearly any drawer.
+  const arriveW = s.noBook ? 400 : ARRIVE;
   const floor: Record<string, Art> = {};
   for (const a of room.floor) if (a.value >= 20 || a.name === "stamp" || a.name === "punch card") { floor[`#${a.id}`] = a; acts.push(["take", `#${a.id}`]); }
   for (const m of ms) {
@@ -255,7 +257,7 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   const finish = (st: St) => {
     let sc = st.score;
     for (const [b, v] of Object.entries(boxes)) if (!st.open[b] && v.mode === "seal") sc += 0.2 * v.evs[0]! * (st.prog[b] ?? 0) * (st.rel[b] ?? 1);
-    if (arrive && st.pp.incov) sc += ARRIVE;
+    if (arrive && st.pp.incov) sc += arriveW;
     return sc;
   };
   const solve = (): { st: St; out: Act[] } | null => {
@@ -299,7 +301,7 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     }
   }
   const bot = busy ?? got.st.guard;
-  const score = finish(got.st) - (arrive && got.st.pp.incov ? ARRIVE : 0);
+  const score = finish(got.st) - (arrive && got.st.pp.incov ? arriveW : 0);
   return { plan: { me: got.out, bot }, score };
 }
 
@@ -318,10 +320,12 @@ export function advise(s: Visit, p: Person): { plan: Plan; worth: boolean } | nu
 export interface Tally { turns: number; knocks: number; forced: number; idleHides: number; notes: string[] }
 
 /** One scripted visit by the person named, from the lift landing to a lift. Plays the model directly; charges nothing outside it. */
-export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; store?: "auto" | "never" } = {}): Tally {
-  const p = E.P(s, name), spare = opts.spare ?? 1, store = opts.store ?? "auto";
+export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; store?: "auto" | "never"; greedy?: boolean } = {}): Tally {
+  // A greedy caller keeps no box in hand for the walk out and none for the watchman: every box is a turn.
+  const p = E.P(s, name), spare = opts.spare ?? (opts.greedy ? 0 : 1), watch = opts.greedy ? 0 : WATCH, store = opts.store ?? "auto";
+  const out6 = () => E.walksOut(s, 6);
   const tally: Tally = { turns: 0, knocks: 0, forced: 0, idleHides: 0, notes: [] };
-  let gaveUp = false, guard = 0;
+  let gaveUp = false, guard = 0, waited = 0;
   const done = new Set<number>();
   const inside = () => p.out === null;
   const sr = () => E.strongroomOf(s);
@@ -335,7 +339,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     return [need < 9 ? need : 0, 0];
   };
   const to6 = (j: number) => E.path(j, 6).length - 1;
-  const clockDue = (j: number) => ((j < 3 || j === 7) && !p.clocked.includes(3) ? E.CLOCK_ADDS : 0);
+  const clockDue = (j: number) => ((j < 3 || j === 7) && !p.clocked.includes(3) ? E.clockAddsOf(s) : 0);
   const r6 = () => {
     if (sr().open) return 2;
     const saws = p.tender.tool === "saw" && p.tender.uses >= (sr().brute.cut ?? 9) - sr().cuts;
@@ -346,9 +350,9 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     if (gaveUp || j === 6) return E.walksOut(s, j) + spare;
     const route = [1, 2, 4, 5].filter((r) => r > (j === 7 ? 2 : j)), k6 = r6();
     const turns = !first ? route.length + k6 : [1, 2, 7].includes(j) ? k6 : Math.max(1, k6 - 1);
-    return to6(j) + turns + 3 + spare - clockDue(j) + ([1, 2].includes(j) && wantStore() ? 3 : 0) + WATCH;
+    return to6(j) + turns + out6() + spare - clockDue(j) + ([1, 2].includes(j) && wantStore() ? 3 : 0) + watch;
   };
-  const onward = (j = p.room) => p.boxes >= to6(j) + 1 + 3 + spare - clockDue(j);
+  const onward = (j = p.room) => p.boxes >= to6(j) + 1 + out6() + spare - clockDue(j);
   const tick = () => { if (++guard > 600) throw new Error("the scripted visitor is going round in circles"); };
   const play = (plan: Plan) => {
     const before = s.stats.knocks;
@@ -427,6 +431,11 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     if (!inside()) return false;
     const idx = p.room, nxt = E.path(idx, j)[1]!;
     if (E.wmIn(s, idx)) { wmTurn(); return true; }
+    // The relief watchman: a careful caller does not walk into the room he is about to be in. A turn in cover here, and then on behind him or past him in the doorway.
+    if (s.noBook && !opts.greedy && nxt !== 0 && E.hunted(s) === null && s.divert === null && p.boxes > E.walksOut(s, idx) + 1) {
+      const w1 = E.projectWatch(s, 1)[0];
+      if (w1 === nxt && !(s.watch === nxt && w1 === idx) && waited < 6) { waited += 1; tally.idleHides += 1; hide(); return true; }
+    }
     const on = s.rooms[idx]!.exits.includes(nxt);
     let d = E.go(s, [name], on ? nxt : "back");
     if (!d.ok && d.text[0]!.startsWith("The far door")) { if (s.passkeys > 0) d = E.go(s, [name], nxt, true); else return false; }
@@ -495,7 +504,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
       if (E.hasKey(s, j) || s.passkeys > 0) return true;
     }
     if (dj === null) { tally.notes.push(`stuck at the door of room ${j}`); return false; }
-    const least = to6(j) + 1 + 3 + spare - clockDue(j);
+    const least = to6(j) + 1 + out6() + spare - clockDue(j);
     if (p.boxes - 1 < least) { tally.notes.push(`no box left for the door of room ${j}`); return false; }
     while (inside() && E.wmIn(s, j)) wmTurn();
     if (!inside() || p.boxes - 1 < least) return false;
@@ -507,7 +516,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     return room.door === null;
   };
   const errandStore = (): boolean => {
-    if (p.boxes < 3 + to6(2) + r6() + 3 + spare - clockDue(2)) return false;
+    if (p.boxes < 3 + to6(2) + r6() + out6() + spare - clockDue(2)) return false;
     if (!walk(7)) return false;
     errand = 400 * E.VALUE;
     if (inside()) playRoom(7, 1);
@@ -517,7 +526,7 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   };
   const tubeAll = () => {
     if (!inside() || s.rooms[p.room]!.kind !== "landing") return;
-    const best = E.carried(p).filter((a) => a.tube && a.hands === 1).sort((x, y) => y.value - x.value).slice(0, E.TUBE - (p.tubed[String(p.room)] ?? 0));
+    const best = E.carried(p).filter((a) => a.tube && a.hands === 1).sort((x, y) => y.value - x.value).slice(0, E.tubeOf(s) - (p.tubed[String(p.room)] ?? 0));
     if (best.length) E.tube(s, p, best.map((a) => `#${a.id}`));
   };
   const stopValue = (r: number) => {
@@ -549,14 +558,25 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
       if (E.wmIn(s, j)) { wmTurn(); continue; }
       const stop = p.boxes > 0 ? bestStop() : null;
       if (stop !== null) { done.add(stop); if (walk(stop)) playRoom(stop, 2); continue; }
-      if (s.rooms[j]!.kind === "landing") break;
+      if (E.liftsOf(s).includes(j)) break;
       const lift = E.liftWalks(s, j).find((w) => w.open);
       if (!lift || !step(lift.lift)) break;
     }
-    if (inside()) { tubeAll(); E.leave(s, p); }
+    if (inside()) {
+      tubeAll();
+      // Accounts: cash in a hand is the Audit clerk's. It goes on the tender, in place of the cheapest thing there if need be.
+      if (s.auditCash) for (const c of p.hands.filter((a) => a.name === "petty cash")) {
+        const t = p.tender, low = [...t.load].filter((a) => a.name !== "petty cash").sort((x, y) => x.value - y.value)[0];
+        if (t.load.length >= t.frame && low && low.value < c.value && s.rooms[p.room]!.shelf) { E.drop(s, p, `#${low.id}`); }
+        E.load(s, p, `#${c.id}`);
+      }
+      E.leave(s, p);
+    }
   };
   // ---- the visit: in by rooms 1 and 2, the clock and the tube on the second landing, 4 and 5, the back office, and out
   E.board(s, p);
+  // A stamp on the shelf by the lift is taken before anything else: Lost Property in Enquiries keeps one there every night.
+  for (const a of [...(s.rooms[0]!.shelf ?? [])]) if (a.name === "stamp" && E.stampsOf(p) < 2) E.offShelf(s, p, `#${a.id}`);
   let ok = true;
   for (const j of [1, 2]) {
     if (!onward() || !walk(j)) { ok = false; break; }

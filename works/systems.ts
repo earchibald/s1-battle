@@ -10,3 +10,4 @@ import { offices } from "./places/offices/index";
 import { tote } from "./places/tote/index";
 
 export const SYSTEMS: System[] = [goals, lines, trade, town, deep, offices, tote, knockon];
+import { audit } from "./systems/audit/index"; SYSTEMS.push(audit);

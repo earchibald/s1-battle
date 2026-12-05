@@ -203,11 +203,15 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
     if (a.id >= bId) continue;
     const b = plan.chambers[bId]!;
     if (!shown(a.id) || !shown(b.id) || !(sg.charted.has(a.id) || sg.charted.has(b.id))) continue;
-    const wet = plan.wet.includes(R.edgeKey(a.id, b.id)); const shut = wet && R.wetShut(ctx, plan, a.id, b.id);
-    const cls = shut ? "road-shut" : wet ? "road-wet" : sg.charted.has(a.id) && sg.charted.has(b.id) ? "road" : "road-dim";
-    svg.append(s("line", { class: cls, x1: cx(a), y1: cy(a), x2: cx(b), y2: cy(b) }));
-    if (wet) svg.append(s("text", { x: (cx(a) + cx(b)) / 2 + 7, y: (cy(a) + cy(b)) / 2 + (a.x === b.x ? 14 : -6), "text-anchor": a.x === b.x ? "start" : "middle", style: "fill:#6fb6d9" }, shut ? "under water" : "low tide"));
+    const key = R.edgeKey(a.id, b.id);
+    const wet = plan.wet.includes(key) || plan.flood.includes(key); const shut = R.wetShut(ctx, plan, a.id, b.id); const fallen = R.fallShut(ctx, a.id, b.id);
+    const low = plan.wet.includes(key);
+    const cls = shut || fallen ? "road-shut" : low ? "road-wet" : sg.charted.has(a.id) && sg.charted.has(b.id) ? "road" : "road-dim";
+    svg.append(s("line", { class: cls, x1: cx(a), y1: cy(a), x2: cx(b), y2: cy(b), style: fallen ? "stroke:var(--red)" : undefined }));
+    const label = fallen ? "roof down" : shut ? "under water" : low ? (R.sluiceWorked(ctx, plan.level) ? "drained" : "low tide") : "";
+    if ((wet || fallen) && label) svg.append(s("text", { x: (cx(a) + cx(b)) / 2 + 7, y: (cy(a) + cy(b)) / 2 + (a.x === b.x ? 14 : -6), "text-anchor": a.x === b.x ? "start" : "middle", style: fallen ? "fill:var(--red)" : "fill:#6fb6d9" }, label));
   }
+  const Hn = horizonOf(d.level).n;
   const here = plan.chambers[v.at]!;
   for (const c of plan.chambers) {
     if (!shown(c.id)) continue;
@@ -226,13 +230,18 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
     g.append(icon(kind, cx(c) + (isHere ? 14 : 0), cy(c), { letter, on: c.kind === "inset" && st.insets.includes(d.level) }));
     if (isHere) g.append(s("text", { class: "you-t", x: cx(c) - 20, y: cy(c) + 3, "text-anchor": "middle" }, "CAB"));
     if (v.worst === c.id && f && f.done === 0) g.append(s("circle", { cx: cx(c) + NW / 2 - 6, cy: cy(c) - NH / 2 + 6, r: 4, style: "fill:var(--red)" }, s("title", {}, "The canary marks this face as the worst on the level")));
-    if (c.hot && knowKind) g.append(s("text", { class: "t-red", x: cx(c) - NW / 2 + 4, y: cy(c) - NH / 2 + 10 }, "hot"));
+    // Hot plate as the damper wheel stands, and in a fainter hand the plates that would be hot were it turned.
+    if (knowKind && R.hotNow(v, c)) g.append(s("text", { class: "t-red", x: cx(c) - NW / 2 + 4, y: cy(c) - NH / 2 + 10, style: "font-weight:700" }, "HOT"));
+    else if (knowKind && (c.hot || c.hot2)) g.append(s("text", { x: cx(c) - NW / 2 + 4, y: cy(c) - NH / 2 + 10, style: isHere || chart ? "fill:#7a6a55" : undefined }, "hot if turned"));
     const ty = cy(c) + NH / 2 + 12;
     if (knowKind) {
       const named = f && f.done === 0 && (f.role === "stray" || f.role === "woken" || f.role === "official" || f.role === "boss") && knowPlate ? f.name : c.name;
       g.append(s("text", { class: "n-name", x: cx(c), y: ty, "text-anchor": "middle" }, named.length > 18 ? `${named.slice(0, 17)}.` : named));
-      if (f && f.done === 1) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "beaten"));
-      else if (f && f.done === 2) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "quiet"));
+      const plant = (c.kind === "foot" || c.kind === "inset") && (Hn === 2 ? (v.sluice ? "sluice: worked" : "sluice wheel") : Hn === 3 ? (v.damper ? "damper: turned" : "damper wheel") : "");
+      if (plant) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, plant));
+      else if (f && f.done === 1) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "beaten"));
+      else if (f && f.done === 2) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, v.props === c.id ? "under the fall" : "quiet"));
+      else if (c.kind === "cache" && !spent && R.isNamed(ctx, d.level, c) && !(v.locked.includes(c.id) && seenNow)) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "named cache"));
       else if (c.kind === "cache" && spent) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "emptied this week"));
       else if (c.kind === "cache" && v.locked.includes(c.id) && seenNow) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, "locked"));
       else if (f && f.done === 0 && knowPlate) g.append(s("text", { class: "n-tell", x: cx(c), y: ty + 11, "text-anchor": "middle" }, f.units.map((u) => u.kind).join(" and ")));
@@ -250,12 +259,45 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
 // ---------------------------------------------------------------------------------------------------------------------
 // A descent
 
+/** Who holds a level, in a few words, for the head line. Empty when nobody of name is posted or all are beaten. */
+function holdsLine(ctx: Ctx, level: number): string {
+  const st = R.slice(ctx); const o = officialOn(level); const b = bossOn(level); const out: string[] = [];
+  if (o && !st.beaten.officials.includes(level)) out.push(`${o.name} keeps ${o.post}`);
+  if (b && !R.houseOpen(ctx, b.horizon)) out.push(`${b.name} holds ${mainOn(level)?.house ?? "the house"}`);
+  return out.join("; ");
+}
+/** The notice of who holds a level, read at the pit top before the ride: who, where, and what beating them does for the town. */
+function holdsNotice(ctx: Ctx, level: number): [string, string][] {
+  const st = R.slice(ctx); const o = officialOn(level); const b = bossOn(level); const m = mainOn(level); const rows: [string, string][] = [];
+  const town = ctx.state.residents.length; const tenth = Math.max(2, Math.ceil(town / 10)); const half = Math.ceil(town / 2);
+  const tally = (n: number) => (n ? `${n} of ${town} residents have beaten him.` : "Nobody in the town has beaten him yet.");
+  if (o) {
+    const n = (ctx.state.counts[DEED.official(level)] ?? []).length; const relief = R.reliefOn(ctx, level);
+    rows.push(["Pit official", st.beaten.officials.includes(level)
+      ? `${o.name} has been beaten by you this era, and it is in the Register. ${cap(o.post)} stands empty for you until the Audit. ${tally(n)}`
+      : `${relief ? `A relief, ${R.reliefKind(o.kind)}, keeps ${o.post} in place of ${o.name}` : `${o.name}, Class ${R.classOf(ctx, level, 2)} ${o.kind}, keeps ${o.post}`}, two classes over the level. ${o.line} Beaten, he pays ${R.facePays(ctx, { units: [], role: "official", name: o.name, done: 0, open: false, attempts: 0 }, level).replace(/^About/, "about")} Your name goes in the Register and his lamp to the Museum. For the town: the first to beat him stands every Company gang on the lines a class lower for three shifts; at ${tenth} residents his office in the Offices stands open to every visitor; at ${half} he is recalled and a relief takes the level. ${tally(n)}`]);
+  }
+  if (b && m) {
+    const n = (ctx.state.counts[DEED.boss(b.horizon)] ?? []).length; const lever = m.name.replace(/^The/, "the");
+    rows.push(["Holds the main", R.noBossIn(ctx, b.horizon)
+      ? `The post is abandoned: ${b.name} is gone for the era and ${m.house} stands open. ${cap(lever)} may be thrown by hand, once a week.`
+      : st.beaten.bosses.includes(b.horizon)
+        ? `${b.name} has been beaten by you this era, and it is in the Register. He lets you through to ${m.house}: ${lever} may be thrown by hand, once a week. ${tally(n)}`
+        : `${b.name}, Class ${R.classOf(ctx, level, 3)} ${b.kind}, three classes over the level, holds ${m.house} from ${b.post}. ${b.line} Beaten, he pays ${R.facePays(ctx, { units: [], role: "boss", name: b.name, done: 0, open: false, attempts: 0 }, level).replace(/^About/, "about")} Your name goes in the Register and on the house, and the lever is yours to throw by hand once a week. For the town: the first to beat him frees ${lever} to the town's vote and quiets ${HORIZONS[b.horizon - 1]!.name.replace(/^The /, "the ")} for three shifts; at ${tenth} residents the town's turns on that main count double against the Company's setting; at ${half} the post is abandoned for the era. ${tally(n)}${R.houseOpen(ctx, b.horizon) ? ` ${cap(m.house)} already stands open to the town.` : ""}`]);
+  }
+  return rows;
+}
 function headLine(ctx: Ctx): HTMLElement {
   const d = R.slice(ctx).descent!; const H = horizonOf(d.level); const bits: (string | HTMLElement)[] = [];
   bits.push(h("span", h("b", `LEVEL ${d.level}`)), h("span", H.name.toUpperCase()), h("span", `inhabitants posted Class ${R.classOf(ctx, d.level)}`));
-  if (H.n === 2) bits.push(h("span", R.tideLow(ctx, d.level) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "low tide all week (pumps on the levels)" : "low tide this shift") : "tide in: low galleries under water"));
-  if (H.n === 3) bits.push(h("span", R.hotPlateHalf(ctx) ? "dampers off the lines: hot plate takes half" : "hot plate at full heat"));
-  if (H.n === 4) bits.push(h("span", "no lighting"));
+  // The horizon's rule in a line, and how it stands at this moment.
+  const take = Math.round(R.hotTake(ctx) * 100);
+  if (H.n === 2) bits.push(h("span", `${H.short}: ${R.tideLow(ctx, d.level) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "low tide all week (pumps on the levels), low galleries open" : "low tide this shift, low galleries open") : d.visit.sluice ? "tide in, sluice worked: low galleries drained, refuge roads under water" : "tide in, low galleries under water until the sluice is worked"}`));
+  if (H.n === 3) bits.push(h("span", `${H.short}: hot plate takes ${take}% a crossing, ${take * 2}% hot on hot${R.hotPlateHalf(ctx) ? " (dampers off the lines)" : ""}; damper wheel ${d.visit.damper ? "turned" : "as found"}`));
+  if (H.n === 4) bits.push(h("span", `${H.short}: ${R.planKept(ctx) ? "the survey office is keeping your chart this week" : "the chart is this descent's only"}; props ${d.visit.props !== undefined ? "knocked out" : "standing"}`));
+  if (H.n > 1) bits.push(h("span", `salvage pays ${R.depthPay(d.level)} times the Old Stores' rate`));
+  const holds = holdsLine(ctx, d.level);
+  if (holds) bits.push(h("span", holds));
   if (R.straysWalk(ctx)) bits.push(h("span", "shutters open: every stray walks"));
   if (R.lampBonus(ctx)) bits.push(h("span", `lamps one spot farther (${ctx.state.mods.find((m) => m.key === "lamp.bonus")?.cause ?? "the town"})`));
   // What the town has put in force on this level, each with whoever caused it.
@@ -268,7 +310,7 @@ function inForceLines(ctx: Ctx, level?: number): HTMLElement | null {
 function statusBlock(ctx: Ctx): HTMLElement {
   const d = R.slice(ctx).descent!; const bot = ctx.state.player.bot;
   const fit = R.fitForFace(d);
-  const jobs = OLD_HANDS.filter((x) => d.job[x.id]).map((x) => x.load ?? "the board lit");
+  const jobs = OLD_HANDS.filter((x) => d.job[x.id]).map((x) => x.load ?? (x.kind === "read" ? `the reading of ${x.store}` : "the board lit"));
   return h("div.deep-status",
     screen([
       `CAB       cells ${d.cells}/${d.cellsMax}  |  ${d.issue.lampName}  |  weld gun ${d.tools.weld}  |  fusees ${d.tools.fusee}  |  spent ${d.charge} charge`,
@@ -297,13 +339,14 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
     const { face, chamber, named } = pend;
     const who = officialOn(d.level), boss = bossOn(d.level);
     const lineText = face.role === "official" ? who?.line : face.role === "boss" ? boss?.line : face.role === "stray" ? "A stray with a history. Met and left, it is woken and walks up to your branch's lines." : face.role === "woken" ? "Woken, with a bounty on it." : face.role === "units" && face.units[0]?.name === R.GANGER.name ? R.GANGER.line : "";
-    const fit = R.fitForFace(d);
+    const fit = R.fitForFace(d); const H4 = horizonOf(d.level).n === 4;
     const btns: HTMLElement[] = [
       button("Send the machine in", () => { if (d.pending) d.pending.sent = true; ctx.redraw(); }, { tone: "go", disabled: !fit, title: fit ? undefined : "The machine is not fit for a face. Mend it or signal the winder." }),
     ];
     if (face.open) btns.push(button("Walk through to the house", () => fail(ctx, R.slipPast(ctx, "open"))));
     if (!named) btns.push(button(`Throw a fusee and slip past (${d.tools.fusee})`, () => fail(ctx, R.slipPast(ctx, "fusee")), { disabled: d.tools.fusee < 1, title: "Past unfought and unpaid. Quiet for the rest of the descent." }));
     if (!named && d.issue.flags.shot && !d.used.shot) btns.push(button("Fire the battery", () => fail(ctx, R.slipPast(ctx, "shot")), { title: "Roof down on the face: half salvage, no fight." }));
+    if (H4 && !named) { const why = R.propsWhy(ctx); btns.push(button("Knock out the props", () => fail(ctx, R.slipPast(ctx, "props")), { disabled: !!why, title: why ?? "Past unfought and unpaid. The road behind the cab is shut for the rest of the descent. Once a level." })); }
     if (face.role !== "boss" && d.issue.flags.noentry && !d.used.noentry) btns.push(button("Post NO ENTRY", () => fail(ctx, R.slipPast(ctx, "noentry"))));
     btns.push(button("Stand off", () => fail(ctx, R.standOff(ctx)), { title: "Stay where you are. The cell is spent." }));
     right.append(panel(`The face  |  ${chamber.name}`,
@@ -316,6 +359,7 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
       ]),
       row(...btns),
       named ? note("You may withdraw from a named machine once the fight has begun. The machine keeps its wear.") : null,
+      H4 && !named && !R.propsWhy(ctx) ? note("The Old Workings stand on props. Knocked out here, the roof comes down on this face: the cab goes past unfought and unpaid, and the road it came by is shut for the rest of the descent. Once a level.") : null,
       R.firstFace(ctx) ? note(`Your first face. ${ctx.state.player.bot.name} fights by itself; you sit in a refuge at the edge of the floor and may give it one order every five seconds. The screen will say which to try.`) : null));
   } else {
     const ways = here.ways.map((w) => plan.chambers[w]!).sort((a, b) => a.x - b.x || a.y - b.y);
@@ -377,6 +421,16 @@ function mainsWaiting(ctx: Ctx): HTMLElement | null {
     above.length ? ` Insets thrown above it: ${above.map((l) => `Level ${l} by ${names(by(l))}`).join("; ")}.` : " No inset has been thrown on any level yet.");
 }
 
+/** What a level pays, said at the pit top before the ride: the rate, the grades of kit, and the named cache with its article. */
+function paysRow(ctx: Ctx, level: number): string {
+  const H = horizonOf(level);
+  if (H.n === 1) return "Salvage at the Old Stores' rate. Stores issue kit, now and then Works-modified. Nothing of the Pattern shop's is kept this high, and no article.";
+  const art = R.articleOf(ctx, level); const have = !!art && R.articleHeld(ctx, art.id);
+  const kit = H.n === 2 ? "Works-modified kit in two wrecks in five, and the first Pattern-shop pieces." : H.n === 3 ? "Pattern-shop kit in one wreck in four." : "Pattern-shop kit in nearly half the wrecks.";
+  const where = H.n === 2 ? "in a low gallery" : H.n === 3 ? "always locked" : "somewhere off the plan";
+  return `Salvage at ${R.depthPay(level)} times the Old Stores' rate, and ${R.cacheScrap(level, false)} cr of scrap in every cache. ${kit} The named cache, ${H.named.replace(/^The /, "the ")} (${where}), holds half as much again, ${R.cacheScrap(level, true)} cr of scrap, a ${H.n === 2 ? "Works-modified" : "Pattern-shop"} piece or better${art ? (have ? `. Its article, the ${art.name.split(",")[0]!.toLowerCase()}, is on your mantelpiece already` : `, and an article for the mantelpiece: ${art.name} (${art.worth} cr)`) : ""}.`;
+}
+
 function drawTop(el: HTMLElement, ctx: Ctx): void {
   const st = R.slice(ctx); const p = ctx.state.player; const stops = R.cageStops(ctx);
   if (!stops.includes(picked)) picked = stops[stops.length - 1] ?? 1;
@@ -388,10 +442,14 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
     row(...stops.map((l) => button(`Level ${l}`, () => { picked = l; ctx.redraw(); }, { tone: l === picked ? "go" : "plain" }))),
     facts([
       ["Rides to", `Level ${picked}, ${H.name}. ${st.insets.includes(picked) ? "You start at the inset." : "You start at the shaft foot: the inset is not thrown."}`],
-      ["Posted there", `Class ${R.classOf(ctx, picked)} inhabitants. ${H.rule}`],
+      ["Posted there", `Class ${R.classOf(ctx, picked)} inhabitants.`],
+      [`The rule of ${H.name.replace(/^The /, "the ")}`, H.rule],
+      ["Pays", paysRow(ctx, picked)],
+      ...holdsNotice(ctx, picked),
       ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level at no charge, by notice. The notice is good for one ride a shift." : `${cost} charge (the winder's check${picked > 1 ? `, and ${picked - 1} for the ride` : ""}).${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's ride at no charge." : ""} A shaft on foot is ${TUNE.shaft} charge more a level.`],
       ["You have", `${p.charge} charge`],
-      ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? "Low this shift: the low galleries are open." : "In this shift: the low galleries and the sump store are under water."] as [string, string]] : []),
+      ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "Low all week (the pumps are on the levels): the low galleries are open." : "Low this shift: the low galleries are open.") : `In this shift: the low galleries and the sump store are under water unless you work the sluice. Low water on Level ${picked} ${R.nextLowTide(ctx, picked) === 1 ? "next shift" : `in ${R.nextLowTide(ctx, picked)} shifts`}.`] as [string, string]] : []),
+      ...(H.n === 4 && R.planKept(ctx) ? [["Plan", "The survey office is keeping a plan this week: what you chart stays charted."] as [string, string]] : []),
       // Until the first inset of the era is thrown, say what a descent is for and how it ends.
       ...(st.insets.length ? [] : [["Below", `A face won pays salvage (credits) and brass; a cache pays crates. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
     ]),
@@ -428,7 +486,7 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
 
   const hatches = panel("Hatches",
     table(["Old hand", "Level", "Its job", "Pays", ""], R.openHatches(ctx).map((x) => [x.name, String(x.level), x.id === "checkweigher" ? `${x.job}: ${R.weighbridgeWeight(ctx)} crates aboard, no more and no fewer` : x.job, x.pays, R.jobDoneThisWeek(ctx, x.id) ? tag(`closed by ${st.hatchBy[x.id] ?? "a resident"}`, "good") : tag("open", "note")])),
-    note("Two hatches stand open at a time. The others are shut this week."),
+    note(R.openHatches(ctx).every((x) => horizonOf(x.level).n === 1) ? "Both hatches of the Old Stores stand open until the Wet Levels are unsealed." : "One hatch stands open in each horizon that is unsealed, taken in turn by the week. The others are shut."),
     st.named ? para(`Level 1's road is painted ${st.named}.`) : null);
 
   const town = ctx.state.residents.length;

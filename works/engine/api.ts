@@ -52,8 +52,19 @@ export interface Engine {
   runFight(fighters: Fighter[], seed: number): FightResult;
   /** Chance that `a` beats `b` one against one, by playing `n` seeded fights (default 24). Cached. Works without a DOM. */
   winChance(a: Fighter, b: Fighter, n?: number): number;
+  /**
+   * winChance worked out a slice at a time, for a screen that must stay usable meanwhile: plays trial fights for about
+   * `budgetMs` and returns the chance once all `n` are in, null until then. Call it again (from an idle callback or a
+   * timer) until it answers. The answer is exactly winChance's and shares its cache.
+   */
+  chanceSlice(a: Fighter, b: Fighter, n?: number, budgetMs?: number): number | null;
+  /**
+   * One line on a machine for a card or a head line, naming its weapon and whose pattern it is, for example
+   * "TIN OPENER, vertical saw, own pattern, 57 of 60 points" or "GANGER 7A, pneumatic flipper, Class C".
+   */
+  brief(f: Fighter): string;
   /** Play the fight in `el` (a top-down view is enough) and resolve with the same result runFight would give. */
-  mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, opts?: { speed?: number; startAt?: number; paused?: boolean }): ReplayHandle;
+  mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, opts?: { speed?: number; startAt?: number; paused?: boolean; portrait?: boolean }): ReplayHandle;
   /** Build points spent by a fighter's build, and whether it is legal for a hearing (60). */
   describe(f: Fighter): { points: number; legal: boolean; lines: string[] };
 }

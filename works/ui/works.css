@@ -389,15 +389,24 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   #strip .strip-row { padding: 0 12px; gap: 0 14px; }
   #strip .cell, #strip .cell + .cell:not(.whistle-cell) { border-left: 0; padding: 7px 0; }
   #strip .brand { flex: 1 1 100%; justify-content: space-between; padding: 10px 0 4px; }
-  #strip .title { font-size: 28px; }
   #strip .clock-cell { flex: 1 1 100%; border-top: 1px solid rgba(242, 246, 236, 0.14); }
   #strip .clock-line { justify-content: space-between; }
   #strip .clock { font-size: 13.5px; white-space: normal; }
   #strip .charge-cell { flex: 1 1 100%; }
   #strip .gauge { flex: 1; width: auto; }
-  #strip .whistle-cell { flex-direction: column; align-items: stretch; gap: 6px; padding: 4px 0 12px; }
-  #strip .btn.whistle { width: 100%; }
+  #strip .whistle-cell { flex-direction: column; align-items: stretch; gap: 4px; padding: 2px 0 10px; }
+  #strip .btn.whistle { width: 100%; padding: 9px 12px 8px; }
   .whistle-note { max-width: none; }
+  /* A telephone's first screen is short, and the strip does not follow the page down it: the strip is kept to thin
+     rows (name and town on one line, the charge gauge beside its label), and says nothing when it has nothing to say. */
+  #strip .brand { padding: 7px 0 3px; }
+  #strip .brand-text { flex-direction: row; align-items: baseline; gap: 10px; }
+  #strip .title { font-size: 23px; }
+  #strip .clock-cell { padding: 6px 0 5px; }
+  #strip .charge-cell { flex-direction: row; align-items: center; gap: 10px; padding: 3px 0 4px; }
+  #strip .charge-cell .gauge-line { flex: 1; }
+  #strip .purse, #strip .crew { padding: 4px 0 6px; gap: 3px; }
+  .whistle-note.quiet, .hooter.quiet { display: none; }
   .hooter { padding: 5px 12px; gap: 8px; font-size: 12.5px; }
   .hooter-text { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hooter-meta { display: none; }

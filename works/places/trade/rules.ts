@@ -19,8 +19,8 @@ export const STEP = 3;
 export const RATE_MIN = 21;
 export const RATE_MAX = 45;
 /** The opening premium. At 15 a first week of the best-paying runs paid 51 cr a charge; at 6 it pays 34, what an Offices visit does. */
-export const PREMIUM_START = 6;
-export const PREMIUM_MIN = 6;
+export const PREMIUM_START = 7;
+export const PREMIUM_MIN = 7;
 export const PREMIUM_MAX = 18;
 /** Premium paid a head in a week above which it falls a step, and below which it rises. */
 export const PREMIUM_HIGH = 600;
@@ -47,6 +47,39 @@ export const FAVOURS_OWED_PER_MEMBER = 2;
 export const SHARE_TO_STORE = 0;
 /** Your share of what a line your crew holds makes, left on its dock for you. The rest of the crew hauls the rest to the gate. */
 export const CREW_SHARE = 0.25;
+/** A Company bin short of a shift's feed pays this many premiums on each crate that brings it up to a shift. */
+export const SHORT_PREMIUMS = 3;
+/** A Company bin holding two shifts' feed pays no premium and this much under the posted rate. */
+export const STOCKED_CUT = 2 * STEP;
+/** Holds the Company's own cart carries from the gate to its short bins each whistle, nearest district first. */
+export const CART_HOLDS = 7;
+/** A crew's dock has no Company dock hands: loading your share off it is your own charge, one for every this many crates. */
+export const OWN_LOAD = 2;
+export function loadCharge(crates: number): number { return Math.ceil(Math.max(0, crates) / OWN_LOAD); }
+/** A crew's want opens at the rate, this many premiums and a little over, and falls to the bare rate by its deadline. */
+export const WANT_PREMIUMS = 2;
+export const WANT_OVER = 4;
+export const WANT_SHIFTS = 6;
+
+/** What a Company bin pays for one crate landing on `have` crates: by how hungry the line is. */
+export function binCratePay(r: number, premium: number, have: number): number {
+  if (have < FEED) return r + SHORT_PREMIUMS * premium;
+  if (have < 2 * FEED) return r + premium;
+  return Math.max(1, r - STOCKED_CUT);
+}
+/** What a Company bin pays for `n` crates landing on `have`. */
+export function binPay(r: number, premium: number, have: number, n: number): number {
+  let p = 0;
+  for (let i = 0; i < n; i++) p += binCratePay(r, premium, have + i);
+  return p;
+}
+export function binState(have: number): "short" | "wanted" | "stocked" { return have < FEED ? "short" : have < 2 * FEED ? "wanted" : "stocked"; }
+/** What a posted want pays a crate at `shift`: its opening price, falling in a straight line to its floor at the deadline. */
+export function wantPrice(w: Want, shift: number): number {
+  if (w.favour || w.floor === undefined) return w.price;
+  const span = Math.max(1, w.until - w.posted), left = clamp(w.until - shift, 0, span);
+  return Math.round(w.floor + (w.price - w.floor) * left / span);
+}
 
 export const RECIPE: Record<Good, Good[]> = {
   grit: [], coolant: [], plate: ["grit"], windings: ["plate"], cells: ["windings", "coolant"], lenses: ["grit", "coolant"], toolsteel: ["plate", "cells"],
@@ -62,6 +95,12 @@ export interface LineSt {
   guardUntil?: number;
   lastMade: number;
   fed: boolean;
+  /** The last load another hauler put in this bin: who, when, what and how many. */
+  by?: { who: string; shift: number; good: Good; n: number };
+  /** Crates other hauliers put in this line's bins at each of the last six whistles, oldest first. */
+  oth?: number[];
+  /** Crates other hauliers have put in since the last whistle's count. */
+  got?: number;
 }
 export interface Want {
   id: string;
@@ -71,8 +110,10 @@ export interface Want {
   good: Good;
   qty: number;
   got: number;
-  /** Credits a crate. */
+  /** Credits a crate when posted. */
   price: number;
+  /** What it has fallen to by its deadline. Without one the price stands. */
+  floor?: number;
   /** Pays a favour as well; must be filled in one load. */
   favour: boolean;
   posted: number;
@@ -97,7 +138,7 @@ export interface Favour {
   red?: boolean;
 }
 export interface RunSpec { from: string; good: Good; crates: number; to: string }
-export interface RunRec { shift: number; label: string; crates: number; charge: number; net: number; standing?: boolean }
+export interface RunRec { shift: number; label: string; crates: number; charge: number; net: number; standing?: boolean; /** What the schedule promised, and why the run paid otherwise. */ exp?: number; why?: string }
 type Table = Record<string, Record<Good, number>>;
 /** A schedule worked out for the week after `week`: the table, and what moved and why (keys "district:good"). */
 export interface Posting { week: number; table: Table; moved: Record<string, number>; why: Record<string, string>; moves: string[]; by?: string }
@@ -124,12 +165,14 @@ export interface TradeSlice {
   favours: Favour[];
   runs: RunRec[];
   book: RunSpec[];
-  standing: { spec: RunSpec; set: number; sent: number; held: string } | null;
+  standing: { spec: RunSpec; set: number; sent: number; held: string; /** Whistles it stood held, and what it would have earned at the posted rate. */ missed?: number; lost?: number; /** Whistles held running. */ streak?: number; /** Credits it has earned. */ earned?: number } | null;
   tolls: Record<string, number>;
   crewCredits: Record<string, number>;
   ledger: { made: number; raw: number; eaten: number; shipped: number; out: number; in: number };
   nextId: number;
   demoAt?: number;
+  /** The last few whistles as a standing order found them: what a run is tried against before it is made standing. */
+  hist?: Snapshot[];
 }
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
@@ -283,6 +326,12 @@ export interface Quote {
   feeds?: boolean;
   label: string;
   tollTo: { holder: string; credits: number }[];
+  /** Net by the posted schedule alone: the rate and one premium, or a want's opening price. */
+  sched: number;
+  /** Why the pay stands where it does, and what may move it, in words. */
+  risk: string;
+  /** A Company bin the load is for: what it holds now, and the last load another haulier put in. */
+  bin?: { id: string; have: number; by?: LineSt["by"] };
 }
 
 export function srcLabel(ctx: Ctx, from: string): string {
@@ -333,9 +382,11 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   const st = ctx.state, s = slice(ctx), g = spec.good;
   const crewId = crewOf(ctx, who);
   const yard = posOf(st, homeDistrict(st, crewId));
-  const q: Quote = { ok: false, crates: 0, charge: 0, buy: 0, toll: 0, pay: 0, net: 0, perCharge: 0, label: specLabel(ctx, spec), tollTo: [] };
+  const q: Quote = { ok: false, crates: 0, charge: 0, buy: 0, toll: 0, pay: 0, net: 0, perCharge: 0, label: specLabel(ctx, spec), tollTo: [], sched: 0, risk: "" };
+  let coBin: { r: number; have: number; id: string; by?: LineSt["by"]; oth: number[] } | null = null;
+  let schedUnit = -1;
   // Source.
-  let srcPos = yard, avail = 0, unitCost = 0;
+  let srcPos = yard, avail = 0, unitCost = 0, ownLoad = 0;
   if (spec.from === "store") {
     if (who !== "you") { q.why = "Only your own store"; return q; }
     avail = st.player.store[g] ?? 0;
@@ -351,6 +402,7 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
     srcPos = posOf(st, l.district); avail = s.lines[l.id]?.dock ?? 0;
     if (l.holder === null) unitCost = rate(s, l.district, g);
     else if (l.holder !== crewId) { q.why = `That dock serves ${crewName(ctx, l.holder)} alone`; return q; }
+    else ownLoad = 1;
   } else { q.why = "Pick where the load comes from"; return q; }
   // Destination.
   let dstPos = yard, room = 0, unitPay = 0;
@@ -368,14 +420,21 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
     dstPos = posOf(st, l.district);
     const ls = s.lines[l.id]!;
     room = BIN_CAP - (ls.bin[g] ?? 0);
-    if (l.holder === null) unitPay = rate(s, l.district, g) + s.premium;
+    if (l.holder === null) {
+      const r = rate(s, l.district, g);
+      coBin = { r, have: ls.bin[g] ?? 0, id: l.id, by: ls.by && ls.by.good === g ? ls.by : undefined, oth: ls.oth ?? [] };
+      unitPay = r + s.premium; schedUnit = unitPay;
+    }
     else if (l.holder === crewId) q.feeds = true;
     else {
       const w = wantAt(s, l.id, g, crewId, st.clock.shift);
       if (!w) { q.why = `${crewName(ctx, l.holder)} has posted no want here`; return q; }
       if (w.favour && who === "you" && heldBy(s, "you") >= FAVOURS_HELD_MAX) { q.why = `You hold ${FAVOURS_HELD_MAX} favours already`; return q; }
       room = Math.min(room, w.qty - w.got);
-      unitPay = w.price; q.wantId = w.id; q.favour = w.favour;
+      unitPay = wantPrice(w, st.clock.shift); schedUnit = w.price; q.wantId = w.id; q.favour = w.favour;
+      const left = w.until - st.clock.shift;
+      q.risk = w.favour ? `Pays ${w.price} cr a crate and a favour, in one load, until ${ctx.when(w.until)}.`
+        : `Posted at ${w.price} cr a crate, now ${unitPay}: it falls each whistle to ${w.floor ?? w.price} and closes in ${left} whistle${left === 1 ? "" : "s"}. Others read the board two whistles late and may fill it first.`;
     }
   } else { q.why = "Pick where the load goes"; return q; }
   if (spec.from.startsWith("dock:") && spec.to === `bin:${spec.from.slice(5)}`) { q.why = "A line does not eat its own output"; return q; }
@@ -383,7 +442,8 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   let crates = Math.max(0, Math.floor(Math.min(spec.crates, HOLD, avail, room)));
   if (who === "you" && unitCost > 0) crates = Math.min(crates, Math.floor(Math.max(0, st.player.credits) / (unitCost + 3 * TOLL)));
   q.crates = crates;
-  q.charge = setOff(ctx) + (spec.from === "store" ? 0 : leg(yard, srcPos)) + leg(srcPos, dstPos);
+  q.charge = setOff(ctx) + (spec.from === "store" ? 0 : leg(yard, srcPos)) + leg(srcPos, dstPos) + (ownLoad ? loadCharge(crates) : 0);
+  if (coBin) q.bin = { id: coBin.id, have: coBin.have, by: coBin.by };
   if (q.wantId) {
     const w = s.wants.find((x) => x.id === q.wantId)!;
     if (w.favour && crates < w.qty - w.got) { q.why = `This want takes ${w.qty - w.got} in one load`; return q; }
@@ -396,8 +456,24 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
     }
   }
   q.buy = unitCost * crates;
-  q.pay = unitPay * crates;
+  // The Company's own trolleys work inside a district: it pays the bare rate for a load that has crossed no junction.
+  const local = !!coBin && srcPos === dstPos && spec.from !== "store";
+  if (local) schedUnit = coBin!.r;
+  q.pay = coBin ? (local ? coBin.r * crates : binPay(coBin.r, s.premium, coBin.have, crates)) : unitPay * crates;
   q.net = q.pay - q.buy - q.toll;
+  q.sched = (schedUnit >= 0 ? schedUnit * crates : q.pay) - q.buy - q.toll;
+  if (local) q.risk = `The ${coBin!.id} bin stands in the district the load comes from. The Company's own trolleys work inside a district: it pays the bare rate, no premium.`;
+  else if (coBin) {
+    const state = binState(coBin.have), after = binState(coBin.have + crates - 1);
+    const who = coBin.by && st.clock.shift - coBin.by.shift <= 1 ? ` ${whoName(ctx, coBin.by.who)} put ${coBin.by.n} in at ${ctx.when(coBin.by.shift).split(", ").pop()}.` : "";
+    const served = coBin.oth.filter((x) => x > 0).length;
+    const others = !coBin.oth.length ? "" : served === 0 ? ` No other haulier has carried here in the last ${coBin.oth.length} whistles.`
+      : ` Other hauliers carried here at ${served} of the last ${coBin.oth.length} whistles.`;
+    q.risk = (state === "short" ? `The ${coBin.id} bin holds ${coBin.have}, under a shift's feed: the line makes half, and the Company pays ${SHORT_PREMIUMS} premiums a crate up to ${FEED}${after !== "short" ? ", one after" : ""}.`
+      : state === "wanted" ? `The ${coBin.id} bin holds ${coBin.have}: the rate and one premium up to ${2 * FEED}${after === "stocked" ? `, then ${STOCKED_CUT} cr under the rate` : ""}.`
+      : `The ${coBin.id} bin holds ${coBin.have}, two shifts' feed: no premium and ${STOCKED_CUT} cr under the rate.`) + who + others
+      + " Sent now, it pays as quoted. Sent at a later whistle or on the standing order, it pays by what the bin holds then.";
+  } else if (spec.to === "gate") q.risk = "The gate takes any number at its price for today. It moves with the gate's stock.";
   q.perCharge = q.charge ? q.net / q.charge : 0;
   q.label = specLabel(ctx, spec, crates);
   if (crates <= 0) {
@@ -408,8 +484,30 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   return q;
 }
 
+/** What a resident reckons a favour from another crew worth, in credits. */
+export const FAVOUR_WORTH = 200;
+/** What a resident will lay out to do your crew a favour: a stranger, and more for each stamp exchanged, up to three. */
+export const FAVOUR_FOR_YOU = 350;
+export const FAVOUR_PER_STAMP = 150;
+export const STAMPS_COUNTED = 3;
+/**
+ * Obliged and Commended stamps exchanged with a resident: yours on their lines and theirs on yours. Read from the
+ * docket's book (`places.goals.stamps[residentId].given.obliged` and the like), which may be absent; then it is nought.
+ */
+export function stampsWith(st: WorldState, residentId: string): number {
+  const g = st.places?.goals as { stamps?: Record<string, { given?: { obliged?: number; commended?: number }; got?: { obliged?: number; commended?: number } }> } | undefined;
+  const b = g && typeof g === "object" && g.stamps && typeof g.stamps === "object" ? g.stamps[residentId] : undefined;
+  if (!b || typeof b !== "object") return 0;
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+  return n(b.given?.obliged) + n(b.given?.commended) + n(b.got?.obliged) + n(b.got?.commended);
+}
+/** Residents you have exchanged Obliged or Commended stamps with, most first. */
+export function stampedNeighbours(st: WorldState): { id: string; name: string; crewId: string; n: number }[] {
+  return st.residents.filter((r) => !r.isPlayer).map((r) => ({ id: r.id, name: r.name, crewId: r.crewId, n: stampsWith(st, r.id) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+}
+
 /** What a hauler reckons a run worth: its net, plus the extra output a fed bin of its own makes, plus a favour. */
-export function runWorth(ctx: Ctx, spec: RunSpec, q: Quote): number {
+export function runWorth(ctx: Ctx, spec: RunSpec, q: Quote, who = "you"): number {
   let w = q.net;
   if (q.feeds) {
     const l = lineById(ctx.state, spec.to.slice(4));
@@ -417,8 +515,98 @@ export function runWorth(ctx: Ctx, spec: RunSpec, q: Quote): number {
     // Feed is worth the extra output only while the dock has room to take it.
     if (l && ls && (ls.bin[spec.good] ?? 0) < 2 * FEED && ls.dock <= DOCK_CAP / 2) w += q.crates * gatePay(ctx.state, slice(ctx), l.good) * 0.4;
   }
-  if (q.favour) w += 200;
+  if (q.favour) {
+    // A favour your crew would owe: a stranger lays out a little for it, a neighbour you have exchanged stamps with a good deal more.
+    const yours = who !== "you" && slice(ctx).wants.find((x) => x.id === q.wantId)?.by === ctx.state.player.crewId;
+    w += yours ? FAVOUR_FOR_YOU + FAVOUR_PER_STAMP * Math.min(STAMPS_COUNTED, stampsWith(ctx.state, who)) : FAVOUR_WORTH;
+  }
   return w;
+}
+
+/** One of the three things a crate can be for, priced in credits a crate so they can be set side by side. */
+export interface Way { key: "sell" | "train" | "wall"; what: string; cr: number | null; words: string; go?: { place: string; sub?: string } }
+/** The train's multipliers, as the town posts them in flags if it does, else the book's: a quarter over the best bin when full, four fifths of the gate when short. */
+function trainMults(st: WorldState): { full: number; short: number } {
+  const f = Number(st.flags?.["town.trainExport"]), sh = Number(st.flags?.["town.trainShort"]);
+  return { full: Number.isFinite(f) && f > 0 ? f : 1.25, short: Number.isFinite(sh) && sh > 0 ? sh : 0.8 };
+}
+/**
+ * What a crate of `g` is worth each way it can go: sold now by the best run from `from`, kept for the train, put on the
+ * wall. The town's book is read where it stands (`places.town.orders`, `places.town.schemes`) and may be absent.
+ */
+export function crateWays(ctx: Ctx, g: Good, from: string, crates: number): Way[] {
+  const st = ctx.state, s = slice(ctx), shift = st.clock.shift;
+  const out: Way[] = [];
+  // What a crate costs to bring home, where the source sells: taken off the train's and the wall's figures, so all three are net.
+  const home = from === "store" ? null : quoteRun(ctx, { from, good: g, crates, to: "store" }, "you");
+  const cost = home && home.crates ? Math.round(home.buy / home.crates) : 0;
+  const after = cost ? ` After the ${cost} cr a crate it costs to buy.` : "";
+  // Sold now.
+  let best: { spec: RunSpec; q: Quote } | undefined;
+  for (const spec of candidateSpecs(ctx, "you")) {
+    if (spec.from !== from || spec.good !== g || spec.to === "store") continue;
+    const q = quoteRun(ctx, { ...spec, crates }, "you");
+    if (q.ok && q.crates > 0 && (!best || q.net / q.crates > best.q.net / best.q.crates)) best = { spec: { ...spec, crates }, q };
+  }
+  out.push(best ? { key: "sell", what: `Sold now at ${dstLabel(ctx, best.spec.to)}`, cr: Math.round(best.q.net / best.q.crates), words: `${best.q.net} cr for ${best.q.crates}, ${best.q.charge} charge. Paid at once.` }
+    : { key: "sell", what: "Sold now", cr: null, words: "No bin or gate pays for it today." });
+  // The train.
+  const town = st.places?.town as { orders?: { label?: string; leaves?: number; goods?: { g?: Good; need?: number; loaded?: number }[] }[]; schemes?: { toppedOut?: number; rows?: { slots?: { g?: Good; by?: string | null }[] }[]; shares?: Record<string, number>; paid?: number }[] } | undefined;
+  const orders = Array.isArray(town?.orders) ? town!.orders! : [];
+  const m = trainMults(st);
+  const full = Math.round((s.rates.bin?.[g] ?? 0) * m.full), short = Math.round(gatePay(st, s, g) * m.short);
+  let train: Way = { key: "train", what: "Kept for the train", cr: null, words: orders.length ? `No train on the board asks for ${GOOD_LABEL[g]}.` : "No train order is posted." };
+  for (const o of orders) {
+    if (!o || !Array.isArray(o.goods) || (o.leaves ?? 0) <= shift) continue;
+    const row = o.goods.find((x) => x && x.g === g);
+    if (!row) continue;
+    const room = Math.max(0, (row.need ?? 0) - (row.loaded ?? 0));
+    const need = o.goods.reduce((a, x) => a + (x?.need ?? 0), 0), loaded = o.goods.reduce((a, x) => a + Math.min(x?.need ?? 0, x?.loaded ?? 0), 0);
+    if (room <= 0) { train = { key: "train", what: `Kept for the ${o.label ?? "next"} train`, cr: null, words: `Its ${GOOD_LABEL[g]} are all loaded.` }; continue; }
+    train = {
+      key: "train", what: `Kept for the ${o.label ?? "next"} train`, cr: full - cost,
+      words: `If it leaves full, and ${short - cost} cr if it leaves short. It stands at ${loaded} of ${need} loaded, wants ${room} more ${GOOD_LABEL[g]}, and leaves ${ctx.when(o.leaves).split(", ").slice(2).join(" ")}. Paid when it leaves. Loaded from your store at the sidings.${after}`,
+      go: { place: "town" },
+    };
+    break;
+  }
+  out.push(train);
+  // The wall.
+  const schemes = Array.isArray(town?.schemes) ? town!.schemes! : [];
+  const open = schemes.find((x) => x && !x.toppedOut);
+  const places = open && Array.isArray(open.rows) ? open.rows.reduce((a, r) => a + (Array.isArray(r?.slots) ? r.slots.filter((sl) => sl && sl.g === g && !sl.by).length : 0), 0) : 0;
+  let paid = 0, shares = 0, weeks = 0;
+  for (const sc of schemes) {
+    if (!sc || !sc.toppedOut) continue;
+    const n = Object.values(sc.shares ?? {}).reduce((a, x) => a + (Number(x) || 0), 0);
+    const w = Math.floor((shift - sc.toppedOut) / SHIFTS_PER_WEEK);
+    if (n > 0 && w > 0) { paid += Number(sc.paid) || 0; shares += n * w; weeks++; }
+  }
+  const perWeek = shares > 0 ? paid / shares : 0;
+  const left = Math.max(0, WEEKS_PER_ERA - ctx.week());
+  if (!open) out.push({ key: "wall", what: "Put on the wall", cr: null, words: "No scheme is under scaffold." });
+  else if (!places) out.push({ key: "wall", what: "Put on the wall", cr: null, words: `The scheme under scaffold has no open place for ${GOOD_LABEL[g]}.` });
+  else out.push({
+    key: "wall", what: "Put on the wall", cr: (weeks ? Math.round(perWeek * left) : 0) - cost,
+    words: `One share a crate, ${places} place${places === 1 ? "" : "s"} open for ${GOOD_LABEL[g]}. ${weeks ? `Standing schemes have paid ${perWeek.toFixed(1)} cr a share a week; ${left} week${left === 1 ? "" : "s"} of the era are left once it tops out.` : "No scheme has paid a dividend yet, so the credits are reckoned at nought."} Shares also decide who the town names. Placed from your store at the wall.${after}`,
+    go: { place: "town" },
+  });
+  return out;
+}
+
+/** Why a run paid over or under what the schedule posted, for the run book: the bin as it stood, and who had been there. */
+export function paidWhy(ctx: Ctx, q: Quote): string {
+  const off = q.net - q.sched, st = ctx.state;
+  if (Math.abs(off) < 20) return "";
+  const time = (shift: number) => ctx.when(shift).split(", ").pop();
+  if (q.bin) {
+    const b = q.bin, state = binState(b.have);
+    if (off > 0) return `The ${b.id} bin held ${b.have}, under a shift's feed: ${off} cr over the posted rate.`;
+    const first = b.by && st.clock.shift - b.by.shift <= 1 ? `: ${whoName(ctx, b.by.who)}'s run reached it first` : "";
+    return `The ${b.id} bin ${state === "stocked" ? "was stocked" : `held ${b.have}`} by ${time(st.clock.shift)}${first}. ${-off} cr under the posted rate.`;
+  }
+  if (q.wantId) return off < 0 ? `The want had fallen since it was posted: ${-off} cr under its opening price.` : "";
+  return "";
 }
 
 /** Send a run: spend, move the crates, pay. Returns the quote it ran on (ok false if refused). */
@@ -447,7 +635,9 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
   else {
     const ls = s.lines[spec.to.slice(4)]!;
     ls.bin[g] = (ls.bin[g] ?? 0) + n;
-    if (lineById(st, spec.to.slice(4))?.holder === null) s.paidWk = (s.paidWk ?? 0) + n * s.premium;
+    const dl = lineById(st, spec.to.slice(4));
+    if (dl?.holder === null) s.paidWk = (s.paidWk ?? 0) + Math.max(0, q.pay - n * rate(s, dl.district, g));
+    if (who !== "you") { ls.by = { who, shift: st.clock.shift, good: g, n }; ls.got = (ls.got ?? 0) + n; }
   }
   // Tolls.
   for (const t of q.tollTo) {
@@ -472,13 +662,16 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { standing?:
         const l = lineById(st, w.lineId);
         addFavour(ctx, w.by, who, `${n} ${GOOD_LABEL[g]} to the ${w.lineId} bin`);
         if (who === "you") ctx.notice(`${crewName(ctx, w.by)} owes you a favour for ${n} ${GOOD_LABEL[g]} to the ${w.lineId} bin. Entered in the ledger at the gate.`, { place: "trade", cause: crewName(ctx, w.by) });
-        else if (w.by === st.player.crewId) ctx.notice(`${whoName(ctx, who)} filled your want at the ${w.lineId} bin. Your crew owes a favour.`, { place: "trade", cause: whoName(ctx, who) });
+        else if (w.by === st.player.crewId) {
+          const n = stampsWith(st, who);
+          ctx.notice(`${whoName(ctx, who)} filled your want at the ${w.lineId} bin${q.buy ? `, buying the ${GOOD_LABEL[g]} for ${q.buy} cr` : ""}. Your crew owes a favour.${n ? ` You and ${ctx.resident(who)?.name ?? "they"} have exchanged ${n} stamp${n === 1 ? "" : "s"} this era.` : ""}`, { place: "trade", cause: whoName(ctx, who) });
+        }
         void l;
       }
     }
   }
   if (who === "you") {
-    s.runs.unshift({ shift: st.clock.shift, label: q.label, crates: n, charge: q.charge, net: q.net, standing: opts.standing });
+    s.runs.unshift({ shift: st.clock.shift, label: q.label, crates: n, charge: q.charge, net: q.net, standing: opts.standing, exp: q.sched, why: paidWhy(ctx, q) });
     if (s.runs.length > 12) s.runs.length = 12;
     // Your own runs go in the Shift Report beside everyone else's.
     const tail = q.feeds ? "feeding your crew's line" : spec.to === "store" ? `into your store${q.buy ? `, bought for ${q.buy} cr` : ""}` : `net ${q.net} cr`;
@@ -519,13 +712,13 @@ export function boardWants(ctx: Ctx, forWho = "you"): BoardWant[] {
     if (w.got >= w.qty || w.until <= st.clock.shift || w.by === crewId) continue;
     const l = lineById(st, w.lineId);
     if (!l) continue;
-    out.push({ id: w.id, by: w.by, lineId: w.lineId, district: l.district, good: w.good, left: w.qty - w.got, price: w.price, favour: w.favour, until: w.until, company: false });
+    out.push({ id: w.id, by: w.by, lineId: w.lineId, district: l.district, good: w.good, left: w.qty - w.got, price: wantPrice(w, st.clock.shift), favour: w.favour, until: w.until, company: false });
   }
   for (const l of st.lines) {
     if (l.holder !== null) continue;
     for (const g of RECIPE[l.good]) {
       const room = BIN_CAP - (s.lines[l.id]?.bin[g] ?? 0);
-      if (room >= 10) out.push({ id: `co:${l.id}:${g}`, by: "company", lineId: l.id, district: l.district, good: g, left: room, price: rate(s, l.district, g) + s.premium, favour: false, company: true });
+      if (room >= 10) out.push({ id: `co:${l.id}:${g}`, by: "company", lineId: l.id, district: l.district, good: g, left: room, price: binCratePay(rate(s, l.district, g), s.premium, BIN_CAP - room), favour: false, company: true });
     }
   }
   // Best source for each, from what you can reach.
@@ -564,8 +757,10 @@ export function postWants(ctx: Ctx): void {
       const favour = rnd() < 0.3 && canOweFavour(ctx, l.holder);
       const qty = favour ? HOLD : Math.floor((BIN_CAP - have) / 10) * 10;
       if (qty <= 0) continue;
-      const price = favour ? rate(s, l.district, g) + 4 : rate(s, l.district, g) + s.premium + 2;
-      s.wants.push({ id: newId(s, "w"), by: l.holder, lineId: l.id, good: g, qty, got: 0, price, favour, posted: shift, until: shift + 6 });
+      // A bin with less than a shift's feed is costing its crew half a line: it bids a premium more.
+      const r = rate(s, l.district, g);
+      const price = favour ? r + 4 : r + (WANT_PREMIUMS + (have < FEED ? 1 : 0)) * s.premium + WANT_OVER;
+      s.wants.push({ id: newId(s, "w"), by: l.holder, lineId: l.id, good: g, qty, got: 0, price, floor: favour ? undefined : r, favour, posted: shift, until: shift + WANT_SHIFTS });
     }
   }
 }
@@ -627,7 +822,7 @@ export function jobText(ctx: Ctx, j: Job): string {
 }
 
 /** Call in a favour you hold. */
-export function callIn(ctx: Ctx, favourId: string, service: Service, lineId?: string): string | null {
+export function callIn(ctx: Ctx, favourId: string, service: Service, lineId?: string, wallGood?: Good): string | null {
   const st = ctx.state, s = slice(ctx);
   const f = s.favours.find((x) => x.id === favourId && x.heldBy === "you" && !x.paid && !x.call);
   if (!f) return "No such favour to call in";
@@ -636,12 +831,70 @@ export function callIn(ctx: Ctx, favourId: string, service: Service, lineId?: st
   if ((service === "guard" || service === "haul") && !line) return "Your crew holds no line for that";
   let good: Good | undefined;
   if (service === "haul" && line) {
-    const ls = s.lines[line.id]!;
-    good = [...RECIPE[line.good]].sort((a, b) => (ls.bin[a] ?? 0) - (ls.bin[b] ?? 0))[0];
-    if (!good) { line = undefined; return "That line eats nothing"; }
+    // The hold goes to whichever of your crew's bins is lowest.
+    let low = Infinity;
+    for (const l of lineId ? [line] : mine) for (const g of RECIPE[l.good]) {
+      const have = s.lines[l.id]?.bin[g] ?? 0;
+      if (have < low) { low = have; line = l; good = g; }
+    }
+    if (!good) return "Your crew's lines eat nothing";
   }
-  f.call = { service, due: st.clock.shift + SHIFTS_PER_WEEK, at: st.clock.shift, lineId: line?.id, good };
+  if (service === "guard") {
+    // A guard is worth calling only where a stray is denned.
+    const denned = guardable(st);
+    if (!denned.length) return "No stray is denned at a line your crew holds: a guard would stand idle";
+    line = mine.find((l) => l.id === (lineId && denned.includes(lineId) ? lineId : denned[0])) ?? line;
+  }
+  if (service === "wall") {
+    const opts = wallGoods(ctx, f.owedBy);
+    good = wallGood && opts.includes(wallGood) ? wallGood : opts[0];
+    line = undefined;
+  }
+  f.call = { service, due: st.clock.shift + SHIFTS_PER_WEEK, at: st.clock.shift, ...(line ? { lineId: line.id } : {}), ...(good ? { good } : {}) };
   return null;
+}
+/** Lines your crew holds with a stray denned beside them and no guard standing. */
+export function guardable(st: WorldState): string[] {
+  const s = st.places.trade as TradeSlice | undefined;
+  return st.lines.filter((l) => l.holder === st.player.crewId && (st.strays ?? []).some((x) => x.lineId === l.id && x.level === 0) && ((s?.lines[l.id]?.guardUntil ?? -1) <= st.clock.shift)).map((l) => l.id);
+}
+/** The goods a crew can send ten crates of for the wall: what its lines make, dearest first, and plate if it holds none. */
+export function wallGoods(ctx: Ctx, crewId: string): Good[] {
+  const st = ctx.state, s = slice(ctx);
+  const made = [...new Set(st.lines.filter((l) => l.holder === crewId).map((l) => l.good))];
+  const out = made.length ? made : (["plate"] as Good[]);
+  return out.sort((a, b) => gatePay(st, s, b) - gatePay(st, s, a));
+}
+/** What a called-in service is worth to you today, in credits, for the favours screen. */
+export function serviceWorth(ctx: Ctx, f: Favour, service: Service): { cr: number; words: string } {
+  const st = ctx.state, s = slice(ctx);
+  if (service === "wall") {
+    const g = wallGoods(ctx, f.owedBy)[0]!;
+    const cr = 10 * gateBuyAny(st, s, g);
+    return { cr, words: `ten ${GOOD_LABEL[g]}, ${cr} cr at what a crate costs today` };
+  }
+  const mine = st.lines.filter((l) => l.holder === st.player.crewId);
+  if (!mine.length) return { cr: 0, words: "nothing: your crew holds no line" };
+  if (service === "guard") {
+    const denned = guardable(st);
+    if (!denned.length) return { cr: 0, words: "nothing today: no stray is denned at your lines" };
+    const l = mine.find((x) => x.id === denned[0])!;
+    // A stray takes half of each shift's output; your share of what a guard saves over three shifts.
+    const saved = Math.round(3 * (OUT_FED / 2) * CREW_SHARE);
+    const cr = saved * gatePay(st, s, l.good);
+    return { cr, words: `about ${saved} ${GOOD_LABEL[l.good]} kept from the stray at ${l.id} as your share, ${cr} cr at the gate` };
+  }
+  let low = Infinity, good: Good | undefined, line: WorksLine | undefined;
+  for (const l of mine) for (const g of RECIPE[l.good]) { const have = s.lines[l.id]?.bin[g] ?? 0; if (have < low) { low = have; good = g; line = l; } }
+  if (!good || !line) return { cr: 0, words: "nothing: your crew's lines eat nothing" };
+  const cr = HOLD * gateBuyAny(st, s, good);
+  return { cr, words: `${HOLD} ${GOOD_LABEL[good]} into the ${line.id} bin, ${cr} cr of feed and a run you need not make` };
+}
+/** What a crate of a good costs to come by today: the gate's price for raw goods, the cheapest dock rate for the rest. */
+function gateBuyAny(st: WorldState, s: TradeSlice, g: Good): number {
+  if (RAW.includes(g)) return gateBuy(st, s, g);
+  const ds = districts(st);
+  return ds.length ? Math.min(...ds.map((d) => rate(s, d, g))) : 30;
 }
 
 /** Pay a favour your crew owes that has been called in. */
@@ -661,7 +914,8 @@ export function payOwed(ctx: Ctx, favourId: string): string | null {
   } else {
     const g = c.good ?? "grit";
     const ls = c.lineId ? s.lines[c.lineId] : undefined;
-    const ch = setOff(ctx) + leg(1, c.lineId ? posOf(st, lineById(st, c.lineId)!.district) : 1);
+    const yard = posOf(st, homeDistrict(st, st.player.crewId));
+    const ch = setOff(ctx) + leg(yard, c.lineId && lineById(st, c.lineId) ? posOf(st, lineById(st, c.lineId)!.district) : yard);
     if ((st.player.store[g] ?? 0) < HOLD) return `Needs ${HOLD} ${GOOD_LABEL[g]} in your store`;
     if (!ctx.spendCharge(ch, "paying a favour")) return `Needs ${ch} charge`;
     ctx.takeGoods(g, HOLD);
@@ -676,11 +930,20 @@ export function payOwed(ctx: Ctx, favourId: string): string | null {
   return null;
 }
 
+/** Which member of a crew sees to a favour it owes you: the one you have exchanged most stamps with, else the first. */
+export function favourPayer(ctx: Ctx, crewId: string): string {
+  const members = (ctx.crew(crewId)?.members ?? []).filter((m) => m !== "you");
+  return [...members].sort((a, b) => stampsWith(ctx.state, b) - stampsWith(ctx.state, a))[0] ?? crewId;
+}
+/** The chance a whistle that a crew pays a favour you have called in: 35 in 100, and 10 more for each stamp exchanged with its payer, up to three. */
+export function payChance(ctx: Ctx, crewId: string): number {
+  return 0.35 + 0.1 * Math.min(STAMPS_COUNTED, stampsWith(ctx.state, favourPayer(ctx, crewId)));
+}
+
 /** A crew pays a favour it owes: the service is carried out. */
 function payBySim(ctx: Ctx, f: Favour): void {
   const st = ctx.state, s = slice(ctx), c = f.call!;
-  const crew = ctx.crew(f.owedBy);
-  const payer = crew?.members.find((m) => m !== "you") ?? f.owedBy;
+  const payer = favourPayer(ctx, f.owedBy);
   if (f.heldBy === "you") {
     const own = st.lines.find((l) => l.holder === f.owedBy && (c.service === "wall" || (c.good && l.good === c.good)));
     const take = (g: Good, n: number): number => {
@@ -692,7 +955,7 @@ function payBySim(ctx: Ctx, f: Favour): void {
     if (c.service === "guard") {
       if (c.lineId && s.lines[c.lineId]) s.lines[c.lineId]!.guardUntil = st.clock.shift + 3;
     } else if (c.service === "wall") {
-      const g = own?.good ?? "plate";
+      const g = c.good ?? own?.good ?? "plate";
       take(g, 10);
       const room = storeCap(st) - storeTotal(st);
       const into = Math.min(10, room);
@@ -766,7 +1029,7 @@ function favoursTick(ctx: Ctx): void {
         f.paidBy = mate ?? "crew";
         ctx.notice(`${mate ? whoName(ctx, mate) : "Your crew"} paid the favour owed to ${whoName(ctx, f.heldBy)}.`, { place: "trade", cause: mate ? whoName(ctx, mate) : "your crew" });
       }
-    } else if (rnd() < (late ? 0.15 : f.heldBy === "you" ? 0.35 : 0.3)) payBySim(ctx, f);
+    } else if (rnd() < (f.heldBy === "you" ? payChance(ctx, f.owedBy) * (late ? 0.5 : 1) : late ? 0.15 : 0.3)) payBySim(ctx, f);
   }
   pruneFavours(s);
 }
@@ -839,6 +1102,17 @@ export function produce(ctx: Ctx): void {
   s.wells += coolant;
   s.ledger.raw += grit + coolant;
   if (s.wells > WELLS_CAP) { s.gate.coolant += s.wells - WELLS_CAP; s.wells = WELLS_CAP; }
+  // The Company's own cart sets out from the gate each whistle and brings its short bins up to a shift's feed,
+  // nearest district first, for as many holds as it carries. What it does not reach is left to the hauliers.
+  let cart = CART_HOLDS * HOLD;
+  const co = st.lines.filter((l) => l.holder === null).sort((a, b) => posOf(st, a.district) - posOf(st, b.district) || (a.id < b.id ? -1 : 1));
+  for (const l of co) for (const g of RECIPE[l.good]) {
+    const ls = s.lines[l.id]!;
+    // The cart takes only what the gate holds over its mark, so the gate is never stripped of a good.
+    const n = Math.min(FEED - (ls.bin[g] ?? 0), cart, (s.gate[g] ?? 0) - GATE_TARGET);
+    if (n <= 0) continue;
+    s.gate[g] -= n; ls.bin[g] = (ls.bin[g] ?? 0) + n; cart -= n;
+  }
   // The gate ships a share of its stock out of the works.
   for (const g of GOODS) {
     const n = Math.floor((s.gate[g] ?? 0) * SHIP_SHARE);
@@ -973,9 +1247,13 @@ export function simHaulers(ctx: Ctx): void {
     for (const spec of candidateSpecs(ctx, who)) {
       const q = quoteRun(ctx, spec, who);
       if (!q.ok || q.crates < 10) continue;
-      // Residents read the board late: a want is two shifts old before they take it up.
-      if (q.wantId && st.clock.shift - (s.wants.find((w) => w.id === q.wantId)?.posted ?? 0) < 2) continue;
-      const w = runWorth(ctx, spec, q);
+      // Residents read the board late: a want is two shifts old before they take it up. One you have exchanged stamps
+      // with reads your crew's wants at once.
+      const want = q.wantId ? s.wants.find((w) => w.id === q.wantId) : undefined;
+      const knowsYou = want?.by === st.player.crewId && stampsWith(st, who) > 0;
+      if (want && !knowsYou && st.clock.shift - want.posted < 2) continue;
+      if (q.favour && heldBy(s, who) >= FAVOURS_HELD_MAX) continue;
+      const w = runWorth(ctx, spec, q, who);
       if (w <= 0) continue;
       const jitter = 0.85 + 0.3 * rnd();
       if (!best || (w / q.charge) * jitter > best.w) best = { spec, q, w: (w / q.charge) * jitter };
@@ -991,24 +1269,107 @@ export function simHaulers(ctx: Ctx): void {
   }
 }
 
-/** The standing order: one saved run sent at each whistle while the charge and the crates are there. */
+/** What a standing order would do at this moment, on what the docks and bins hold: go, or hold and why. */
+export interface Verdict { go: boolean; q: Quote; why: string; would: number; cause?: string }
+export function standingVerdict(ctx: Ctx, spec: RunSpec): Verdict {
+  const st = ctx.state, s = slice(ctx);
+  const q = quoteRun(ctx, spec, "you");
+  // What a full hold would have made at the posted rate, for the note on a held order.
+  let would = 0;
+  if (spec.to.startsWith("bin:")) {
+    const l = lineById(st, spec.to.slice(4));
+    if (l && l.holder === null) {
+      const src = spec.from.startsWith("dock:") ? lineById(st, spec.from.slice(5)) : undefined;
+      const cost = spec.from === "gate" ? gateBuy(st, s, spec.good) : spec.from === "wells" ? rate(s, wellsDistrict(st), "coolant")
+        : src && src.holder === null ? rate(s, src.district, spec.good) : 0;
+      const local = src ? src.district === l.district : spec.from === "wells" && wellsDistrict(st) === l.district;
+      would = Math.max(0, Math.min(HOLD, spec.crates) * (rate(s, l.district, spec.good) + (local ? 0 : s.premium) - cost));
+    }
+  }
+  const time = ctx.when(st.clock.shift).split(", ").pop();
+  const least = Math.min(10, spec.crates);
+  const binLs = spec.to.startsWith("bin:") ? s.lines[spec.to.slice(4)] : undefined;
+  const first = binLs?.by && binLs.by.good === spec.good && st.clock.shift - binLs.by.shift <= 1 ? binLs.by.who : undefined;
+  const reached = first ? `: ${whoName(ctx, first)}'s run reached it first` : "";
+  const cause = first ? whoName(ctx, first) : undefined;
+  const Dst = dstLabel(ctx, spec.to).replace(/^t/, "T"), Src = srcLabel(ctx, spec.from).replace(/^t/, "T");
+  if (!q.ok || q.crates < least) {
+    const have = binLs?.bin[spec.good] ?? 0;
+    if (binLs && BIN_CAP - have < least) return { go: false, q, would, cause, why: `${Dst} was full by ${time}${reached}.` };
+    if (spec.from.startsWith("dock:") && (s.lines[spec.from.slice(5)]?.dock ?? 0) < least) return { go: false, q, would, why: `${Src} was empty at ${time}: ${s.lines[spec.from.slice(5)]?.dock ?? 0} crates there.` };
+    if (spec.from === "store" && (st.player.store[spec.good] ?? 0) < least) return { go: false, q, would, why: `Your store held ${st.player.store[spec.good] ?? 0} ${GOOD_LABEL[spec.good]} at ${time}.` };
+    return { go: false, q, would, why: `${q.why ?? "Held"}.` };
+  }
+  // It goes only for at least half of what the posted rate promises: a charge spent on a stocked bin is a charge wasted.
+  if (!q.feeds && (q.net <= 0 || q.net * 2 < q.sched)) {
+    const stood = q.bin ? `${Dst} held ${q.bin.have} by ${time}${reached}. ` : "";
+    return { go: false, q, would, cause, why: `${stood}It would have ${q.net < 0 ? `lost ${-q.net} cr` : `made ${q.net} cr`}, under half the posted ${q.sched} cr.` };
+  }
+  return { go: true, q, would, why: "" };
+}
+
+/** The standing order: one saved run sent at each whistle, after the town's hauliers have been. It holds, spending nothing, when its bin is full, its dock empty or the pay under half the posted rate, and says so. */
 export function runStanding(ctx: Ctx): void {
   const s = slice(ctx);
   if (!s.standing) return;
-  const q = quoteRun(ctx, s.standing.spec, "you");
-  if (!q.ok) { s.standing.held = q.why ?? "held"; return; }
-  if (q.net < 0 && !q.feeds) { s.standing.held = `held: it would lose ${-q.net} cr at today's rates`; return; }
-  if (q.crates < Math.min(10, s.standing.spec.crates)) { s.standing.held = `held: only ${q.crates} crates there`; return; }
-  const r = sendRun(ctx, s.standing.spec, "you", { standing: true });
-  if (r.ok) { s.standing.sent++; s.standing.held = ""; } else s.standing.held = r.why ?? "held";
+  const so = s.standing, spec = so.spec;
+  const hold = (why: string, would: number, cause?: string): void => {
+    const fresh = !so.held;
+    so.missed = (so.missed ?? 0) + 1; so.lost = (so.lost ?? 0) + would; so.streak = (so.streak ?? 0) + 1;
+    so.held = why + (would > 0 ? ` A full hold at the posted rate would have made ${would} cr.` : "");
+    // Told once when it stops, not at every whistle it stays stopped.
+    if (fresh) ctx.notice(`Your standing order did not go: ${specLabel(ctx, spec)}. ${so.held} It spent no charge.`, { place: "trade", cause: cause ?? "The standing order" });
+  };
+  const v = standingVerdict(ctx, spec);
+  if (!v.go) { hold(v.why, v.would, v.cause); return; }
+  if (ctx.state.player.charge < v.q.charge) { hold(`It needs ${v.q.charge} charge and you had ${ctx.state.player.charge}.`, 0); return; }
+  const r = sendRun(ctx, spec, "you", { standing: true });
+  if (r.ok) { so.sent++; so.held = ""; so.streak = 0; so.earned = (so.earned ?? 0) + r.net; } else hold(`${r.why ?? "Held"}.`, 0);
+}
+
+/** What the docks, bins, gate and wells held at a whistle, after the town's hauliers had been: what a standing order found. */
+export interface Snapshot { shift: number; dock: Record<string, number>; bin: Record<string, Partial<Record<Good, number>>>; gate: Record<Good, number>; wells: number }
+function snapshot(ctx: Ctx): void {
+  const st = ctx.state, s = slice(ctx);
+  const h: Snapshot = { shift: st.clock.shift, dock: {}, bin: {}, gate: { ...s.gate }, wells: s.wells };
+  for (const l of st.lines) { const ls = s.lines[l.id]!; h.dock[l.id] = ls.dock; h.bin[l.id] = { ...ls.bin }; }
+  s.hist = [...(s.hist ?? []), h].slice(-HIST);
+}
+/** Whistles of stock kept for trying a standing order against. */
+export const HIST = 6;
+/**
+ * Try a run as a standing order against the last whistles as they were: how often it would have gone, what it would
+ * have made at today's rates, and why it would have held. Changes nothing.
+ */
+export function backtest(ctx: Ctx, spec: RunSpec): { n: number; went: number; net: number; charge: number; rows: { shift: number; go: boolean; net: number; why: string }[] } {
+  const st = ctx.state, s = slice(ctx);
+  const out = { n: 0, went: 0, net: 0, charge: 0, rows: [] as { shift: number; go: boolean; net: number; why: string }[] };
+  const keep = { gate: { ...s.gate }, wells: s.wells, lines: Object.fromEntries(st.lines.map((l) => [l.id, { dock: s.lines[l.id]!.dock, bin: { ...s.lines[l.id]!.bin }, by: s.lines[l.id]!.by }])) };
+  try {
+    for (const h of s.hist ?? []) {
+      s.gate = { ...h.gate }; s.wells = h.wells;
+      for (const l of st.lines) { const ls = s.lines[l.id]!; ls.dock = h.dock[l.id] ?? ls.dock; ls.bin = { ...(h.bin[l.id] ?? ls.bin) }; delete ls.by; }
+      const v = standingVerdict(ctx, spec);
+      out.n++;
+      if (v.go) { out.went++; out.net += v.q.net; out.charge += v.q.charge; }
+      out.rows.push({ shift: h.shift, go: v.go, net: v.go ? v.q.net : 0, why: v.why.replace(/ by \d\d\.\d\d| at \d\d\.\d\d/, "") });
+    }
+  } finally {
+    s.gate = keep.gate; s.wells = keep.wells;
+    for (const l of st.lines) { const ls = s.lines[l.id]!, k = keep.lines[l.id]!; ls.dock = k.dock; ls.bin = k.bin; if (k.by) ls.by = k.by; else delete ls.by; }
+  }
+  return out;
 }
 
 export function onWhistle(ctx: Ctx): void {
   const s = slice(ctx);
   produce(ctx);
   postWants(ctx);
+  for (const l of ctx.state.lines) { const ls = s.lines[l.id]; if (ls) ls.got = 0; }
   simHaulers(ctx);
+  for (const l of ctx.state.lines) { const ls = s.lines[l.id]; if (ls) { ls.oth = [...(ls.oth ?? []), ls.got ?? 0].slice(-6); ls.got = 0; } }
   favoursTick(ctx);
+  snapshot(ctx);
   runStanding(ctx);
   tally(ctx);
   postEarly(ctx);
@@ -1159,7 +1520,7 @@ export function setupDemo(ctx: Ctx): void {
   const standingSpec = dockRun ?? plateRun?.spec;
   if (!s.standing && standingSpec) s.standing = { spec: { ...standingSpec }, set: st.clock.shift, sent: 0, held: "" };
   if (!s.runs.length) {
-    if (plateRun) s.runs.push({ shift: Math.max(0, st.clock.shift - 1), label: plateRun.q.label, crates: plateRun.q.crates, charge: plateRun.q.charge, net: plateRun.q.net });
+    if (plateRun) s.runs.push({ shift: Math.max(0, st.clock.shift - 1), label: plateRun.q.label, crates: plateRun.q.crates, charge: plateRun.q.charge, net: plateRun.q.net, exp: plateRun.q.sched });
     s.runs.push({ shift: Math.max(0, st.clock.shift - 2), label: "20 windings from your store to the gate", crates: 20, charge: 7, net: 20 * gatePay(st, s, "windings") });
   }
   void byId;

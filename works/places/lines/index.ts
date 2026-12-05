@@ -3,6 +3,7 @@ import type { System } from "../../core/types";
 import { EV } from "../../core/keys";
 import { badge, docket, onAudit, slice, whistle } from "./rules";
 import { mountLines } from "./view";
+import { syncFitted } from "./bench";
 
 export const lines: System = {
   id: "lines",
@@ -12,10 +13,11 @@ export const lines: System = {
   blurb: "Your bot, your lines and the week's hearings.",
   init(ctx) {
     slice(ctx);
+    syncFitted(ctx);
     ctx.on(EV.audit, (_p, c) => onAudit(c));
   },
-  mount(el, ctx, sub) { return mountLines(el, ctx, sub); },
-  onWhistle(ctx) { whistle(ctx); },
+  mount(el, ctx, sub) { syncFitted(ctx); return mountLines(el, ctx, sub); },
+  onWhistle(ctx) { syncFitted(ctx); whistle(ctx); },
   docket(ctx) { return docket(ctx); },
   badge(ctx) { return badge(ctx); },
 };

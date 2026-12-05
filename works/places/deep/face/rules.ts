@@ -4,15 +4,18 @@
  * A port of the operator layer of scripts/delve-face.ts onto the arena simulator (src/sim), with the changes the
  * playtest proposed in the design book:
  *   1. A call is pinned for a second and a half, then the machine's own brain resumes.
- *   2. "Fall back" is "to me": the machine comes to the floor under the refuge.
+ *   2. "Fall back" is "to me": the machine comes to a marked place on the floor.
  *   3. Every lamp forecasts (see ./words.ts); condition is always shown for every machine.
  *   4. A unit dropped down a pit is reported apart from one beaten on the floor.
  *   5. Tools are counted across the descent: the fight starts with what the config carries and hands back the rest.
  *   6. Every blow records which side of the machine it landed on and where on the floor.
  *
- * The floor is the arena's own, with its hazard cycle left running. One beat is 300 ticks (five seconds). The operator
- * gives one order a beat: a free call, a scarce tool, or an item of the chamber's plant, each item once a fight and
- * only from the refuge that reaches it. The lamp is aimed with the order.
+ * One beat is 300 ticks (five seconds). The operator gives one order a beat: a free call, a scarce tool, or an item of
+ * the floor's plant. The lamp is aimed with the order.
+ *
+ * What a face is fought on is in ./floors.ts: the floor (the chamber with part of it racked off), the horizon's hazard
+ * (water, heat, the dark) and, where the unit is a pit official or a horizon's boss, the post's two manners. All of it
+ * is stepped here, inside the beat, so the lamp's copy of the fight forecasts it with everything else.
  */
 import type { BotDef } from "../../../../shared/bots/common";
 import type { Intent, Maneuver } from "../../../../shared/types";
@@ -24,21 +27,34 @@ import type { HitWeapon, SimEvent } from "../../../../src/sim/events";
 import { applyDamage, releaseHold, type WeaponContext } from "../../../../src/sim/weapons";
 import { World } from "../../../../src/sim/world";
 import type { Fighter } from "../../../engine/api";
+import { EDGE, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
 import { machineFor, policyOf, theNet, type Machine } from "./machines";
 import type { FaceOutcome } from "./types";
+
+export { EDGE, EDGE_PAIR, FLOORS, PIECES, floorFor, pieceOf, type FloorDef, type FloorKey, type Ground, type PieceDef, type PieceKey } from "./floors";
 
 export const BEAT_TICKS = 300;
 export const BEAT_SECONDS = BEAT_TICKS / 60;
 export const MAX_BEATS = Math.round(ARENA.matchSeconds / BEAT_SECONDS);
 /** How long a call is pinned on the machine before its own brain resumes. */
 export const CALL_SECONDS = 1.5;
+/** Plant worked by the floor's own timer or on a post's order comes live this many seconds into its beat. */
+export const AUTO_AFTER = 2;
 export const WELD_FRAC = 0.08;
 export const FUSEE_REACH = 12;
 
 export type RefugeKey = "A" | "B";
 export type PlantKey = "burners" | "cutw" | "cute" | "pit" | "kick" | "plates";
 export type CallKey = "press" | "tome" | "hold" | "switch";
-export type ActKey = "wait" | "same" | CallKey | "weld" | "fusee" | PlantKey;
+export type ActKey = "wait" | "same" | CallKey | "weld" | "fusee" | "pump" | PlantKey;
+/**
+ * The Wet Levels: from the third beat water comes over the floor from the south wall, two metres more a beat, to twelve.
+ * A machine standing in it drives at a little over half speed. The pump lever, from either refuge, clears the floor and
+ * keeps it dry for four beats.
+ */
+export const WATER = { dryBeats: 2, step: 2, max: 12, slow: 0.55, pumpBeats: 4 };
+/** The Pumpman's water: faster in his first manner, and in his second all of it at once with the pump holding less. */
+export const TIDE = { step: 4, sluice: 16, pumpBeats: 2 };
 export const PLANT_KEYS: PlantKey[] = ["burners", "cutw", "cute", "pit", "kick", "plates"];
 export const CALL_KEYS: CallKey[] = ["press", "tome", "hold", "switch"];
 export const PLANT_NAME: Record<PlantKey, string> = { burners: "burners", cutw: "west cutter", cute: "east cutter", pit: "pit lever", kick: "kick plate", plates: "live plates" };
@@ -53,10 +69,32 @@ export const PLANT_DOES: Record<PlantKey, string> = {
   kick: "throws the first machine onto it at the north wall",
   plates: "8 and a stall to the first machine onto each",
 };
-export const REFUGES: Record<RefugeKey, { name: string; at: { x: number; y: number }; spot: { x: number; y: number }; plant: PlantKey[] }> = {
+/** Where the two cabs stand. The plant and the "to me" mark here are the open floor's: other floors have their own. */
+export const REFUGES: Record<RefugeKey, { name: string; at: Spot; spot: Spot; plant: PlantKey[] }> = {
   A: { name: "south gallery", at: { x: 0, y: -10 }, spot: { x: 0, y: -7.6 }, plant: ["burners", "cutw", "cute"] },
   B: { name: "north gallery", at: { x: 0, y: 10 }, spot: { x: 0, y: 4.0 }, plant: ["pit", "kick", "plates"] },
 };
+
+/** What the horizon does to a fight. */
+export interface Horizon {
+  key: "upper" | "wet" | "hot" | "old";
+  /** For the head line. */
+  note: string;
+  weldFrac: number;
+  burnMul: number;
+}
+export function horizonFor(level: number): Horizon {
+  if (level >= 10) return { key: "old", note: "no lighting: the lamp reads no floor timer", weldFrac: WELD_FRAC, burnMul: 1 };
+  if (level >= 7) return { key: "hot", note: "heat: weld gun mends 5 in 100, burners half as hard again", weldFrac: 0.05, burnMul: 1.5 };
+  if (level >= 4) return { key: "wet", note: "water rising from the south wall", weldFrac: WELD_FRAC, burnMul: 1 };
+  return { key: "upper", note: "", weldFrac: WELD_FRAC, burnMul: 1 };
+}
+/** The level a face is on, read from its title ("Level 5, ...") when the config does not carry it. */
+export function levelOf(cfg: { level?: number; title?: string }): number {
+  if (cfg.level !== undefined) return cfg.level;
+  const m = (cfg.title ?? "").match(/Level (\d+)/);
+  return m ? Number(m[1]) : 1;
+}
 
 export interface Order {
   /** Machine index the lamp is on this beat: 0 the player's, 1.. the units. */
@@ -65,6 +103,8 @@ export interface Order {
 }
 
 export type Side = "front" | "rear" | "left" | "right";
+/** Whose doing a blow from the floor was: the chamber's own timer, the operator's lever, or the post's order. */
+export type Source = "cycle" | "plant" | "post";
 export interface Hit {
   a: string;
   v: string;
@@ -72,6 +112,8 @@ export interface Hit {
   amt: number;
   /** Came from plant the operator worked, not from the chamber's own cycle or a weapon. */
   plant: boolean;
+  /** Came from plant the post had worked. */
+  post: boolean;
   /** A burn tick, not a direct flame hit. */
   burn: boolean;
   /** Which side of the struck machine it landed on, when a machine dealt it. */
@@ -83,10 +125,10 @@ export interface BeatReport {
   beat: number;
   act: ActKey;
   lamp: number;
-  /** What the operator's own action did, in words. */
+  /** What the operator's own action did, in words, and what the floor and the post gave notice of. */
   notes: string[];
   hits: Hit[];
-  /** "pitted:<id>:plant|cycle", "destroyed:<id>", "kicked:<id>:plant|cycle", "stalled:<id>:plant|cycle". */
+  /** "pitted:<id>:<source>", "destroyed:<id>", "kicked:<id>:<source>", "stalled:<id>:<source>". */
   marks: string[];
   hp0: number[];
   hp1: number[];
@@ -112,6 +154,14 @@ export interface FaceSetup {
   reachBonus?: number;
   /** The trained net, for machines whose brain is "net". Left out: the engine's. Null: every machine runs its rule tree. */
   net?: TrainedNet | null;
+  /** The floor. Left out: the post's own, or the open floor. */
+  floor?: FloorKey;
+  /** The level, for the horizon's hazard and the Company's condition. Left out: a plain fight at even condition. */
+  level?: number;
+  /** The post the first unit is, when it is a pit official or a boss. */
+  piece?: PieceKey | null;
+  /** Every unit's condition multiplied by this, in place of what its class and the floor give. */
+  edge?: number;
 }
 
 const HAZARD_WEAPONS: HitWeapon[] = ["saws", "vent", "shock"];
@@ -148,6 +198,24 @@ export function inArea(b: Bot, k: PlantKey): boolean {
 export function standingOn(b: Bot): PlantKey[] {
   return PLANT_KEYS.filter((k) => inArea(b, k));
 }
+/** The floor a point of plant covers, as a rectangle: for reading a track against it. */
+export function areaOf(k: PlantKey): { x: number; y: number; hx: number; hy: number }[] {
+  switch (k) {
+    case "burners":
+      return ARENA.vents.slots.map((s) => ({ x: s.x, y: s.y, hx: ARENA.vents.radius, hy: ARENA.vents.radius }));
+    case "cutw":
+    case "cute": {
+      const s = ARENA.saws.slots[k === "cutw" ? 0 : 1]!;
+      return [{ x: s.center.x, y: s.center.y, hx: s.halfX, hy: s.halfY }];
+    }
+    case "pit":
+      return [{ x: ARENA.pit.center.x, y: ARENA.pit.center.y, hx: ARENA.pit.half, hy: ARENA.pit.half }];
+    case "kick":
+      return [{ x: ARENA.pad.center.x, y: ARENA.pad.center.y, hx: ARENA.pad.half, hy: ARENA.pad.half }];
+    case "plates":
+      return ARENA.shock.plates.map((p) => ({ x: p.center.x, y: p.center.y, hx: ARENA.shock.half, hy: ARENA.shock.half }));
+  }
+}
 
 function permutations(n: number): number[][] {
   if (n === 0) return [[]];
@@ -172,6 +240,34 @@ const wrapAngle = (a: number): number => {
 };
 const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
 
+/** controller.ts driveTo: set a machine's throttle and steering for a place on the floor. */
+function driveTo(b: Bot, nav: Spot): void {
+  const to = { x: nav.x - b.p.x, y: nav.y - b.p.y };
+  const d = Math.hypot(to.x, to.y);
+  b.navTarget = nav;
+  if (d < 0.35) {
+    b.throttle = 0;
+    return;
+  }
+  const rel = wrapAngle(Math.atan2(to.y, to.x) - b.heading);
+  if (Math.abs(rel) > 2.3 && d < 3.5) {
+    b.throttle = -0.8;
+    b.steer = clamp(-wrapAngle(rel + Math.PI) * 2.5, -1, 1);
+    return;
+  }
+  const align = Math.cos(rel);
+  b.steer = clamp(rel * 2.6, -1, 1);
+  b.throttle = align > 0.35 ? clamp(align + 0.25, 0.3, 1) : 0.15;
+}
+
+/** Where the Overman keeps station in his first manner: the dry ground just south of the trapdoor. */
+const HIGH_GROUND: Spot = { x: 0, y: 4.2 };
+/** How near the player's machine must come before he leaves it. */
+const HIGH_GROUND_LET = 5;
+/** The Furnace Master mends within this of the burner row, and by this share. */
+const FIRE_REACH = 3;
+const FIRE_MEND = 0.05;
+
 export class Face {
   d: SeatDriver;
   machines: Machine[];
@@ -181,7 +277,26 @@ export class Face {
   reach: number;
   welds: number;
   fusees: number;
+  /** Plant that cannot be worked again this fight. */
   spent: PlantKey[] = [];
+  /** Times each item has been worked. */
+  used: Partial<Record<PlantKey, number>> = {};
+  floor: FloorKey = "aisle";
+  horizon: Horizon = horizonFor(1);
+  /** Each machine's condition as a multiple of its build's: 1 for the player's. */
+  edges: number[] = [];
+  /** Metres of the floor under water, from the south wall, in the beat last played. */
+  water = 0;
+  /** The beat count before which no water comes on. */
+  dryUntil = WATER.dryBeats;
+  /** The post unit 1 is, when it is one, the manner it is in, and the beat count at which its second begins. */
+  piece: PieceKey | null = null;
+  phase: 1 | 2 = 1;
+  turnAt = Infinity;
+  /** Plant live this beat without a lever: on the floor's own timer ("cycle") or on the post's order ("post"). */
+  auto: [PlantKey, Source][] = [];
+  /** Plant Item 4/S: the beat count through which it answers the shutter bell, and from which. */
+  bellFrom = Infinity;
   /** Machine index of the unit calls are aimed at. */
   mark = 1;
   lastCall: CallKey | null = null;
@@ -192,7 +307,9 @@ export class Face {
   live: PlantKey[] = [];
   kickArmed = false;
   plateArmed = [false, false];
-  /** Fight time until which the machine is coming to the refuge on a "to me". */
+  /** The bench: the machines each raised cutter has taken this beat, west and east. */
+  cutHeld: string[][] = [[], []];
+  /** Fight time until which the machine is coming to its mark on a "to me". */
   toMeUntil = -1;
   tally = { ownToUnit: 0, unitToOwn: 0, plantToUnit: 0, plantToOwn: 0, cycleToUnit: 0, cycleToOwn: 0 };
 
@@ -201,8 +318,24 @@ export class Face {
     const cast = [setup.player, ...setup.units.slice(0, 2)];
     const net = setup.net === undefined ? theNet() : setup.net;
     this.machines = cast.map((f, i) => machineFor(f, i, net));
+    this.piece = setup.piece ?? null;
+    this.floor = setup.floor ?? (this.piece ? PIECES[this.piece].floor : "aisle");
+    this.horizon = horizonFor(setup.level ?? 1);
+    // The Company's ground: what its units carry by class, by number and by floor. A fight made with no level is even.
+    this.edges = cast.map((f, i) => {
+      if (i === 0) return 1;
+      if (setup.edge !== undefined) return setup.edge;
+      if (setup.level === undefined && !this.piece) return 1;
+      const post = this.piece && i === 1 ? PIECES[this.piece].edge : 1;
+      return (EDGE[f.grade ?? ""] ?? 1) * (cast.length > 2 ? EDGE_PAIR : 1) * FLOORS[this.floor].edge * post;
+    });
+    this.machines.forEach((m, i) => {
+      const e = this.edges[i]!;
+      if (e !== 1) m.def = { ...m.def, stats: { ...m.def.stats, hp: Math.max(40, Math.round(m.def.stats.hp * e)) } };
+    });
     this.ids = this.machines.map((m) => m.id);
-    this.refuge = setup.refuge;
+    const refs = FLOORS[this.floor].refuges;
+    this.refuge = refs[setup.refuge] ? setup.refuge : ((Object.keys(refs) as RefugeKey[])[0] ?? setup.refuge);
     this.reach = FUSEE_REACH + (setup.reachBonus ?? 0);
     this.welds = Math.max(0, Math.floor(setup.tools.weld));
     this.fusees = Math.max(0, Math.floor(setup.tools.fusee));
@@ -217,12 +350,27 @@ export class Face {
     this.d = new SeatDriver(w, (b) => policies.get(b.id)!, { nudges: true });
     for (const m of this.machines) if (m.cadence !== undefined) this.d.cad.set(m.id, m.cadence);
     w.bots.forEach((b, i) => this.d.timers.set(b.id, (((seed * 7 + i * 13) % 10) / 10) * this.d.cadenceOf(b)));
+    // A racked floor has its own marks for the bell: the machines face one another across it.
+    const st = FLOORS[this.floor].starts;
+    if (st) {
+      this.ids.forEach((id, i) => {
+        const b = w.bot(id)!;
+        const p = i === 0 ? st.own : st.units[i - 1] ?? st.units[0]!;
+        const to = i === 0 ? st.units[0]! : st.own;
+        b.p = { ...p };
+        b.heading = Math.atan2(to.y - p.y, to.x - p.x);
+      });
+    }
     this.install();
     while (w.phase === "countdown") this.d.step();
   }
 
   private install() {
-    this.d.world.seam = (b, w) => this.steer(b, w);
+    this.d.world.seam = (b, w) => {
+      this.steer(b, w);
+      this.postSteer(b, w);
+      if (this.water > 0 && !b.airborne && this.inWater(b) && !(this.piece === "pumpman" && b.id === this.ids[1])) b.throttle *= WATER.slow;
+    };
   }
 
   /** An independent copy that replays exactly: the lamp steps one of these to read the coming beat. */
@@ -235,8 +383,11 @@ export class Face {
     d.cad = src.cad;
     f.d = d;
     f.spent = [...this.spent];
+    f.used = { ...this.used };
     f.live = [...this.live];
+    f.auto = this.auto.map(([k, s]): [PlantKey, Source] => [k, s]);
     f.plateArmed = [...this.plateArmed];
+    f.cutHeld = this.cutHeld.map((x) => [...x]);
     f.tally = { ...this.tally };
     f.outcome = this.outcome ? { ...this.outcome } : null;
     f.install();
@@ -274,9 +425,219 @@ export class Face {
     const r = REFUGES[this.refuge].at;
     return b.alive && Math.hypot(b.p.x - r.x, b.p.y - r.y) <= this.reach;
   }
-  plantReady(): PlantKey[] {
-    return REFUGES[this.refuge].plant.filter((k) => !this.spent.includes(k));
+
+  /* ------------------------------------------------ the floor ------------------------------------------------ */
+
+  /** The open ground, or null for the whole chamber. */
+  get ground(): Ground | null {
+    return FLOORS[this.floor].ground;
   }
+  private get seat(): FloorRefuge {
+    return FLOORS[this.floor].refuges[this.refuge]!;
+  }
+  /** The plant in reach of the refuge on this floor. */
+  get plant(): PlantKey[] {
+    return this.seat.plant;
+  }
+  /** Where "to me" brings the machine on this floor. */
+  get spot(): Spot {
+    return this.seat.spot;
+  }
+  /** That place in words. */
+  get toMeWords(): string {
+    return this.seat.toMe;
+  }
+  /** Times an item can still be worked. */
+  chargesLeft(k: PlantKey): number {
+    const all = (this.piece ? PIECES[this.piece].charges?.[k] : undefined) ?? FLOORS[this.floor].charges[k] ?? 1;
+    return Math.max(0, all - (this.used[k] ?? 0));
+  }
+  plantReady(): PlantKey[] {
+    return this.plant.filter((k) => !this.spent.includes(k));
+  }
+  /** Is this plant on the open ground at all? Racked-off plant is left off the screen. */
+  onGround(k: PlantKey): boolean {
+    const g = this.ground;
+    if (!g) return true;
+    return areaOf(k).some((a) => a.x + a.hx > g.x0 && a.x - a.hx < g.x1 && a.y + a.hy > g.y0 && a.y - a.hy < g.y1);
+  }
+  /** Keep every machine on the open ground: the racking stops it as a wall does, without the hurt. */
+  private fence() {
+    const g = this.ground;
+    if (!g) return;
+    const H = ARENA.half - 1e-6;
+    for (const b of this.world.bots) {
+      if (b.eliminated === "pitted" || b.heldBy) continue;
+      const m = b.radius * 0.8;
+      if (g.x0 > -H && b.p.x < g.x0 + m) {
+        b.p.x = g.x0 + m;
+        if (b.vel.x < 0) b.vel.x *= -0.2;
+        if (b.knock.x < 0) b.knock.x *= -0.35;
+      }
+      if (g.x1 < H && b.p.x > g.x1 - m) {
+        b.p.x = g.x1 - m;
+        if (b.vel.x > 0) b.vel.x *= -0.2;
+        if (b.knock.x > 0) b.knock.x *= -0.35;
+      }
+      if (g.y0 > -H && b.p.y < g.y0 + m) {
+        b.p.y = g.y0 + m;
+        if (b.vel.y < 0) b.vel.y *= -0.2;
+        if (b.knock.y < 0) b.knock.y *= -0.35;
+      }
+      if (g.y1 < H && b.p.y > g.y1 - m) {
+        b.p.y = g.y1 - m;
+        if (b.vel.y > 0) b.vel.y *= -0.2;
+        if (b.knock.y > 0) b.knock.y *= -0.35;
+      }
+    }
+  }
+
+  /* ------------------------------------------------ the water ------------------------------------------------ */
+
+  get wet(): boolean {
+    return this.horizon.key === "wet";
+  }
+  inWater(b: Bot): boolean {
+    return b.alive && b.p.y < -ARENA.half + this.water;
+  }
+  /** Metres under water in the coming beat if the pump lever is left alone. */
+  waterNext(): number {
+    if (!this.wet) return 0;
+    if (this.beats < this.dryUntil) return this.water;
+    if (this.piece === "pumpman") return this.phaseIn(this.beats) === 2 ? TIDE.sluice : Math.min(WATER.max, this.water + TIDE.step);
+    return Math.min(WATER.max, this.water + WATER.step);
+  }
+  /** Beats the floor stays dry after the pump lever. */
+  pumpBeats(): number {
+    return this.piece === "pumpman" && this.phaseIn(this.beats) === 2 ? TIDE.pumpBeats : WATER.pumpBeats;
+  }
+
+  /* ------------------------------------------------ the post ------------------------------------------------- */
+
+  get post(): PieceDef | null {
+    return this.piece ? PIECES[this.piece] : null;
+  }
+  /** The post's sentence about itself, with its name in. */
+  postWords(s: string): string {
+    return s.replace("%", this.name(1));
+  }
+  /** The manner the post is in during the beat played after `done` beats. */
+  phaseIn(done: number): 1 | 2 {
+    return this.phase === 2 || done >= this.turnAt ? 2 : 1;
+  }
+  /** The plant the floor's own timer has live in the beat played after `done` beats. */
+  floorPlan(done: number): PlantKey[] {
+    const t = FLOORS[this.floor].timer;
+    if (!t) return [];
+    const n = done + 1;
+    return n >= t.from && (n - t.from) % t.every === 0 ? [t.plant] : [];
+  }
+  /** The plant the post has worked in the beat played after `done` beats. */
+  postPlan(done: number): PlantKey[] {
+    if (!this.piece || !this.bot(1).alive) return [];
+    const n = done + 1;
+    const two = this.phaseIn(done) === 2;
+    switch (this.piece) {
+      case "deputy":
+        return two && (done - this.turnAt) % 2 === 0 ? ["cutw", "cute"] : [];
+      case "onsetter":
+        return two ? ((done - this.turnAt) % 2 === 0 ? ["kick", "pit"] : []) : n % 3 === 0 ? ["kick"] : [];
+      case "furnace":
+        return two || n % 2 === 0 ? ["burners"] : [];
+      default:
+        return [];
+    }
+  }
+  /** What the post has given notice of for the coming beat, as a sentence, or "". */
+  postNotice(): string {
+    if (!this.piece || this.outcome || !this.bot(1).alive) return "";
+    const plan = this.postPlan(this.beats);
+    const who = this.name(1);
+    if (this.piece === "deputy" && plan.length) return `${who} has both cutters up next beat.`;
+    if (this.piece === "onsetter" && plan.length) return plan.includes("pit") ? `${who} rings: next beat the kick plate is live and the trapdoor stands open.` : `${who} rings three: the kick plate is live next beat.`;
+    if (this.piece === "furnace" && plan.length) return `${who} has the burners lit next beat.`;
+    if (this.piece === "item" && this.answering(this.beats)) return `${who} answers the bell: next beat it goes to the trapdoor and stands on it.`;
+    return "";
+  }
+  /** Plant Item 4/S, in the beat played after `done` beats: is it answering the shutter bell? */
+  answering(done: number): boolean {
+    return this.piece === "item" && done === this.bellFrom && this.bot(1).alive;
+  }
+  /** The lamp reads nothing of this machine. */
+  lampBlind(i: number): boolean {
+    return this.piece === "item" && i === 1;
+  }
+
+  /** The post's own driving, over its brain's: the Overman on his high ground, Plant Item 4/S answering the bell. */
+  private postSteer(b: Bot, w: World) {
+    if (!this.piece || b.id !== this.ids[1] || !b.controllable) return;
+    if (this.piece === "overman" && this.phase === 1) {
+      const own = this.own;
+      if (own.alive && Math.hypot(own.p.x - b.p.x, own.p.y - b.p.y) <= HIGH_GROUND_LET) return;
+      driveTo(b, HIGH_GROUND);
+    } else if (this.piece === "item" && this.answering(this.beats)) {
+      driveTo(b, ARENA.pit.center);
+    }
+    void w;
+  }
+
+  /** What the post does at the top of a beat. */
+  private postBegin(rep: BeatReport) {
+    if (this.piece && this.phase === 1 && this.beats >= this.turnAt) this.phase = 2;
+    this.auto = [...this.floorPlan(this.beats).map((k): [PlantKey, Source] => [k, "cycle"]), ...this.postPlan(this.beats).map((k): [PlantKey, Source] => [k, "post"])];
+    if (this.auto.some(([k]) => k === "kick")) this.kickArmed = true;
+    if (this.auto.some(([k]) => k === "plates")) this.plateArmed = [true, true];
+    if (!this.piece) return;
+    const unit = this.bot(1);
+    if (!unit.alive) return;
+    const who = this.name(1);
+    if (this.piece === "overman" && this.phase === 2) {
+      this.pin(unit, this.ids[0]!, "engage", BEAT_SECONDS, "the Overman charges");
+    } else if (this.piece === "storekeeper" && this.phase === 2 && unit.holding) {
+      this.pin(unit, unit.holding.id, "drag_to_pit", BEAT_SECONDS, "the Storekeeper carries it to the pit");
+      rep.notes.push(`${who} has ${this.nameOf(unit.holding.id)} in his grip and is carrying it to the pit.`);
+    } else if (this.piece === "furnace" && this.phase === 2) {
+      const row = ARENA.vents.slots;
+      const near = Math.abs(unit.p.y - row[0]!.y) <= FIRE_REACH && unit.p.x >= row[0]!.x - FIRE_REACH && unit.p.x <= row[row.length - 1]!.x + FIRE_REACH;
+      const full = unit.def.stats.hp;
+      if (near && unit.hp < full) {
+        const before = unit.hp;
+        unit.hp = Math.min(full, unit.hp + FIRE_MEND * full);
+        rep.notes.push(`${who} mended about ${Math.round(unit.hp - before)} at the fire.`);
+      }
+    }
+  }
+  /** What the post gives notice of when a beat is over. */
+  private postEnd(rep: BeatReport) {
+    const P = this.post;
+    if (!P || this.outcome || !this.bot(1).alive) return;
+    if (this.phase === 1 && this.turnAt === Infinity && (this.bot(1).hpFrac <= P.half || this.beats >= P.byBeat - 2)) {
+      // Notice in this report, one whole beat to act on it, and the second manner from the beat after.
+      this.turnAt = this.beats + 1;
+      rep.notes.push(this.postWords(P.turn));
+    }
+    const note = this.postNotice();
+    if (note) rep.notes.push(note);
+  }
+  private pin(b: Bot, target: string, maneuver: Maneuver, seconds: number, note: string) {
+    const intent: Intent = {
+      target,
+      maneuver,
+      danger: 0.2,
+      source: "baseline",
+      confidence: 1,
+      probabilities: { [maneuver]: 1 },
+      targetProbabilities: { [target]: 1 },
+      latencyMs: 0,
+      note,
+      ruleId: "operator",
+    };
+    b.intent = intent;
+    this.d.pins.set(b.id, { intent, until: this.world.fightTime + seconds - 1e-6 });
+  }
+
+  /* ------------------------------------------------ orders --------------------------------------------------- */
+
   resolve(act: ActKey): ActKey {
     if (act !== "same") return act;
     if (!this.lastCall) return "wait";
@@ -288,7 +649,12 @@ export class Face {
     if (!(o.lamp >= 0 && o.lamp < this.ids.length)) return "no such machine to lamp";
     const act = this.resolve(o.act);
     if (act === "switch" && this.unitsAlive().length < 2) return "there is no second unit to switch to";
+    if ((act === "weld" || act === "fusee") && this.piece === "storekeeper" && this.phaseIn(this.beats) === 1 && this.bot(1).alive) return `${this.name(1)} issues nothing without a chit: the kit stays in the cab until he comes round the counter`;
     if (act === "weld" && this.welds <= 0) return "the weld gun is empty";
+    if (act === "pump") {
+      if (!this.wet) return "there is no pump on this level";
+      if (this.waterNext() <= 0) return "the floor is dry: there is nothing to pump";
+    }
     if (act === "fusee") {
       if (this.fusees <= 0) return "no fusees left";
       if (!this.bot(o.lamp).alive) return "the lamped machine is out";
@@ -296,7 +662,7 @@ export class Face {
     }
     if ((PLANT_KEYS as string[]).includes(act)) {
       const k = act as PlantKey;
-      if (!REFUGES[this.refuge].plant.includes(k)) return `the ${PLANT_NAME[k]} cannot be worked from refuge ${this.refuge}`;
+      if (!this.plant.includes(k)) return `the ${PLANT_NAME[k]} cannot be worked from refuge ${this.refuge} on this floor`;
       if (this.spent.includes(k)) return `the ${PLANT_NAME[k]} ${PLANT_PLURAL[k] ? "are" : "is"} spent`;
     }
     return null;
@@ -311,36 +677,24 @@ export class Face {
     const target = this.ids[this.markIndex()]!;
     // "To me" is driven by the seam below; the pinned intent only keeps the machine's own brain quiet meanwhile.
     const maneuver: Maneuver = k === "hold" || k === "tome" ? "hold" : "engage";
-    const intent: Intent = {
-      target,
-      maneuver,
-      danger: 0.2,
-      source: "baseline",
-      confidence: 1,
-      probabilities: { [maneuver]: 1 },
-      targetProbabilities: { [target]: 1 },
-      latencyMs: 0,
-      note: `operator: ${k}`,
-      ruleId: "operator",
-    };
-    own.intent = intent;
-    const until = this.world.fightTime + CALL_SECONDS - 1e-6;
-    this.d.pins.set(own.id, { intent, until });
-    if (k === "tome") this.toMeUntil = until;
+    this.pin(own, target, maneuver, CALL_SECONDS, `operator: ${k}`);
+    if (k === "tome") this.toMeUntil = this.world.fightTime + CALL_SECONDS - 1e-6;
     this.lastCall = k;
     notes.push(k === "press" ? "You called press." : k === "tome" ? "You called to me." : k === "hold" ? "You called hold." : `You called switch: ${this.name(this.mark)} is marked.`);
   }
 
-  /** The seam: while a "to me" holds, drive the player's machine to the floor under the refuge, stopping short of anything live. */
+  /** The seam: while a "to me" holds, drive the player's machine to its mark, stopping short of anything live. */
   private steer(b: Bot, w: World) {
     if (b.id !== this.ids[0] || w.fightTime >= this.toMeUntil || !b.controllable) return;
     const t = w.fightTime;
-    const spot = REFUGES[this.refuge].spot;
+    const spot = this.spot;
     const pad = b.radius * 0.5 + 0.4;
     const zones: { x: number; y: number; hx: number; hy: number }[] = [];
     if (pitPhase(t) !== "closed") zones.push({ x: ARENA.pit.center.x, y: ARENA.pit.center.y, hx: ARENA.pit.half + pad, hy: ARENA.pit.half + pad });
     if (sawPhase(t) !== "down") for (const s of ARENA.saws.slots) zones.push({ x: s.center.x, y: s.center.y, hx: s.halfX + pad, hy: s.halfY + pad });
     for (const z of liveTraps(t)) zones.push({ x: z.center.x, y: z.center.y, hx: z.halfX + pad, hy: z.halfY + pad });
+    // What the post has given notice of is known to the operator, and so to the call.
+    for (const [k] of this.auto) for (const a of areaOf(k)) zones.push({ x: a.x, y: a.y, hx: a.hx + pad, hy: a.hy + pad });
     const inside = (p: { x: number; y: number }) => zones.some((z) => Math.abs(p.x - z.x) < z.hx && Math.abs(p.y - z.y) < z.hy);
     let nav = spot;
     const dx = spot.x - b.p.x;
@@ -355,23 +709,7 @@ export class Face {
         break;
       }
     }
-    // controller.ts driveTo.
-    const to = { x: nav.x - b.p.x, y: nav.y - b.p.y };
-    const d = Math.hypot(to.x, to.y);
-    b.navTarget = nav;
-    if (d < 0.35) {
-      b.throttle = 0;
-      return;
-    }
-    const rel = wrapAngle(Math.atan2(to.y, to.x) - b.heading);
-    if (Math.abs(rel) > 2.3 && d < 3.5) {
-      b.throttle = -0.8;
-      b.steer = clamp(-wrapAngle(rel + Math.PI) * 2.5, -1, 1);
-      return;
-    }
-    const align = Math.cos(rel);
-    b.steer = clamp(rel * 2.6, -1, 1);
-    b.throttle = align > 0.35 ? clamp(align + 0.25, 0.3, 1) : 0.15;
+    driveTo(b, nav);
   }
 
   /** One beat. Throws on an order `illegal` would refuse. `onTick` is called after every tick with that tick's events. */
@@ -404,7 +742,7 @@ export class Face {
       const own = this.own;
       const full = own.def.stats.hp;
       const before = own.hp;
-      own.hp = Math.min(full, own.hp + WELD_FRAC * full);
+      own.hp = Math.min(full, own.hp + this.horizon.weldFrac * full);
       this.welds--;
       this.lastCall = null;
       rep.notes.push(own.hp - before < 0.5 ? "You used the weld gun: there was nothing to mend." : `You used the weld gun: about ${Math.round(own.hp - before)} mended.`);
@@ -414,31 +752,51 @@ export class Face {
       this.fusees--;
       this.lastCall = null;
       rep.notes.push(`You threw a fusee at ${this.name(o.lamp)}: stalled for about ${t.stun.toFixed(1)} seconds.`);
+    } else if (act === "pump") {
+      const beats = this.pumpBeats();
+      this.water = 0;
+      this.dryUntil = this.beats + beats;
+      this.lastCall = null;
+      rep.notes.push(`You threw the pump lever: the floor is dry for ${beats} beats.`);
     } else {
       const k = act as PlantKey;
-      this.spent.push(k);
+      this.used[k] = (this.used[k] ?? 0) + 1;
+      const left = this.chargesLeft(k);
+      if (left <= 0) this.spent.push(k);
       this.live.push(k);
       if (k === "kick") this.kickArmed = true;
       if (k === "plates") this.plateArmed = [true, true];
       this.lastCall = null;
-      rep.notes.push(`You worked the ${PLANT_NAME[k]}.`);
+      rep.notes.push(left > 0 ? `You worked the ${PLANT_NAME[k]}: ${left} more in it.` : `You worked the ${PLANT_NAME[k]}.`);
+      // Plant Item 4/S answers the shutter bell through the beat that follows.
+      if (k === "pit" && this.piece === "item" && this.phaseIn(this.beats) === 2) this.bellFrom = this.beats + 1;
     }
+    // The Wet Levels: the water for this beat.
+    if (this.wet && act !== "pump") {
+      this.water = this.waterNext();
+      if (this.water > 0) rep.notes.push(`Water over the south ${this.water} m of the floor.`);
+    }
+    this.postBegin(rep);
 
     for (let k = 0; k < BEAT_TICKS && !this.settle(); k++) {
       const tick: SimEvent[] = [];
       for (const e of this.d.step()) {
-        this.note(rep, e, false);
+        this.note(rep, e, "cycle");
         tick.push(e);
       }
-      if (w.phase === "fighting" && this.live.length) this.plantTick(rep, tick);
+      if (w.phase === "fighting" && (this.live.length || this.auto.length)) this.plantTick(rep, tick);
+      this.fence();
       onTick?.(tick);
     }
     this.live = [];
+    this.auto = [];
     this.kickArmed = false;
     this.plateArmed = [false, false];
+    this.cutHeld = [[], []];
     this.beats++;
     this.lamp = o.lamp;
     this.settle();
+    this.postEnd(rep);
     rep.t1 = w.fightTime;
     for (let i = 0; i < n; i++) {
       rep.hp1.push(this.bot(i).hp);
@@ -471,7 +829,7 @@ export class Face {
     return abs < Math.PI / 4 ? "front" : abs > (3 * Math.PI) / 4 ? "rear" : rel > 0 ? "left" : "right";
   }
 
-  private note(rep: BeatReport, e: SimEvent, plant: boolean) {
+  private note(rep: BeatReport, e: SimEvent, src: Source) {
     if (e.type === "hit") {
       const v = this.world.bot(e.victim);
       const hazard = isHazard(e.weapon);
@@ -480,7 +838,8 @@ export class Face {
         v: e.victim,
         w: e.weapon,
         amt: e.amount,
-        plant,
+        plant: src === "plant",
+        post: src === "post",
         burn: e.weapon === "torch" && e.power === 0.2,
         side: hazard ? null : this.sideOf(v, e.attacker),
         zone: zoneWord(v?.p ?? e.at),
@@ -488,31 +847,55 @@ export class Face {
       const toOwn = e.victim === this.ids[0];
       const T = this.tally;
       if (hazard) {
-        if (plant) toOwn ? (T.plantToOwn += e.amount) : (T.plantToUnit += e.amount);
+        if (src === "plant") toOwn ? (T.plantToOwn += e.amount) : (T.plantToUnit += e.amount);
         else toOwn ? (T.cycleToOwn += e.amount) : (T.cycleToUnit += e.amount);
       } else if (toOwn) T.unitToOwn += e.amount;
       else if (e.attacker === this.ids[0]) T.ownToUnit += e.amount;
-    } else if (e.type === "pitted") rep.marks.push(`pitted:${e.bot}:${plant ? "plant" : "cycle"}`);
+    } else if (e.type === "pitted") rep.marks.push(`pitted:${e.bot}:${src}`);
     else if (e.type === "destroyed") rep.marks.push(`destroyed:${e.bot}`);
-    else if (e.type === "trapped" && e.trap === "pad") rep.marks.push(`kicked:${e.bot}:${plant ? "plant" : "cycle"}`);
-    else if (e.type === "trapped" && e.trap === "shock") rep.marks.push(`stalled:${e.bot}:${plant ? "plant" : "cycle"}`);
+    else if (e.type === "trapped" && e.trap === "pad") rep.marks.push(`kicked:${e.bot}:${src}`);
+    else if (e.type === "trapped" && e.trap === "shock") rep.marks.push(`stalled:${e.bot}:${src}`);
   }
 
-  /** Plant the operator worked this beat, applied to whoever is there. Effects are World.hazards / World.traps, copied. */
+  /** Plant worked this beat, by the operator or on the post's order, applied to whoever is there. Effects are World.hazards / World.traps, copied. */
   private plantTick(rep: BeatReport, tick: SimEvent[]) {
     const w = this.world;
     const t = w.fightTime;
-    const emit = (e: SimEvent) => {
-      this.note(rep, e, true);
-      tick.push(e);
-    };
-    const ctx: WeaponContext = { bots: w.bots, time: t, emit, rng: () => w.rng.next() };
     const credit = (b: Bot, window: number): Bot | null => b.heldBy ?? (t - b.lastHitAt < window ? w.bot(b.lastHitBy ?? "") ?? null : null);
-    for (const k of this.live) {
+    // Plant on a post's order comes live two seconds into its beat, and the floor's own at its own second: time for
+    // one call to be obeyed.
+    const F = FLOORS[this.floor];
+    const sec = t - rep.t0;
+    const work: [PlantKey, Source][] = [...this.live.map((k): [PlantKey, Source] => [k, "plant"]), ...this.auto.filter(([k, s]) => !this.live.includes(k) && sec >= (s === "cycle" ? F.timer?.at ?? 0 : AUTO_AFTER))];
+    for (const [k, src] of work) {
+      const emit = (e: SimEvent) => {
+        this.note(rep, e, src);
+        tick.push(e);
+      };
+      const ctx: WeaponContext = { bots: w.bots, time: t, emit, rng: () => w.rng.next() };
       if (k === "cutw" || k === "cute") {
-        // The slot is already up on the chamber's own cycle: the world is doing this itself.
-        if (sawPhase(t) === "up") continue;
         const slot = k === "cutw" ? 0 : 1;
+        if (F.holds) {
+          // The bench: the cutter takes the first machine onto its slot, holds it for the beat, and touches nothing else.
+          let held = this.cutHeld[slot]!;
+          if (!held.length) {
+            held = w.bots.filter((b) => b.alive && !b.airborne && !b.heldBy && onSlot(b, slot)).map((b) => b.id);
+            this.cutHeld[slot] = held;
+            for (const id of held) rep.marks.push(`caught:${id}:${src}`);
+          }
+          for (const id of held) {
+            const b = w.bot(id);
+            if (!b || !b.alive) continue;
+            if (b.holding) releaseHold(ctx, b, "stunned");
+            b.stun = Math.max(b.stun, 0.2);
+            b.vel = { x: 0, y: 0 };
+            b.knock = { x: 0, y: 0 };
+            applyDamage(ctx, b, null, F.holds * b.def.stats.hp * DT, "saws", b.p, 0);
+          }
+          continue;
+        }
+        // When the slot is already up on the chamber's own cycle the world is doing the cutting itself.
+        if (sawPhase(t) === "up") continue;
         for (const b of w.bots) {
           if (!b.alive || b.airborne || !onSlot(b, slot)) continue;
           const by = credit(b, 2.5);
@@ -529,13 +912,15 @@ export class Face {
         const V = ARENA.vents;
         for (const b of w.bots) {
           if (!b.alive || b.airborne) continue;
+          // The Furnace Master's own fire does not burn him.
+          if (src === "post" && b.id === this.ids[1]) continue;
           const i = onVent(b.p, b.radius);
           if (i < 0 || ventPhase(i, t) === "erupting") continue;
           const by = credit(b, 3);
           b.ventedAt = t;
           if (b.burn <= 0) b.burnBy = by?.id ?? null;
           b.burn = Math.max(b.burn, V.burnTime);
-          applyDamage(ctx, b, by, V.dps * DT, "vent", b.p, 0);
+          applyDamage(ctx, b, by, V.dps * DT * this.horizon.burnMul, "vent", b.p, 0);
         }
       } else if (k === "pit") {
         if (pitPhase(t) === "open") continue;
@@ -582,10 +967,12 @@ export class Face {
           for (const b of on) {
             const by = credit(b, 3);
             emit({ type: "trapped", trap: "shock", bot: b.id, by: by?.id ?? null, at: { ...b.p } });
-            b.stunFor(S.stun);
+            b.stunFor(F.stall ?? S.stun);
             applyDamage(ctx, b, by, S.damage, "shock", b.p, 1);
           }
         }
+        // The floor's own timer discharges once and is done.
+        if (src === "cycle") this.plateArmed = [false, false];
       }
     }
   }
@@ -596,7 +983,7 @@ export class Face {
   /** Everything that decides how the fight goes from here, as text. Two fights with equal hashes are the same fight. */
   hash(): string {
     const w = this.world;
-    return `${w.fightTime.toFixed(4)}|${w.rng.state()}|${w.bots.map((b) => `${b.hp.toFixed(4)},${b.p.x.toFixed(4)},${b.p.y.toFixed(4)},${b.heading.toFixed(4)}`).join("|")}|${this.welds}${this.fusees}${this.spent.join("")}`;
+    return `${w.fightTime.toFixed(4)}|${w.rng.state()}|${w.bots.map((b) => `${b.hp.toFixed(4)},${b.p.x.toFixed(4)},${b.p.y.toFixed(4)},${b.heading.toFixed(4)}`).join("|")}|${this.welds}${this.fusees}${this.spent.join("")}|${this.floor}${this.refuge}${this.plant.map((k) => this.used[k] ?? 0).join("")}|${this.water},${this.dryUntil}|${this.piece ?? ""}${this.phase},${this.turnAt},${this.bellFrom}`;
   }
 
   /**

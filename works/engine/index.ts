@@ -8,13 +8,15 @@
  *   replay.ts   the same fight drawn top-down on a canvas                            (DOM, loaded only by mountReplay)
  */
 import { stockBuild } from "../../shared/bots/index";
-import { BUDGET, PART_INFO, PART_KEYS, costOf, type BotBuild } from "../../shared/build";
+import { BUDGET, PART_INFO, PART_KEYS, costOf, normalizeBuild, type BotBuild } from "../../shared/build";
 import { CLASSES, KINDS, type ClassLetter, type Engine, type Fighter, type Kind } from "./api";
 import { LADDER, describeFighter, kindWord, resolve } from "./builds";
-import { runFight, useBakedChances, winChance } from "./fight";
+import { chanceSlice, runFight, useBakedChances, winChance } from "./fight";
 import { BAKED, BAKED_N } from "./odds";
 import { mountReplay } from "./replay";
+import { briefOf, fittedFor, validateBench } from "./bench";
 export * from "./api";
+export * as bench from "./bench";
 export { Bout, playChance } from "./fight";
 export type { ReplayOptions } from "./replay";
 
@@ -26,6 +28,11 @@ export const engine: Engine = {
   stock(kind: Kind, opts = {}) {
     const f: Fighter = { id: opts.id ?? `stock-${kind}`, name: opts.name ?? `Stock ${kindWord(kind)}`, kind, points: opts.points ?? BUDGET, brain: opts.brain ?? "tree" };
     if (opts.owner !== undefined) f.owner = opts.owner;
+    // A resident who has fitted a build of this kind at the bench fights with it wherever their machine is asked for.
+    if (f.brain === "tree" && f.points === BUDGET) {
+      const own = fittedFor(opts.owner, kind);
+      if (own !== undefined) f.build = own;
+    }
     return f;
   },
   company(kind: Kind, grade: ClassLetter, opts = {}) {
@@ -37,8 +44,18 @@ export const engine: Engine = {
   },
   runFight,
   winChance,
+  chanceSlice,
+  brief: briefOf,
   mountReplay,
-  describe: describeFighter,
+  describe(f) {
+    const d = describeFighter(f);
+    // A resident's own build is held to the bench's rules, which name every fault the simulator would quietly mend.
+    if (f.build === undefined || f.build === null) return d;
+    const v = validateBench(f.build);
+    if (v.ok) return d;
+    // The lines above describe what would fight in its place (the stock pattern); the points are the sheet's own.
+    return { points: v.shaped ? v.points : d.points, legal: false, lines: [...v.reasons.map((r) => `Not legal for a hearing. ${r}`), "Until it is put right the machine fights as the stock pattern:", ...d.lines.filter((l) => !/^Not legal/.test(l))] };
+  },
 };
 
 /**
@@ -56,7 +73,13 @@ export const garage = {
   buildOf(f: Fighter): BotBuild {
     return JSON.parse(JSON.stringify(resolve(f).build)) as BotBuild;
   },
+  /** Points a build sheet spends as written, legal or not. */
   cost(build: unknown): number {
-    return costOf(resolve({ id: "x", name: "x", kind: "saw", points: BUDGET, brain: "tree", build }).build).total;
+    return costOf(normalizeBuild(build, stockBuild, "works")).total;
+  },
+  /** Whether the bench would pass a build, and each reason it would not. */
+  validate(build: unknown): { ok: boolean; points: number; reasons: string[] } {
+    const v = validateBench(build);
+    return { ok: v.ok, points: v.points, reasons: v.reasons };
   },
 };

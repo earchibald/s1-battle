@@ -71,6 +71,10 @@ interface Flare { from: { x: number; y: number }; who: number; t0: number; until
 
 /** What is drawn on top of a snapshot when the floor is paused for an order. */
 export interface Overlay {
+  /** Where "to me" brings the machine on this floor. Left out: the refuge's own spot. */
+  spot?: { x: number; y: number };
+  /** Metres of the floor under water, from the south wall. */
+  water?: number;
   refuge: RefugeKey | null;
   reach: number;
   /** Machine the lamp is on, and the one it will move to with the next order. */
@@ -245,6 +249,19 @@ export class Floor {
     g.rect(x0, y0, side, side);
     g.clip();
 
+    // The Wet Levels: water over the floor from the south wall.
+    if (ov.water && ov.water > 0) {
+      const top = this.sy(-10 + ov.water), bottom = this.sy(-10);
+      g.fillStyle = "rgba(70, 150, 215, 0.24)";
+      g.fillRect(x0, Math.min(top, bottom), side, Math.abs(bottom - top));
+      g.strokeStyle = "rgba(140, 200, 245, 0.75)";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(x0, top);
+      g.lineTo(x0 + side, top);
+      g.stroke();
+      this.text(`water, ${ov.water} m`, x0 + 44, top + 12, 10, "rgba(170, 215, 250, 0.9)", "center");
+    }
     // Fusee reach from the refuge.
     if (ov.refuge && ov.paused) {
       const r = REFUGES[ov.refuge].at;
@@ -258,7 +275,7 @@ export class Floor {
       const lab = { x: r.x + ov.reach * 0.72, y: r.y + (ov.refuge === "A" ? 1 : -1) * ov.reach * 0.66 };
       this.text("fusee reach", this.sx(lab.x), this.sy(lab.y), 10, rgba(C.amber, 0.7), "center");
       // Where "to me" brings the machine.
-      const sp = REFUGES[ov.refuge].spot;
+      const sp = ov.spot ?? REFUGES[ov.refuge].spot;
       g.strokeStyle = rgba(C.ink, 0.5);
       g.lineWidth = 1.5;
       const px = this.sx(sp.x), py = this.sy(sp.y);

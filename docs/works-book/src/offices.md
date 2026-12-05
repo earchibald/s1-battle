@@ -1,9 +1,11 @@
 # The Offices
 
 :::lede
-The Offices are the factory's administration block, behind the gatehouse, and its machines are still at work: floor polishers on their rounds, a franking machine, the night watchman. You go in yourself with a small robot, a tender, to bring out what the Company filed, and you do it without a fight. A visit is a matter of reading, avoiding and paperwork, which leaves fighting and gear to the Deep.
+The Offices are the factory's administration block, behind the gatehouse, and its machines are still at work: floor polishers on their rounds, a franking machine, the night watchman. You go in yourself with a small machine, a tender, to bring out what the Company filed, and you do it without a fight. A visit is a matter of reading, avoiding and paperwork, which leaves fighting and gear to the Deep.
 
 The rules below are the sixth version. The last five were played by testers who had only the rules, twelve playtests in all. The fourth was the first in which the watchman shaped every visit, and it paid too little and was unfair in places. The fifth was fair and its watchman was no threat. The sixth makes the time card count walking, which gave every visit a walk out worth planning and left the watchman a timetable to be read. What each version found is at the end.
+
+The sixth version is now in the prototype for one caller, ported from the paper model and checked against it {new}. Scripted callers have played it there and nobody else has. What the port changed, what it pays and what it leaves out are in a section near the end.
 :::
 
 ## Purpose
@@ -32,7 +34,7 @@ ox         door  |  time card 8/17, 3 walks to a lift  |  pocket: stamp
 [ Plan turn ]  [ Back ]  [ Hand over ]
 ```
 
-- A visit costs 6 charge to clock in and 2 for each room you have not entered before; a second turn in the same room costs 1 {guess}. A visit comes to about 21 charge {played}.
+- A visit costs 6 charge to clock in and 2 for each room you have not entered before; a second turn in the same room costs 1 {guess}. A visit comes to about 21 charge {played}. The prototype keeps these prices, and a scripted caller's visit there comes to 20.4 charge {model}, which is most of the 27 a whistle brings.
 - A department is a row of rooms with a landing at the lift and a second landing part-way in. The back office is at the far end and holds about half the department's worth {model}.
 - Walk out by a lift and you keep what you carry, but if the watchman shows you out you keep only what you sent up a tube from a landing.
 
@@ -71,7 +73,7 @@ Anything locked carries a seal listing what it needs: a stamp, two signatures, a
 
 The back office's strongroom needs several of these, all of which can be found on the way in. Earlier versions hid a lock's type until it was tried, and the testers' worst moments came from spending a one-shot tool on the wrong lock.
 
-A seal that needs two signatures makes your partner ask what they get for signing. In the fourth version one player handed over a blueprint to keep the other in the building {played}. Such a seal now holds a wage packet, shared among the names on it when it is finished, and paid even to someone who is later shown out. A pair tried six and finished five {played}.
+A seal that needs two signatures makes your partner ask what they get for signing. In the fourth version one tester handed over a blueprint to keep the other in the building {played}. Such a seal now holds a wage packet, shared among the names on it when it is finished, and paid even to someone who is later shown out. A pair tried six and finished five {played}.
 
 ## Crew visits
 
@@ -81,11 +83,13 @@ A visit belongs to a crew for a shift. Members come and go on their own time car
 - A tender can be left on station holding a door open for the rest of the shift.
 - Members can split up, with one waiting on a landing while another goes on.
 
+Crew visits and pairs are unbuilt as play. The prototype's rules carry several people in a room and its check script walks 200 visits by scripted pairs through them, but the screen admits one caller. The other residents' visits are a roll of the die, reported on a panel of callers: who went, what they brought out and for how much charge. The one part of the relay that exists is with yourself: come back in the same shift and the rooms are as you left them, with the watchman where he had got to.
+
 This relay replaced a party that resolved a room when its last member's plan arrived, which across time zones would have stretched a five-room department over five days. The relay removes that wait but does not yet produce co-operation. When one tester played three members in sequence, the first solved the rooms and the second collected what remained, so the third arrived to a building already stripped. The one act that felt like help was a signature left on a two-signature seal {played}.
 
 ## Tenders
 
-A tender is built to 30 points from six parts on the arena's cost curve, from the same goods as a bot.
+A tender is built to 30 points from six parts on the arena's cost curve, from the same goods as a machine for the floor.
 
 | Part | Gives | Finding from play |
 |---|---|---|
@@ -97,6 +101,8 @@ A tender is built to 30 points from six parts on the arena's cost curve, from th
 | Arm | Its tool and number of uses: a saw, a jack, a horn | Where to spend two saw cuts was the best single decision testers reported |
 
 The issue tender is the sack truck, which carries 2, shields once and cannot be lost.
+
+Building a tender from parts is unbuilt. The prototype issues seven fixed patterns {changed}: the sack truck, a porter that carries four and has a jack, a sneak with a strong lamp and two saw cuts, a fixer with three cuts, a lantern with the strongest lamp and a horn, a shover that holds any machine and jacks two locks, and a herald with three blasts of the horn. A new caller is given the fixer, whose three cuts are two for the strongroom and one to spare. The sack truck alone earned 14 cr a charge under the rules as tested, against 28 for the fixer {model}.
 
 ## Machines
 
@@ -127,6 +133,36 @@ Fights with the machines were tried and taken out. Thirty-point fights work in t
 
 A department's layout and furniture are fixed for an era, while each shift changes which machines are running, their rounds and the contents of drawers.
 
+The prototype follows this table with two differences {changed}. A floor with more than one department opens one of them a week, by rota, so that there is a new strongroom to open every Monday. And it has nine departments where the table has eleven: the Boiler House is the only one in the basement and the Secretary's Office the only one on the Board floor, with the Boardroom and Stores and Despatch unbuilt.
+
+The Board floor opens as the table says {new}. The Minutes of the last Board are six folios, one left in room 5 of Enquiries, the Post Room, Personnel, the Drawing Office, Registry and the Boiler House. A folio brought out by anybody is the town's, and the simulated clerks bring some. When all six are in, the Board floor opens that night. If the town never finishes them it opens in week 8 for the Audit.
+
+A dearer floor with the same rooms would be a price and nothing else, so each floor above the ground now asks one thing more of a caller {new}.
+
+| Floor | Articles valued at | What it asks |
+|---|---|---|
+| Ground | As marked | Nothing. Every round is on the briefing sheet and both landings have a lift. |
+| First | 1.15 times | Nothing is posted. The machines' rounds are not on the sheet, and one runs rough in half of all turns. A round is read from its record in the room, which takes a beat, or shown by a lamp of 3 or 4. |
+| Second | 1.3 times | A short round. The watchman keeps between the second landing and the back office, six ticks the circuit, and has no cubby to sit in. Rooms 1 and 2 never see him and rooms 4 to 6 see him twice as often. |
+| Basement | 1.4 times | One way out. The only lift is at the landing you came in by, so the back office and out is 12 walks where it is 9 elsewhere. Rooms 4 and 5 stand in water and have no cover until the town puts the pumps on the levels. |
+| Board floor | 1.5 times | A short card: 9 boxes for 12. |
+
+Each department also has one thing no other has, printed as the first line of its briefing sheet {new}.
+
+| Department | Its one thing |
+|---|---|
+| Enquiries | Lost Property. A stamp waits on the shelf by the lift every night, which makes it the place to learn a seal. |
+| The Post Room | Big-bore tubes. Four articles go up from each landing, where three go elsewhere. |
+| The Timekeeper's Office | The master clock. Punching it adds 6 boxes to the card and not 5. |
+| Accounts | The wages float. Petty cash here is worth four times the usual, and the Audit clerk at each lift keeps any cash carried in a hand, so it passes only on the tender. |
+| Personnel | The dictaphone. The watchman listens two ticks where a noise was made, so quiet treads earn their keep. |
+| The Drawing Office | Plan chests in rooms 2 and 5, a blueprint in each and no seal on either, and all of it fits a tube. |
+| Registry | The seal press. No saw opens the strongroom, which wants the clock, a stamp and two signatures. |
+| The Secretary's Office | The town's resolutions in draft. Whoever opens the strongroom has read them, and their turn on the resolution counts double (see [Knock-on effects](#knockon)). |
+| The Boiler House | The mains' files. The form for a mains order is filed here and nowhere else. |
+
+What the deeper floors pay is in the section on the prototype, near the end.
+
 ## Memos
 
 A memo is a form that, once stamped and posted, makes one change to the factory for three shifts. The first draft had ten forms, of which four are left, and a fifth has been added since. Most of the others could be abused, among them a float transfer that moved money toward a second account and a requisition that printed credits.
@@ -142,12 +178,27 @@ A memo is a form that, once stamped and posted, makes one change to the factory 
 - You can amend only what you hold the file for.
 - A memo goes in the out-tray before a whistle, is posted on every board at that whistle under the sender's Branch, and takes effect three whistles later, so every time zone sees it while awake.
 - A crew can have one memo pending.
-- A crew with a line or a robot in the affected hall can object by posting a bond, and an objection is settled by a hearing on that hall's floor. DeepSeek's objection was that this gives a legislature an army. I have kept it because it applies the game's theme, that everything is settled in the open {mine}.
+- A crew with a line or a machine in the affected hall can object by posting a bond, and an objection is settled by a hearing on that hall's floor. DeepSeek's objection was that this gives a legislature an army. I have kept it because it applies the game's theme, that everything is settled in the open {mine}.
 - A memo cannot take anyone's property, affect a yard or stop a line.
+
+All five forms are in the prototype. A stamped form brought out goes to your out-tray, and a Branch may post one a whistle. The objection, its bond and its hearing are unbuilt, so the rule I kept against DeepSeek's advice is the one rule here that has still not been tried in any form.
 
 ## Pending files
 
-A pending file is a short errand, authored by hand for the era, that states its requirements at the start: a clerk's complaint about the canteen spoons, unanswered since 1961, or a requisition for a brass plaque that was never collected. Closing one leaves a small permanent mark on the town. A few are written each era, and they replace the first draft's paper trails, which sent players from document to document without saying what was needed.
+A pending file is a short errand, authored by hand for the era, that states its requirements at the start: a clerk's complaint about the canteen spoons, unanswered since 1961, or a requisition for a brass plaque that was never collected. Closing one leaves a small permanent mark on the town. A few are written each era, and they replace the first draft's paper trails, which sent a caller from document to document without saying what was needed.
+
+The prototype has six pending files, written by hand {new}. Each names its needs at the start, as the rule asks: a record, which is any paper brought out of a named department, and a stamp, which is a seal finished there. A file is the town's. Whoever supplies a record or a stamp has their name on it, and the simulated clerks supply some. A closed file puts up a plaque in town, releases one article to carry home and is entered in the Register.
+
+| File | Needs | Leaves |
+|---|---|---|
+| PF 61/114, Canteen spoons, insufficiency of | A record from Enquiries, a stamp in the Post Room | A canteen teaspoon, 40 cr |
+| PF 60/233, Cat, Post Room, establishment of | A record from the Post Room, a stamp in Personnel | The cat's establishment card, 50 cr |
+| PF 58/007, Long-service plaque, uncollected | A record from Personnel, a stamp in Enquiries | Miss Hallam's fountain pen, 60 cr |
+| PF 52/118, Chair, Chief Cashier's, height of | A record from Accounts, a stamp in the Drawing Office | An oak block, two inches, 60 cr |
+| PF 55/020, Hooter, four minutes fast | Records from the Timekeeper's Office and the Boiler House | The Timekeeper's stop-watch, 70 cr |
+| PF 49/302, Board, unpainted | Records from the Drawing Office and the Boiler House, a stamp in Registry | A signwriter's mahl stick, 80 cr |
+
+The needs are spread across floors on purpose, so that a file is begun in the first week and closed when a later floor opens. With three weeks of ground-floor visits and the clerks' help, a scripted caller's town had two of the six closed {model}.
 
 ## Findings by version
 
@@ -216,6 +267,43 @@ Six versions have not produced a watchman anyone fears without also producing lo
 | Shut doors and their keys on the directory | A key behind you is found too late |
 | Stow hands on the tender in one command | The chore after every turn |
 | A first-visit sheet without pairs, horns and shelves | 2,500 words is too many |
+
+## In the prototype
+
+The prototype's Offices are the sixth version's rules, ported and run beside the paper model on the same scripted callers. With the rules as the testers had them the port and the model agree to within a credit or two a charge {model}.
+
+One rule changed {changed}. Tonight's rounds, the watchman's and the machines', are printed on the briefing sheet, and the watchman's book hangs by the lift. The table above asked for a lamp that shows less, and this goes the other way. It follows from stopping the chase after fear: if the visit is a plan against a timetable, the timetable may as well be on the sheet, and the plan now marks under each room in how many ticks the watchman is due there. The lamp is left to say which machine is running rough tonight. Posting the rounds raised pay for every pattern but the sneak, whose lamp could already see them.
+
+| Scripted caller, alone, 200 visits | Rules as tested | Rounds posted |
+|---|---|---|
+| Sack truck | 14 cr a charge | 26 |
+| Fixer | 28 | 35 |
+| Sneak | 29 | 29 |
+| Porter | 25 | 39 |
+
+Hauling is reckoned at 25 cr a charge in the paper model, and the prototype's trade pays 22 to 41 {model}. In the town, 31 scripted visits with the fixer over three weeks paid 37 cr a charge, 754 cr a visit, and opened the strongroom 29 times {model}. A lone caller is therefore no longer underpaid. A caller who opens the strongroom on nearly every visit is probably overpaid, and has certainly stopped being surprised.
+
+The deeper floors, with the same scripted caller and the fixer, 120 visits a department {model}:
+
+| Department | Floor | Cr a charge | Strongroom opened |
+|---|---|---|---|
+| Enquiries | Ground | 36 | 88 visits in 100 |
+| The Post Room | Ground | 36 | 83 |
+| The Timekeeper's Office | First | 34 | 87 |
+| Accounts | First | 35 | 100 |
+| Personnel | Second | 43 | 78 |
+| The Drawing Office | Second | 50 | 77 |
+| Registry | Second | 35 | 2 |
+| The Boiler House | Basement | 40 | 60 |
+| The Secretary's Office | Board floor | 46 | 65 |
+
+The first floor pays a little under the ground floor, because what it asks costs the caller more than its dearer articles return. The Drawing Office pays most, on unsealed blueprints. Personnel is the one department where the caller was shown out, in 6 visits of 100. The floors were being changed on the day these were taken. The town's figure moved between 33 and 37 cr a charge in a few hours, and two of the Offices' own checks were failing when I last ran them, so the table is a reading and will need taking again. Each reel of punch tape brought out is 1 punch tape, and a strongroom is 2 and a line in the Register, once a department an era.
+
+A first visit was changed after the first scripted tester met the briefing as a wall of text {new}. The Offices now open on a gatehouse docket to be signed. The first briefing is a strip of three things, what you are after, your time card and the watchman, with the full sheet folded beneath it. This is the last row of the table above, done.
+
+The knock-ons are in: lights from the dampers, machines running rough more often with the shutters open, a dry basement, Lost Property on the shelf by the lift, open shelves, a watchman doubling his round, the Audit clerk taking two boxes off the card, and a pit official's office standing open (see [Knock-on effects](#knockon)).
+
+The first row of the table is partly done as well: the plan shows when the watchman is due in each room, and the docket gives boxes left and walks to a lift. Two more rows are done {new}. A shut door's key is named on the plan with the room it is kept in, and one key stows hands on the tender. A strongroom whose seal differs is done in one department of nine: Registry's press takes no saw, and the scripted caller, who carries a saw and no plan for it, opened that strongroom in 2 visits of 100. Pay for a pair cannot be set until a pair can play.
 
 ## Minimum Offices test
 

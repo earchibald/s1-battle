@@ -19,6 +19,11 @@ export interface ReplayOptions {
   startAt?: number;
   /** Start paused. */
   paused?: boolean;
+  /**
+   * Draw only the first machine, large, nose up, on a bare floor with a one-metre grid: no plates, no controls, no
+   * fight. For a bench that shows a build as it is put together. Nothing is simulated and `done` never resolves.
+   */
+  portrait?: boolean;
 }
 
 const C = {
@@ -47,7 +52,8 @@ interface Ring { x: number; y: number; life: number; max: number; r: number; col
 interface Floater { x: number; y: number; life: number; max: number; text: string; color: string; size: number }
 
 export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, opts: ReplayOptions = {}): ReplayHandle {
-  const bout = new Bout(fighters, seed);
+  // A portrait shows the sheet as it stands, legal or not; nothing is fought in it.
+  const bout = new Bout(opts.portrait ? fighters.slice(0, 1) : fighters, seed, !!opts.portrait);
   const seats = bout.seats;
   const world = bout.world;
   let resolveDone!: (r: FightResult) => void;
@@ -77,7 +83,8 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     return b;
   };
   let speed = Math.max(0.25, Math.min(16, opts.speed ?? 2));
-  let paused = !!opts.paused;
+  const portrait = !!opts.portrait;
+  let paused = !!opts.paused || portrait;
   const speedBtns = SPEEDS.map((s) => mkBtn(`${s}x`, `Play at ${s} times speed`, () => { speed = s; paused = false; syncBar(); kick(); }));
   const pauseBtn = mkBtn("Hold", "Hold or resume the replay", () => { paused = !paused; syncBar(); kick(); });
   const skipBtn = mkBtn("Skip to end", "Go straight to the result", () => skip());
@@ -86,7 +93,8 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
   const spacer = document.createElement("span");
   spacer.style.cssText = "flex:1 1 auto;";
   bar.append(label, ...speedBtns, pauseBtn, spacer, skipBtn);
-  root.append(canvas, bar);
+  if (portrait) root.append(canvas);
+  else root.append(canvas, bar);
   el.append(root);
   function syncBar() {
     speedBtns.forEach((b, i) => {
@@ -113,6 +121,11 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     capH = 34;
     // Keep the whole thing (plates, floor, caption, controls) inside the window, with room for a modal's own frame.
     A = Math.round(Math.max(280, Math.min(avail, vh - hudH - capH - 220)));
+    if (portrait) {
+      hudH = 0;
+      capH = 0;
+      A = Math.round(Math.max(200, Math.min(360, el.clientWidth || 320)));
+    }
     W = A;
     H = hudH + A + capH;
     root.style.width = `${W}px`;
@@ -624,18 +637,44 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     const k = lift * (1 - fall * 0.75);
     g.scale(k, k);
     g.globalAlpha = 1 - fall * 0.85;
+    // What the build sheet bought shows on the machine: wider tracks for traction, a skirt at the nose for the
+    // wedge, a heavier edge and plate seams for armour. The frame already sets the size of the chassis.
+    const L = b.def.build.levels;
     // Tracks.
+    const tread = 0.2 + 0.03 * L.traction;
     g.fillStyle = "#0a1512";
-    g.fillRect(-fp.back + 0.08, -fp.half - 0.09, fp.front + fp.back - 0.42, 0.26);
-    g.fillRect(-fp.back + 0.08, fp.half - 0.17, fp.front + fp.back - 0.42, 0.26);
+    g.fillRect(-fp.back + 0.08, -fp.half - tread + 0.17, fp.front + fp.back - 0.42, tread);
+    g.fillRect(-fp.back + 0.08, fp.half - 0.17, fp.front + fp.back - 0.42, tread);
+    if (L.wedge > 0) {
+      const out = 0.1 + 0.05 * L.wedge;
+      g.fillStyle = dead ? "#4a5651" : "#93a39a";
+      g.beginPath();
+      g.moveTo(fp.front - 0.3, -fp.half * 0.92);
+      g.lineTo(fp.front + out, -fp.half * 0.7);
+      g.lineTo(fp.front + out, fp.half * 0.7);
+      g.lineTo(fp.front - 0.3, fp.half * 0.92);
+      g.closePath();
+      g.fill();
+    }
     // Body.
     const body = dead ? "#3a4742" : col;
     chassisPath(fp.front, fp.back, fp.half, b.kind);
     g.fillStyle = body;
     g.fill();
     g.strokeStyle = dead ? "#1c2622" : shade(col, -0.55);
-    g.lineWidth = 0.07;
+    g.lineWidth = 0.07 + 0.022 * L.armor;
     g.stroke();
+    if (L.armor > 0) {
+      // Plate seams across the hull, one for each level of armour.
+      g.strokeStyle = dead ? "#1c2622" : shade(col, -0.42);
+      g.lineWidth = 0.035;
+      g.beginPath();
+      for (let i = 1; i <= L.armor; i++) {
+        const x = -fp.back + ((fp.front + fp.back) * i) / (L.armor + 1);
+        g.moveTo(x, -fp.half + 0.06); g.lineTo(x, fp.half - 0.06);
+      }
+      g.stroke();
+    }
     // Deck: a darker panel with a chevron pointing forward.
     g.fillStyle = dead ? "#2c3833" : shade(col, -0.3);
     g.fillRect(-fp.back + 0.22, -fp.half + 0.3, (fp.front + fp.back) * 0.5, fp.half * 2 - 0.6);
@@ -882,7 +921,42 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     g.globalAlpha = 1;
   }
 
+  /** The first machine alone, nose up, five metres of floor across. */
+  function drawPortrait() {
+    const b = seats[0]!.bot;
+    const m = A / 5;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = C.floor;
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = C.seam;
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let k = -3; k <= 3; k++) {
+      g.moveTo(Math.round(W / 2 + (k + 0.5) * m) + 0.5, 0); g.lineTo(Math.round(W / 2 + (k + 0.5) * m) + 0.5, H);
+      g.moveTo(0, Math.round(H / 2 + (k + 0.5) * m) + 0.5); g.lineTo(W, Math.round(H / 2 + (k + 0.5) * m) + 0.5);
+    }
+    g.stroke();
+    g.save();
+    // The weapon runs out past the nose, so the machine sits a little below the middle.
+    g.translate(W / 2, H / 2 + m * 0.45);
+    g.scale(m, -m);
+    g.rotate(Math.PI / 2 - b.heading);
+    g.translate(-b.p.x, -b.p.y);
+    drawBot(seats[0]!, 0);
+    g.restore();
+    // A one-metre rule in the corner.
+    g.strokeStyle = C.dim;
+    g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(12, H - 14); g.lineTo(12 + m, H - 14); g.moveTo(12, H - 18); g.lineTo(12, H - 10); g.moveTo(12 + m, H - 18); g.lineTo(12 + m, H - 10); g.stroke();
+    g.fillStyle = C.dim;
+    g.font = `11px ${FONT.mono}`;
+    g.textAlign = "left";
+    g.textBaseline = "bottom";
+    g.fillText("1 m", 12 + m + 6, H - 8);
+  }
+
   function draw() {
+    if (portrait) { drawPortrait(); return; }
     const t = world.fightTime;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = C.bg;
@@ -963,6 +1037,7 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     }
     if (!everConnected) { everConnected = true; needLayout = true; now = 0; }
     if (needLayout) { needLayout = false; layout(); }
+    if (portrait) { draw(); return; }
     const real = last && now ? Math.max(0, Math.min(0.1, (now - last) / 1000)) : 0;
     if (now) last = now;
     if (!bout.over && !paused) {
@@ -1011,7 +1086,7 @@ export function mountReplay(el: HTMLElement, fighters: Fighter[], seed: number, 
     raf = 0;
     timer = 0;
     ro?.disconnect();
-    settle();
+    if (!portrait) settle();
   }
 
   layout();

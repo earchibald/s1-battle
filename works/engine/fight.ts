@@ -111,7 +111,8 @@ export class Bout {
   private bySim = new Map<string, Seat>();
   private cached: FightResult | null = null;
 
-  constructor(fighters: Fighter[], seed: number) {
+  /** `asWritten` is for a drawing only (see resolve): a machine shown as its sheet stands, legal or not. */
+  constructor(fighters: Fighter[], seed: number, asWritten = false) {
     if (!fighters.length) throw new Error("a fight needs at least one machine");
     if (fighters.length > 4) throw new Error("a fight takes at most four machines");
     const list = fighters.slice();
@@ -120,7 +121,7 @@ export class Bout {
     const s = (Number.isFinite(seed) ? Math.floor(seed) : 0) >>> 0;
     const ids = unique(list.map((f) => String(f.id)));
     const names = unique(list.map((f) => String(f.name || f.id)));
-    const resolved = list.map((f) => resolve(f));
+    const resolved = list.map((f) => resolve(f, asWritten));
     const defs = resolved.map((r, i) => defFromBuild({ ...r.build, id: `slot-${i}`, name: `m${i}` }));
     this.world = new World(defs, s);
     const policies = new Map<string, Policy>();
@@ -314,7 +315,7 @@ export function runFight(fighters: Fighter[], seed: number): FightResult {
 
 const chanceCache = new Map<string, number>();
 /** Seeds for win-chance fights live in their own block, away from anything a place is likely to pass. */
-const CHANCE_SEED0 = 7_310_000;
+export const CHANCE_SEED0 = 7_310_000;
 let baked: Record<string, number> | null = null;
 let bakedN = 0;
 
@@ -345,8 +346,11 @@ export function playChance(a: Fighter, b: Fighter, n: number): number {
   return score / n;
 }
 
-export function winChance(a: Fighter, b: Fighter, n = 24): number {
-  n = Math.max(2, Math.min(200, Math.round(n)));
+const clampN = (n: number) => Math.max(2, Math.min(200, Math.round(n)));
+
+/** A chance already known for the pairing (the baked table or the cache), or undefined. Plays nothing. */
+export function knownChance(a: Fighter, b: Fighter, n = 24): number | undefined {
+  n = clampN(n);
   const pair = chanceKey(a, b);
   if (baked && n <= bakedN) {
     const hit = baked[pair];
@@ -354,18 +358,68 @@ export function winChance(a: Fighter, b: Fighter, n = 24): number {
     const back = baked[chanceKey(b, a)];
     if (back !== undefined) return 1 - back;
   }
-  const key = `${pair}#${n}`;
-  const hit = chanceCache.get(key);
+  const hit = chanceCache.get(`${pair}#${n}`);
   if (hit !== undefined) return hit;
   // A larger sample already played for this pair is a better answer than a fresh smaller one.
-  for (const m of [200, 100, 60, 40, 24]) {
+  for (const m of [200, 100, 60, 50, 40, 24]) {
     if (m <= n) break;
     const big = chanceCache.get(`${pair}#${m}`);
     if (big !== undefined) return big;
   }
-  const p = playChance(a, b, n);
+  return undefined;
+}
+/** Put a chance worked out elsewhere from winChance's own fights (the bench's series) into the cache. */
+export function rememberChance(a: Fighter, b: Fighter, n: number, p: number) {
+  if (knownChance(a, b, n) === undefined) remember(a, b, clampN(n), p);
+}
+function remember(a: Fighter, b: Fighter, n: number, p: number) {
   if (chanceCache.size > 4000) chanceCache.clear();
-  chanceCache.set(key, p);
+  chanceCache.set(`${chanceKey(a, b)}#${n}`, p);
   chanceCache.set(`${chanceKey(b, a)}#${n}`, 1 - p);
+}
+
+export function winChance(a: Fighter, b: Fighter, n = 24): number {
+  n = clampN(n);
+  const hit = knownChance(a, b, n);
+  if (hit !== undefined) return hit;
+  const p = playChance(a, b, n);
+  remember(a, b, n, p);
+  partial.delete(`${chanceKey(a, b)}#${n}`);
+  return p;
+}
+
+/** Samples part played, by pairing: the same fights winChance would play, a few at a time. */
+const partial = new Map<string, { i: number; score: number }>();
+const nowMs = () => (typeof performance !== "undefined" ? performance.now() : 0);
+
+/**
+ * winChance a slice at a time, for a screen that must stay alive while it is worked out: plays trial fights for about
+ * `budgetMs` (at least one) and returns the chance once all `n` are in, null until then. The answer is the one
+ * winChance gives, and goes into the same cache. How the work is cut into slices never changes it.
+ */
+export function chanceSlice(a: Fighter, b: Fighter, n = 24, budgetMs = 10): number | null {
+  n = clampN(n);
+  const hit = knownChance(a, b, n);
+  if (hit !== undefined) return hit;
+  const key = `${chanceKey(a, b)}#${n}`;
+  const job = partial.get(key) ?? { i: 0, score: 0 };
+  const t0 = nowMs();
+  do {
+    const seed = CHANCE_SEED0 + (job.i >> 1);
+    const swap = job.i % 2 === 1;
+    const bout = new Bout(swap ? [b, a] : [a, b], seed);
+    bout.runToEnd();
+    const w = bout.winnerIndex();
+    job.score += w < 0 ? 0.5 : (w === 0) !== swap ? 1 : 0;
+    job.i++;
+  } while (job.i < n && nowMs() - t0 < budgetMs);
+  if (job.i < n) {
+    if (partial.size > 200) partial.clear();
+    partial.set(key, job);
+    return null;
+  }
+  partial.delete(key);
+  const p = job.score / n;
+  remember(a, b, n, p);
   return p;
 }

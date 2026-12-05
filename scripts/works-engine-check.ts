@@ -10,6 +10,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Bout, CLASSES, KINDS, engine, garage, playChance, type ClassLetter, type Fighter, type FightResult } from "../works/engine/index";
 import { chanceKey } from "../works/engine/fight";
+import * as benchApi from "../works/engine/bench";
 import { BAKED, BAKED_N } from "../works/engine/odds";
 
 const argv = process.argv.slice(2);
@@ -140,7 +141,10 @@ console.log("3. Points, builds and describe");
   for (const part of garage.parts) fat.levels[part.key] = 5;
   const dFat = engine.describe({ ...f, id: "fat", kind: "ram", build: fat });
   ok(!dFat.legal && dFat.points > 60, `an over-built machine is not legal (${dFat.points})`);
-  ok(engine.describe({ ...f, build: { nonsense: true } }).legal, "a malformed build falls back to stock parts");
+  // A malformed build still fights (as the stock pattern of its kind), but is no longer called legal: the bench names the fault.
+  const dBad = engine.describe({ ...f, build: { nonsense: true } });
+  ok(!dBad.legal && dBad.lines.some((l) => /not complete/.test(l)), "a malformed build is described as not legal, with the reason");
+  ok(same(engine.runFight([{ ...f, build: { nonsense: true } }, engine.company("ram", "C")], 4), engine.runFight([{ ...f, build: undefined }, engine.company("ram", "C")], 4)), "and fights as the stock pattern");
   for (const g of CLASSES) ok(engine.classInfo(g).label === `Class ${g}`, `classInfo ${g}`);
   const elos = CLASSES.map((g) => engine.classInfo(g).elo);
   ok(elos.every((e, i) => i === 0 || e > elos[i - 1]!), "class ratings rise from A to I");
@@ -274,6 +278,98 @@ ${body}
 `;
   writeFileSync(fileURLToPath(new URL("../works/engine/odds.ts", import.meta.url)), src);
   console.log(`  wrote works/engine/odds.ts: ${Object.keys(table).length} pairings in ${(ms(t0) / 1000).toFixed(0)} s`);
+}
+
+// The bench: a resident's own build fights, replays the same, is refused when illegal, and shows in the odds.
+{
+  const B = benchApi;
+  console.log("bench");
+  const own = B.stockBench("saw");
+  own.levels.frame = 4; own.levels.gyro = 0; own.levels.traction = 1; own.levels.armor = 1;
+  own.logic.rules.splice(1, 0, { id: "pit", when: [{ s: "arena.pitOpen", op: "is", v: true }, { s: "arena.pitDist", op: "<", v: 3 }], maneuver: "retreat", target: "policy", danger: 0.6, dangerIfThreat: 0.8, note: "" });
+  const v = B.validateBench(own);
+  ok(v.ok && v.points <= 60, `own build is legal at ${v.points} points: ${v.reasons.join(" ")}`);
+  ok(garage.cost(own) === v.points, `the simulator costs the blob as the bench does (${garage.cost(own)} against ${v.points})`);
+  const me: Fighter = { ...engine.stock("saw", { id: "own", name: "OWN PATTERN", owner: "tester" }), build: own };
+  const opp = engine.company("hammer", "D");
+  const r1 = engine.runFight([me, opp], 4242), r2 = engine.runFight([JSON.parse(JSON.stringify(me)), opp], 4242);
+  sane(r1, [me, opp], "own build");
+  ok(same(r1, r2), "own build: the same seed gives the same result after a save and load");
+  ok(garage.buildOf(me).logic.rules.length === own.logic.rules.length && garage.buildOf(me).levels.frame === 4, "own build: the simulator runs the parts and rules on the sheet");
+  const t = B.trial([me, opp], 4242);
+  ok(same(t.result, r1), "trial: the same fight as runFight");
+  ok(t.rules.length === own.logic.rules.length && t.rules.some((x) => x.fired > 0), "trial: rules are tallied");
+  ok(Math.abs(t.rules.reduce((a, x) => a + x.share, 0) - 1) < 0.15, `trial: rule shares cover the bout (${t.rules.map((x) => pct(x.share)).join(" ")})`);
+  const lostSum = t.lost.reduce((a, x) => a + x.share, 0);
+  ok(Math.abs(lostSum - (1 - r1.condition.own!)) < 0.12 || r1.condition.own === 0, `trial: losses add up to the condition lost (${pct(lostSum)} against ${pct(1 - r1.condition.own!)})`);
+  console.log(`  ${r1.winner} by ${r1.reason} in ${r1.seconds}s; rules ${t.rules.map((x) => `${x.id} ${x.fired}x ${pct(x.share)}`).join(", ")}; lost ${t.lost.map((x) => `${x.where} ${pct(x.share)}`).join(", ")}`);
+  for (const x of t.rules) console.log(`    ${x.words}`);
+
+  ok(Math.abs(t.rules.reduce((a, x) => a + x.lost, 0) - lostSum) < 0.02, "trial: what was lost under each rule adds up to what was lost");
+  ok(t.outcome === (r1.winner === "own" ? "won" : r1.winner ? "lost" : "drawn") && t.left === r1.condition.own, "trial: outcome and condition left agree with the result");
+  // From the other corner, the same machine is still the one tallied.
+  const tSwap = B.trial([opp, me], 4242, 1);
+  ok(same(tSwap.result, engine.runFight([opp, me], 4242)) && tSwap.rules.length === own.logic.rules.length, "trial: tallies the machine at the seat asked for");
+
+  // Fifty trials, a slice at a time: the same fights winChance plays, so the same figure.
+  const sOpp = engine.company("grabber", "C");
+  const series = new B.Series(me, sOpp, 24);
+  let slices = 0;
+  while (!series.step(15)) slices++;
+  const rep = series.report();
+  ok(rep.n === 24 && rep.won + rep.lost + rep.drawn === 24, `series: 24 bouts counted (${rep.won} won, ${rep.lost} lost, ${rep.drawn} drawn)`);
+  ok(rep.chance === playChance(me, sOpp, 24), `series: the form guide's figure (${pct(rep.chance)} against ${pct(playChance(me, sOpp, 24))})`);
+  ok(engine.winChance(me, sOpp, 24) === rep.chance, "series: its figure is in winChance's cache");
+  ok(rep.endings.reduce((a, e) => a + e.n, 0) === 24 && rep.rules.length >= own.logic.rules.length, "series: endings and rules tallied");
+  console.log(`  series of 24 in ${slices + 1} slices: ${pct(rep.chance)}; ${rep.endings.map((e) => `${e.how} ${e.n}`).join(", ")}; lost to ${rep.where.map((x) => `${x.where} ${pct(x.share)}`).join(", ")}`);
+  const cOpp = engine.company("torch", "E");
+  let sliced: number | null = null, calls = 0;
+  while ((sliced = engine.chanceSlice(me, cOpp, 24, 15)) === null) calls++;
+  ok(sliced === playChance(me, cOpp, 24) && calls >= 1, `chanceSlice: winChance's answer, in ${calls + 1} calls`);
+  ok(engine.chanceSlice(engine.stock("saw"), engine.company("saw", "D")) === engine.winChance(engine.stock("saw"), engine.company("saw", "D")), "chanceSlice: a stock pairing is read from the table at once");
+
+  // One line on a machine, naming its weapon.
+  const lines3 = [engine.brief(me), engine.brief(engine.stock("grabber", { name: "TALLY MAN" })), engine.brief(engine.company("flipper", "C", { name: "GANGER 7A" }))];
+  ok(/vertical saw, own pattern, \d+ of 60 points/.test(lines3[0]!) && /hydraulic jaws, stock pattern/.test(lines3[1]!) && /Class C/.test(lines3[2]!), `brief: ${lines3.join(" | ")}`);
+  console.log(`  ${lines3.join(" | ")}`);
+  console.log(`  ${B.targetingWords(own.logic.targeting)} ${B.benchFigures(own)} ${B.benchParts().map((p) => B.partFigure(own, p.key)).join("; ")}`);
+
+  const over = B.stockBench("saw"); over.levels.armor = 5; over.levels.frame = 5;
+  const vo = B.validateBench(over);
+  ok(!vo.ok && vo.reasons.some((s) => /over the allowance of 60/.test(s)), `an over-spent build is refused with the figure: ${vo.reasons.join(" ")}`);
+  ok(!engine.describe({ ...me, build: over }).legal, "describe calls the over-spent build not legal");
+  const wrong = B.stockBench("saw"); wrong.techniques.push("grab_now"); wrong.logic.rules[0]!.maneuver = "flip_now" as never;
+  const vw = B.validateBench(wrong);
+  ok(!vw.ok && vw.reasons.length === 2, `a wrong technique and an unfitted order are each named: ${vw.reasons.join(" ")}`);
+  ok(!B.validateBench({ kind: "saw" }).ok, "a half-empty sheet is refused");
+  for (const k of KINDS) {
+    ok(B.validateBench(B.stockBench(k)).ok && B.validateBench(garage.stockBuild(k)).ok, `the stock ${k} passes the bench: ${B.validateBench(B.stockBench(k)).reasons.join(" ")}`);
+    ok(B.stockBench(k).logic.rules.every((r) => !/[a-z]\.[a-z]|undefined/.test(B.ruleWords(r))), `the stock ${k}'s card reads in words`);
+  }
+  // Refused by the fight itself, not only by the bench: an illegal build fights as the stock pattern of its kind.
+  const cheat: Fighter = { ...me, id: "cheat", build: over };
+  ok(same(engine.runFight([cheat, opp], 77).condition.cheat, engine.runFight([{ ...me, id: "cheat", build: undefined }, opp], 77).condition.cheat), "an over-spent build does not reach the fight: the stock pattern fights in its place");
+  ok(engine.winChance(cheat, opp) === engine.winChance(engine.stock("saw"), opp), "nor the odds");
+  ok(garage.cost(over) > 60 && !garage.validate(over).ok && engine.describe(cheat).points === garage.cost(over), "its sheet is still costed as written");
+
+  // The seam: once fitted, engine.stock for that owner carries the build.
+  B.fit("tester", "saw", own);
+  ok(same(engine.stock("saw", { owner: "tester" }).build, own), "stock() for an owner with a fitted build carries it");
+  ok(engine.stock("hammer", { owner: "tester" }).build === undefined && engine.stock("saw", { owner: "other" }).build === undefined && engine.stock("saw").build === undefined, "and nobody else's does");
+  B.fit("tester", "saw", null);
+  ok(engine.stock("saw", { owner: "tester" }).build === undefined, "cleared when the build is taken off");
+
+  // The form guide: a weaker sheet shows as worse odds, and a sampled cell is quick and cached.
+  const weak = B.stockBench("saw"); for (const k of Object.keys(weak.levels) as (keyof typeof weak.levels)[]) weak.levels[k] = Math.min(weak.levels[k], 1);
+  const t0 = performance.now();
+  const pOwn = engine.winChance(me, engine.company("saw", "D"));
+  const cell = ms(t0);
+  const pWeak = engine.winChance({ ...me, build: weak }, engine.company("saw", "D"));
+  const t1 = performance.now();
+  engine.winChance(me, engine.company("saw", "D"));
+  ok(ms(t1) < 2, "a sampled cell is cached");
+  ok(pWeak < pOwn, `a stripped build has worse odds (${pct(pWeak)} against ${pct(pOwn)})`);
+  console.log(`  form cell for an own build: 24 fights in ${cell.toFixed(0)} ms; own ${pct(pOwn)}, stripped ${pct(pWeak)} against Class D saw`);
 }
 
 console.log(failures ? `FAILED: ${failures} checks` : "ok");

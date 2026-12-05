@@ -19,6 +19,13 @@ export interface Horizon {
   cache: string;
   faces: string[];
   passages: string[];
+  /** The one-line form of the rule, for a level's head line. */
+  short: string;
+  /** The level's named cache: the fullest on the level, with a piece of kit and an article for the mantelpiece. "" in the Old Stores. */
+  named: string;
+  /** The article each level's named cache holds, top level first, and what the mantelpiece reckons it at. */
+  articles: [string, string, string] | null;
+  articleWorth: number;
 }
 export const HORIZONS: Horizon[] = [
   {
@@ -26,24 +33,28 @@ export const HORIZONS: Horizon[] = [
     rule: "Caches are plentiful here and follow the stores conveyor.",
     floor: "aisle", goods: ["lenses", "toolsteel", "grit"], cache: "bonded store",
     faces: ["racking aisle", "packing bay", "crate stack", "goods-in bay"], passages: ["dead conveyor", "gangway", "sorting floor", "lamp passage"],
+    short: "caches follow the stores conveyor", named: "", articles: null, articleWorth: 0,
   },
   {
     n: 2, name: "The Wet Levels", levels: [4, 5, 6], opensWeek: 3, ground: "Flooded galleries on a tide table, pumps, cable runs",
-    rule: "Low galleries are under water except at low tide.",
+    rule: "The water decides the road. At low tide the low galleries are open: a cut round a face, and the sump store, the fullest cache on the level. With the tide in they are under water, unless you work the sluice at the shaft foot or the inset. That drains them and puts the water on the refuge roads instead.",
     floor: "gallery", goods: ["coolant", "cells", "windings"], cache: "sump store",
     faces: ["pump gallery", "cable run", "sluice chamber", "culvert"], passages: ["duckboards", "wet heading", "cable tunnel", "tide gate"],
+    short: "the water decides the road", named: "sump store", articles: ["Brass float, sump gauge", "Sluice key, stamped W.L. 5", "Pump house tide table"], articleWorth: 40,
   },
   {
     n: 3, name: "The Hot End", levels: [7, 8, 9], opensWeek: 5, ground: "Furnace floors, slag channels, ash",
-    rule: "Hot plate takes condition off a machine that crosses it.",
+    rule: "The floor wears the machine. Hot plate takes condition each time it is crossed, double if the chamber before it was hot too, and a face on hot plate pays half as much again. The damper wheel at the shaft foot and the inset moves the heat to the other set of plates.",
     floor: "apron", goods: ["plate", "toolsteel", "grit"], cache: "tool crib",
     faces: ["furnace apron", "charging floor", "slag channel", "casting bay"], passages: ["ash road", "flue walk", "cinder bank", "tuyere passage"],
+    short: "the floor wears the machine", named: "the Master's crib", articles: ["Furnace peep glass", "Tapping bar, cut short", "Damper chain, one link"], articleWorth: 80,
   },
   {
     n: 4, name: "The Old Workings", levels: [10, 11, 12], opensWeek: 6, ground: "Mine galleries in rock, timbered roof, no lighting",
-    rule: "No lighting. The lamp reaches one chamber less and tells carry only from where you stand.",
+    rule: "No plan and no lighting. The chart shows only what this descent has seen, the lamp reaches one chamber less, and nothing is heard beyond the next doorway. Every dead end holds a tally tin. Once on a level the props may be knocked out at an ordinary face: the cab goes past unfought and unpaid, and the road is shut behind it.",
     floor: "stall", goods: ["windings", "lenses", "cells"], cache: "powder magazine",
     faces: ["stall", "heading", "crosscut", "old face"], passages: ["timbered road", "drift", "airway", "manhole"],
+    short: "no plan and no lighting", named: "No. 4 magazine", articles: ["Tallow lamp, unlit", "Miner's tally, No. 4 Seam", "Shot-firer's ticket"], articleWorth: 160,
   },
 ];
 export const LEVELS = 12;
@@ -103,9 +114,11 @@ export function mainOn(level: number): MainView | undefined { return MAINS.find(
 
 export interface OldHand {
   id: string; name: string; level: number; cabin: string; hatch: string;
-  /** carry: fetch from the store chamber to the hatch. light: burn a fusee at the store chamber, then report. tally: bring a count. */
-  kind: "carry" | "light" | "tally";
+  /** carry: fetch from the store chamber to the hatch. light: burn a fusee at the store chamber, then report. read: read what stands at the store chamber, then report. tally: bring a count. */
+  kind: "carry" | "light" | "tally" | "read";
   store?: string; load?: string;
+  /** The store chamber stands in a low gallery: under water except at low tide or with the sluice worked. */
+  wet?: boolean;
   job: string; pays: string; brass: number; wound: Good;
 }
 export const OLD_HANDS: OldHand[] = [
@@ -121,9 +134,15 @@ export const OLD_HANDS: OldHand[] = [
   { id: "checkweigher", name: "CHECKWEIGHER", level: 5, cabin: "the weighbridge", hatch: "The weigh office", kind: "tally",
     job: "Cross the weighbridge at its exact weight",
     pays: "5 brass. Salvage is weighed true for a week: a tenth more at the pit top", brass: 5, wound: "grit" },
+  { id: "gaugeman", name: "THE GAUGEMAN", level: 6, cabin: "the gauge house", hatch: "The tide office", kind: "read", store: "the low gauge", wet: true,
+    job: "Read the low gauge, which stands in a low gallery, and bring the reading to the gauge house",
+    pays: "6 brass. The tide table is corrected for a week: low water one shift more in three on Levels 4 to 6", brass: 6, wound: "coolant" },
   { id: "urn", name: "THE URN", level: 8, cabin: "the canteen", hatch: "The pit-top canteen", kind: "carry", store: "the coke bunker", load: "a hold of coke",
     job: "A hold of coke from the bunker to the canteen",
     pays: "6 brass. The winder's check costs 3 charge less for a week", brass: 6, wound: "cells" },
+  { id: "dialler", name: "THE DIALLER", level: 10, cabin: "the dialling office", hatch: "The survey office", kind: "carry", store: "the back sight", load: "the miner's dial",
+    job: "The miner's dial from the back sight to the dialling office. Neither is on any plan",
+    pays: "7 brass. The survey office keeps a plan of the Old Workings for a week: what a descent charts there stays charted", brass: 7, wound: "lenses" },
 ];
 
 /** Kit. `data` carries what the rules read; `rule` is what the locker prints. */
@@ -185,6 +204,12 @@ export const TUNE = {
   patcherMend: 0.35,
   hotPlate: 0.06,
   salvageBase: 55, salvagePerLevel: 2,
+  depthPay: [1, 1.8, 3.4, 6], // salvage multiplied by horizon: what a face, an official, a post or a stray pays below the Old Stores
+  cacheScrap: 40,      // credits of scrap in a cache for each horizon below the first (the sump store holds double)
+  hotFace: 1.5,        // a face won on hot plate pays this much more salvage
+  plantCell: 1,        // cells to work the sluice or turn the damper wheel
+  namedHold: 1.5,      // a named cache holds this many times an ordinary one's crates, and double the scrap
+  deskGrade: [1, 2, 2, 2], // the least grade of the piece in a pit official's desk, by horizon: Works-modified in the Old Stores, Pattern-shop below
   crateWorth: 12,      // credits a crate is reckoned at when the check script values a take
   brassWorth: 15,
 };

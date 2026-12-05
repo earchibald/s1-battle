@@ -15,6 +15,8 @@ import { stockBuild } from "../../shared/bots/index";
 import { BUDGET, LEVEL_COST, MAX_LEVEL, PART_INFO, PART_KEYS, TECHNIQUE_BY_M, WEAPONS, cloneBuild, costOf, derive, normalizeBuild, validateBuild, type BotBuild, type PartKey } from "../../shared/build";
 import { BOT_KINDS, type BotKind } from "../../shared/types";
 import type { ClassLetter, Fighter, Kind } from "./api";
+// bench.ts imports this module in turn; each uses the other only inside functions, so the circle is harmless.
+import { legalBuild } from "./bench";
 
 export interface Handicap {
   /** Softmax temperature over the net's values (1.0 = 100 hp); 0 = the net's own choice. */
@@ -116,12 +118,18 @@ function fighterKey(f: Fighter): string {
   return `${f.kind}|${pts}|${f.brain === "net" ? "net" : "tree"}|${f.grade ?? ""}|${f.build === undefined || f.build === null ? "" : JSON.stringify(f.build)}`;
 }
 
-export function resolve(f: Fighter): Resolved {
-  const key = fighterKey(f);
+/**
+ * `asWritten` takes a fighter's own build whether or not it is legal: for drawing a half-finished sheet on the bench,
+ * never for a fight.
+ */
+export function resolve(f: Fighter, asWritten = false): Resolved {
+  const key = `${fighterKey(f)}${asWritten ? "|as written" : ""}`;
   const hit = resolvedCache.get(key);
   if (hit) return hit;
   const kind: BotKind = isKind(f.kind) ? f.kind : "saw";
-  const custom = !!f.build && typeof f.build === "object";
+  // A build of a resident's own goes to a fight only if the bench would pass it (60 points, its own kind's
+  // techniques, a card the simulator can run). One that would be refused fights as the stock pattern of its kind.
+  const custom = !!f.build && typeof f.build === "object" && (asWritten || legalBuild(f.build));
   let build: BotBuild;
   if (custom) {
     const raw = { ...(f.build as Record<string, unknown>) };

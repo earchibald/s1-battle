@@ -9,7 +9,7 @@
  */
 import { CLASSES, KINDS, type ClassLetter, type Engine, type Fighter, type Kind } from "../../engine/api";
 import { DEED, EV, MOD } from "../../core/keys";
-import { GOOD_LABEL, GOODS, type Ctx, type DocketLine, type Good, type KitPiece, type Stray } from "../../core/types";
+import { GOOD_LABEL, GOODS, type Article, type Ctx, type DocketLine, type Good, type KitPiece, type Stray } from "../../core/types";
 import type { FaceConfig, FaceOutcome } from "./face/index";
 import {
   BOSSES, BREAK_BRASS, DROP_WEIGHTS, GRADES, HORIZONS, KIT, KIT_BY_KEY, LEVELS, LEVEL_CLASS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES,
@@ -38,13 +38,19 @@ const pick = <T>(rnd: () => number, a: T[]): T => a[Math.floor(rnd() * a.length)
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // State
 
 export type ChamberKind = "foot" | "inset" | "shaft" | "gate" | "face" | "cache" | "refuge" | "passage" | "hatch" | "store" | "office" | "boss" | "main";
-export interface Chamber { id: number; x: number; y: number; kind: ChamberKind; name: string; ways: number[]; route?: number; hot?: boolean; letter?: string }
-export interface Plan { level: number; cols: number; rows: number; chambers: Chamber[]; wet: string[]; foot: number; inset: number; exit: number; routeFaces: number[] }
+/** `hot`: on hot plate as the dampers are found. `hot2`: on hot plate once the damper wheel is turned. Never both. */
+export interface Chamber { id: number; x: number; y: number; kind: ChamberKind; name: string; ways: number[]; route?: number; hot?: boolean; hot2?: boolean; letter?: string }
+/**
+ * `wet`: roadways under water except at low tide or with the sluice worked. `flood`: roadways the sluice puts under
+ * water while it is worked (the refuge roads). `named`: the level's named cache, or -1.
+ */
+export interface Plan { level: number; cols: number; rows: number; chambers: Chamber[]; wet: string[]; flood: string[]; named: number; foot: number; inset: number; exit: number; routeFaces: number[] }
 
 export interface UnitSpec { id: string; kind: Kind; grade: ClassLetter; name: string }
 export type FaceRole = "units" | "ambush" | "stray" | "woken" | "official" | "boss";
@@ -58,8 +64,15 @@ export interface Visit {
   locked: number[];
   mended: number[];
   worst: number;
+  /** The Wet Levels: the sluice is worked. The low galleries are drained and the refuge roads are under water. */
+  sluice?: boolean;
+  /** The Hot End: 1 once the damper wheel is turned, and the heat is on the other set of plates. */
+  damper?: number;
+  /** The Old Workings: roadways shut by a fall, and the chamber where the props were knocked out (once a level). */
+  fallen?: string[];
+  props?: number;
 }
-export interface Carry { salvage: number; brass: number; goods: Partial<Record<Good, number>>; kit: KitPiece[] }
+export interface Carry { salvage: number; brass: number; goods: Partial<Record<Good, number>>; kit: KitPiece[]; /** Articles for the mantelpiece, from the named caches below the Old Stores. */ articles?: Article[] }
 export interface Issue { lamp: "stores" | "deputy" | "presentation"; lampName: string; reach: number; weld: number; fusee: number; cells: number; flags: Record<string, number> }
 export interface Descent {
   id: number; seed: number; startLevel: number; level: number; deepest: number;
@@ -137,9 +150,9 @@ export function slice(ctx: Ctx): DeepState {
 }
 const emptyCarry = (): Carry => ({ salvage: 0, brass: 0, goods: {}, kit: [] });
 export function crates(c: Carry): number { return GOODS.reduce((n, g) => n + (c.goods[g] ?? 0), 0); }
-export function carryEmpty(c: Carry): boolean { return !c.salvage && !c.brass && !crates(c) && !c.kit.length; }
+export function carryEmpty(c: Carry): boolean { return !c.salvage && !c.brass && !crates(c) && !c.kit.length && !(c.articles ?? []).length; }
 /** What a take is reckoned at, for the check script and the return slip. */
-export function carryWorth(c: Carry): number { return c.salvage + c.brass * TUNE.brassWorth + crates(c) * TUNE.crateWorth + c.kit.length * 30; }
+export function carryWorth(c: Carry): number { return c.salvage + c.brass * TUNE.brassWorth + crates(c) * TUNE.crateWorth + c.kit.length * 30 + (c.articles ?? []).reduce((n, a) => n + a.worth, 0); }
 export function carryText(c: Carry): string {
   const parts: string[] = [];
   if (c.salvage) parts.push(`salvage ${c.salvage} cr`);
@@ -147,12 +160,14 @@ export function carryText(c: Carry): string {
   const g = GOODS.filter((x) => c.goods[x]).map((x) => `${GOOD_LABEL[x]} ${c.goods[x]}`);
   if (g.length) parts.push(g.join(", "));
   if (c.kit.length) parts.push(`kit: ${c.kit.map((k) => k.name).join(", ")}`);
+  if ((c.articles ?? []).length) parts.push(`for the mantelpiece: ${c.articles!.map((a) => a.name).join(", ")}`);
   return parts.length ? parts.join("  |  ") : "nothing";
 }
 function addCarry(to: Carry, from: Carry): void {
   to.salvage += from.salvage; to.brass += from.brass;
   for (const g of GOODS) if (from.goods[g]) to.goods[g] = (to.goods[g] ?? 0) + from.goods[g]!;
   to.kit.push(...from.kit);
+  if ((from.articles ?? []).length) (to.articles ??= []).push(...from.articles!);
 }
 function say(d: Descent, line: string): void { d.log.push(line); if (d.log.length > 9) d.log.splice(0, d.log.length - 9); }
 const playerName = (ctx: Ctx) => ctx.state.player.name;
@@ -169,7 +184,21 @@ export function classOf(ctx: Ctx, level: number, bump = 0): ClassLetter { return
 export function freeCageLevels(ctx: Ctx): number[] { return ctx.state.mods.filter((m) => m.key === MOD.freeCage).map((m) => Math.round(m.value)); }
 /** The town's Pump House (flag "deep.pumpHouse") takes a notch off every tide: low water two shifts in three, not one. */
 export function pumpHouse(ctx: Ctx): number { return clamp(Math.round(Number(ctx.state.flags["deep.pumpHouse"]) || 0), 0, 2); }
-export function tideLow(ctx: Ctx, level: number): boolean { return ctx.mod(MOD.lowTide, 0) >= 1 || (ctx.state.clock.shift + level) % 3 <= pumpHouse(ctx); }
+/** THE GAUGEMAN's corrected tide table ("deep.tideNotch", a week) takes a notch off as well. */
+export function tideNotches(ctx: Ctx): number { return clamp(pumpHouse(ctx) + Math.round(ctx.mod("deep.tideNotch", 0)), 0, 2); }
+export function tideLow(ctx: Ctx, level: number): boolean { return ctx.mod(MOD.lowTide, 0) >= 1 || (ctx.state.clock.shift + level) % 3 <= tideNotches(ctx); }
+/** Shifts until the next low tide on a level, 0 when it is low now. */
+export function nextLowTide(ctx: Ctx, level: number): number {
+  if (tideLow(ctx, level)) return 0;
+  for (let i = 1; i <= 3; i++) if ((ctx.state.clock.shift + i + level) % 3 <= tideNotches(ctx)) return i;
+  return 3;
+}
+/** THE DIALLER's plan of the Old Workings ("deep.planKept", a week): charts there are kept between descents. */
+export function planKept(ctx: Ctx): boolean { return ctx.mod("deep.planKept", 0) >= 1; }
+/** Whether a chamber is on hot plate as the damper wheel stands on this visit. */
+export function hotNow(v: Pick<Visit, "damper">, c: Chamber): boolean { return v.damper ? !!c.hot2 : !!c.hot; }
+/** What the hot plate takes at one crossing, as the dampers main stands. */
+export function hotTake(ctx: Ctx): number { return TUNE.hotPlate * (hotPlateHalf(ctx) ? 0.5 : 1); }
 export function straysWalk(ctx: Ctx): boolean { return ctx.mod(MOD.straysWalk, 0) >= 1; }
 /** The dampers off the lines halve the hot plate. The town's Gas Holder also moves the fit-out modifier, so that is not read here. */
 export function hotPlateHalf(ctx: Ctx): boolean {
@@ -195,6 +224,8 @@ export function inForce(ctx: Ctx, level?: number): { text: string; cause: string
   const rope = ropeWalk(ctx);
   if (rope && (level === undefined || (level > 1 && level <= 1 + rope))) out.push({ text: `New rope on the cage: it starts as low as Level ${1 + rope} with no inset thrown.`, cause: "the Rope Walk, built by the town" });
   if (pumpHouse(ctx) && (level === undefined || horizonOf(level).n === 2)) out.push({ text: "A notch off every tide: the low galleries of the Wet Levels are open two shifts in three.", cause: "the Pump House, built by the town" });
+  if (ctx.mod("deep.tideNotch", 0) >= 1 && (level === undefined || horizonOf(level).n === 2)) out.push({ text: "The tide table is corrected: low water one shift more in three on Levels 4 to 6.", cause: causeOf(ctx, "deep.tideNotch") });
+  if (planKept(ctx) && (level === undefined || horizonOf(level).n === 4)) out.push({ text: "The survey office keeps a plan of the Old Workings: what a descent charts there stays charted.", cause: causeOf(ctx, "deep.planKept") });
   for (const m of ctx.state.mods) {
     if (m.key === MOD.freeCage && on(Math.round(m.value))) out.push({ text: `The cage rides to Level ${Math.round(m.value)} at no charge.`, cause: m.cause });
   }
@@ -338,9 +369,10 @@ function tryPlan(rnd: () => number, level: number): Plan | null {
     b.name = boss.post; m.name = main.house;
   }
   if (official) { const o = place("office", { minX: 2 }); if (!o) return null; o.name = official.post; }
+  let lowStore: Chamber | null = null;
   if (hand) {
     const hc = place("hatch"); if (!hc) return null; hc.name = hand.cabin;
-    if (hand.store) { const sc = place("store", { minX: 2 }); if (!sc) return null; sc.name = hand.store; }
+    if (hand.store) { const sc = place("store", { minX: 2 }); if (!sc) return null; sc.name = hand.store; if (hand.wet) lowStore = sc; }
   }
   const ra = place("refuge", { maxX: 3 }); if (!ra) return null; ra.name = "Refuge A"; ra.letter = "A";
   const rb = place("refuge", { minX: 3 }); if (rb) { rb.name = "Refuge B"; rb.letter = "B"; }
@@ -362,8 +394,27 @@ function tryPlan(rnd: () => number, level: number): Plan | null {
     link(a.id, b.id);
     if (reachable(ch, foot, inset, isFace) || reachable(ch, inset, exit, isFace)) { if (H.n === 2 && wet.length < 2) wet.push(edgeKey(a.id, b.id)); else unlink(a.id, b.id); }
   }
-  if (H.n === 2) { const sump = caches[caches.length - 1]!; sump.name = "sump store"; wet.push(edgeKey(sump.id, sump.ways[0]!)); }
-  if (H.n === 3) for (const c of ch) if ((c.kind === "passage" || c.kind === "face") && rnd() < 0.35) c.hot = true;
+  // Below the Old Stores the last cache placed is the level's named one. In the Wet Levels it stands in a low gallery.
+  const flood: string[] = [];
+  let named = -1;
+  if (H.n >= 2) { const nc = caches[caches.length - 1]!; nc.name = H.named; named = nc.id; }
+  if (H.n === 2) {
+    const sump = caches[caches.length - 1]!; wet.push(edgeKey(sump.id, sump.ways[0]!));
+    const low = lowStore as Chamber | null;
+    if (low) wet.push(edgeKey(low.id, low.ways[0]!));
+    // The sluice, worked, drains the low galleries and puts the water on the refuge roads.
+    for (const r of [ra, rb]) if (r) for (const w of r.ways) if (!wet.includes(edgeKey(r.id, w))) flood.push(edgeKey(r.id, w));
+  }
+  if (H.n === 3) {
+    const plates = ch.filter((c) => c.kind === "passage" || c.kind === "face");
+    for (const c of plates) if (rnd() < 0.35) c.hot = true;
+    // Each setting of the wheel leaves at least two plates hot, so that turning it is always a choice.
+    for (const c of plates) { if (plates.filter((x) => x.hot).length >= 2) break; c.hot = true; }
+    while (plates.filter((x) => x.hot).length > plates.length - 2) plates.filter((x) => x.hot).pop()!.hot = false;
+    // The other set of plates, hot once the damper wheel is turned: none of the first set, and about as many.
+    for (const c of plates) if (!c.hot && rnd() < 0.5) c.hot2 = true;
+    for (const c of plates) { if (plates.filter((x) => x.hot2).length >= 2) break; if (!c.hot) c.hot2 = true; }
+  }
 
   for (const c of ch) {
     if (c.name) continue;
@@ -375,7 +426,7 @@ function tryPlan(rnd: () => number, level: number): Plan | null {
     else if (c.kind === "face") c.name = pick(rnd, H.faces);
     else c.name = pick(rnd, H.passages);
   }
-  return { level, cols: COLS, rows: ROWS, chambers: ch, wet, foot, inset, exit, routeFaces: [f1, f2] };
+  return { level, cols: COLS, rows: ROWS, chambers: ch, wet, flood, named, foot, inset, exit, routeFaces: [f1, f2] };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -474,12 +525,17 @@ function issueStartingKit(ctx: Ctx): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Old hands and their hatches
 
+/** While only the Old Stores are open, both their hatches stand open. After that one hatch in each open horizon, taken in turn by the week. */
 export function openHatches(ctx: Ctx): OldHand[] {
   const week = ctx.week();
   const ok = OLD_HANDS.filter((h) => horizonOf(h.level).opensWeek <= week);
-  if (ok.length <= 2) return ok;
-  const i = week % ok.length;
-  return [ok[i]!, ok[(i + 1) % ok.length]!];
+  if (ok.every((h) => horizonOf(h.level).n === 1)) return ok;
+  const out: OldHand[] = [];
+  for (const H of HORIZONS) {
+    const hands = ok.filter((h) => horizonOf(h.level).n === H.n);
+    if (hands.length) out.push(hands[week % hands.length]!);
+  }
+  return out;
 }
 export function hatchOpen(ctx: Ctx, id: string): boolean { return openHatches(ctx).some((h) => h.id === id); }
 /** Closed for the week once anyone has closed its job. */
@@ -497,6 +553,8 @@ function closeJob(ctx: Ctx, hand: OldHand, who: string): void {
   else if (hand.id === "checkweigher") { ctx.setMod("deep.salvage", 1.1, cause, until); ctx.state.flags["hatch.weighOffice"] = until; effect = "salvage is weighed true for a week, a tenth more at the pit top"; }
   else if (hand.id === "urn") { ctx.setMod("deep.checkOff", 3, cause, until); ctx.state.flags["hatch.canteen"] = until; effect = "the winder's check costs 3 charge less for a week"; }
   else if (hand.id === "tallyclerk") { ctx.state.flags["hatch.registerDesk"] = until; effect = "the Register keeps a page for every resident this week"; }
+  else if (hand.id === "gaugeman") { ctx.setMod("deep.tideNotch", 1, cause, until); ctx.state.flags["hatch.tideOffice"] = until; effect = "the tide table is corrected for a week, low water one shift more in three on Levels 4 to 6"; }
+  else if (hand.id === "dialler") { ctx.setMod("deep.planKept", 1, cause, until); ctx.state.flags["hatch.surveyOffice"] = until; effect = "the survey office keeps a plan of the Old Workings for a week"; }
   else if (hand.id === "signwriter") {
     ctx.state.flags["hatch.paintShop"] = until; effect = "the road on Level 1 is named and painted";
     if (who === "you") { s.named = `${name.toUpperCase()}'S ROAD`; }
@@ -544,9 +602,11 @@ function dress(ctx: Ctx, d: { seed: number; dropped: UnitSpec[]; issue: Issue },
     } else if (c.kind === "passage") {
       const dead = c.ways.length === 1;
       if (level >= 2 && rnd() < Math.min(0.2, 0.02 * level)) { if (!quiet) v.ambush.push(c.id); }
-      else if (dead && rnd() < 0.5) v.tins[c.id] = 1 + Math.floor(rnd() * horizonOf(level).n);
+      // The Old Workings' dead ends all hold a tin, and a fuller one: what the dark is searched for.
+      else if (dead && rnd() < (Hn === 4 ? 1 : 0.5)) v.tins[c.id] = 1 + Math.floor(rnd() * Hn) + (Hn === 4 ? 2 : 0);
     } else if (c.kind === "cache") {
-      if (rnd() < 0.3 && !quiet) v.locked.push(c.id);
+      // The Master's crib in the Hot End is always locked: a weld charge or the pass-key.
+      if ((rnd() < 0.3 || (Hn === 3 && plan.named === c.id)) && !quiet) v.locked.push(c.id);
     }
   }
   // Named strays. A woken one that is on this level has the first claim on a face off the road.
@@ -646,14 +706,17 @@ function chartIt(s: DeepState, level: number, chamber: number): void {
 }
 function arrive(ctx: Ctx, d: Descent, chamber: number, quiet = false): void {
   const s = slice(ctx); const plan = planOf(ctx, d.level); const c = plan.chambers[chamber]!; const v = d.visit;
+  // The Hot End's rule: hot plate takes condition every time it is crossed, and double when the cab came off hot plate on to it.
+  const from = plan.chambers[v.at]; const cameHot = !!from && from.id !== chamber && hotNow(v, from);
+  const crossed = !from || from.id !== chamber || !v.seen.includes(chamber);
   v.at = chamber;
   const firstTime = !v.seen.includes(chamber);
   if (firstTime) v.seen.push(chamber);
   chartIt(s, d.level, chamber);
-  if (c.hot && firstTime && !d.issue.flags.grit) {
-    const take = TUNE.hotPlate * (hotPlateHalf(ctx) ? 0.5 : 1);
+  if (hotNow(v, c) && crossed && !d.issue.flags.grit) {
+    const take = hotTake(ctx) * (cameHot ? 2 : 1);
     d.condition = Math.max(0.01, d.condition - take);
-    say(d, `Hot plate in the ${c.name}: ${pct(take)} off the machine.`);
+    say(d, `Hot plate in the ${c.name}${cameHot ? ", and no cool floor since the last" : ""}: ${pct(take)} off the machine.`);
   } else if (!quiet) say(d, `Into ${/^(the|No\.|Refuge)/.test(c.name) ? c.name : `the ${c.name}`}.`);
   const tin = v.tins[chamber];
   if (tin && firstTime) { d.carried.brass += tin; delete v.tins[chamber]; say(d, `A tally tin on a ledge: ${plural(tin, "brass tally", "brass tallies")}.`); }
@@ -666,14 +729,24 @@ function arrive(ctx: Ctx, d: Descent, chamber: number, quiet = false): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Moving, and what the lamp shows
 
-export function wetShut(ctx: Ctx, plan: Plan, a: number, b: number): boolean { return plan.wet.includes(edgeKey(a, b)) && !tideLow(ctx, plan.level); }
+/** True while the sluice is worked on the level the cab is on. */
+export function sluiceWorked(ctx: Ctx, level: number): boolean { const d = slice(ctx).descent; return !!d && d.level === level && !!d.visit.sluice; }
+/** A roadway under water: a low gallery with the tide in and the sluice shut, or a refuge road while the sluice is worked. */
+export function wetShut(ctx: Ctx, plan: Plan, a: number, b: number): boolean {
+  const k = edgeKey(a, b); const worked = sluiceWorked(ctx, plan.level);
+  if (worked && plan.flood.includes(k)) return true;
+  return plan.wet.includes(k) && !tideLow(ctx, plan.level) && !worked;
+}
+/** A roadway shut by a fall of roof on this visit (the Old Workings, where the props were knocked out). */
+export function fallShut(ctx: Ctx, a: number, b: number): boolean { return (slice(ctx).descent?.visit.fallen ?? []).includes(edgeKey(a, b)); }
 export function canMove(ctx: Ctx, to: number): string | null {
   const d = slice(ctx).descent;
   if (!d) return "You are at the pit top.";
   if (d.pending) return "There is a face to settle first.";
   const plan = planOf(ctx, d.level); const here = plan.chambers[d.visit.at]!;
   if (!here.ways.includes(to)) return "No roadway from here to there.";
-  if (wetShut(ctx, plan, here.id, to)) return "That gallery is under water until low tide.";
+  if (wetShut(ctx, plan, here.id, to)) return plan.flood.includes(edgeKey(here.id, to)) ? "That road is under water while the sluice is worked. Shut the sluice at the shaft foot or the inset." : "That gallery is under water until low tide, or until the sluice is worked.";
+  if (fallShut(ctx, here.id, to)) return "The roof is down on that road.";
   if (d.cells <= 0) return "The cab's cells are flat. Signal the winder.";
   return null;
 }
@@ -714,7 +787,10 @@ export function unitsText(f: FaceSt): string {
 export interface Sight { charted: Set<number>; frontier: Set<number>; lit: Set<number>; reach: number }
 export function sight(ctx: Ctx): Sight {
   const s = slice(ctx); const d = s.descent!; const plan = planOf(ctx, d.level);
-  const charted = new Set<number>([...(s.chart[d.level] ?? []), ...d.visit.seen].filter((id) => id >= 0 && id < plan.chambers.length));
+  // The Old Workings' rule: no plan is kept. The chart there is what this descent has seen and nothing from before.
+  // (THE DIALLER's job, closed, has the survey office keep one for a week.) A face the cab stands at the threshold of is seen.
+  const kept = horizonOf(d.level).n === 4 && !planKept(ctx) ? [] : s.chart[d.level] ?? [];
+  const charted = new Set<number>([...kept, ...d.visit.seen, ...(d.pending ? [d.pending.chamber] : [])].filter((id) => id >= 0 && id < plan.chambers.length));
   const frontier = new Set<number>();
   for (const id of charted) for (const w of plan.chambers[id]!.ways) if (!charted.has(w)) frontier.add(w);
   const r = reach(ctx, d); const lit = new Set<number>([d.visit.at]);
@@ -736,7 +812,7 @@ export function tellsFor(ctx: Ctx, chamber: number): string {
   if (f && (f.role === "stray" || f.role === "woken") && f.done === 0) t = "scratches, a plate on the lintel";
   else if (d.visit.ambush.includes(chamber)) t = "score marks";
   else if (c.kind === "hatch") t = hatchOpen(ctx, OLD_HANDS.find((h) => h.level === d.level)?.id ?? "") ? "a lit hatch" : "a shut hatch";
-  if (c.hot) t += ", warm";
+  if (hotNow(d.visit, c)) t += ", warm";
   if (c.ways.some((w) => plan.wet.includes(edgeKey(chamber, w)))) t += ", damp";
   return t;
 }
@@ -761,13 +837,14 @@ export function pendingFace(ctx: Ctx): { face: FaceSt; chamber: Chamber; named: 
 /** What a won face pays, said before the machine goes in. */
 export function facePays(ctx: Ctx, f: FaceSt, level: number): string {
   const each = salvageFor(ctx, level);
-  if (f.role === "official") return `About 120 cr of salvage, ${5 + level} brass, a Pattern-shop piece and his key.`;
+  if (f.role === "official") return `About ${deepSum(level, 120)} cr of salvage, ${5 + level} brass, a ${deskGrade(level)} piece from his desk and his key.`;
   if (f.role === "boss") return slice(ctx).beaten.bosses.includes(horizonOf(level).n)
-    ? "He has been beaten by you this era: 60 cr of salvage, no more."
-    : `About 200 cr of salvage, ${10 + level} brass, the horizon's Registered piece, and ${mainOn(level)?.house ?? "the main's house"} stands open.`;
+    ? `He has been beaten by you this era: ${deepSum(level, 60)} cr of salvage, no more.`
+    : `About ${deepSum(level, 200)} cr of salvage, ${10 + level} brass, the horizon's Registered piece, and ${mainOn(level)?.house ?? "the main's house"} stands open.`;
   if (f.role === "woken") { const st = ctx.state.strays.find((x) => x.name === f.name); return `The bounty of ${st?.bounty ?? 0} cr and what it has eaten.`; }
-  if (f.role === "stray") return `About 60 cr of salvage and 3 brass for its plate. Leave it once met and it is woken.`;
-  return `About ${each} cr of salvage a unit, ${brassFor(level)} brass, and a chance of kit.`;
+  if (f.role === "stray") return `About ${deepSum(level, 60)} cr of salvage and 3 brass for its plate. Leave it once met and it is woken.`;
+  const d = slice(ctx).descent; const at = d?.pending ? planOf(ctx, level).chambers[d.pending.chamber] : undefined; const hot = !!d && !!at && hotNow(d.visit, at);
+  return `About ${Math.round(each * (hot ? TUNE.hotFace : 1))} cr of salvage a unit${hot ? " (on hot plate: half as much again)" : ""}, ${brassFor(level)} brass, and a chance of kit.`;
 }
 export function fitForFace(d: Descent): boolean { return d.condition >= TUNE.unfit; }
 export function faceConfig(ctx: Ctx): FaceConfig | null {
@@ -787,6 +864,7 @@ export function faceConfig(ctx: Ctx): FaceConfig | null {
     tools: { ...d.tools },
     lampBonus: reach(ctx, d),
     floor: horizonOf(d.level).floor,
+    level: d.level,
     canWithdraw,
   };
 }
@@ -808,7 +886,13 @@ export function autoFace(engine: Engine, cfg: FaceConfig): FaceOutcome {
   }
   return { won: true, how: "knockout", beats: Math.ceil(secs / 5), toolsLeft: { ...cfg.tools }, condition: cond, beaten, pitted: [] };
 }
-const salvageFor = (ctx: Ctx, level: number) => Math.round((TUNE.salvageBase + TUNE.salvagePerLevel * level) * ctx.mod("deep.salvage", 1));
+/** Salvage rises by horizon: what a face is worth is multiplied below the Old Stores. */
+export const depthPay = (level: number) => TUNE.depthPay[horizonOf(level).n - 1] ?? 1;
+const salvageFor = (ctx: Ctx, level: number) => Math.round((TUNE.salvageBase + TUNE.salvagePerLevel * level) * depthPay(level) * ctx.mod("deep.salvage", 1));
+/** A fixed sum (an official's desk, a post, a stray's plate) at this level's depth. */
+const deepSum = (level: number, cr: number) => Math.round(cr * depthPay(level));
+/** The least grade of the piece in a pit official's desk: the higher grades are kept below the Old Stores. */
+export const deskGrade = (level: number) => GRADES[TUNE.deskGrade[horizonOf(level).n - 1] ?? 1]!;
 const brassFor = (level: number) => 1 + Math.floor((level - 1) / 3);
 
 function wake(ctx: Ctx, d: Descent, f: FaceSt): void {
@@ -867,7 +951,7 @@ export function resolveFace(ctx: Ctx, o: FaceOutcome): void {
     for (const u of pitted) d.dropped.push(u);
     const where = `the ${chamber.name.replace(/^the /, "")}`;
     if (face.role === "units" || face.role === "ambush") {
-      const sal = salvageFor(ctx, level) * beaten.length;
+      const sal = Math.round(salvageFor(ctx, level) * (hotNow(d.visit, chamber) ? TUNE.hotFace : 1)) * beaten.length;
       d.carried.salvage += sal;
       const br = beaten.length ? brassFor(level) : 0; d.carried.brass += br;
       let line = `Won at ${where} in ${o.beats} beats, ${pct(left)} left on the floor. Salvage ${sal} cr, brass ${br}.`;
@@ -877,25 +961,25 @@ export function resolveFace(ctx: Ctx, o: FaceOutcome): void {
     } else if (face.role === "official") {
       const first = !s.beaten.officials.includes(level);
       if (first) s.beaten.officials.push(level);
-      d.carried.salvage += 120; d.carried.brass += 5 + level;
-      const k = rollKit(s, rnd, level, 2); d.carried.kit.push(k);
+      d.carried.salvage += deepSum(level, 120); d.carried.brass += 5 + level;
+      const k = rollKit(s, rnd, level, TUNE.deskGrade[H.n - 1] ?? 1); d.carried.kit.push(k);
       ctx.state.flags[`deep.key.L${level}`] = true;
-      say(d, `${face.name} is beaten in ${o.beats} beats. Salvage 120 cr, brass ${5 + level}, his key, and from his desk: ${k.name} (${k.grade}).`);
+      say(d, `${face.name} is beaten in ${o.beats} beats. Salvage ${deepSum(level, 120)} cr, brass ${5 + level}, his key, and from his desk: ${k.name} (${k.grade}).`);
       if (first) recordOfficial(ctx, "you", level);
     } else if (face.role === "boss") {
       const first = !s.beaten.bosses.includes(H.n);
       face.open = true;
       if (first) {
         s.beaten.bosses.push(H.n);
-        d.carried.salvage += 200; d.carried.brass += 10 + level;
+        d.carried.salvage += deepSum(level, 200); d.carried.brass += 10 + level;
         const def = KIT.find((k) => k.boss === H.n)!; const k = makeKit(s, def.key); d.carried.kit.push(k);
-        say(d, `${face.name} is beaten in ${o.beats} beats. Salvage 200 cr, brass ${10 + level}, and ${k.name}, Registered. ${mainOn(level)?.house ?? "The house"} is open to you.`);
+        say(d, `${face.name} is beaten in ${o.beats} beats. Salvage ${deepSum(level, 200)} cr, brass ${10 + level}, and ${k.name}, Registered. ${mainOn(level)?.house ?? "The house"} is open to you.`);
         recordBoss(ctx, "you", H.n);
-      } else { d.carried.salvage += 60; say(d, `${face.name} is beaten again. Salvage 60 cr.`); }
+      } else { d.carried.salvage += deepSum(level, 60); say(d, `${face.name} is beaten again. Salvage ${deepSum(level, 60)} cr.`); }
     } else if (face.role === "stray") {
       s.beaten.strays.push(face.name);
-      d.carried.salvage += 60; d.carried.brass += 3;
-      say(d, `${face.name} is beaten before it was ever woken. Salvage 60 cr and 3 brass for its plate.`);
+      d.carried.salvage += deepSum(level, 60); d.carried.brass += 3;
+      say(d, `${face.name} is beaten before it was ever woken. Salvage ${deepSum(level, 60)} cr and 3 brass for its plate.`);
     } else if (face.role === "woken") {
       const i = ctx.state.strays.findIndex((x) => x.name === face.name);
       const st = i >= 0 ? ctx.state.strays.splice(i, 1)[0]! : null;
@@ -936,11 +1020,27 @@ export function standOff(ctx: Ctx): string | null {
   d.pending = null; say(d, `Stood off from the ${p.chamber.name.replace(/^the /, "")}.`);
   return null;
 }
-export function slipPast(ctx: Ctx, how: "fusee" | "shot" | "noentry" | "open"): string | null {
+/** Whether the props may be knocked out at the pending face: the Old Workings, an ordinary face, once a level. Null when they may. */
+export function propsWhy(ctx: Ctx): string | null {
+  const d = slice(ctx).descent; const p = pendingFace(ctx);
+  if (!d || !p) return "No face.";
+  if (horizonOf(d.level).n !== 4) return "Only the Old Workings stand on props.";
+  if (p.named) return "A named machine is not caught by a fall.";
+  if (p.face.role === "ambush") return "It is on you already.";
+  if (d.visit.props !== undefined) return "The props have been knocked out once on this level.";
+  return null;
+}
+export function slipPast(ctx: Ctx, how: "fusee" | "shot" | "noentry" | "open" | "props"): string | null {
   const s = slice(ctx); const d = s.descent; const p = pendingFace(ctx);
   if (!d || !p) return "No face.";
   const { face, chamber, named } = p; const where = `the ${chamber.name.replace(/^the /, "")}`;
-  if (how === "open") {
+  if (how === "props") {
+    const why = propsWhy(ctx);
+    if (why) return why;
+    d.visit.props = chamber.id; (d.visit.fallen ??= []).push(edgeKey(d.visit.at, chamber.id));
+    face.done = 2; d.pending = null;
+    say(d, `The props are knocked out at ${where}. The roof is down on what stood there, nothing can be salvaged from under it, and the road behind the cab is shut.`);
+  } else if (how === "open") {
     if (!face.open) return "The post is held.";
     face.done = 2; d.pending = null; say(d, `${face.name} has been beaten once this era and lets the town through to the house.`);
   } else if (how === "fusee") {
@@ -977,6 +1077,23 @@ export function actions(ctx: Ctx): Act[] {
     if (!s.insets.includes(d.level)) out.push({ id: "inset", label: "Throw the inset switch", pays: "The cage starts you here for the rest of the era, and the bucket takes what you carry.", tone: "go" });
     else if (!carryEmpty(d.carried)) out.push({ id: "bank", label: "Send it up in the bucket", pays: "What you carry is safe.", tone: "go" });
   }
+  // The horizon's plant, worked where the cage sets a cab down: the shaft foot and the inset.
+  if (c.kind === "foot" || c.kind === "inset") {
+    const Hn = horizonOf(d.level).n; const short = d.cells < TUNE.plantCell ? "The cab's cells are flat." : undefined;
+    const names = (ids: number[]) => ids.map((id) => plan.chambers[id]!.name.replace(/^the /, ""));
+    const list = (xs: string[]) => (xs.length ? [...new Set(xs)].join(", ") : "none you have charted");
+    if (Hn === 2) {
+      const refuges = plan.chambers.filter((x) => x.kind === "refuge" && x.ways.some((w) => plan.flood.includes(edgeKey(x.id, w)))).map((x) => x.name);
+      if (d.visit.sluice) out.push({ id: "sluice", label: `Shut the sluice (${plural(TUNE.plantCell, "cell")})`, pays: `The refuge roads drain (${refuges.join(" and ") || "none on this level"}) and the low galleries fill again${tideLow(ctx, d.level) ? "" : ", the sump store's among them"}.`, off: short });
+      else if (tideLow(ctx, d.level)) out.push({ id: "sluice", label: "Work the sluice", pays: "", off: "The tide is low: the low galleries are open and there is nothing to drain." });
+      else out.push({ id: "sluice", label: `Work the sluice (${plural(TUNE.plantCell, "cell")})`, pays: `The low galleries drain: the ${plan.chambers[plan.named]?.name ?? "sump store"} and any cut round a face can be reached. The water stands on the refuge roads instead: no bench and no banking at ${refuges.join(" or ") || "a refuge"} until it is shut again.`, tone: "go", off: short });
+    }
+    if (Hn === 3) {
+      const charted = [...new Set([...(s.chart[d.level] ?? []), ...d.visit.seen])].filter((id) => id < plan.chambers.length);
+      const now = charted.filter((id) => hotNow(d.visit, plan.chambers[id]!)); const then = charted.filter((id) => hotNow({ damper: d.visit.damper ? 0 : 1 }, plan.chambers[id]!));
+      out.push({ id: "damper", label: `Turn the damper wheel (${plural(TUNE.plantCell, "cell")})`, pays: `The heat goes to the other set of plates. Of what you have charted, hot then: ${list(names(then))}. Cooled: ${list(names(now))}.`, off: short });
+    }
+  }
   if (c.kind === "refuge") {
     if (!carryEmpty(d.carried)) out.push({ id: "bank", label: "Bank what you carry", pays: "It comes up whatever happens to the machine.", tone: "go" });
     if (!d.visit.mended.includes(c.id) && d.condition < 1) out.push({ id: "mend", label: `Mend at the bench (+${pct(TUNE.refugeMend)})`, pays: "Once for each refuge on a descent." });
@@ -1006,6 +1123,7 @@ export function actions(ctx: Ctx): Act[] {
     if (c.kind === "store") {
       if (hand.kind === "carry" && !d.job[hand.id]) out.push({ id: "load", label: `Take up ${hand.load}`, pays: `For ${hand.name}: ${hand.pays}.`, tone: "go" });
       if (hand.kind === "light" && !d.job[hand.id]) out.push({ id: "light", label: "Light the board (1 fusee)", pays: `For ${hand.name}: ${hand.pays}.`, tone: "go", off: d.tools.fusee < 1 ? "No fusee left." : undefined });
+      if (hand.kind === "read" && !d.job[hand.id]) out.push({ id: "read", label: `Read ${hand.store}`, pays: `For ${hand.name}: ${hand.pays}.`, tone: "go" });
     }
     if (c.kind === "hatch") {
       const st = jobStatus(ctx, hand);
@@ -1024,25 +1142,48 @@ export function jobStatus(ctx: Ctx, hand: OldHand): { ready: boolean; text: stri
   if (!d) return { ready: false, text: hand.job };
   if (hand.kind === "carry") return d.job[hand.id] ? { ready: true, text: `${hand.load} aboard` } : { ready: false, text: `Fetch ${hand.load} from ${hand.store} first.` };
   if (hand.kind === "light") return d.job[hand.id] ? { ready: true, text: "the board is lit" } : { ready: false, text: `Light ${hand.store} first.` };
+  if (hand.kind === "read") return d.job[hand.id] ? { ready: true, text: "the reading is taken" } : { ready: false, text: `Read ${hand.store} first. It stands in a low gallery: low tide, or the sluice.` };
   if (hand.id === "tallyclerk") return d.facesWon >= 3 ? { ready: true, text: `${d.facesWon} faces tallied` } : { ready: false, text: `${d.facesWon} of 3 faces won this descent.` };
   const want = weighbridgeWeight(ctx), have = crates(d.carried);
   return have === want ? { ready: true, text: `${have} crates aboard, as posted` } : { ready: false, text: `The bridge is set for ${want} crates aboard. You carry ${have}.` };
 }
 function cacheHold(ctx: Ctx, d: Descent, c: Chamber): Carry {
   const H = horizonOf(d.level); const rnd = mulberry(hashStr(`cache:${ctx.state.seed}:${ctx.state.clock.era}:${ctx.week()}:${d.level}:${c.id}`));
-  const mult = (H.n === 1 ? ctx.mod(MOD.cache, 1) : 1) * (c.name === "sump store" ? 1.5 : 1);
+  const named = isNamed(ctx, d.level, c);
+  const mult = (H.n === 1 ? ctx.mod(MOD.cache, 1) : 1) * (named ? TUNE.namedHold : 1);
   const n = Math.max(1, Math.round((6 + 3 * rnd()) * mult));
   const out = emptyCarry();
   const g1 = pick(rnd, H.goods), g2 = pick(rnd, H.goods); const a = Math.ceil(n * 0.6);
   out.goods[g1] = a; if (n - a > 0) out.goods[g2] = (out.goods[g2] ?? 0) + n - a;
   out.brass = Math.max(1, Math.round((H.n + (rnd() < 0.5 ? 1 : 0)) * Math.min(1, mult)));
-  if (rnd() < 0.25) out.kit.push(rollKit(slice(ctx), rnd, d.level));
+  // Below the Old Stores a cache holds scrap as well as crates, more of it at each horizon; a named cache holds double.
+  out.salvage = cacheScrap(d.level, named);
+  // A named cache always holds a piece of kit of the horizon's better grades, and once its article for the mantelpiece.
+  if (named) {
+    out.kit.push(rollKit(slice(ctx), rnd, d.level, H.n === 2 ? 1 : 2));
+    const art = articleOf(ctx, d.level);
+    if (art && !articleHeld(ctx, art.id)) out.articles = [art];
+  } else if (rnd() < 0.25) out.kit.push(rollKit(slice(ctx), rnd, d.level));
   else if (rnd() < 0.05) out.kit.push(makeKit(slice(ctx), "pass-key"));
   return out;
 }
+export function isNamed(ctx: Ctx, level: number, c: Chamber): boolean { return horizonOf(level).n >= 2 && planOf(ctx, level).named === c.id; }
+export const cacheScrap = (level: number, named: boolean) => Math.round(TUNE.cacheScrap * (horizonOf(level).n - 1) * (named ? 2 : 1));
+/** The article a level's named cache holds, or null in the Old Stores. Its id carries no era: one of each is all a mantelpiece takes. */
+export function articleOf(ctx: Ctx, level: number): Article | null {
+  const H = horizonOf(level); const name = H.articles?.[level - H.levels[0]];
+  if (!name) return null;
+  return { id: `deep-L${level}`, name, worth: H.articleWorth, from: "the Deep", docket: `Taken from ${H.named.replace(/^the /, "the ")} on Level ${level}, ${ctx.when()}.` };
+}
+/** True when the player has the article at home, or carries or has banked it on this descent. */
+export function articleHeld(ctx: Ctx, id: string): boolean {
+  const d = slice(ctx).descent;
+  return ctx.state.player.articles.some((a) => a.id === id) || !!d && [...(d.carried.articles ?? []), ...(d.banked.articles ?? [])].some((a) => a.id === id);
+}
 function cachePays(ctx: Ctx, level: number, c: Chamber): string {
-  const H = horizonOf(level); const thin = H.n === 1 && ctx.mod(MOD.cache, 1) < 1;
-  return `${thin ? "Thin this week (the conveyor is to the gate): two to four" : c.name === "sump store" ? "Eight to twelve" : "Five to eight"} crates of ${H.goods.map((g) => GOOD_LABEL[g]).join(", ")}, a little brass, now and then kit.`;
+  const H = horizonOf(level); const thin = H.n === 1 && ctx.mod(MOD.cache, 1) < 1; const named = isNamed(ctx, level, c);
+  const art = named ? articleOf(ctx, level) : null;
+  return `${thin ? "Thin this week (the conveyor is to the gate): two to four" : named ? "Eight to twelve" : "Five to eight"} crates of ${H.goods.map((g) => GOOD_LABEL[g]).join(", ")}, ${H.n > 1 ? `${cacheScrap(level, named)} cr of scrap, ` : ""}a little brass, ${named ? `a ${H.n === 2 ? "Works-modified" : "Pattern-shop"} piece of kit or better${art && !articleHeld(ctx, art.id) ? `, and for the mantelpiece the ${art.name.split(",")[0]!.toLowerCase()}` : ""}` : "now and then kit"}.`;
 }
 export function act(ctx: Ctx, id: string): string | null {
   const s = slice(ctx); const d = s.descent;
@@ -1093,6 +1234,18 @@ export function act(ctx: Ctx, id: string): string | null {
     }
     case "load": d.job[hand!.id] = 1; say(d, `${hand!.load![0]!.toUpperCase()}${hand!.load!.slice(1)} aboard for ${hand!.name}.`); return null;
     case "light": d.tools.fusee -= 1; d.job[hand!.id] = 1; say(d, "The board is lit and can be read from the road."); return null;
+    case "read": d.job[hand!.id] = 1; say(d, `${cap(hand!.store ?? "the gauge")} is read and the figure chalked on the cab for ${hand!.name}.`); return null;
+    case "sluice": {
+      d.cells -= TUNE.plantCell; d.visit.sluice = !d.visit.sluice;
+      say(d, d.visit.sluice ? "The sluice is worked. The low galleries are draining, and the water stands on the refuge roads." : "The sluice is shut. The refuge roads are dry, and the low galleries have filled.");
+      return null;
+    }
+    case "damper": {
+      d.cells -= TUNE.plantCell; d.visit.damper = d.visit.damper ? 0 : 1;
+      const hot = plan.chambers.filter((x) => hotNow(d.visit, x) && (d.visit.seen.includes(x.id) || (s.chart[d.level] ?? []).includes(x.id))).map((x) => x.name.replace(/^the /, ""));
+      say(d, `The damper wheel is turned${d.visit.damper ? "" : " back"}. The heat is on the other plates${hot.length ? `: of those charted, the ${[...new Set(hot)].join(", the ")}` : ""}.`);
+      return null;
+    }
     case "setdown": {
       const g = GOODS.find((x) => (d.carried.goods[x] ?? 0) > 0);
       if (g) { d.carried.goods[g]! -= 1; say(d, `One crate of ${GOOD_LABEL[g]} set down.`); }
@@ -1136,6 +1289,12 @@ export function endDescent(ctx: Ctx, how: Slip["how"]): Slip | null {
   for (const k of up.kit) {
     if (p.kit.length < LOCKER_HOLDS) p.kit.push(k);
     else { p.brass += BREAK_BRASS[k.grade]; notes.push(`The locker is full: ${k.name} was broken for ${BREAK_BRASS[k.grade]} brass.`); }
+  }
+  for (const a of up.articles ?? []) {
+    if (p.articles.some((x) => x.id === a.id)) continue;
+    p.articles.push(a);
+    notes.push(`${a.name}: carried home for the mantelpiece, reckoned at ${a.worth} cr.`);
+    ctx.enter(`Brought up the ${a.name.split(",")[0]!.toLowerCase()} from Level ${Number(a.id.replace("deep-L", "")) || d.level}`, playerName(ctx), { place: "deep" });
   }
   const slip: Slip = { shift: ctx.state.clock.shift, how, level: d.level, deepest: d.deepest, faces: d.facesWon, turns: d.turns, charge: d.charge, up, lost, notes: [...notes, ...d.log.slice(-3)] };
   s.last = slip; s.descent = null;
@@ -1250,7 +1409,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   }
   const reachTo = Math.max(1, ...s.insets) + 1;
   const o = OFFICIALS.find((x) => !s.beaten.officials.includes(x.level) && x.level <= reachTo && horizonOpen(ctx, x.level));
-  if (o) out.push({ span: "week", text: `${o.name} keeps ${o.post} on Level ${o.level}, Class ${classOf(ctx, o.level, 2)}`, pay: `about 120 cr of salvage, ${5 + o.level} brass, a Pattern-shop piece and his key`, go });
+  if (o) out.push({ span: "week", text: `${o.name} keeps ${o.post} on Level ${o.level}, Class ${classOf(ctx, o.level, 2)}`, pay: `about ${deepSum(o.level, 120)} cr of salvage, ${5 + o.level} brass, a ${deskGrade(o.level)} piece and his key`, go });
   for (const h of openHatches(ctx)) {
     if (jobDoneThisWeek(ctx, h.id) || out.length >= 5) continue;
     out.push({ span: "week", text: `${h.name}, Level ${h.level}: ${h.job[0]!.toLowerCase()}${h.job.slice(1)}`, pay: h.pays.replace(/\. (\w)/, (_, c: string) => `; ${c.toLowerCase()}`), go });

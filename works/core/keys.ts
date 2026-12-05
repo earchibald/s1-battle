@@ -73,6 +73,20 @@ export const EV = {
   mainSet: "knockon.mainSet",
   /** {deed, n, share} a town count crossed a threshold. */
   countCrossed: "knockon.count",
+
+  /** {era, marchFrom, held} the Audit is posted (Monday of week 7, or week 6 by resolution). Emitted by `audit`. */
+  auditPosted: "audit.posted",
+  /** {lineId, crewId, shift, classLetter, fixtureId} the Company filed an Audit claim on a held line (a fixture by "audit"). */
+  auditClaim: "audit.claim",
+  /** {lineId, crewId, held: boolean, who, classLetter} an Audit claim was heard; `who` owns the keeper that stood. */
+  auditHeard: "audit.heard",
+  /** {era, id, name, votes, of} the town's resolution for the next era passed at the gates ("saturday" | "notice" | "train"). */
+  resolved: "audit.resolved",
+
+  /** {who, ticket, trade, rung, name, eased} a ticket was struck: its holder passed the practical. Emitted by `progress`. */
+  ticket: "progress.ticket",
+  /** {order, text, charge} a standing order ran at the whistle from one of the player's tape readers. Emitted by `progress`. */
+  orderRan: "progress.order",
 } as const;
 
 /**
@@ -116,6 +130,10 @@ export const MOD = {
   freeCage: "deep.freeCage",
   /** x charge a charted hall costs in the home district (a Tram Shed: -1 handled by trade). */
   tram: "trade.tram",
+  /** 1 while the Company is up from the gate (weeks 7 and 8). Set by `audit`. The town should stop schemes and open the monument course on it. */
+  auditMarch: "audit.march",
+  /** 1 on Saturdays of an era whose resolution is a fourth whistle (set by `audit` for the day). Places that pay simulated residents by the whistle may read it. */
+  fourthWhistle: "audit.fourthWhistle",
 } as const;
 
 /** Deeds counted for the town (ctx.count). Suffix with a level, horizon or department. */
@@ -127,3 +145,16 @@ export const DEED = {
 } as const;
 
 export type MainId = "conveyor" | "pumps" | "dampers" | "shutters";
+
+/**
+ * Flags published by `progress` (the ticket book) in `state.flags`, for a place that fits a ticket's privilege.
+ * A place reads one with a single line and imports nothing: `if (ctx.state.flags["ticket.fitter.2"]) ...`.
+ */
+export const TICKET = {
+  /** true while the player holds the ticket and carries its trade on the book this shift: "ticket.fitter.2". */
+  flag: (ticketId: string) => `ticket.${ticketId}`,
+  /** true while a standing order is loaded in a tape reader and its ticket is held: "order.foreman.town.2". */
+  order: (orderId: string) => `order.${orderId}`,
+  /** A loaded order's setting, as the player set it: "order.foreman.town.2.good" = "plate". */
+  setting: (orderId: string, name: string) => `order.${orderId}.${name}`,
+} as const;

@@ -1,38 +1,50 @@
 /** The yard's screen: the lines board, hearings, results, the bench. Uses the DOM; rules live in rules.ts. */
 import { GOOD_LABEL, type Ctx, type Fixture, type WorksLine } from "../../core/types";
-import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
+import { CLASSES, type Fighter, type Kind } from "../../engine/api";
 import { button, facts, grid, h, modal, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
 import {
-  CLAIM_CHARGE, CLAIM_FEE, CLOSE, ID, KIND_NOTE, PRACTICE_CHARGE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
-  boutSlip, burning, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chance, claimsFor, classShift, clearStray, crewName,
+  CLAIM_CHARGE, CLAIM_FEE, CLOSE, ID, KIND_NOTE, REENTRY_BRASS, SCOUT_TAPE, SHED_BRASS, STRAY_CHARGE,
+  boutSlip, burning, buyReentry, buyScout, buyShed, cachedChance, canFile, certText, chanceStep, claimsFor, classShift, clearStray, crewName,
   denned, fighterLabel, fileClaim, fireStation, fireStationCause, holderEntry, holderLabel, hoardText, hourLabel, lineHour, machineOf,
-  playerFighter, postedClass, practice, renameEntry, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
+  playerFighter, postedClass, renameEntry, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
   whoName, yourClaims, type Bout, type Machine,
+  STAND_CHARGE, auditClaims, auditLine, canStand, march, refreshAudit, standFor,
 } from "./rules";
+import { drawWorkbench, whenIdle } from "./bench-view";
 
 let tab: "board" | "bench" = "board";
 let lastSub: string | undefined;
-let practiceClass: ClassLetter = "A";
-let practiceKind: Kind | null = null;
-let lastBout: Bout | null = null;
-let formRequested = false;
 
-/** Win chances are worked out a few at a time so the page stays usable while the engine plays its trial fights. */
+/**
+ * Win chances are worked out in the page's idle time, a few trial fights at a slice, so the screen never waits on
+ * them: a stock machine's are read from the engine's table at once, a resident's own build is sampled (24 fights a
+ * figure) and kept with the game under a hash of the build and the opponent.
+ */
 let queue: { a: Fighter; b: Fighter; el: HTMLElement }[] = [];
-let pump: ReturnType<typeof setTimeout> | null = null;
+let pump: (() => void) | null = null;
+/** Figures worked out since the game was last saved: a few are kept at a time, so a shut tab loses little. */
+let unsaved = 0;
+function stopPump(): void { queue = []; pump?.(); pump = null; }
 function lazyChance(ctx: Ctx, a: Fighter, b: Fighter, el: HTMLElement): void {
   const hit = cachedChance(ctx, a, b);
   if (hit !== undefined) { el.textContent = `${Math.round(hit * 100)}%`; return; }
   el.textContent = "...";
   el.title = "The clerk is working it out from trial fights";
   queue.push({ a, b, el });
-  if (!pump) pump = setTimeout(step, 0);
+  if (!pump) pump = whenIdle(step);
   function step() {
-    const job = queue.shift();
-    if (!job) { pump = null; ctx.save(); return; }
-    const p = chance(ctx, job.a, job.b);
-    job.el.textContent = `${Math.round(p * 100)}%`;
-    pump = setTimeout(step, 0);
+    pump = null;
+    const job = queue[0];
+    if (!job) { if (unsaved) ctx.save(); unsaved = 0; return; }
+    const known = cachedChance(ctx, job.a, job.b) !== undefined;
+    const p = chanceStep(ctx, job.a, job.b, 24, 14);
+    if (p !== undefined) {
+      queue.shift();
+      job.el.textContent = `${Math.round(p * 100)}%`;
+      job.el.title = "";
+      if (!known && ++unsaved >= 6) { ctx.save(); unsaved = 0; }
+    }
+    pump = whenIdle(step);
   }
 }
 
@@ -40,7 +52,7 @@ export function mountLines(el: HTMLElement, ctx: Ctx, sub?: string): () => void 
   let openWatch = false, openClaim = false;
   if (sub !== lastSub) {
     lastSub = sub;
-    if (sub === "bench") tab = "bench";
+    if (sub === "bench" || sub === "bench-demo") tab = "bench";
     else if (sub === "demo" || sub === "board" || sub === "watch" || sub === "claim") tab = "board";
     openWatch = sub === "watch"; openClaim = sub === "claim";
   }
@@ -56,8 +68,9 @@ export function mountLines(el: HTMLElement, ctx: Ctx, sub?: string): () => void 
     const l = ctx.state.lines.find((x) => canFile(ctx, x).ok);
     if (l) setTimeout(() => claimForm(ctx, l), 0);
   }
-  queue = [];
-  if (pump) { clearTimeout(pump); pump = null; }
+  stopPump();
+  // The Audit's claims follow your machines as they stand now (a refit, or another keeper).
+  refreshAudit(ctx);
 
   const tabs = row(
     h("h2", "The yard"),
@@ -65,8 +78,9 @@ export function mountLines(el: HTMLElement, ctx: Ctx, sub?: string): () => void 
     button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: tab === "bench" ? "go" : "plain" }),
   );
   el.append(tabs);
-  if (tab === "bench") drawBench(el, ctx); else drawBoard(el, ctx);
-  return () => { queue = []; if (pump) { clearTimeout(pump); pump = null; } };
+  let stopBench: (() => void) | null = null;
+  if (tab === "bench") stopBench = drawBench(el, ctx, sub === "bench-demo" && /[?&]fresh/.test(location.search)); else drawBoard(el, ctx);
+  return () => { stopBench?.(); stopPump(); };
 }
 
 // ---------------------------------------------------------------- the board
@@ -108,8 +122,8 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
 
   const machinePanel = panel("Your machine",
     facts([
-      ["On the bench", `${bench.name}, ${bench.kind}, ${certText(ctx, "bench")}`],
-      ["In the shed", sl.shed ? `${sl.shed.name}, ${sl.shed.kind}, ${certText(ctx, "shed")}` : "empty"],
+      ["On the bench", `${ctx.engine.brief(playerFighter(ctx, "bench"))}; ${certText(ctx, "bench")}`],
+      ["In the shed", sl.shed ? `${ctx.engine.brief(playerFighter(ctx, "shed"))}; ${certText(ctx, "shed")}` : "empty"],
       ["Keeper", `${keeper.name} stands for your lines at their hearings`],
       ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; ${sl.stats.defended} Company claims beaten off`],
       ["Re-entry slips", String(sl.reentry)],
@@ -117,6 +131,10 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     row(button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: "go" })),
   );
   el.append(grid(panel("Docket", ...docketRows), machinePanel));
+
+  // The Audit: the Company's claims, what stands for each line, and a resident's part in it.
+  const audit = auditClaims(ctx);
+  if (march(ctx) || audit.length) el.append(auditPanel(ctx, audit));
 
   // The lines board, by district.
   const shiftC = classShift(ctx);
@@ -156,12 +174,48 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
         button(`Fight it (${STRAY_CHARGE} charge)`, () => {
           const r = clearStray(ctx, s.name);
           if (!r.ok) { toast(r.why, "bad"); return; }
-          lastBout = r.bout ?? null;
           ctx.redraw();
           if (r.bout) watch(ctx, r.bout.a, r.bout.b, r.bout.seed, `Stray ${s.name}`, boutSlip(ctx, r.bout));
         }, { tone: "warn", disabled: st.player.charge < STRAY_CHARGE })];
     })), note("Clear a stray and its bounty is yours, with everything it has taken from the line.")));
   }
+}
+
+function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
+  const st = ctx.state, sl = slice(ctx), crew = st.player.crewId;
+  const heldN = st.lines.filter((l) => l.holder).length;
+  const machines: Machine[] = sl.shed ? ["bench", "shed"] : ["bench"];
+  const rows = claims.map((fx) => {
+    const line = auditLine(ctx, fx);
+    const own = line?.holder === crew;
+    // Which of your machines stands for it now: one you stood, or your keeper on a line of your own.
+    const current: Machine | null = sl.stands?.[fx.id] ?? (own ? sl.keeperIs : null);
+    const theirs = h("b", "");
+    lazyChance(ctx, fx.b, fx.a, theirs);
+    const yours = machines.map((m) => {
+      const f = playerFighter(ctx, m), form = h("b", "");
+      lazyChance(ctx, f, fx.a, form);
+      if (m === current) return h("div", tag(`${f.name} stands`, "good"), " form ", form);
+      const can = canStand(ctx, fx, m);
+      return h("div", button(`Stand ${f.name}${can.charge ? ` (${can.charge} charge)` : ""}`, () => {
+        const r = standFor(ctx, fx.id, m);
+        toast(r.ok ? `${f.name} stands for Line ${line?.id ?? ""} at ${hourLabel(ctx, fx.shift)}.` : r.why, r.ok ? "good" : "bad");
+        ctx.redraw();
+      }, { tone: own ? "plain" : "go", disabled: !can.ok, title: can.ok ? "Your machine fights the Company's unit in place of the line's keeper" : can.why }), " form ", form);
+    });
+    return [
+      hourLabel(ctx, fx.shift),
+      h("span", h("b", line?.id ?? ""), own ? h("span", " ", tag("yours", "good")) : null, h("br"), h("span.dim", crewName(ctx, line?.holder ?? null))),
+      `${fx.a.name}, Class ${fx.a.grade ?? "?"} ${fx.a.kind}`,
+      h("span", `${fx.b.name} (${fx.b.kind})${fx.b.owner === "you" ? ", yours" : ""}, form `, theirs),
+      h("div", yours),
+    ];
+  });
+  return panel(`The Audit: the town holds ${heldN} of ${st.lines.length} lines`,
+    para("Company units are up from No. 1 Gate and file against held lines at every whistle. Each claim is heard a day on and is one fight: the unit against whatever stands for the line. Lose it and the line goes back to the Company. Until the gates no crew files against another, and the gangs' weekly claims stand down."),
+    rows.length ? table(["Heard", "Line", "The Company's unit", "Stands for the line", "Your machines"], rows) : para("No claim stands on the calendar."),
+    note(`A resident's part. Your keeper stands for your own crew's lines at no charge, and you may change which machine stands until the whistle. On another crew's line, one of your machines may stand in place of their keeper for ${STAND_CHARGE} charge a claim: it is worth doing where your form is the better. A refit on the bench tells at the next claim. A second machine for the shed costs ${SHED_BRASS} brass. A re-entry slip (${REENTRY_BRASS} brass) files your crew's claim again, at no charge, on a line the Audit takes from it: you hold ${sl.reentry}. A line the Company has taken back can be claimed at its weekly hearing in the usual way.`),
+  );
 }
 
 function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
@@ -176,7 +230,9 @@ function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
   const cs = claimsFor(ctx, line.id);
   const yours = cs.some((c) => c.crewId === crew);
   const co = cs.some((c) => c.crewId === "company");
-  const claimsCell = h("span", cs.length ? `${cs.length} filed` : "none", yours ? h("span", " ", tag("yours", "good")) : null, co ? h("span", " ", tag("Company", "bad")) : null);
+  const audited = auditClaims(ctx).find((f) => auditLine(ctx, f)?.id === line.id);
+  const claimsCell = h("span", cs.length ? `${cs.length} filed` : audited ? "" : "none", yours ? h("span", " ", tag("yours", "good")) : null, co ? h("span", " ", tag("Company", "bad")) : null,
+    audited ? h("span", " ", tag(`Audit, ${hourLabel(ctx, audited.shift)}`, "bad")) : null);
   const form = h("span", "");
   if (line.holder !== crew) lazyChance(ctx, playerFighter(ctx), holderEntry(ctx, line), form);
   let action: Node | string = "";
@@ -213,11 +269,13 @@ function yourTag(ctx: Ctx, b: Bout): HTMLElement {
 
 function resultRow(ctx: Ctx, b: Bout): HTMLElement {
   const watched = (watchedIds.has(b.id));
-  const head = `${hourLabel(ctx, b.shift)}  Hearing, Line ${b.lineId}`;
+  // The Audit's claims are heard by the same clerk and filed with the hearings.
+  const what = `${b.id.startsWith("au") ? "The Audit" : "Hearing"}, Line ${b.lineId}`;
+  const head = `${hourLabel(ctx, b.shift)}  ${what}`;
   return h("div.result", { style: { marginBottom: "22px" } },
     screen([head, boutSlip(ctx, b)], { title: b.yours ? "RESULT SLIP, YOUR CREW" : "RESULT SLIP" }),
     row(b.yours ? yourTag(ctx, b) : null,
-      button(watched ? "Watch again" : "Watch", () => { watchedIds.add(b.id); watch(ctx, b.a, b.b, b.seed, `Hearing, Line ${b.lineId}`, boutSlip(ctx, b)); })),
+      button(watched ? "Watch again" : "Watch", () => { watchedIds.add(b.id); watch(ctx, b.a, b.b, b.seed, what, boutSlip(ctx, b)); })),
   );
 }
 
@@ -289,17 +347,12 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
 
 // ---------------------------------------------------------------- the bench
 
-function drawBench(el: HTMLElement, ctx: Ctx): void {
+function drawBench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
   const st = ctx.state, sl = slice(ctx), eng = ctx.engine;
   const bench = machineOf(ctx, "bench");
-  practiceKind ??= st.lines[0]?.gang.kind ?? "saw";
 
   const nameIn = h("input", { type: "text", value: bench.name, maxLength: 18, size: 18 }) as HTMLInputElement;
   const desc = eng.describe(playerFighter(ctx, "bench"));
-  const kinds = eng.kinds.map((k) => [
-    h("b", k), KIND_NOTE[k] ?? "",
-    k === bench.kind ? tag("on the bench", "good") : button("Build this", () => { setBench(ctx, k, nameIn.value); toast(`${nameIn.value.toUpperCase()} rebuilt as a ${k}.`); ctx.redraw(); }),
-  ]);
   el.append(grid(
     panel("On the bench",
       facts([["Machine", `${bench.name}, ${bench.kind}`], ["Points", `${desc.points} of 60${desc.legal ? ", legal for a hearing" : ", NOT legal for a hearing"}`], ["Certificate", certText(ctx, "bench")]]),
@@ -312,44 +365,19 @@ function drawBench(el: HTMLElement, ctx: Ctx): void {
     ),
     sl.shed ? shedPanel(ctx) : panel("The shed", para(`Empty. A second machine costs ${SHED_BRASS} brass (below).`)),
   ));
-  el.append(panel("Kinds", table(["Kind", "Character", ""], kinds), note("A new kind is a new machine: its certificate starts again.")));
+  const stopBench = drawWorkbench(el, ctx, demo);
 
-  // Practice.
-  const clsSel = h("select", { onchange: (e: Event) => { practiceClass = (e.target as HTMLSelectElement).value as ClassLetter; } },
-    CLASSES.map((c) => h("option", { value: c, selected: c === practiceClass }, `Class ${c}`)));
-  const kindSel = h("select", { onchange: (e: Event) => { practiceKind = (e.target as HTMLSelectElement).value as Kind; } },
-    eng.kinds.map((k) => h("option", { value: k, selected: k === practiceKind }, k)));
-  el.append(panel("Practice bout",
-    row(h("label", "Against ", clsSel), h("label", " ", kindSel),
-      button(`Practice (${PRACTICE_CHARGE} charge)`, () => {
-        const b = practice(ctx, practiceClass, practiceKind ?? "saw");
-        if (!b) { toast(`Needs ${PRACTICE_CHARGE} charge.`, "bad"); return; }
-        lastBout = b;
-        ctx.redraw();
-        watch(ctx, b.a, b.b, b.seed, `Practice, Class ${practiceClass} ${practiceKind}`, boutSlip(ctx, b));
-      }, { tone: "go", disabled: st.player.charge < PRACTICE_CHARGE })),
-    lastBout ? h("div", screen([boutSlip(ctx, lastBout)], { title: lastBout.kind === "stray" ? "STRAY" : "LAST BOUT" }),
-      button("Watch again", () => { const b = lastBout!; watch(ctx, b.a, b.b, b.seed, "Bout", boutSlip(ctx, b)); })) : null,
-    note("A practice bout against a Company unit of any class. Beat a class and your machine is certified to it."),
-  ));
-
-  // The form guide.
+  // The form guide: the fitted machine against every class of each kind of unit on the board. It fills by itself.
   const opp = [...new Set(st.lines.map((l) => l.gang.kind))];
   const me = playerFighter(ctx, "bench");
-  const anyCached = CLASSES.some((c) => opp.some((k) => cachedChance(ctx, me, eng.company(k, c)) !== undefined));
   const rows = CLASSES.map((c) => [h("b", `Class ${c}`), ...opp.map((k) => {
     const cell = h("span", "");
-    const b = eng.company(k, c);
-    const hit = cachedChance(ctx, me, b);
-    if (hit !== undefined) cell.textContent = `${Math.round(hit * 100)}%`;
-    else if (formRequested) lazyChance(ctx, me, b, cell);
-    else cell.textContent = "";
+    lazyChance(ctx, me, eng.company(k, c), cell);
     return cell;
   })]);
-  el.append(panel(`Form guide: ${me.name} against the gangs on the board`,
+  el.append(panel(`Form guide: ${eng.brief(me)}, against the gangs on the board`,
     table(["", ...opp], rows),
-    row(button(anyCached ? "Fill in the rest" : "Fill in the form guide", () => { formRequested = true; ctx.redraw(); }, { title: "The clerk plays trial fights for each cell; it takes a moment" })),
-    note("Each figure is your machine's share of 24 trial fights against a Company unit of that class and kind."),
+    note("Each figure is the fitted machine's share of 24 trial fights against a Company unit of that class and kind. A stock pattern's figures are on file; for a build of your own the clerk plays the fights while the bench is quiet and fills the table in as they finish. It is the same figure the lines board shows."),
   ));
 
   // What brass and tape buy.
@@ -360,13 +388,14 @@ function drawBench(el: HTMLElement, ctx: Ctx): void {
     table(["", "Costs", "Does", ""], [
       ["A second machine in the shed", `${SHED_BRASS} brass`, "A second 60-point machine. File with either, and choose which stands as keeper for your lines.",
         sl.shed ? tag("held", "good") : h("span", shedName, " ", shedKind, " ", button("Buy", () => { if (buyShed(ctx, shedKind.value as Kind, shedName.value)) { toast("A second machine is in the shed.", "good"); ctx.redraw(); } }, { disabled: !canShed }))],
-      ["A re-entry slip", `${REENTRY_BRASS} brass`, "When a claim of yours loses, it is filed again for that line's next hearing at no charge. Hold up to three.",
+      ["A re-entry slip", `${REENTRY_BRASS} brass`, "When a claim of yours loses, it is filed again for that line's next hearing at no charge. In the Audit a slip does the same for a line a Company unit takes from your crew. Hold up to three.",
         button("Buy", () => { if (buyReentry(ctx)) ctx.redraw(); }, { disabled: st.player.brass < REENTRY_BRASS || sl.reentry >= 3 })],
       ["A scouting report on a gang", `${SCOUT_TAPE} tape`, "For a line a crew holds: whether its gang files at the next hearing, and at what class. Bought from the line's row on the board.", h("span.dim", `${st.player.punchTape} tape held`)],
     ]),
     note(`You hold ${st.player.brass} brass and ${st.player.punchTape} tape. Brass comes up from the Deep; tape from the Offices. None of these alters the 60 points or the rule tree of the machine that fights a hearing.`),
-    note("Not yet fitted in this prototype: the bench (parts within the 60 points, the rule tree edited one rule at a time, fifty trial fights to a bar), the Foreman's bench tickets, choosing a line's hearing hour, one adjournment per line per era, and patterns taken from the gangs."),
+    note("Not yet fitted in this prototype: the Foreman's bench tickets, choosing a line's hearing hour, one adjournment per line per era, and patterns taken from the gangs."),
   ));
+  return stopBench;
 }
 
 function shedPanel(ctx: Ctx): HTMLElement {

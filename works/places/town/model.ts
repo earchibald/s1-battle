@@ -30,6 +30,17 @@ export interface Scheme {
   paid: number;
 }
 
+export interface Bylaw { key: string; era: number; adopted: number; carried: string }
+export interface Named { key: string; by: string; at: number; eligible: string[]; refusers: string[]; struck: string[]; asked?: boolean; followed?: boolean; final?: boolean }
+/**
+ * The monument. It takes any crate and has no top: T.course crates make a course. It is open in the Audit's last
+ * fortnight, when schemes stop, and every week once the wall is finished. `eras` keeps what each era's course came to.
+ */
+export interface Monument {
+  crates: Record<string, number>; total: number; week: number; weekCrates: number;
+  eraCrates: number; eraHands: Record<string, number>;
+  eras: { era: number; crates: number; hands: number; top?: string }[];
+}
 export interface Lot { g: Good; need: number }
 export interface TrainOrder {
   id: string;
@@ -70,6 +81,19 @@ export interface TownSlice {
   /** Three unbuilt scheme keys drawn for the next choice; `pickBy` is the shift by which a choice falls to the lot. */
   draw: string[];
   pickBy: number;
+  /**
+   * The scheme named for next Monday, and who may refuse it. A scheme a week: its scaffold goes up at Monday 06.00.
+   * `eligible` placed a crate on the scheme just topped out; `refusers` have downed tools; `struck` are keys refused this round.
+   */
+  named: Named | null;
+  /** Era in which the notice of the Company's march (schemes stopped, the monument course open) was last posted. */
+  marchTold: number;
+  /** Scheme keys the builders have struck by downing tools, in this round of naming. */
+  struck?: string[];
+  /** The notice that the wall is finished has been posted. */
+  wallDoneTold?: boolean;
+  /** The by-law in force this era. */
+  bylaw?: Bylaw | null;
   orders: TrainOrder[];
   trains: TrainRecord[];
   founded: Partial<Record<CharterKey, Founding>>;
@@ -101,6 +125,12 @@ export interface TownSlice {
   minutes: { shift: number; text: string }[];
   dividends: { shift: number; scheme: string; total: number; yours: number }[];
   demoDone?: boolean;
+  /** The monument: open once the wall is finished. Any crate adds to it; a course is T.course crates. */
+  /** The shift each article on the mantelpiece was first seen at home, by article id. */
+  arrived?: Record<string, number>;
+  /** The last meeting as the Clerk's book has it: one line an item. */
+  lastMeeting?: { shift: number; lines: string[] };
+  monument?: Monument;
 }
 
 export interface SchemeDef {
@@ -183,7 +213,7 @@ export const CHARTER_BY_KEY = Object.fromEntries(CHARTERS.map((c) => [c.key, c])
 
 export const CHAIR_NAME: Record<ChairKey, string> = { clerk: "Clerk of Works", treasurer: "Treasurer", marshal: "Marshal", mayor: "Mayor" };
 export const CHAIR_DOES: Record<ChairKey, string> = {
-  clerk: "Picks the next scheme from three drawn. Goes to whoever earned most shares this fortnight.",
+  clerk: "Picks the next scheme from three drawn. Goes to whoever holds most shares in the scheme just topped out, the sitting Clerk excepted.",
   treasurer: "Opens Monday's bond issue and commissions crates from the chest. Goes to whoever loaded most onto full trains this fortnight.",
   marshal: "Posts a bounty from the chest on a stray at the lines each Monday. Goes to whoever won most hearings this fortnight.",
   mayor: "Elected by the streets for four weeks. Picks one benefit from the prize list.",
@@ -239,4 +269,27 @@ export const T = {
   takingsToHolders: 0.75,
   /** Sim residents keep at most this many crates of a good; the rest go to the gate. */
   stockCap: 8,
+  /**
+   * The region makes no lenses or tool steel. A simulated resident brings one such crate home from beyond the gates
+   * about once in this many shifts, and the wall waits on them: at 1 in 22 an unattended town takes about three eras.
+   */
+  scarceEvery: 22,
+  /** A resident whose crew holds a line that makes lenses or tool steel has one to give about once in this many shifts. */
+  scarceHeldEvery: 6,
+  /** Crates a simulated builder places at a visit, and any other resident. */
+  builderHands: 2,
+  otherHands: 1,
+  /** Chance at a whistle that a simulated resident goes to the wall, by habit. */
+  placeP: { builder: 0.7, hauler: 0.1, other: 0.12, scarce: 0.6 },
+  /** A simulated resident keeps this many crates of lenses or tool steel, and sells one the wall has no slot for at about this chance a shift. */
+  scarceCap: 1,
+  scarceSell: 0.34,
+  /** Extra crates a visit for the Clerk who named the scheme and the builders of that Clerk's street: a street turns out for its own choice. */
+  turnout: 0,
+  /** Share of a scheme's last builders who must down tools to strike the Clerk's choice {book}. */
+  strike: 1 / 3,
+  /** Crates in one course of the monument. */
+  course: 24,
 };
+/** Goods the region does not produce: the train's third good, and what a scheme's frame and fit-out wait for. */
+export const SCARCE: Good[] = ["lenses", "toolsteel"];

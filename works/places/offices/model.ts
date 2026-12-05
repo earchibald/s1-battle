@@ -87,6 +87,12 @@ export interface Visit {
   rough: number; lampBonus: number;
   /** The watchman is doubling his round: he does not sit down in his cubby. */
   noRest?: boolean;
+  /** ADDED, a department's one thing: its tubes take this many, its landing clock adds this many, he listens this long, cash is checked at the lift. */
+  tube?: number; clockAdds?: number; listen?: number; auditCash?: boolean;
+  /** ADDED, a floor's one ask: the landings that have a lift (both, unless said), and the room his round turns at (the lift landing, unless said). */
+  lifts?: number[]; roundFrom?: number;
+  /** ADDED: rooms standing in water (walking in is a noise), and a watchman who keeps no book (his torch is never known beforehand). */
+  wet?: number[]; noBook?: boolean;
   stats: { wmPersonTurns: number; hideFail: number; caught: number; overtime: number; overCaught: number; knocks: number; loud: number };
 }
 /** What a department files, for the generator. */
@@ -96,7 +102,11 @@ export const PAPER_DEPT: DeptGen = {
   prizes: ["Chairman's portrait", "great ledger", "boardroom clock"], mult: 1,
 };
 /** `noRest`: the watchman doubles his round. `openShelves`: two of this department's files wait on the shelf by the lift. */
-export interface NightOpts { rough?: number; lampBonus?: number; publicRounds?: boolean; book?: boolean; shelf?: boolean; noRest?: boolean; openShelves?: DeptGen }
+export interface NightOpts { rough?: number; lampBonus?: number; publicRounds?: boolean; book?: boolean; shelf?: boolean; noRest?: boolean; openShelves?: DeptGen;
+  tube?: number; clockAdds?: number; listen?: number; auditCash?: boolean; lifts?: number[]; roundFrom?: number; wet?: number[]; noBook?: boolean }
+export const liftsOf = (s: Visit): number[] => s.lifts ?? LIFTS;
+export const tubeOf = (s: Visit): number => s.tube ?? TUBE;
+export const clockAddsOf = (s: Visit): number => s.clockAdds ?? CLOCK_ADDS;
 
 // ---- random numbers
 
@@ -269,6 +279,14 @@ export function newVisit(seed: number, rooms: Room[], party: Person[], opts: Nig
     rooms[0]!.shelf = [art(r, "stamp"), art(r, "card"), art(r, "small")];
   }
   if (opts.noRest) s.noRest = true;
+  if (opts.tube) s.tube = opts.tube;
+  if (opts.clockAdds) s.clockAdds = opts.clockAdds;
+  if (opts.listen) s.listen = opts.listen;
+  if (opts.auditCash) s.auditCash = true;
+  if (opts.lifts) s.lifts = [...opts.lifts];
+  if (opts.roundFrom) s.roundFrom = opts.roundFrom;
+  if (opts.wet?.length) s.wet = [...opts.wet];
+  if (opts.noBook) { s.noBook = true; s.book = false; }
   if (opts.openShelves) {
     // Its own dice, so that the rest of the night is thrown as it would have been.
     const r = mkRng(hash32(seed, 7741)), shelf = rooms[0]!.shelf ?? (rooms[0]!.shelf = []);
@@ -317,7 +335,7 @@ export function hasKey(s: Visit, room: number): boolean { return s.ring.some((k)
 function shutOn(s: Visit, a: number, b: number): boolean { return s.rooms[a]!.door !== null && s.rooms[a]!.exits.includes(b) && b !== 7 && !hasKey(s, a); }
 /** Walks from room idx to each lift, nearest open way first. */
 export function liftWalks(s: Visit, idx: number): { walks: number; lift: number; open: boolean; shutAt: number | null }[] {
-  const out = LIFTS.map((L) => {
+  const out = liftsOf(s).map((L) => {
     const pth = path(idx, L);
     let shutAt: number | null = null;
     for (let i = 0; i + 1 < pth.length; i++) if (shutOn(s, pth[i]!, pth[i + 1]!)) { shutAt = pth[i]!; break; }
@@ -429,8 +447,8 @@ function noise(s: Visit, idx: number, out: string[], live: Beat | null, tender: 
     s.wait = LISTEN;
     out.push(`LOUD. The watchman (${wmWhere(s)}) is already on his way here. The machines here change step: what was known of their rounds is out of date.`);
   } else {
-    s.divert = idx; s.wait = LISTEN;
-    out.push(`LOUD. The watchman (${wmWhere(s)}) leaves his round and heads this way, to listen for ${num(LISTEN, "tick")}. The machines here change step: what was known of their rounds is out of date.`);
+    s.divert = idx; s.wait = s.listen ?? LISTEN;
+    out.push(`LOUD${s.listen ? ", and the dictaphone has it on the cylinder" : ""}. The watchman (${wmWhere(s)}) leaves his round and heads this way, to listen for ${num(s.wait, "tick")}. The machines here change step: what was known of their rounds is out of date.`);
   }
 }
 function overOut(s: Visit, p: Person, out: string[], how: string): void {
@@ -470,9 +488,13 @@ export function tick(s: Visit, out: string[], moved: Record<string, number> = {}
       if (s.watch === 7) s.watch = 2;
       else if (s.watch === 0 && s.rest > 0) s.rest -= 1;
       else {
+        const lo = s.roundFrom ?? 0;                       // a short round turns at the second landing, and he walks back to it if called away
         let nxt = s.watch + s.dir;
-        if (nxt > 6) { s.dir = -1; nxt = 5; }
-        if (nxt < 0) { s.dir = 1; nxt = 1; }
+        if (s.watch < lo) { s.dir = 1; nxt = s.watch + 1; }
+        else {
+          if (nxt > 6) { s.dir = -1; nxt = 5; }
+          if (nxt < lo) { s.dir = 1; nxt = lo + 1; }
+        }
         s.watch = nxt;
         if (nxt === 0) s.rest = s.noRest ? 0 : 2;
       }
@@ -931,8 +953,12 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
     else p.overWalks += 1;
   }
   if (!s.seen.includes(j)) s.seen.push(j);
-  lampSees(s, j);
   const note: string[] = [];
+  if (s.wet?.includes(j)) {                              // ADDED: standing water. Wading in is a noise, unless a tender's tread takes it.
+    note.push(`Room ${j} stands in water, and you wade in.`);
+    noise(s, j, note, null, ps[0]!.tender);
+  }
+  lampSees(s, j);
   const moved: Record<string, number> = {};
   for (const p of ps) moved[p.name] = idx;
   tick(s, note, moved);
@@ -991,13 +1017,22 @@ export function stow(s: Visit, p: Person): Done {
 }
 export function leave(s: Visit, p: Person): Done {
   const room = s.rooms[p.room]!;
-  if (room.kind !== "landing") {
+  if (!liftsOf(s).includes(p.room)) {
     const ways = liftWalks(s, p.room).map((w) => `${num(w.walks, "walk")} to room ${w.lift}` + (w.open ? "" : " (a door on the way is shut)")).join(", or ");
-    return no(`You leave by a lift, and the lifts are on the landings: ${ways}.`);
+    return no(liftsOf(s).length === 1 ? `You leave by the lift, and there is one lift on this floor: ${ways}.` : `You leave by a lift, and the lifts are on the landings: ${ways}.`);
   }
   if (wmIn(s, p.room)) return no("The watchman is on this landing. Play a turn here first; he moves on when it is over.");
   p.out = "walked out"; p.cover = null;
-  return { ok: true, text: [say(p, "{N} walk{s} out by the lift.")] };
+  const text = [say(p, "{N} walk{s} out by the lift.")];
+  if (s.auditCash) {
+    // ADDED: the book's Audit clerk. Cash in a hand is taken at the lift; cash on the tender passes.
+    const cash = p.hands.filter((a) => a.name === "petty cash");
+    if (cash.length) {
+      p.hands = p.hands.filter((a) => a.name !== "petty cash");
+      text.push(say(p, `The Audit clerk at the lift counted the cash in {ns} hand, ${cash.reduce((n, a) => n + a.value, 0)} cr, and kept it. Cash on a tender is not his business.`));
+    }
+  }
+  return { ok: true, text };
 }
 /** Up the tube: 3 a person from each landing. What is marked p or t goes, nothing else. */
 export function tube(s: Visit, p: Person, ids: string[]): Done {
@@ -1007,12 +1042,12 @@ export function tube(s: Visit, p: Person, ids: string[]): Done {
   for (const id of ids) {
     const m = mine(p, id, (x) => x.tube);
     if (!m) { const x = mine(p, id); not.push(x ? `${worth(x[1])} (${kindOf(x[1])} does not fit the tube)` : "something not carried"); }
-    else if (used + sent.length >= TUBE) not.push(`${worth(m[1])} (this landing's tube has had its ${TUBE})`);
+    else if (used + sent.length >= tubeOf(s)) not.push(`${worth(m[1])} (this landing's tube has had its ${tubeOf(s)})`);
     else { m[0].splice(m[0].indexOf(m[1]), 1); p.sent.push(m[1]); sent.push(worth(m[1])); }
   }
   p.tubed[String(p.room)] = used + sent.length;
   const text = (sent.length ? `Sent up the tube: ${sent.join(", ")}.` : "Nothing went up the tube.") + (not.length ? ` Did not go: ${not.join("; ")}.` : "")
-    + ` ${TUBE - p.tubed[String(p.room)]!} more will go from this landing.`;
+    + ` ${tubeOf(s) - p.tubed[String(p.room)]!} more will go from this landing.`;
   return { ok: sent.length > 0, text: [text] };
 }
 export function punchClock(s: Visit, p: Person): Done {
@@ -1020,12 +1055,13 @@ export function punchClock(s: Visit, p: Person): Done {
   if (p.room === 0) return no("The clock by the lift is the one you clocked in on.");
   if (p.clocked.includes(p.room)) return no("You have already punched this clock.");
   if (p.boxes <= 0) return no("Your card is full, and a full card cannot be punched. You are on overtime: leave.");
-  p.clocked.push(p.room); p.boxes += CLOCK_ADDS;
-  return { ok: true, text: [say(p, `{N} punched the landing clock: ${CLOCK_ADDS} more boxes. ${p.boxes} boxes left on the card.`)] };
+  p.clocked.push(p.room); p.boxes += clockAddsOf(s);
+  return { ok: true, text: [say(p, `{N} punched the landing clock: ${clockAddsOf(s)} more boxes. ${p.boxes} boxes left on the card.`)] };
 }
 /** The board on a landing: the watchman's book. From then on his torch is shown before you plan. */
 export function board(s: Visit, p: Person): Done {
   if (s.rooms[p.room]!.kind !== "landing") return no("The board is on a landing.");
+  if (s.noBook) return no("The relief watchman keeps no book. Where his torch falls is not known beforehand.");
   s.book = true;
   return { ok: true, text: ["The watchman's book hangs by the board. From now on, when he is in a room with you, you see which spot his torch falls on at each beat."] };
 }
@@ -1073,7 +1109,7 @@ export function watchText(s: Visit): string {
   const way = home !== null ? home.dir : s.dir;
   if (s.watch === 0) return `sitting down in his cubby; he walks in again after ${num(s.rest + 1, "more tick")}`;
   if (s.watch === 7) return "going back to room 2 and his round";
-  return "on his round, walking " + (way > 0 && s.watch < 6 ? "inward (toward the back office)" : "outward (toward the lift)");
+  return "on his round, walking " + (way > 0 && s.watch < 6 ? "inward (toward the back office)" : s.roundFrom ? "outward (as far as the second landing, where he turns)" : "outward (toward the lift)");
 }
 /** The pending file on a landing board: what is left undone in the rooms anyone has been in. */
 export function pending(s: Visit): string[] {
@@ -1096,7 +1132,7 @@ export function pending(s: Visit): string[] {
 export function directory(s: Visit): { room: number; name: string; note: string }[] {
   return [1, 2, 7, 3, 4, 5, 6].map((j) => {
     const r = s.rooms[j]!;
-    if (r.kind === "landing") return { room: j, name: r.name, note: "lift, tube, shelf, clock (5 more boxes)" };
+    if (r.kind === "landing") return { room: j, name: r.name, note: `${liftsOf(s).includes(j) ? "lift" : "NO LIFT"}, tube, shelf, clock (${clockAddsOf(s)} more boxes)` };
     const note = [`about ${r.listed} cr`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
     if (j === 7) note.push("stamps and punch cards; off room 2");
     if (r.door !== null && j !== 7) note.push(hasKey(s, j) ? "far door shut, key on the ring" : `far door shut (force ${r.door.force}), key kept in room ${r.door.elsewhere ?? j}`);

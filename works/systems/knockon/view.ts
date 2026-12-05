@@ -5,6 +5,7 @@
 import type { MainId } from "../../core/keys";
 import type { Ctx } from "../../core/types";
 import { button, facts, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
+import { auditPanel, picturePanel } from "../audit/view";
 import {
   COLUMN_LABEL, FIRSTS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, PLACE_LABEL, lower,
   type Column, type PlaceId, type SettingDef,
@@ -236,7 +237,9 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     h("h2", "State of the Works"),
     h("p.ko-lede", "The pit-top board. Whatever one resident does that changes another place is posted here, with their name."),
     screen(digest(ctx), { title: `State of the Works  |  Era ${st.clock.era}, Week ${ctx.week()}` }),
+    auditPanel(ctx) ?? "",
     earlyPanel(ctx) ?? "",
+    picturePanel(ctx) ?? "",
     mainsPanel(ctx),
     effectsPanel(ctx),
     grid(countsPanel(ctx), h("div", straysPanel(ctx), headPanel(ctx))),

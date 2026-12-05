@@ -1,7 +1,9 @@
 # Opponents
 
 :::lede
-The brain trained for the bots is pushed to be as strong as possible, while you need opponents across a range of strengths. This part grades Company units into classes to supply that range. The arena measurement found nine classes about 530 Elo apart from top to bottom, made with one handicap I had not planned on, and found that a class is not yet equally hard for every weapon.
+The brain trained for the machines is pushed to be as strong as possible, while you need opponents across a range of strengths. This part grades Company units into classes to supply that range. The arena measurement found nine classes about 530 Elo apart from top to bottom, made with one handicap I had not planned on, and found that a class is not yet equally hard for every weapon.
+
+The prototype uses the nine classes as measured, for gangs, Company claims, the Audit's units, exhibition bouts, trials at the bench and the units at a face. Its own checks agree with the ladder and add a few figures, given below as {model}.
 :::
 
 ## Classes
@@ -33,12 +35,13 @@ Personality is separate from strength. Every style preset except Wildcard is wit
 
 | Place | Class |
 |---|---|
-| Gang holding a line | A and B near the yard, C and D at a district's edge, E to G in the wings, H and I in the Deep. A new player's first line is held by a Class A unit that a stock bot on stock rules usually beats. |
+| Gang holding a line | A and B near the yard, C and D at a district's edge, E to G in the wings, H and I in the Deep. A new resident's first line is held by a Class A unit that a stock machine on stock rules usually beats. The prototype grades its 12 lines A to H by district and position, with no Class I gang. |
 | Stray in a den | By depth, on the same scale. A stray with a history has a name, and its class stays unposted until a crew has fought it. |
-| Company claim on a hearing day | The class of the line. |
-| The bench | Any class your crew has met can be called up for fifty trial fights. A bot's record shows the highest class it has beaten ("TIN OPENER, certified to Class E"). |
-| The Audit | Units arriving from the Deep in the last fortnight rise one class every few whistles. |
+| Company claim on a hearing day | The class of the line. In the prototype, one class above the line's for each week the crew has held it past the first {changed}. |
+| The bench | Any class your crew has met can be called up for fifty trial fights. A machine's record shows the highest class it has beaten ("TIN OPENER, certified to Class E"). The prototype's bench calls up any class and kind, met or not, for fifty unwatched trials or one watched bout {changed}. A watched win by the fitted build over a class certifies the machine to it, and fitting a changed build starts the certificate again. |
+| The Audit | Units arriving from the Deep in the last fortnight rise one class every few whistles. In the prototype the first units are Class D and the class rises by one every six whistles, reaching Class I in the last days of week 8, and with the shutters main open every unit stands a class higher {new}. Each unit is of the kind of the gang that held the line. |
 | Saturday's bout | The Marshal sets the class of the Company's challenger. |
+| A weekday exhibition {new} | In the prototype the Company sends a unit to about three weekday bouts in ten on the town ground. Its class is whichever of C to F makes the closest bout against the resident's machine it meets. |
 
 That certificate is your visible measure of your own building and rule-writing, and it rises over time.
 
@@ -46,9 +49,9 @@ Outside the arena difficulty is posted and chosen in the same way, except in the
 
 ## Inhabitants of the Deep
 
-Hearings are fought between arena bots, and the Deep's inhabitants are meant to be unlike them. How soon each family can exist depends on the engine survey in The Deep.
+Hearings are fought between arena machines, and the Deep's inhabitants are meant to be unlike them. How soon each family can exist depends on the engine survey in The Deep.
 
-| Family | Examples | Differs from an arena bot by | Earliest |
+| Family | Examples | Differs from an arena machine by | Earliest |
 |---|---|---|---|
 | Company units | A stray saw off its rota; a pump gang of three | A class plate, and fighting as a side | With sides (the first descent) |
 | Vermin | Swarf-rats, cable-eels and slag crabs, animals that have grown metal of their own | They come in numbers and are small and weak. Each horizon's kind uses that horizon's rule (eels follow whatever is in the water) | With more than four machines and small sizes (third stage) |
@@ -58,12 +61,16 @@ Hearings are fought between arena bots, and the Deep's inhabitants are meant to 
 | Inhabitants that are not machines | A spitter on the roof, a slime that spreads across the floor, a runaway train | A new kind of entity | Last, each as its own project |
 | Event inhabitants | The Inspector's party in Audit week; a migration of rats through three levels for one shift | Scheduled, announced a whistle ahead, and gone afterwards | When their family exists |
 
+Only the first row is in the prototype, wearing the names of three others {changed}. Its strays, pit officials and horizon bosses are arena machines of one weapon kind with a name and a class plate: an official is graded two classes over its level and a boss three. None has a build outside the 60 points, plant of its own or phases, and there are no vermin, mixed parties, event inhabitants or anything that is not a machine. A fight against the Deputy is therefore a hard fight against a hammer, and the prototype cannot say whether the families make the Deep feel inhabited.
+
 ## The Control Desk
 
-Each seat at a face is driven by a rule tree, a graded brain or a controller. A controller may be a player or an agent, and chooses its machines' manoeuvres and targets beat by beat through the same interface an operator uses for calls. The simulator already lets an outside party set a bot's manoeuvre and target without piloting it {measured}.
+The Control Desk is not in the prototype, where every seat is a rule tree or a graded brain.
+
+Each seat at a face is driven by a rule tree, a graded brain or a controller. A controller may be a resident or an agent, and chooses its machines' manoeuvres and targets beat by beat through the same interface an operator uses for calls. The simulator already lets an outside party set a machine's manoeuvre and target without piloting it {measured}.
 
 - An agent at the desk is a language model given the lamp's view and a short brief ("You are the Overman. You hold the high ground and you dislike noise."). It suits pit officials and bosses, where a fixed rule tree would soon be learned by heart. Every beat of such a fight is a paid model call, and in a game that one person pays to run that counts heavily against it (see the [Atlas](#atlas)).
-- You can sit at the desk yourself, as can a player the town's Marshal picks, to run an announced event for an evening: an unscheduled shift, an inspection, a named stray walking up through the levels.
+- You can sit at the desk yourself, as can a resident the town's Marshal picks, to run an announced event for an evening: an unscheduled shift, an inspection, a named stray walking up through the levels.
 - A fight with a controller in it is a live fight: it carries no pool, its result is recorded as a log of the controller's choices, and it cannot stand as a hearing.
 
 A controller can also work plant, so a boss can open a sluice on you as you would on it.
@@ -88,11 +95,12 @@ Nine classes come out of it, built from one brain and two handicaps that only ev
 | A | 0.4 | 15 down | -333 | 13% | |
 
 - The range is about 530 Elo in steps of 50 to 84. Each class beats the one below it about two fights in three.
-- Selector wear is a temperature in the brain's own units, where 1.0 is a whole bot's worth of condition. At 1.0 a unit is degenerate, and 0.4 is the most I would ship.
+- Selector wear is a temperature in the brain's own units, where 1.0 is a whole machine's worth of condition. At 1.0 a unit is degenerate, and 0.4 is the most I would ship.
 - Every class from H down decides once a second.
 - Nothing on the ladder looks broken by the measures I have. Fights go to the judges 3% of the time at most, the median fight lasts 34 to 38 seconds, and a unit drives into the pit in about 1% of fights. The soft spot is the grabber in classes A to C, which lands nothing in 14 to 19% of its fights.
-- A stock bot on its stock rule tree beats a Class A unit about seven fights in eight, which is what a new player's first line needs.
-- The shipped brain measured +117 Elo in the league's own four-bot format, against +125 when it was trained, so the brain behind Class I is the one on record.
+- A stock machine on its stock rule tree beats a Class A unit about seven fights in eight, which is what a new resident's first line needs. The prototype's engine check, at 20 fights a pairing over all 49 pairings of kinds, has the stock tree winning 89% against Class A, 79% against C, 56% against F and 24% against I {model}. Those agree with the ladder at A and I and sit about three points above it between, on a far smaller sample.
+- A graded fight costs 5 to 15 ms to run headless, and a rule tree against a rule tree under 2 ms {model}. The prototype keeps a table of 469 pairings at 60 fights each for form guides and prices, and samples 24 fights for a pairing outside it.
+- The shipped brain measured +117 Elo in the league's own format of four machines to a match, against +125 when it was trained, so the brain behind Class I is the one on record.
 
 A class does not mean the same for every weapon. The order holds for all seven kinds, and no kind's class loses to the class below it, but the sizes differ widely.
 
@@ -108,10 +116,10 @@ Each figure is that kind's share of wins against the stock field. A Class D hamm
 
 Two ways out, neither built. The class could be set by result, with selector wear tuned for each kind until its win share against the field falls in the class's band; the data suggests that is possible across most of the range, though the hammer and the spinner cannot reach the top bands at any setting. Or the plate could carry class and kind together and leave the difference to the bench's fifty trial fights. I would do the first as far as it goes and the second for the remainder {mine}.
 
-What the measurement does not cover: people piloting by hand, opponents with tuned builds, four-bot matches, and how any of these units look in motion, since no fight was watched.
+What the measurement does not cover: people piloting by hand, opponents with tuned builds, matches of four machines, and how any of these units look in motion, since no fight was watched.
 
 ## Keeping classes fixed
 
-- The reference bots and each class's definition are stored files. After any change to a brain, the ladder script re-measures every class against the references, and a class that has moved by more than a small margin is treated as a regression in the change.
+- The reference machines and each class's definition are stored files. After any change to a brain, the ladder script re-measures every class against the references, and a class that has moved by more than a small margin is treated as a regression in the change.
 - A class letter does not yet mean the same for every weapon kind (see Measurement). Until wear is tuned by kind, the plate shows the class and the kind, and the Tote's odds from fifty trial fights cover the difference.
 - If you pilot by hand you meet the same classes as a rule tree does. I have not tested how the classes feel under human control. A unit that slips between near-equal moves may be easier to read by hand than its number suggests.

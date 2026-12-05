@@ -7,8 +7,8 @@ import type { Engine } from "../../../engine/api";
 import { button, h } from "../../../ui/kit";
 import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
 import { advise, pickLesson, type Advice } from "./lesson";
-import { ruleOfThumb, type Operator } from "./operators";
-import { BEAT_SECONDS, CALL_SECONDS, Face, MAX_BEATS, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WELD_FRAC, inArea, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
+import { fightLesson, ruleOfThumb, type Operator, type SavedBeat } from "./operators";
+import { BEAT_SECONDS, CALL_SECONDS, FLOORS, Face, MAX_BEATS, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, floorFor, levelOf, inArea, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
 import type { FaceConfig, FaceOutcome } from "./types";
 import { beatWords, clock, conditionWord, cycleWords, forecast, resultWords, type Forecast } from "./words";
 
@@ -96,7 +96,10 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     injectStyle();
     // A new operator's first face: one unit, one refuge, and the fight in which the first order is plainly right.
     const lesson = !!cfg.firstTime && cfg.units.length === 1 && opts.auto === undefined;
-    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus };
+    const level = levelOf(cfg);
+    // The floor is fixed by the level and the seed. A first face is always the racking aisle.
+    const floorKey = cfg.firstTime ? "aisle" as const : cfg.faceFloor ?? floorFor(level, cfg.seed);
+    const setup = { seed: cfg.seed, player: cfg.player, units: cfg.units, tools: cfg.tools, refuge: cfg.refuge ?? (lesson ? "A" as const : "B" as const), reachBonus: cfg.lampBonus, floor: floorKey, level, ...(cfg.firstTime ? { edge: 1 } : {}) };
     if (lesson) setup.seed = pickLesson(setup).seed;
     const face = new Face(setup);
     let advice: Advice | null = null;
@@ -123,6 +126,9 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     /** The report on the beat being shown: it goes in the log when the floor stops. */
     let pending: { head: string; text: string } | null = null;
     let machBox: HTMLElement | null = null;
+    /** Every beat as it stood before its order, for the after-fight line. */
+    const saved: SavedBeat[] = [];
+    let lessonLine: string | null = null;
     /** What the operator did this beat, for the strip under the floor while it runs. */
     let said = "";
 
@@ -145,21 +151,26 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       root.style.scrollMarginTop = `${strip + 6}px`;
     }
 
-    const floorName = cfg.floor ? FLOOR_NAME[cfg.floor] ?? cfg.floor : "";
+    // The head line names the floor the fight is on, and the horizon's hazard when there is one.
+    const floorName = [FLOORS[face.floor].name, face.horizon.note].filter(Boolean).join(", ");
+    const dark = face.horizon.key === "old";
     const classOf = (i: number): string => {
       const f = face.machines[i]!.fighter;
       let cls = "";
       if (f.grade) {
         try { cls = engine.classInfo(f.grade).label; } catch { cls = `Class ${f.grade}`; }
       }
-      return [f.kind, cls, i > 0 && !f.grade && f.points !== 60 ? `${f.points} points` : ""].filter(Boolean).join(", ");
+      return [f.kind, cls, i > 0 && !f.grade && f.points !== 60 ? `${f.points} points` : "", i > 0 && face.edge > 1 ? "on its own ground, plated up" : i > 0 && face.edge < 1 ? "stripped for the level" : ""].filter(Boolean).join(", ");
     };
 
     function overlayNow(paused: boolean): Overlay {
       const refuge = phase === "refuge" ? null : face.refuge;
-      const keys = REFUGES[face.refuge].plant;
+      const keys = face.plant;
       return {
         refuge,
+        spot: face.spot,
+        // While the floor waits, the water shown is the coming beat's.
+        water: phase === "order" ? face.waterNext() : face.water,
         reach: face.reach,
         lamp: refuge ? face.lamp : -1,
         aim: refuge ? lampAim : -1,
@@ -213,6 +224,9 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
 
       if (phase === "over") {
         const r = resultWords(face);
+        // The one beat where a different order would have changed most, worked out once from the saved beats.
+        if (lessonLine === null) lessonLine = face.outcome?.reason === "withdrew" || !saved.length ? "" : fightLesson(saved);
+        if (lessonLine) r.lines.push(lessonLine);
         over.hidden = false;
         over.replaceChildren(h("div.face-card", h("h3", r.head), r.lines.map((l) => h("p", l)), h("div.face-row", button("Continue", finish, { tone: "go" }), h("span.face-key", "Enter"))));
       } else {
@@ -288,7 +302,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       else if (!reading) box.append(h("p.face-read", `Nothing to read: ${face.name(i)} is out.`));
       else {
         box.append(h("p.face-read", reading.text));
-        if (cfg.lamp !== "stores") box.append(h("p.face-read", h("b", `Floor timer on ${face.name(0)}: `), reading.floor));
+        if (cfg.lamp !== "stores" && !dark) box.append(h("p.face-read", h("b", `Floor timer on ${face.name(0)}: `), reading.floor));
         if (cfg.lamp === "presentation") {
           if (extra) box.append(h("p.face-read", h("b", "One call read: "), extra.text));
           else {
@@ -300,7 +314,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
           }
         }
       }
-      if (phase === "order") box.append(h("p.face-dim", `${reading ? "The dotted line on the floor is its track. " : ""}Floor's own timer, coming beat: ${cycleWords(face)}.`));
+      // The Old Workings have no lighting: the lamp reads the lamped machine and nothing of the floor's timer.
+      if (phase === "order") box.append(h("p.face-dim", `${reading ? "The dotted line on the floor is its track. " : ""}${dark ? "No lighting on this level: the lamp does not reach the floor's own timer. Count it from the beat reports." : `Floor's own timer, coming beat: ${cycleWords(face)}.`}`));
       return box;
     }
 
@@ -343,7 +358,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const tip = (act: ActKey) => lesson && advice?.act === act;
       const calls = h("div.face-row",
         cell("Press", "P", `go at ${target}`, give("press"), { tip: tip("press") }),
-        cell("To me", "T", `under refuge ${face.refuge}`, give("tome"), { tip: tip("tome") }),
+        cell("To me", "T", face.floor === "aisle" ? `under refuge ${face.refuge}` : FLOORS[face.floor].toMe, give("tome"), { tip: tip("tome") }),
         cell("Hold", "H", "stop and face it", give("hold"), { tip: tip("hold") }),
       );
       if (two) calls.append(cell("Switch target", "X", face.unitsAlive().length > 1 ? `go at ${face.name(face.unitsAlive().find((i) => i !== face.markIndex()) ?? 1)}` : "no second unit", give("switch"), { disabled: !!why("switch") }));
@@ -353,19 +368,28 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       box.append(h("div.face-rowcap", "Tools: what is left for the whole descent"));
       const fuseeWhy = why("fusee");
       box.append(h("div.face-row",
-        cell("Weld gun", "W", `${face.welds} left. Mends ${Math.round(WELD_FRAC * 100)}%`, give("weld"), { disabled: !!why("weld"), tone: "warn" }),
+        cell("Weld gun", "W", `${face.welds} left. Mends ${Math.round(face.horizon.weldFrac * 100)}%`, give("weld"), { disabled: !!why("weld"), tone: "warn" }),
         cell("Fusee", "F", face.fusees <= 0 ? "none left" : fuseeWhy ? `${face.fusees} left. ${face.name(aim)} is out of reach` : aim === 0 ? `${face.fusees} left. The lamp is on your own machine: it would stall ${face.name(0)}` : `${face.fusees} left. Stalls the lamped machine, ${face.name(aim)}`, give("fusee"), { disabled: !!fuseeWhy, tone: "warn" }),
       ));
 
+      // The Wet Levels: the water and the pump lever.
+      if (face.wet) {
+        const next = face.waterNext();
+        box.append(h("div.face-rowcap", "Water: a machine in it drives at about half speed"));
+        box.append(h("div.face-row", cell("Pump lever", "U", next > 0 ? `water over ${next} m this beat. Thrown, the floor is dry for ${WATER.pumpBeats} beats` : `dry this beat. It comes on at beat ${face.dryUntil + 1}`, give("pump"), { disabled: !!why("pump"), tone: "warn" })));
+      }
+
       // Plant.
-      box.append(h("div.face-rowcap", "Plant: once a fight, live for the beat, on any machine there"));
+      box.append(h("div.face-rowcap", face.floor === "aisle" ? "Plant: once a fight, live for the beat, on any machine there" : `Plant on the ${FLOORS[face.floor].name}: live for the beat, on any machine there`));
+      if (face.floor !== "aisle") box.append(h("p.face-dim", FLOORS[face.floor].ask));
       const plantRow = h("div.face-row");
-      REFUGES[face.refuge].plant.forEach((k: PlantKey, n) => {
+      face.plant.forEach((k: PlantKey, n) => {
         const spent = face.spent.includes(k);
+        const left = face.chargesLeft(k);
         const on: string[] = [];
         for (let i = 0; i < face.ids.length; i++) if (inArea(face.bot(i), k)) on.push(face.name(i));
         const label = PLANT_NAME[k].charAt(0).toUpperCase() + PLANT_NAME[k].slice(1);
-        plantRow.append(cell(label, String(n + 1), spent ? "spent" : on.length ? `${on.join(" and ")} on it` : "nobody on it", give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k], tip: tip(k) }));
+        plantRow.append(cell(label, String(n + 1), spent ? "spent" : `${left > 1 ? `${left} left. ` : ""}${on.length ? `${on.join(" and ")} on it` : "nobody on it"}`, give(k), { disabled: spent, tone: "warn", title: PLANT_DOES[k], tip: tip(k) }));
       });
       box.append(plantRow);
 
@@ -418,6 +442,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const hp0 = face.own.hp;
       const before = snapOf(face);
       const out: Snap[] = [];
+      saved.push({ before: face.clone(), order: o });
       const rep = face.runBeat(o, (ev) => out.push(snapOf(face, ev)));
       const words = [...rep.notes, ...beatWords(face, rep)];
       if (words.length === rep.notes.length) words.push("No blows landed.");
@@ -429,12 +454,12 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const word = CALL_WORD[rep.act];
       if (word) {
         const m = face.markIndex();
-        const to = rep.act === "tome" ? REFUGES[face.refuge].spot : rep.act === "hold" ? null : { x: before.bots[m]!.x, y: before.bots[m]!.y };
+        const to = rep.act === "tome" ? face.spot : rep.act === "hold" ? null : { x: before.bots[m]!.x, y: before.bots[m]!.y };
         floor.say(0, word, t0, CALL_SECONDS, to);
       } else if (rep.act === "fusee") {
         floor.fusee(REFUGES[face.refuge].at, o.lamp, t0, t0 + Math.max(0.6, out[0]?.bots[o.lamp]?.stun ?? BEAT_SECONDS));
       } else if (rep.act === "weld") {
-        floor.weld(before, Math.min(face.own.def.stats.hp, hp0 + WELD_FRAC * face.own.def.stats.hp) - hp0);
+        floor.weld(before, Math.min(face.own.def.stats.hp, hp0 + face.horizon.weldFrac * face.own.def.stats.hp) - hp0);
       }
       return { frames: out, rep };
     }
@@ -558,13 +583,14 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         if (k === "Enter") finish();
         else used = false;
       } else {
-        const plant = REFUGES[face.refuge].plant;
+        const plant = face.plant;
         if (k === "p") giveOrder("press");
         else if (k === "t") giveOrder("tome");
         else if (k === "h") giveOrder("hold");
         else if (k === "x" && two) giveOrder("switch");
         else if (k === "w") giveOrder("weld");
         else if (k === "f") giveOrder("fusee");
+        else if (k === "u" && face.wet) giveOrder("pump");
         else if (k === " " || k === "n") giveOrder("wait");
         else if (k === "s") giveOrder("same");
         else if (k === "1" || k === "2" || k === "3") giveOrder(plant[Number(k) - 1]!);

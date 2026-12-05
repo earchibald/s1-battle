@@ -1,16 +1,18 @@
 # The Deep
 
 :::lede
-Under the factory lie old stores, flooded levels and the furnace floors, and below those the mine the Company was sinking when the owners left. You go down yourself, riding a cab behind your bot, and cross each level one chamber at a time on a drawn plan. When an inhabitant bars the way your bot fights it at the face, and you work the chamber from the refuge: its valves, stacks, props and doors, your lamp, and the gear in your kit.
+Under the factory lie old stores, flooded levels and the furnace floors, and below those the mine the Company was sinking when the owners left. You go down yourself, riding a cab behind your machine, and cross each level one chamber at a time on a drawn plan. When an inhabitant bars the way your machine fights it at the face, and you work the chamber from the refuge: its valves, stacks, props and doors, your lamp, and the gear in your kit.
 
-This is the second version of the descent, rewritten because the first left the operator watching a fight with a lifeline in hand. It has not been modelled or played {mine}.
+This is the second version of the descent, rewritten because the first left the operator watching a fight with a lifeline in hand. It was written before anything was built {mine}.
+
+The prototype now has a descent for one resident: twelve levels on drawn plans, faces fought in beats from a refuge, a pit official on three levels, a post at the foot of each horizon and the old hands {new}. Its figures below come from headless simulation and from scripted testers driving a browser. Nobody has played it who is a person, and where the prototype left something out I have said so.
 :::
 
 ## Who goes where
 
-The concept's rule was that people do not enter the factory. This book narrows it to the working floors (lines, docks, the halls a hauler crosses), which remain robots-only, and to hearings, which are still fought by machines alone. You go into the Offices and down into the Deep in person.
+The concept's rule was that people do not enter the factory. This book narrows it to the working floors (lines, docks, the halls a hauler crosses), where only machines go, and to hearings, which machines still fight alone. You go into the Offices and down into the Deep in person.
 
-The Deep sits below the working floors and is reached by the cage in No. 2 Shaft, behind the yards. You ride in a cab, a small armoured inspection car on a cable, and your bot goes ahead on its own tracks.
+The Deep sits below the working floors and is reached by the cage in No. 2 Shaft, behind the yards. You ride in a cab, a small armoured inspection car on a cable, and your machine goes ahead on its own tracks.
 
 ## Levels
 
@@ -23,11 +25,21 @@ The Deep has twelve levels in four horizons of three levels. Each horizon has it
 | The Hot End | 7 to 9 | Week 5 | Furnace floors, slag channels, ash | A machine on hot plate gains heat each beat and must step off to shed it. The dampers, which you work, set which plates are hot. |
 | The Old Workings | 10 to 12 | Week 6 | Mine galleries in rock, timbered roof, no lighting | Machines see only what your lamp is on, and noise brings down the roof. You aim the lamp and choose which props to knock out. |
 
-Each horizon opens to every crew at the same whistle, which paces the campaign. At 2 charge a chamber a level costs about 30 charge, so without the calendar the twelve levels would be finished in under a fortnight of an eight-week era.
+Each horizon opens to every crew at the same whistle, which paces the campaign. At 2 charge a chamber a level costs about 30 charge, so without the calendar the twelve levels would be finished in under a fortnight of an eight-week era. The prototype charges at the cage and not by the chamber (see A descent), and keeps the calendar: left alone, its simulated town had a resident at the Level 11 inset by week 8, and over an era 23 of 24 residents threw the switch on Level 1, 15 on Level 4 and one on Level 12 {model}.
 
-The Deep has a bottom, at level 12, where the plans stop. Each era the Company's sinkers cut one further level below the last, written by hand, and the wire records the deepest level each player and crew has reached.
+The prototype now gives each lower horizon a rule {new}. It puts the rule on the plan and not at the face, because its faces are still fought on the arena's floors. In the Old Stores nothing is asked beyond finding the road: caches are plentiful and follow the stores conveyor.
 
-No. 4 Seam is the only strange element in the setting {mine}. The seam is the mineral the Company was mining and the reason the factory still has power. Near it machines and clocks behave oddly: a weapon overcharges, a timer runs twice, a bot meets a copy of itself from an earlier descent. You raised magic with a question mark, and this is as much of it as I would allow: one material with odd physical effects, which the Company's paperwork reports as it would any ordinary fault. It can be increased or removed without changing anything else.
+| Horizon | The rule as built | What you work |
+|---|---|---|
+| The Wet Levels | The water decides the road. The low galleries hold a cut round a face and the sump store, the fullest cache on the level, and with no help from the town they are open one shift in three, at low tide. | The sluice, at the shaft foot or the inset, for one of the cab's cells. Worked, it drains the low galleries and puts the water on the refuge roads, so there is no bench and no banking at a refuge until it is shut again. |
+| The Hot End | The floor wears the machine. Hot plate takes 6% of its condition at each crossing, and double if the chamber before was hot as well. A face won on hot plate pays half as much again. | The damper wheel, for one cell, which moves the heat to the other set of plates. |
+| The Old Workings | No plan and no lighting. The chart shows only what this descent has seen, the lamp reaches one chamber less, and nothing is heard beyond the next doorway. Every dead end holds a tally tin. | The props, once a level, at an ordinary face. The roof comes down, the cab goes past unfought and unpaid, and the road behind it is shut. |
+
+Each of these is a choice of road made between fights. The rules in the first table are orders given in a beat, and they still wait on floors that nobody has built. What the two sets share is that the rule is yours to work and working it costs you something.
+
+The Deep has a bottom, at level 12, where the plans stop. Each era the Company's sinkers cut one further level below the last, written by hand, and the wire records the deepest level each resident and crew has reached.
+
+No. 4 Seam is the only strange element in the setting {mine}. The seam is the mineral the Company was mining and the reason the factory still has power. Near it machines and clocks behave oddly: a weapon overcharges, a timer runs twice, a machine meets a copy of itself from an earlier descent. You raised magic with a question mark, and this is as much of it as I would allow: one material with odd physical effects, which the Company's paperwork reports as it would any ordinary fault. It can be increased or removed without changing anything else.
 
 A level's plan is fixed for the era and shared by every crew in the region, so a crew's chart of it accumulates and can be traded. Its inhabitants return each shift and its tides follow their table. A few chambers on each level are written by hand, which in a game without a staff means by you, by a model working to supplied facts, or by residents (see the [Atlas](#atlas)).
 
@@ -47,23 +59,25 @@ UNSENT    stores lamp (stores)  |  chart: 4 chambers, 1 cache
 [ North ]  [ East ]  [ Down ]  [ Back ]  [ Signal winder ]
 ```
 
-- A descent costs 6 charge to ride the cage and 2 for each chamber entered {guess}. Fights and puzzles cost no charge.
+- A descent costs 8 charge for the ride, which the prototype calls the winder's check, and 1 more for each level below Level 1. Walking down a shaft to the next level is 4 {changed}. Chambers cost no charge. The cab carries 18 cells and each chamber entered uses one, so the cab limits a descent and the whole charge is paid at the pit top, before the first chamber. My first figure was 6 to ride and 2 a chamber, which on the prototype's levels of about 16 chambers comes to more than the 27 charge a whistle brings. Fights cost no charge.
 - You move one chamber at a time. Each move resolves at once and shows the chamber and its ways on, each with tells (warm, damp, a hum, quiet, score marks, dust, a draught).
 - A descent can be left and resumed within the shift. At the whistle the cab is wound up with whatever is stowed.
-- Up to three people can go down together, each with a cab, a bot and a kit.
+- Up to three people can go down together, each with a cab, a machine and a kit. This is unbuilt: the prototype sends one resident down alone.
 
 ## Insets and the winder
 
 Each level has an inset, where the cage stops. Throwing the switch at a level's inset opens it to you for the rest of the era: later descents can start there, and you can ride up from it. Whatever you send up in the inset's hoist bucket is safe.
 
-You also carry one or two winder's checks, brass checks bought in town. Signalling the winder spends a check and has the hoist drag your cab back to the last inset from anywhere, including mid-fight. You keep what is stowed in the cab and lose what your bot was carrying.
+You also carry one or two winder's checks, brass checks bought in town. Signalling the winder spends a check and has the hoist drag your cab back to the last inset from anywhere, including mid-fight. You keep what is stowed in the cab and lose what your machine was carrying.
+
+The prototype is simpler here {changed}. Between chambers you may signal the winder at any time and come up with everything you carry. What you carry is made safe by sending it up in the bucket at an inset or by banking it at a refuge. A machine wrecked at a face is winched home, the cage brings you up with what was banked, and what you carried stays below. At a face the winder answers a withdrawal only from a named machine (a stray, a pit official or a post), unless a signal bell is fitted on the line. The check as a brass token survives at the town's Stores hatch, which is open while the conveyor runs to the gate and sells one ride at no charge for 300 cr. Being dragged out in the middle of a fight for the price of a token is not built, and I am not sure it is missed.
 
 | Item | Resets |
 |---|---|
 | Inhabitants of a level | Each shift, with a new seed for each attempt at a face |
 | Tides, heat, roof | On their timetables |
 | Caches | Weekly, with different contents |
-| Hand-written chambers, named strays, pit officials | Stay beaten for that player until the era ends, except that a boss can be fought again for a lesser reward |
+| Hand-written chambers, named strays, pit officials | Stay beaten for that resident until the era ends, except that a boss can be fought again for a lesser reward |
 | Your open insets and your crew's chart | At the Audit |
 | The plan of each level | Each era |
 | Your gear and tickets | Kept (see [Progression](#progress)), except Registered pieces, which go back to the Company |
@@ -82,9 +96,11 @@ You also carry one or two winder's checks, brass checks bought in town. Signalli
 | Office | The level's pit official |
 | Anomaly | Hand-written |
 
+The prototype has the passage, face, cache, inset, refuge and office, and adds a chamber for a horizon's post, one for its main behind it, and an old hand's hatch. A named stray stands at a face, and one that is met and left is woken (see [Knock-on effects](#knockon) for where it goes). Each lower horizon also has one named cache, the fullest on its level: the sump store, the Master's crib and No. 4 magazine {new}. It holds a piece of kit and an article for the mantelpiece, reckoned at 40, 80 and 160 cr by horizon, and the Master's crib is always locked. Plant rooms and anomalies are unbuilt.
+
 ## Fights
 
-A fight happens at a face. Each face has a floor of its own (a racking aisle, a half-flooded gallery, a furnace apron, a stall cut in rock), with your bot out on it and you in a refuge at its edge.
+A fight happens at a face. Each face has a floor of its own (a racking aisle, a half-flooded gallery, a furnace apron, a stall cut in rock), with your machine out on it and you in a refuge at its edge.
 
 ```
 THE FACE  |  Pump gallery  |  Beat 4  |  Tide in 3
@@ -99,17 +115,23 @@ LAMP: [ Aim ]    ACTION: [ Open sluice ]  [ Drop hook ]  [ Fusee ]  [ Weld ]  [ 
 ```
 
 - Before a fight you choose which of a face's two or three refuges to park in. Each reaches different plant and is exposed to different dangers.
-- A fight runs in beats of five seconds {measured}. Each beat you aim your lamp at one machine or one part of the floor, and then take one action: work an item of plant, use a tool, or call your bot.
-- Plant is part of the chamber: a sluice, a damper, a stack's pin, a roof prop, a crane hook, a roller door. Most items can be worked once, and each acts on whatever is standing there, your own bot included.
-- Calls (press, to me, hold, switch target) are free and unlimited. A call holds for a second and a half. Between calls your bot fights on its own rule tree or brain as it does in a hearing, and it is the same 60-point bot.
+- A fight runs in beats of five seconds {measured}. Each beat you aim your lamp at one machine or one part of the floor, and then take one action: work an item of plant, use a tool, or call your machine.
+- Plant is part of the chamber: a sluice, a damper, a stack's pin, a roof prop, a crane hook, a roller door. Most items can be worked once, and each acts on whatever is standing there, your own machine included.
+- Calls (press, to me, hold, switch target) are free and unlimited. A call holds for a second and a half. Between calls your machine fights on its own rule tree or brain as it does in a hearing, and it is the same 60-point machine.
 - Tools are scarce, each with a set number of uses per descent.
-- Every lamp shows what the machine it is on will do in the coming beat if you say nothing. The lamp's grade decides how much more it shows. In the Old Workings, your bot and its enemies can only target what the lamp is on.
+- Every lamp shows what the machine it is on will do in the coming beat if you say nothing. The lamp's grade decides how much more it shows. In the Old Workings, your machine and its enemies can only target what the lamp is on.
 - Some enemies come for the refuge. The cab has plate, and once that is gone the hoist pulls you out as if you had signalled the winder.
-- If your bot is beaten it is winched home for repair and the cab is pulled back to the inset. What the bot carried stays at the face in a tally tin.
+- If your machine is beaten it is winched home for repair and the cab is pulled back to the inset. What it carried stays at the face in a tally tin.
 - In a party, each operator has twenty seconds to commit a beat, after which they repeat their last one.
 - Because a fight is seeded and your choices are logged, it can be replayed. A boss attempt can also be watched live from the Grandstand.
 
-Most fights are five to eight beats {measured}. The lamp has to point somewhere, so every beat asks you for a choice, and a bad one can lose the fight outright: a sluice opened with your own bot in the channel, or a stack dropped a beat late.
+Most fights are five to eight beats {measured}. The lamp has to point somewhere, so every beat asks you for a choice, and a bad one can lose the fight outright: a sluice opened with your own machine in the channel, or a stack dropped a beat late.
+
+### The first face
+
+The first face a new operator meets is a set piece {new}. Whatever the dice posted there, it is the Stores Ganger, a Class A ram, fought from a single refuge. Above the orders the screen carries a strip of three sentences: what a beat is, what the lamp is for, and which order to try this beat. The advice is worked out and not written: the game steps a copy of the fight once under each order that costs nothing and names one that plainly betters saying nothing. The lesson is given once and outlasts the Audit.
+
+I added it because the scripted testers won their Level 1 faces without giving an order, and so finished a descent without learning that they could give one. In the check script an operator who does as the strip says wins 80 first faces in 100, and one who says nothing wins 49 {model}.
 
 ## The operator, measured and played
 
@@ -132,6 +154,19 @@ Wins against a Company saw at 80 points {measured}. Differences under about eigh
 - Plant was the best order on fewer than one beat in ten. The pit lever was the exception.
 - Two welds, two fusees and three items of plant are not scarce in a fight of six beats.
 
+The prototype's face runs the same fight on its own floor, with a call holding a second and a half as proposed below. Since the bench was fitted, the machine that goes down is the resident's own build and rule tree {new}. The figures here were taken with stock machines. Its check script plays 40 seeded fights a row with two welds and two fusees {model}:
+
+| Face | No orders | Rule of thumb |
+|---|---|---|
+| Stock saw against a Company saw at 80 points | 25% | 65% |
+| Stock saw against a Company hammer at 90 points | 70% | 98% |
+| Stock saw against a Class G saw on the trained brain | 0% | 33% |
+| Stock torch against a Class H hammer at 70 points | 50% | 98% |
+| Stock saw against two units at 40 points each | 15% | 48% |
+| All five | 32% | 68% |
+
+The operator is still worth about 35 points of win rate with the shorter call, and still counts against an opponent on the trained brain, which the first script could not say.
+
 The two testers won nine of twelve fights {played}. One called it "mostly helping, sometimes watching, fighting once". The other said that with a lamp that forecast the coming beat they were helping, and with a lamp that only read condition they were watching a score go down. Both would play again with the forecasting lamp and the north refuge. They counted 21 of 50 and 28 of 46 beats as real choices.
 
 | They found | Example |
@@ -145,7 +180,7 @@ The two testers won nine of twelve fights {played}. One called it "mostly helpin
 | Stock machines they did not know | The testers ran stock machines and rule trees they had not seen before, and called it "overriding a stranger" and "its own animal that I occasionally shouted at". |
 | The beat report leaves out causes | It showed 134 points taken in one beat and did not say from what |
 
-That feeling of helping (you stay in the back while the bot fights) fits what you described, and in these tests it depended on the forecasting lamp. I propose these changes, all untested {mine}:
+That feeling of helping (you stay in the back while the machine fights) fits what you described, and in these tests it depended on the forecasting lamp. I proposed these changes {mine}. The prototype has the first two, and its lamp forecasts the coming beat. None of the six has been tried on a person:
 
 1. A call holds for a second and a half before the machine goes back to its own tree, so you can see it take your advice.
 2. Fall back becomes "to me", which brings the machine to the floor under your refuge. You can then bring a fight into reach, and where you sit matters after the bell as well.
@@ -154,13 +189,15 @@ That feeling of helping (you stay in the back while the bot fights) fits what yo
 5. Tools are counted across the whole descent, as the kit already says. Two fusees for one face were easy to spare, and two for a level will have to be rationed.
 6. The report on a beat says where a machine was struck and from which side.
 
+The prototype adds a line after the fight that none of the six asked for {new}. It marks the one beat where another order would have done most, and says what you did, what you might have done and by how much of the machine's condition the beat would have gone better. It is worked out by stepping a copy of the fight, as the first face's advice is. I put it in because a tester who cannot tell which beat mattered has nothing to do differently next time.
+
 The floors are the bigger open question. On the arena's 20 m floor a machine can cross from wall to wall inside one beat, which makes plant at a fixed spot guesswork without a forecast. A face in the Deep needs a smaller floor, or plant that covers a whole lane. I have not drawn one yet.
 
-These results have limits. The machines ran stock rule trees, so a better brain will leave less for a call to add. The testers were language models reading a list of events, where a player would watch five seconds of movement. The machines in the script cannot see plant, which overstates what plant is worth.
+These results have limits. The machines ran stock rule trees, so a better brain will leave less for a call to add. The testers were language models reading a list of events, where a person would watch five seconds of movement. The machines in the script cannot see plant, which overstates what plant is worth.
 
 ## The kit
 
-The cab has seven places for gear. What you fit in them is your kit, the operator's equivalent of a bot's build.
+The cab has seven places for gear. What you fit in them is your kit, the operator's equivalent of a machine's build.
 
 | Place | Holds | Purpose |
 |---|---|---|
@@ -186,21 +223,21 @@ Gear comes in four grades, and a piece of any grade may also be Registered as on
 | Stores lamp | Lamp | Stores issue | Shows the condition of the machine it is aimed at. |
 | Bull's-eye lamp | Lamp | Stores issue | Outside a fight, shows the next chamber without alerting its inhabitants. |
 | Deputy's lamp | Lamp | Works-modified | Shows what the machine it is aimed at will do next beat. |
-| Arc floodlamp | Lamp | Pattern-shop | Shows what every machine will do next beat. It goes out for one beat whenever your bot is hit. |
+| Arc floodlamp | Lamp | Pattern-shop | Shows what every machine will do next beat. It goes out for one beat whenever your machine is hit. |
 | Cage lamp | Lamp | Pattern-shop | Shows the condition and next move of every machine. Every enemy that can reach the refuge comes for it. |
 | Overman's tell-tale | Lamp | Presentation, Registered | Shows three beats ahead, at a cost of one tool use for each beat you look. |
-| Pea whistle | Line | Stores issue | Carries calls to your own bot. |
-| Squawk box | Line | Works-modified | One call a beat may go to a crew-mate's bot. |
-| Klaxon | Line | Pattern-shop | Once a fight, draws every enemy off the refuge and onto your bot for one beat. |
-| Banksman's cable | Line | Pattern-shop | Once a descent, hauls your bot back just short of wrecked when it would have been beaten. The descent ends there and you ride up with what is stowed. |
-| Weld gun | Tool | Stores issue | Repairs 8% of your bot's condition. Two uses. |
-| Boiler patcher | Tool | Pattern-shop | Repairs 15%, and your bot must stand still for that beat. |
+| Pea whistle | Line | Stores issue | Carries calls to your own machine. |
+| Squawk box | Line | Works-modified | One call a beat may go to a crew-mate's machine. |
+| Klaxon | Line | Pattern-shop | Once a fight, draws every enemy off the refuge and onto your machine for one beat. |
+| Banksman's cable | Line | Pattern-shop | Once a descent, hauls your machine back just short of wrecked when it would have been beaten. The descent ends there and you ride up with what is stowed. |
+| Weld gun | Tool | Stores issue | Repairs 8% of your machine's condition. Two uses. |
+| Boiler patcher | Tool | Pattern-shop | Repairs 15%, and your machine must stand still for that beat. |
 | Fusee | Tool | Stores issue | Stalls the machine the lamp is on for one beat. Two uses. |
 | Grease pot | Tool | Works-modified | One machine loses its next move. If it ends that move on water or hot plate, that ground's rule applies to it twice. |
 | Grit box | Tool | Stores issue | Gives one patch of floor full traction for the fight, for every machine on it. |
 | Shot-firer's battery | Tool | Pattern-shop | Lays a charge at a spot on one beat; fire it on any later beat to hit whatever is standing there. |
 | Air lance | Tool | Works-modified | Pushes every machine one step away from the refuge. |
-| Scuttle charge | Tool | Pattern-shop | If your bot is beaten this beat, the charge goes off under every machine beside it. |
+| Scuttle charge | Tool | Pattern-shop | If your machine is beaten this beat, the charge goes off under every other machine beside it. |
 | Sluice key | Tool | Presentation (the Wet Levels) | Once a descent, sets a chamber's tide one beat early or late. |
 | Canary cage | Pocket | Works-modified | Once a descent, warns you of the worst danger in the next chamber. |
 | Deputy's report book | Pocket | Works-modified | Shows the order in which enemies acted at your last attempt on this face. |
@@ -211,14 +248,22 @@ Gear comes in four grades, and a piece of any grade may also be Registered as on
 
 - Gear is kept in a locker in your house, outside the fence, so the Audit does not take it. A locker holds twenty-four pieces.
 - Gear works only where you are present with it: all of it in the Deep, and a lamp or a pocket piece in the Offices. It has no effect in a hearing.
-- Gear cannot be sold for credits. It can be swapped for other gear at Saturday's sale, or broken for brass, a material used only to service gear and to re-cut a Works-modified or Pattern-shop piece at the Fettling shop. This keeps the gear trade from paying for bots.
+- Gear cannot be sold for credits. It can be swapped for other gear at Saturday's sale, or broken for brass, a material used only to service gear and to re-cut a Works-modified or Pattern-shop piece at the Fettling shop. This keeps the gear trade from paying for machines.
 - What drops at a face is rolled separately for each operator who took part.
+
+The prototype carries the four grades, the Registered flag, the locker of twenty-four and breaking a piece for brass (1, 3, 6 and 10 by grade). A Registered piece cannot be broken and goes back at the Audit. Swapping at Saturday's sale is unbuilt. Its list is 23 pieces and differs from the table above {changed}. Most of them act on the plan and the cab, on cells, on how far the lamp reaches and on mending between faces, where the table has them acting in a beat. Each still carries its cost: the arc floodlamp takes four of the cab's cells, and spare cells put 2 charge on the winder's check.
 
 ## What a descent pays
 
-Caches and beaten inhabitants yield credits and goods at about the same rate per charge on every level {guess}. The rate is held level so that better gear does not become a larger income for the competitive game. What depth adds is a higher grade of gear, brass, names on the chart and progress on the era's goal.
+Caches and beaten inhabitants yield credits and goods at about the same rate per charge on every level. The rate is held level so that better gear does not become a larger income for the competitive game. What depth adds is a higher grade of gear, brass, names on the chart and progress on the era's goal.
 
-Punch tape and patterns for bots, which the concept kept in the Deep, now also drop from Company gangs on the working floors. Their drop rate is tied to charge spent, whatever the depth, because both feed the competitive game.
+The prototype puts numbers on this, from 120 simulated descents a row with the machine sent alone {model}, and since this morning it no longer holds the rate level {changed}. The morning's figures had a descent that came up bringing 13 to 18 cr a charge at any depth, and a machine wrecked so often below Level 3 that the lower levels paid about 11 cr a charge with the wrecks counted, against 22 and more for trade. Nobody would have gone down for that. Salvage from a face, an official, a post or a stray is now multiplied by 1.8 on the Wet Levels, 3.4 in the Hot End and 6 in the Old Workings. A cache below the Old Stores holds 40 cr of scrap for each horizon down, and a face won on hot plate pays half as much again.
+
+A descent that comes up now brings 18, 17, 20, 33 and 49 cr of credits and goods a charge on Levels 2, 3, 4, 6 and 9. With the wrecks counted, and a brass tally reckoned at 15 cr, the whole take is 20 to 23 cr a charge in the Old Stores, 21 at Level 4, 25 at Level 6, 21 at Level 9 and 12 at Level 12. The machine is wrecked on none, 9, 28, 52, 78 and 96 descents in 100 at Levels 1, 3, 4, 6, 9 and 12. Brass rises from 2 a descent on Level 1 to 9 on Level 9 and 15 on Level 12. A scripted resident who rode to the deepest open stop at every chance for three weeks, giving no orders, made 15 cr a charge and 122 brass, where the roads of Levels 1 to 3 pay 26 to 35.
+
+So depth pays a machine sent alone about what the Old Stores pay, and pays whoever brings it home a good deal more. That is the opposite of the paragraph that opens this section. I think it is right for a descent, which has to be worth an evening, and it widens the leak the level rate was there to close (see [Progression](#progress)).
+
+Punch tape and patterns for machines, which the concept kept in the Deep, now also drop from Company gangs on the working floors. Their drop rate is tied to charge spent, whatever the depth, because both feed the competitive game.
 
 ## Jobs
 
@@ -233,13 +278,15 @@ A job is a docket taken from a board before going down, stating what is needed a
 | The Company, by notice | A bounty on a named stray | Credits from the Tote's rake, and its plate |
 | An escort | Take a gauge car to the far inset of level 4 without it being hit | Brass, and the gauge car's chart of the level |
 
+The job board is unbuilt. The only jobs in the prototype are the old hands' (see [Knock-on effects](#knockon)) and the bounty on a woken stray.
+
 ## Plant rooms
 
-A plant room is a puzzle for you to solve in person, of a kind a robot cannot do. Each is built from the pattern book and its horizon's rule, so it can be reasoned out.
+A plant room is a puzzle for you to solve in person, of a kind a machine cannot do. Each is built from the pattern book and its horizon's rule, so it can be reasoned out.
 
 - A valve hall has three valves, a tide table on the wall, and a cache that is dry for only one arrangement.
 - A switch room requires power to be routed from one board to a door without waking the furnace crew two chambers away.
-- A weighbridge requires an exact weight to cross in a set number of trips, with a bot that holds twenty.
+- A weighbridge requires an exact weight to cross in a set number of trips, with a machine that holds twenty.
 - A propped roof can be brought down behind you to close a passage, or left up.
 
 A plant room is kept off the only route to an inset. What it guards is a cache, a short cut or a quieter way round.
@@ -248,20 +295,28 @@ A plant room is kept off the only route to an inset. What it guards is a cache, 
 
 The era's campaign is the twelve levels and No. 1 Gate at the bottom of the twelfth. Each horizon's boss also holds a main, a piece of plant that feeds the factory above, and beating the boss hands its setting to the town (see [Knock-on effects](#knockon)). In weeks 7 and 8 the Company's units come up from that gate toward the yards. The era's Minutes state what closes it, and that takes deliveries and beaten pit officials from every crew in the region.
 
-The last step is a hearing. The gate's keeper, the Company's highest-class unit, is fought on the gate's floor under the rules of any hearing: 60 points, no gear, no operator, both entries sealed. The region chooses its entrant from its crews' bots, and every town in the region can watch and bet {theirs:DeepSeek}.
+The last step is a hearing. The gate's keeper, the Company's highest-class unit, is fought on the gate's floor under the rules of any hearing: 60 points, no gear, no operator, both entries sealed. The region chooses its entrant from its crews' machines, and every town in the region can watch and bet {theirs:DeepSeek}.
 
 If the region wins, its lines hold until the last whistle and everyone who delivered or fought on the way receives that era's Presentation piece. If it loses, the last week is spent in hearings against the Company.
+
+None of this ending is built in the Deep. In the prototype a resident who reaches No. 1 Gate is entered in the Register and the plans stop there, and the gate has no keeper and no hearing.
+
+The Audit is built, at the lines and not below {new}. It is posted on the Monday of week 7. From then the Company files a claim against a held line at every whistle, and two a whistle in week 8, each heard three whistles later. Its units start at Class D and rise a class every six whistles, and stand a class higher again with the shutters open. The stores conveyor sets the order of march: with it to the lines the Company begins at the lines farthest from the yard, and with it to the gate at the nearest. The holding crew's keeper stands for the line, and a resident may stand a machine of their own for another crew's. In the check script's town the Company filed 31 claims and the town held 3 of its 12 lines at the gates {model}. I am told that ten unattended towns held between 2 and 7, and I have not rerun them.
+
+So the last fortnight exists and is hard on a town left to itself. No scripted tester has played through it as a resident. What it lacks from this section is everything below ground: nothing comes up a level at a time, nothing can be stopped on the way, and the region does not choose an entrant.
 
 ## Other people
 
 | With | How |
 |---|---|
-| Friends on voice | A party of two or three, each with a cab, a bot and a kit and each committing their own beat. Some faces have plant in two refuges that only works together. |
+| Friends on voice | A party of two or three, each with a cab, a machine and a kit and each committing their own beat. Some faces have plant in two refuges that only works together. |
 | Strangers | The cage list at the pit top shows who is about to go down and to which level, and a resident of the same town can ask to join. |
 | Your crew, at other hours | The level's chart is shared, a crew-mate can fetch a tally tin, and an inset's bench holds whatever was left for the next arrival. |
 | The region | The works on each horizon and No. 1 Gate take deliveries from every crew, and the region shares the last hearing. |
 | Other crews | They are on the same levels at the same time and can take a tally tin left at a face. Two parties in one chamber share it, stand off or fight, by standing instruction. |
 | An audience | A boss attempt can be watched from the Grandstand (see [The Tote](#tote)). |
+
+No row of this table has been built with people in it. The prototype's other 23 residents are simulated: at each whistle a few of them go down by a roll of the die, throw insets, beat officials, wake strays and close the old hands' jobs, and the cage list at the pit top names them. That is enough to make the town's counts move without me. Whether a second person at a face makes it better is untested.
 
 ## Kept from the first version
 
@@ -269,38 +324,42 @@ The run from the first version of this part survives on the working floors and i
 
 ## Engine
 
-A read-only survey of the simulator was made for this design {measured}. The arena already supports the core of a fight in beats. Beyond that, cost rises with how unlike an arena bot an enemy is.
+A read-only survey of the simulator was made for this design {measured}. The arena already supports the core of a fight in beats. Beyond that, cost rises with how unlike an arena machine an enemy is.
 
 | Needed for | Exists today | Size of change |
 |---|---|---|
-| A fight advanced in beats | Yes. The simulator is a fixed 60 Hz deterministic step, and its lockstep mode advances up to 600 ticks (10 s) per request. A tick costs about 4 microseconds for four bots. | None |
-| An operator who is not a fighter committing each beat | No. Only the holder of a bot's seat can commit a step. | Small |
-| A call (to me, for a second and a half, then the bot's own brain resumes) | Partly. Timed orders exist inside the driver and are not exposed. | Small |
+| A fight advanced in beats | Yes. The simulator is a fixed 60 Hz deterministic step, and its lockstep mode advances up to 600 ticks (10 s) per request. A tick costs about 4 microseconds for four machines. | None |
+| An operator who is not a fighter committing each beat | No. Only the holder of a machine's seat can commit a step. | Small |
+| A call (to me, for a second and a half, then the machine's own brain resumes) | Partly. Timed orders exist inside the driver and are not exposed. | Small |
 | A weld gun | No. Condition only goes down. | Small |
 | A fusee, a charge, a shove | The effects exist only as internal functions and still need an outside call that is logged and replayable. | Small to medium |
 | An item of plant that works one of the arena's existing hazards (open the pit, fire the vents, raise the saws) | The hazards exist and run on fixed clocks. Changing one mid-fight needs new state. | Medium |
 | Replays that include support actions | Replays are a seed plus each seat's inputs. Support actions need a new input type. | Medium |
-| Two or three bots on one side | No sides exist. About ten places decide who is an opponent. | Medium |
+| Two or three machines on one side | No sides exist. About ten places decide who is an opponent. | Medium |
 | More than four machines at a face | The simulator has no cap, but there are four start positions and the API accepts four seats. | Medium |
 | A boss-sized or rat-sized machine | Stats are plain data, but hitboxes, the model and the trained brain assume ordinary sizes. | Medium |
 | A different floor for each face | No. The floor is one constant read by about twelve files, and the renderer builds it once at page load. | Medium to large |
 | A client that shows a server-run fight | The server streams state, and no client draws it. | Medium to large |
-| A lamp that limits what machines can target | No. Every bot sees everything. | Medium to large |
+| A lamp that limits what machines can target | No. Every machine sees everything. | Medium to large |
 | An enemy with a weapon outside the seven kinds, anything that shoots, pillars or walls on a floor | No. | Large each |
 | The trained brain on a new floor or against new enemies | It assumes this floor and at most three opponents. Rule trees work unchanged. | Large: retraining |
 
-The build order follows from the table. The first descent runs on the existing floor against existing bot kinds, with beats, calls, a weld gun, a fusee, sides, and plant that works the arena's existing pit, saws and vents. New floors come second and bring the horizons' own rules with them. Third are enemies that are bots with unusual statistics (a boss, a swarm), and last, as one project each, enemies of a new kind. Inhabitants run on rule trees until the trained brain is retrained.
+The build order follows from the table. The first descent runs on the existing floor against existing kinds of machine, with beats, calls, a weld gun, a fusee, sides, and plant that works the arena's existing pit, saws and vents. New floors come second and bring the horizons' own rules with them. Third are enemies that are ordinary machines with unusual statistics (a boss, a swarm), and last, as one project each, enemies of a new kind. Inhabitants run on rule trees until the trained brain is retrained.
 
 On that order the first playable descent has none of the four horizon rules, as DeepSeek pointed out, and the first test below is written with that in mind.
 
 ## Open problems
 
-- The operator decides the fight {measured}, and with a forecasting lamp two testers felt they were helping {played}. Whether a person feels that with their own bot, and whether calls still matter once the bot's brain is good, are untested. The six changes above are untested too.
+- The operator decides the fight {measured}, and with a forecasting lamp two testers felt they were helping {played}. Whether a person feels that with their own machine is untested. Calls still count against a Class G opponent on the trained brain {model}. Whether they count once the resident's own machine has a good brain is still open, because the prototype's machine fights on a stock rule tree.
+- A new operator can win Level 1 without a word, which is why the first face is now taught. The teaching is one face long, and I do not know what a person retains from it.
+- A machine sent alone is wrecked more often than not from Level 6 down {model}. Since salvage was multiplied by horizon, a descent on Level 9 that comes up is worth nearly three times one on Level 2, so skill at depth is now well paid. Whether a person with a lamp and a kit comes up often enough to feel that is the question the prototype cannot answer.
 - Plant was weak on the arena's floor. The Deep's fights depend on floors that do not exist yet, where plant covers ground a machine cannot leave in one beat.
 - Insets and a shared chart turn a cleared level into a corridor, and weekly caches invite a collection round. Opening the horizons on the calendar slows this without removing it.
-- Better gear means fewer failed descents, so income per charge is not truly level even if the rate is. This needs measuring in a model before any era is run.
+- Better gear means fewer failed descents, so income per charge is not truly level even if the rate is. That has now been measured, and in the prototype the rate is no longer level either (see What a descent pays).
 - Seven places and twenty-five sample pieces are a start, and a game that leans on loot needs several times as many pieces, each a distinct rule.
 
 ## Minimum descent test
 
-The test is one level of twelve chambers on a plan, with an inset, three faces, one cache, one plant room and a pit official. You take one bot, one cab, six pieces of gear from which to fit four, and one winder's check. Fights run in beats on the existing arena floor against existing bots, with two refuges per face, two items of plant (the pit and the vents), a weld gun, a fusee, and free calls. The fight itself can be played today as text from `scripts/delve-face.ts`. What the test has to show with people is whether the machine feels like theirs and whether they can tell which beat mattered.
+The test is one level of twelve chambers on a plan, with an inset, three faces, one cache, one plant room and a pit official. You take one machine, one cab, six pieces of gear from which to fit four, and one winder's check. Fights run in beats on the existing arena floor against existing machines, with two refuges per face, two items of plant (the pit and the vents), a weld gun, a fusee, and free calls. The fight itself can be played today as text from `scripts/delve-face.ts`. What the test has to show with people is whether the machine feels like theirs and whether they can tell which beat mattered.
+
+The prototype now supplies everything this test asks for except the plant room, and more besides, so the test can be run in a browser. It still needs the people.

@@ -6,15 +6,15 @@ import { EV, MOD } from "../../core/keys";
 import { GOODS, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type Ctx, type DocketLine, type Good, type Resident } from "../../core/types";
 import {
   BAYS_PER_TERRACE, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, GATE, PRIZES, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, SLOTS_PER_BAY,
-  STREET_GOODS, T,
-  type ChairKey, type Charter, type CharterKey, type Row, type Scheme, type TownSlice, type TrainOrder,
+  SCARCE, STREET_GOODS, T,
+  type ChairKey, type Charter, type CharterKey, type Monument, type Row, type Scheme, type TownSlice, type TrainOrder,
 } from "./model";
 
 // ---------------------------------------------------------------- the slice
 
 export function freshSlice(): TownSlice {
   return {
-    v: 1, schemes: [], draw: [], pickBy: -1, orders: [], trains: [], founded: {}, charter: null, chairs: {}, chairLog: [],
+    v: 1, schemes: [], draw: [], pickBy: -1, named: null, marchTold: 0, orders: [], trains: [], founded: {}, charter: null, chairs: {}, chairLog: [],
     election: null, prizeDraw: [], prize: null, bonds: [], bondNext: 1, issue: null, commission: 8, stock: {}, purse: {},
     ledger: { src: {}, sink: {}, gSrc: {}, gSink: {} },
     fort: { shares: {}, fullLoad: {}, wins: {}, placed: {} },
@@ -25,6 +25,8 @@ export function freshSlice(): TownSlice {
 export function town(ctx: Ctx): TownSlice {
   const cur = ctx.state.places.town as TownSlice | undefined;
   if (!cur || (cur as { v?: number }).v !== 1) ctx.state.places.town = freshSlice();
+  // A slice saved before a field existed is given the field, so that a page left open through a rebuild still draws.
+  else if (cur.named === undefined || cur.marchTold === undefined) { const f = freshSlice() as unknown as Record<string, unknown>, c = cur as unknown as Record<string, unknown>; for (const k of Object.keys(f)) if (c[k] === undefined) c[k] = f[k]; }
   return ctx.state.places.town as TownSlice;
 }
 
@@ -142,6 +144,16 @@ export function nextMeeting(ctx: Ctx, shift = ctx.state.clock.shift): number {
     wk++;
   }
 }
+/** The Company is up from the gate (the Audit's last fortnight): schemes stop and the monument course is open. */
+export const march = (ctx: Ctx): boolean => ctx.mod(MOD.auditMarch, 0) >= 1;
+const auditInPlay = (ctx: Ctx): boolean => ctx.systems().some((x) => x.id === "audit");
+/** The shift at which the next scheme's scaffold goes up: the next Monday 06.00 that the Company's march does not cover. */
+export function opensAt(ctx: Ctx, shift = ctx.state.clock.shift): number {
+  const mon = weekStart(ctx, shift) + SHIFTS_PER_WEEK;
+  const per = SHIFTS_PER_WEEK * WEEKS_PER_ERA;
+  if (march(ctx) || (auditInPlay(ctx) && mon >= per - 2 * SHIFTS_PER_WEEK)) return per;
+  return mon;
+}
 /** "Sunday 14.00, Week 4": the clock's label without the era, for a shift that may lie past the era's end. */
 export function whenShort(ctx: Ctx, shift: number): string {
   const per = SHIFTS_PER_WEEK * WEEKS_PER_ERA;
@@ -219,7 +231,8 @@ export type PlaceResult = { ok: true; shares: number; bonds: string[]; last: boo
 export function playerPlace(ctx: Ctx, g: Good, n = 1, slot?: { r: number; i: number }): PlaceResult {
   const s = town(ctx);
   let sc = current(s);
-  if (!sc) return { ok: false, why: "No scheme is under scaffold. The next is being chosen." };
+  if (sc && march(ctx)) return { ok: false, why: "Schemes are stopped while the Company is up from the gate. The monument course is open." };
+  if (!sc) return { ok: false, why: s.named ? `No scheme is under scaffold. The ${SCHEME_BY_KEY[s.named.key]!.name} goes up ${whenShort(ctx, opensAt(ctx))}.` : "No scheme is under scaffold. The next is being chosen." };
   let shares = 0, crates = 0, last = false;
   const bonds: string[] = [];
   for (let k = 0; k < n; k++) {
@@ -269,11 +282,12 @@ export function openScheme(ctx: Ctx, key: string, chosenBy: string): Scheme {
   const sc: Scheme = { key, no: s.schemes.length + 1, rows: [], shares: {}, crates: {}, bonds: {}, opened: ctx.state.clock.shift, chosenBy, paid: 0 };
   sc.rows = rowsFor(ctx, key, sc.no);
   s.schemes.push(sc);
-  s.draw = []; s.pickBy = -1;
+  s.draw = []; s.pickBy = -1; s.named = null; delete s.struck;
   const foot = tally(sc.rows[0]!.slots.map((x) => x.g));
   const how = chosenBy === "lot" ? "Drawn by lot" : `Chosen by the Clerk of Works, ${nameOf(ctx, chosenBy)}`;
   ctx.notice(`Scheme ${sc.no}: the ${def.name} goes up on the ${bayLabel(key)}. ${how}. Footings: ${foot}.`, { place: "town", cause: chosenBy === "lot" ? "The lot" : nameOf(ctx, chosenBy), kind: "board" });
   minute(ctx, `Scheme ${sc.no}, the ${def.name}, opened. ${how}.`);
+  if (chosenBy !== "lot") ctx.enter(`Chose the ${def.name} for the wall`, nameOf(ctx, chosenBy), { place: "town" });
   return sc;
 }
 export function bayLabel(key: string): string {
@@ -292,35 +306,131 @@ export function stillNeeds(sc: Scheme): Partial<Record<Good, number>> {
   return out;
 }
 
-/** Draw three unbuilt schemes. Before the Clerk exists, or when a resident holds the chair, the choice is made now. */
+export const lastBuilt = (s: TownSlice): Scheme | undefined => [...s.schemes].reverse().find((x) => x.toppedOut !== undefined);
+/** What is left of the draw once the schemes struck by down tools are taken out. */
+export const drawLeft = (s: TownSlice): string[] => s.draw.filter((k) => !(s.struck ?? []).includes(k));
+/** A resident Clerk picks the scheme whose goods their street brings in. */
+function simPick(ctx: Ctx, clerk: string, from: string[]): string {
+  const mine = STREET_GOODS[streetIdx(ctx, clerk)] ?? [];
+  const score = (k: string) => SCHEME_BY_KEY[k]!.mix.flat().filter((g) => mine.includes(g)).length * 10 + SCHEME_BY_KEY[k]!.takings / 10;
+  return [...from].sort((a, b) => score(b) - score(a))[0]!;
+}
+/**
+ * Name the scheme for next Monday. A Clerk's choice may be refused until its scaffold goes up: residents who placed a
+ * crate on the scheme just topped out can down tools, and if a third of them do the Clerk chooses again from the two left.
+ */
+function nameScheme(ctx: Ctx, key: string, by: string, final = false): void {
+  const s = town(ctx);
+  const def = SCHEME_BY_KEY[key]!;
+  const last = lastBuilt(s);
+  const eligible = by === "lot" || final || !last ? [] : Object.keys(last.crates).filter((w) => w !== "chest" && w !== by);
+  const struck = s.struck ?? [];
+  s.named = { key, by, at: ctx.state.clock.shift, eligible, refusers: [], struck, ...(final ? { final: true } : {}) };
+  const opens = whenShort(ctx, opensAt(ctx));
+  const no = s.schemes.length + 1;
+  if (by === "lot") ctx.notice(`Scheme ${no} is drawn by lot: the ${def.name}. Its scaffold goes up ${opens}.`, { place: "town", cause: "The lot", kind: "board" });
+  else {
+    const others = s.draw.filter((k) => k !== key && !struck.includes(k)).map((k) => SCHEME_BY_KEY[k]!.name);
+    ctx.notice(`The Clerk of Works, ${nameOf(ctx, by)}, names the ${def.name} for Scheme ${no}${others.length ? `, over the ${others.join(" and the ")}` : ""}. Its scaffold goes up ${opens}.${eligible.length ? ` Until then those who placed a crate on the ${SCHEME_BY_KEY[last!.key]!.name} may down tools: ${strikeNeed(s)} of ${eligible.length} strike the choice.` : final ? " The second choice stands." : ""}`,
+      { place: "town", cause: nameOf(ctx, by), kind: "board" });
+  }
+  minute(ctx, `Scheme ${no} named: the ${def.name}, ${by === "lot" ? "by lot" : `by the Clerk of Works, ${nameOf(ctx, by)}`}.`);
+}
+/** Draw three unbuilt schemes and name one of them for next Monday: by lot until the Clerk exists, then by the Clerk. */
 export function drawNext(ctx: Ctx): void {
   const s = town(ctx);
   const left = SCHEMES.filter((d) => !s.schemes.some((x) => x.key === d.key));
-  if (!left.length) { s.draw = []; return; }
+  s.named = null; delete s.struck;
+  if (!left.length) { s.draw = []; openMonument(ctx); return; }
   const rnd = ctx.rng("town.draw");
   const pool = [...left];
   const draw: string[] = [];
   while (draw.length < 3 && pool.length) draw.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]!.key);
   s.draw = draw;
+  s.pickBy = opensAt(ctx);
   const clerk = s.founded.clerk ? s.chairs.clerk?.holder : undefined;
-  if (!clerk) { openScheme(ctx, draw[0]!, "lot"); return; }
+  if (!clerk) { nameScheme(ctx, draw[0]!, "lot"); return; }
   if (clerk === "you") {
-    s.pickBy = ctx.state.clock.shift + 2;
-    ctx.notice(`You hold the Clerk's chair. Pick the next scheme: ${draw.map((k) => SCHEME_BY_KEY[k]!.name).join(", ")}. The lot picks at ${whenShort(ctx, s.pickBy)} if you do not.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
+    ctx.notice(`You hold the Clerk's chair. Name the next scheme: ${draw.map((k) => SCHEME_BY_KEY[k]!.name).join(", ")}. Its scaffold goes up ${whenShort(ctx, s.pickBy)}; the lot draws then if you have named none.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     return;
   }
-  // A resident Clerk picks the scheme whose goods their street brings in.
-  const mine = STREET_GOODS[streetIdx(ctx, clerk)] ?? [];
-  const score = (k: string) => SCHEME_BY_KEY[k]!.mix.flat().filter((g) => mine.includes(g)).length * 10 + SCHEME_BY_KEY[k]!.takings / 10;
-  const pick = [...draw].sort((a, b) => score(b) - score(a))[0]!;
-  openScheme(ctx, pick, clerk);
+  nameScheme(ctx, simPick(ctx, clerk, draw), clerk);
 }
 export function clerkPick(ctx: Ctx, key: string): string | null {
   const s = town(ctx);
   if (s.chairs.clerk?.holder !== "you") return "You do not hold the Clerk's chair.";
-  if (!s.draw.includes(key) || current(s)) return "That scheme is not in the draw.";
-  openScheme(ctx, key, "you");
+  if (current(s) || !drawLeft(s).includes(key)) return "That scheme is not in the draw.";
+  if (s.named) return `The ${SCHEME_BY_KEY[s.named.key]!.name} is named already.`;
+  nameScheme(ctx, key, "you", (s.struck ?? []).length > 0);
   return null;
+}
+
+/** How many of the last scheme's builders must down tools to strike the Clerk's choice. */
+export function strikeNeed(s: TownSlice): number {
+  const n = s.named?.eligible.length ?? (lastBuilt(s) ? Object.keys(lastBuilt(s)!.crates).length : 0);
+  return Math.max(2, Math.ceil(n * strikeShare(s)));
+}
+export const strikeShare = (s: TownSlice): number => (s.bylaw?.key === "quarterDown" ? 0.25 : T.strike);
+/** Down tools on the Clerk's choice. Open to those who placed a crate on the scheme just topped out, until the scaffold goes up. */
+export function downTools(ctx: Ctx, who: string): string | null {
+  const s = town(ctx);
+  const n = s.named;
+  if (!n || n.by === "lot") return "No Clerk's choice stands to be refused.";
+  if (n.final) return "The Clerk's second choice stands.";
+  if (n.by === who) return "The choice is your own.";
+  if (!n.eligible.includes(who)) return `Only those who placed a crate on the ${SCHEME_BY_KEY[lastBuilt(s)?.key ?? n.key]!.name} may down tools.`;
+  if (n.refusers.includes(who)) return "Your tools are down already.";
+  n.refusers.push(who);
+  if (who === "you") ctx.notice(`${nameOf(ctx, "you")} downs tools on the ${SCHEME_BY_KEY[n.key]!.name}: ${n.refusers.length} of the ${strikeNeed(s)} it takes.`, { place: "town", cause: nameOf(ctx, "you"), kind: "board" });
+  checkStrike(ctx);
+  return null;
+}
+function checkStrike(ctx: Ctx): void {
+  const s = town(ctx);
+  const n = s.named;
+  if (!n || n.final || n.by === "lot" || n.refusers.length < strikeNeed(s)) return;
+  const def = SCHEME_BY_KEY[n.key]!;
+  const names = n.refusers.map((w) => nameOf(ctx, w));
+  s.struck = [...n.struck, n.key];
+  const left = s.draw.filter((k) => !s.struck!.includes(k));
+  ctx.notice(`TOOLS DOWN. ${n.refusers.length} of ${n.eligible.length} builders refuse the ${def.name}: ${names.slice(0, 6).join(", ")}${names.length > 6 ? " and others" : ""}. The Clerk of Works, ${nameOf(ctx, n.by)}, chooses again${left.length ? ` from the ${left.map((k) => SCHEME_BY_KEY[k]!.name).join(" and the ")}` : ""}.`,
+    { place: "town", cause: names[0], kind: "hooter" });
+  ctx.enter(`Struck the Clerk's choice of the ${def.name}`, names.slice(0, 4).join(", "), { place: "town" });
+  minute(ctx, `Tools down on the ${def.name}, ${n.refusers.length} of ${n.eligible.length}: ${names.slice(0, 6).join(", ")}. The Clerk chooses again.`);
+  const clerk = n.by;
+  s.named = null;
+  if (!left.length) { delete s.struck; nameScheme(ctx, def.key, clerk, true); return; }
+  if (clerk === "you" && s.chairs.clerk?.holder === "you") return;
+  nameScheme(ctx, simPick(ctx, clerk, left), clerk, true);
+}
+/** The other residents answer a Clerk's choice once, by whether its frame and fit-out take what their street brings in. */
+function simDownTools(ctx: Ctx): void {
+  const s = town(ctx);
+  const n = s.named;
+  if (!n || n.by === "lot" || n.final || !n.eligible.length) return;
+  const rnd = ctx.rng("town.downtools");
+  const def = SCHEME_BY_KEY[n.key]!;
+  const mix = new Set<Good>([...def.mix[1], ...def.mix[2]]);
+  const clerkCrew = ctx.resident(n.by)?.crewId;
+  if (!n.asked) {
+    n.asked = true;
+    for (const id of n.eligible) {
+      const r = ctx.resident(id);
+      if (!r || r.isPlayer || n.refusers.includes(id) || r.crewId === clerkCrew) continue;
+      const goods = (STREET_GOODS[Math.max(0, streetIdx(ctx, id))] ?? []).filter((g) => !SCARCE.includes(g));
+      const fit = goods.filter((g) => mix.has(g)).length;
+      if (rnd() < (fit === 0 ? 0.4 : fit === 1 ? 0.15 : 0.05)) n.refusers.push(id);
+    }
+  }
+  // A resident's own crew mostly follows them out.
+  if (n.refusers.includes("you") && !n.followed) {
+    n.followed = true;
+    for (const id of n.eligible) {
+      const r = ctx.resident(id);
+      if (r && !r.isPlayer && !n.refusers.includes(id) && r.crewId === ctx.state.player.crewId && rnd() < 0.8) n.refusers.push(id);
+    }
+  }
+  checkStrike(ctx);
 }
 
 function applyStanding(ctx: Ctx, key: string): void {
@@ -356,12 +466,73 @@ function topOut(ctx: Ctx, sc: Scheme): void {
     { kind: "hooter", place: "town", cause: byChest ? nameOf(ctx, s.chairs.treasurer?.holder) : lastName });
   if (!byChest) ctx.enter(`Topped out the ${def.name}`, lastName, { place: "town" });
   minute(ctx, `The ${def.name} topped out. Star to ${lastName}; most shares ${nameOf(ctx, sc.topHolder)}.`);
+  if (sc.topHolder) ctx.enter(`Most shares in the ${def.name}`, nameOf(ctx, sc.topHolder), { place: "town" });
+  // The Clerk's chair goes to the largest shareholder of the scheme just raised: not the sitting Clerk, nor a resident in another chair.
+  if (s.founded.clerk) {
+    const now = ctx.state.clock.shift;
+    const prev = s.chairs.clerk?.holder;
+    const busy = new Set(Object.entries(s.chairs).filter(([k, t]) => k !== "clerk" && t && t.until > now).map(([, t]) => t!.holder));
+    const who = holders.map(([w]) => w).find((w) => w !== prev && !busy.has(w));
+    if (who) {
+      s.chairs.clerk = { holder: who, from: now, until: nextMeeting(ctx, now + 1) };
+      s.chairLog.push({ chair: "clerk", who, from: now, until: nextMeeting(ctx, now + 1) });
+      if (s.chairLog.length > 40) s.chairLog.splice(0, s.chairLog.length - 40);
+      ctx.notice(`${nameOf(ctx, who)} takes the Clerk's chair with ${sc.shares[who] ?? 0} shares in the ${def.name}, and picks the next scheme.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
+      minute(ctx, `Clerk of Works: ${nameOf(ctx, who)}, on ${sc.shares[who] ?? 0} shares in the ${def.name}.`);
+    }
+  }
   drawNext(ctx);
+}
+
+// ---------------------------------------------------------------- the monument
+
+export const wallDone = (s: TownSlice) => SCHEMES.every((d) => built(s, d.key));
+function monumentOf(ctx: Ctx): Monument {
+  const s = town(ctx);
+  const m = (s.monument ??= { crates: {}, total: 0, week: ctx.week(), weekCrates: 0, eraCrates: 0, eraHands: {}, eras: [] });
+  m.eraCrates ??= 0; m.eraHands ??= {}; m.eras ??= [];
+  return m;
+}
+/** The wall is finished: the monument is open every week from now on. */
+function openMonument(ctx: Ctx): void {
+  const s = town(ctx);
+  if (s.wallDoneTold) return;
+  s.wallDoneTold = true;
+  monumentOf(ctx);
+  ctx.notice(`The wall is finished: all ${SCHEMES.length} schemes stand. The town's works go on at the monument, every week. Any crate of any good adds to it, ${T.course} crates to a course, and every hand is cut into its plaque.`, { kind: "hooter", place: "town", cause: "The town" });
+  minute(ctx, "The wall finished. The monument is open every week.");
+}
+/** The monument takes crates in the Audit's last fortnight, and in any week once the wall is finished. */
+export const monumentOpen = (ctx: Ctx): boolean => march(ctx) || wallDone(town(ctx));
+export const monumentCourses = (s: TownSlice) => Math.floor((s.monument?.total ?? 0) / T.course);
+/** Put crates on the monument. It has no fixed size and pays no shares: a course every T.course crates, and a name on the plaque. */
+export function placeMonument(ctx: Ctx, who: string, g: Good, n: number): string | null {
+  const s = town(ctx);
+  if (!monumentOpen(ctx)) return "The monument course opens when the Audit is two weeks off, and for good when the wall is finished.";
+  const m = monumentOf(ctx);
+  n = Math.min(n, have(ctx, who, g));
+  if (n <= 0 || !takeCrates(ctx, who, g, n)) return `You have no ${goodName(g)} in your store.`;
+  bump(s.ledger.gSink, "monument", n);
+  const before = monumentCourses(s);
+  bump(m.crates, who, n);
+  m.total += n;
+  if (m.week !== ctx.week()) { m.week = ctx.week(); m.weekCrates = 0; }
+  m.weekCrates += n;
+  m.eraCrates += n; bump(m.eraHands, who, n);
+  bump(s.totals.placed, who, n);
+  if (who === "you") s.placedWeek = ctx.week();
+  const after = monumentCourses(s);
+  if (after > before) {
+    ctx.notice(`The monument rises to course ${after}. The crate that closed it was placed by ${nameOf(ctx, who)}.`, { kind: "board", place: "town", cause: nameOf(ctx, who) });
+    ctx.enter(`Closed course ${after} of the monument`, nameOf(ctx, who), { place: "town" });
+    minute(ctx, `Monument, course ${after}, closed by ${nameOf(ctx, who)}.`);
+  }
+  ctx.emit(EV.placed, { who, crates: n, schemeId: "monument" });
+  return null;
 }
 
 // ---------------------------------------------------------------- the goods train
 
-const SCARCE: Good[] = ["lenses", "toolsteel"];
 const COMMON: Good[] = ["grit", "plate", "windings", "cells", "coolant"];
 export function postOrders(ctx: Ctx, start: number): void {
   const s = town(ctx);
@@ -548,6 +719,8 @@ function meeting(ctx: Ctx): void {
   const next = nextMeeting(ctx, now + 1);
   const said: string[] = [];
   const c = s.charter;
+  // The Clerk's chair does not change hands here: it sits on, and so counts as a chair held when the others are filled.
+  if (s.chairs.clerk) s.chairs.clerk.until = next;
   let foundedNow: CharterKey | null = null;
   if (c) {
     const def = CHARTER_BY_KEY[c.what];
@@ -566,12 +739,12 @@ function meeting(ctx: Ctx): void {
       ctx.notice(`TOWN MEETING. ${def.name[0]!.toUpperCase()}${def.name.slice(1)} is founded, raised by ${nameOf(ctx, c.raisedBy)}, ${plural(founders.length, "subscriber")}. Founders: ${founders.slice(0, 5).map(([w, n]) => `${nameOf(ctx, w)} ${n}`).join(", ")}.`,
         { kind: "hooter", place: "town", cause: nameOf(ctx, c.raisedBy) });
       ctx.enter(`Founded ${def.name}`, names, { place: "town" });
-      said.push(`Founded ${def.name}, raised by ${nameOf(ctx, c.raisedBy)}.`);
+      said.push(`Founded ${def.name}: ${subscribed(c)} cr against a fee of ${c.fee} cr from ${plural(founders.length, "subscriber")}. Raised by ${nameOf(ctx, c.raisedBy)}, carried by ${nameOf(ctx, founders[0]?.[0])} with ${founders[0]?.[1] ?? 0} cr.`);
       if (def.chair && def.chair !== "mayor") appoint(ctx, def.chair, next);
     } else {
       handBack(ctx, c);
       ctx.notice(`Town meeting: the charter for ${def.name} lapses at ${subscribed(c)} of ${c.fee} cr. Subscriptions are handed back.`, { place: "town", kind: "board" });
-      said.push(`The charter for ${def.name} lapsed at ${subscribed(c)}/${c.fee}.`);
+      said.push(`The charter for ${def.name} lapsed at ${subscribed(c)} of ${c.fee} cr. Subscriptions handed back.`);
       if (c.what === "mayoralty") s.election = null;
     }
     s.charter = null;
@@ -583,12 +756,20 @@ function meeting(ctx: Ctx): void {
   }
   // Chairs whose term ends pass on for the coming fortnight.
   for (const k of ["clerk", "treasurer", "marshal"] as const) {
-    if (s.founded[k] && k !== foundedNow && (s.chairs[k]?.until ?? 0) <= now) appoint(ctx, k, next);
+    if (k === "clerk" && s.chairs.clerk) { s.chairs.clerk.until = next; continue; }
+    if (s.founded[k] && k !== foundedNow && (s.chairs[k]?.until ?? 0) <= now) {
+      const count = k === "treasurer" ? s.fort.fullLoad : s.fort.wins;
+      appoint(ctx, k, next);
+      const h = s.chairs[k]?.holder;
+      if (h) said.push(`${CHAIR_NAME[k]}: ${nameOf(ctx, h)}, on ${k === "treasurer" ? plural(count[h] ?? 0, "crate") + " loaded on full trains" : plural(count[h] ?? 0, "hearing") + " won"} this fortnight.`);
+    }
   }
   const held = (["clerk", "treasurer", "marshal", "mayor"] as const).filter((k) => s.chairs[k]).map((k) => `${CHAIR_NAME[k]} ${nameOf(ctx, s.chairs[k]!.holder)}`);
   if (held.length) said.push(`Chairs to ${whenShort(ctx, next)}: ${held.join(", ")}.`);
+  if (!c) said.unshift("No charter was on the table.");
   minute(ctx, `Town meeting. ${said.join(" ") || "No business."}`);
-  if (!foundedNow && held.length) ctx.notice(`Town meeting. ${said.join(" ")}`, { place: "town", kind: "board" });
+  s.lastMeeting = { shift: now, lines: said.length ? [...said] : ["No business."] };
+  if (!foundedNow) ctx.notice(`Town meeting. ${said.join(" ") || "No business."}`, { place: "town", kind: "board" });
   s.fort = { shares: {}, fullLoad: {}, wins: {}, placed: {} };
 }
 
@@ -695,7 +876,7 @@ export function commission(ctx: Ctx, crates: number): number {
   // The goods the residents hold least of go first: that is what holds a scheme up.
   const held = (g: Good) => Object.values(s.stock).reduce((a, st) => a + (st[g] ?? 0), 0);
   while (n < crates) {
-    const o = openSlots(sc).sort((a, b) => held(sc.rows[a.r]!.slots[a.i]!.g) - held(sc.rows[b.r]!.slots[b.i]!.g))[0];
+    const o = openSlots(sc).filter((x) => !SCARCE.includes(sc.rows[x.r]!.slots[x.i]!.g)).sort((a, b) => held(sc.rows[a.r]!.slots[a.i]!.g) - held(sc.rows[b.r]!.slots[b.i]!.g))[0];
     if (!o) break;
     const g = sc.rows[o.r]!.slots[o.i]!.g;
     if (ctx.state.town.chest - gate(ctx, g) < owed(s)) break;
@@ -761,20 +942,87 @@ export function whistle(ctx: Ctx): void {
   const s = town(ctx);
   const now = ctx.state.clock.shift;
   const day = ctx.day(), wh = ctx.whistle();
-  if (!current(s) && s.draw.length && s.pickBy >= 0 && now >= s.pickBy) openScheme(ctx, s.draw[0]!, "lot");
-  if (!current(s) && !s.draw.length) drawNext(ctx);
+  const marching = march(ctx);
+  // The Company is up from the gate: schemes stop where they stand and the monument course opens for the fortnight.
+  if (marching && s.marchTold !== ctx.state.clock.era) {
+    s.marchTold = ctx.state.clock.era;
+    monumentOf(ctx);
+    const cur = current(s);
+    ctx.notice(`The Company is up from the gate. Schemes stop${cur ? `: the ${SCHEME_BY_KEY[cur.key]!.name} stands at ${filledCount(cur)} of ${slotCount(cur)} crates until the new era` : ""}. The monument course is open to the last whistle. Any crate adds to its height, ${T.course} to a course, and every hand goes on its plaque. What is left in a store at the gates goes back to the Company; what is in the monument stays.`,
+      { kind: "hooter", place: "town", cause: "The Company" });
+    minute(ctx, "Schemes stopped for the Audit. The monument course opened.");
+  }
+  // A scheme a week: the scheme named goes up at Monday 06.00, unless one still stands under scaffold or the Company is on the march.
+  if (!current(s) && !wallDone(s)) {
+    if (!s.draw.length) drawNext(ctx);
+    if (day === 0 && wh === 0 && !marching && s.draw.length) {
+      const left = drawLeft(s);
+      if (s.named) openScheme(ctx, s.named.key, s.named.by);
+      else openScheme(ctx, left[0] ?? s.draw[0]!, "lot");
+    }
+  } else if (wallDone(s)) openMonument(ctx);
   const sc = current(s);
   if (sc) resizeFitOut(ctx, sc);
   if (day === 0 && wh === 0) monday(ctx);
   if (day === 6 && wh === 2 && built(s, "signalBox")) postOrders(ctx, now + 1);
   if (!s.orders.some((o) => o.leaves > now && o.label === "Friday") && ctx.week() <= WEEKS_PER_ERA && day <= 4) postOrders(ctx, weekStart(ctx));
   simulate(ctx);
+  // A fourth whistle on Saturdays, by the town's resolution: the residents work the wall and the sidings a second time.
+  if (ctx.mod(MOD.fourthWhistle, 0) >= 1 && day === 5 && wh === 2) {
+    simulate(ctx);
+    ctx.notice("The fourth whistle, Saturday. The town's residents work a second turn at the wall and the sidings.", { place: "town", kind: "board", cause: "The town's resolution" });
+  }
+  simDownTools(ctx);
   for (const o of [...s.orders]) if (o.leaves <= now) depart(ctx, o);
   if (isMeeting(ctx)) meeting(ctx);
   if (s.prize && s.prize.until <= now) s.prize = null;
   if (s.chairs.mayor && s.chairs.mayor.until <= now && !s.election) delete s.chairs.mayor;
   if (s.prizeDraw.length && !s.prize && s.chairs.mayor?.holder === "you" && now - s.chairs.mayor.from >= 6) pickPrize(ctx, s.prizeDraw[0]!, "you");
   if (s.dividends.length > 40) s.dividends.splice(0, s.dividends.length - 40);
+  stampArticles(ctx);
+}
+
+/** The mantelpiece keeps the shift each article was first seen at home. */
+export function stampArticles(ctx: Ctx): void {
+  const s = town(ctx);
+  const seen = (s.arrived ??= {});
+  const ids = new Set(ctx.state.player.articles.map((a) => a.id));
+  for (const id of ids) if (seen[id] === undefined) seen[id] = ctx.state.clock.shift;
+  for (const id of Object.keys(seen)) if (!ids.has(id)) delete seen[id];
+}
+
+/** Who a chair would pass to if the meeting were held now, on the fortnight's count so far. */
+export function leading(ctx: Ctx, chair: "treasurer" | "marshal"): { who: string; n: number } | undefined {
+  const s = town(ctx);
+  const now = ctx.state.clock.shift;
+  const metric = chair === "treasurer" ? s.fort.fullLoad : s.fort.wins;
+  const prev = s.chairs[chair]?.holder;
+  const busy = new Set(Object.entries(s.chairs).filter(([k, t]) => k !== chair && t && t.until > now).map(([, t]) => t!.holder));
+  const best = Object.entries(metric).filter(([w]) => w !== prev && !busy.has(w)).sort((a, b) => b[1] - a[1])[0];
+  return best ? { who: best[0], n: best[1] } : undefined;
+}
+
+/** The agenda posted before a meeting: what is on the table, and what passes if nothing changes. */
+export function agenda(ctx: Ctx): string[] {
+  const s = town(ctx);
+  const out: string[] = [];
+  const c = s.charter;
+  if (c) {
+    const def = CHARTER_BY_KEY[c.what];
+    const got = subscribed(c);
+    const subs = Object.entries(c.subs).sort((a, b) => b[1] - a[1]);
+    out.push(`Charter for ${def.name}, raised by ${whoOf(ctx, c.raisedBy)}: ${got} of ${c.fee} cr from ${plural(subs.length, "subscriber")}.${subs[0] ? ` Largest: ${whoOf(ctx, subs[0][0])}, ${subs[0][1]} cr.` : ""}`);
+    out.push(got >= c.fee ? `If nothing changes it passes, and ${def.name} is founded at the whistle.` : `If nothing changes it lapses, ${c.fee - got} cr short, and every subscription is handed back.`);
+  } else out.push("No charter is on the table. If nothing changes the meeting founds nothing.");
+  for (const k of ["treasurer", "marshal"] as const) {
+    if (!s.founded[k]) continue;
+    const l = leading(ctx, k);
+    const mine = (k === "treasurer" ? s.fort.fullLoad : s.fort.wins).you ?? 0;
+    out.push(`${CHAIR_NAME[k]}: ${l ? `passes to ${whoOf(ctx, l.who)} on ${k === "treasurer" ? plural(l.n, "crate") + " loaded on full trains" : plural(l.n, "hearing") + " won"}` : "nobody has a count yet; it goes by crates on the wall"}. Your count: ${mine}.`);
+  }
+  if (s.founded.clerk) out.push(`Clerk of Works: not decided here. ${s.chairs.clerk ? `${whoOf(ctx, s.chairs.clerk.holder)} sits` : "Vacant"} until the scheme under scaffold tops out, when the chair goes to its largest shareholder.`);
+  if (s.election) out.push(`Election of the Mayor: ${s.election.candidates.length ? s.election.candidates.map((x) => whoOf(ctx, x)).join(", ") : "nobody stands yet"}. Each street has one vote.`);
+  return out;
 }
 
 function monday(ctx: Ctx): void {
@@ -855,9 +1103,17 @@ function simulate(ctx: Ctx): void {
   const people = sims(ctx);
   const order = people.map((r) => ({ r, k: rnd() })).sort((a, b) => a.k - b.k).map((x) => x.r);
   const sc = current(s);
+  const marching = march(ctx), monOpen = monumentOpen(ctx);
+  // Lenses and tool steel come off four lines in the works. A crew that holds one has them to give; the rest are short.
+  const scarceOf = (crewId: string): Good[] => (ctx.state.lines ?? []).filter((l) => l.holder === crewId && SCARCE.includes(l.good)).map((l) => l.good);
   for (const r of order) {
     const st = (s.stock[r.id] ??= {});
-    const goods = STREET_GOODS[streetIdx(ctx, r.id)] ?? STREET_GOODS[0]!;
+    const si = Math.max(0, streetIdx(ctx, r.id));
+    const goods = (STREET_GOODS[si] ?? STREET_GOODS[0]!).filter((g) => !SCARCE.includes(g));
+    const held = scarceOf(r.crewId);
+    const roll = rnd();
+    if (held.length && roll < 1 / T.scarceHeldEvery) { const g = held[Math.floor(rnd() * held.length)]!; st[g] = (st[g] ?? 0) + 1; bump(s.ledger.gSrc, "works"); }
+    else if (roll < 1 / T.scarceEvery) { const g = SCARCE[(si + (r.habit === "delver" ? 1 : 0)) % SCARCE.length]!; st[g] = (st[g] ?? 0) + 1; bump(s.ledger.gSrc, "works"); }
     const rolls = r.habit === "builder" || r.habit === "hauler" ? 2 : 1;
     const p = r.habit === "builder" ? 0.5 : r.habit === "hauler" ? 0.55 : 0.35;
     for (let k = 0; k < rolls; k++) if (rnd() < p) { const g = goods[Math.floor(rnd() * goods.length)]!; st[g] = (st[g] ?? 0) + 1; bump(s.ledger.gSrc, "works"); }
@@ -866,11 +1122,16 @@ function simulate(ctx: Ctx): void {
     const loadP = r.habit === "hauler" ? 1 : r.habit === "builder" ? 0.1 : 0.3;
     for (const o of s.orders) if (rnd() < loadP) for (const x of o.goods) load(ctx, o, r.id, x.g, r.habit === "hauler" ? 3 : 1);
     // The wall.
-    const placeP = r.habit === "builder" ? 0.7 : r.habit === "hauler" ? 0.1 : 0.12;
-    if (sc && sc.toppedOut === undefined && rnd() < placeP) {
+    // The Clerk who named the scheme builds on it as a builder does, and that Clerk's street turns out for it.
+    const own = !!sc && (sc.chosenBy === r.id || (r.habit === "builder" && ctx.resident(sc.chosenBy)?.crewId === r.crewId));
+    const asBuilder = r.habit === "builder" || sc?.chosenBy === r.id;
+    // Anyone holding a crate of lenses or tool steel that the scheme has an open slot for takes it to the wall.
+    const scarceWanted = !!sc && !marching && SCARCE.some((g) => (st[g] ?? 0) > 0 && openSlots(sc, g).length > 0);
+    const placeP = Math.max(scarceWanted ? T.placeP.scarce : 0, asBuilder ? T.placeP.builder : r.habit === "hauler" ? T.placeP.hauler : T.placeP.other);
+    if (sc && !marching && sc.toppedOut === undefined && rnd() < placeP) {
       let n = 0;
-      const max = r.habit === "builder" ? 2 : 1;
-      for (const g of GOODS) {
+      const max = (asBuilder ? T.builderHands : T.otherHands) + (own ? T.turnout : 0);
+      for (const g of [...SCARCE, ...GOODS.filter((x) => !SCARCE.includes(x))]) {
         while (n < max && (st[g] ?? 0) > 0 && sc.toppedOut === undefined) {
           const at = bestSlot(ctx, sc, g, r.id);
           if (!at) break;
@@ -881,10 +1142,21 @@ function simulate(ctx: Ctx): void {
       }
       if (n) ctx.emit(EV.placed, { who: r.id, crates: n, schemeId: sc.key });
     }
-    // Surplus goes to the gate.
+    // The monument: with the Audit a fortnight off every resident puts spare crates in, since the Company takes what is
+    // left at the gates; in a finished town it is the builders' weekly work.
+    if (monOpen && (marching || !sc) && rnd() < (marching ? (r.habit === "builder" ? 0.8 : 0.4) : r.habit === "builder" ? 0.5 : 0.05)) {
+      for (let k = 0; k < (marching ? 2 : 1); k++) {
+        const g = [...GOODS].sort((a, b) => (st[b] ?? 0) - (st[a] ?? 0))[0]!;
+        if ((st[g] ?? 0) > 0) placeMonument(ctx, r.id, g, 1);
+      }
+    }
+    // Surplus goes to the gate. Lenses and tool steel are too dear to keep for a scheme not yet drawn: one the wall has
+    // no slot for is sold within a day or two, so the town never has a pile of them waiting on a Monday.
     for (const g of GOODS) {
-      const over = (st[g] ?? 0) - T.stockCap;
-      if (over > 0) { st[g] = T.stockCap; bump(s.ledger.gSink, "gate", over); give(ctx, r.id, over * gate(ctx, g) * 0.5, "gate"); }
+      const rare = SCARCE.includes(g);
+      let over = (st[g] ?? 0) - (rare ? T.scarceCap : T.stockCap);
+      if (rare && over <= 0 && (st[g] ?? 0) > 0 && !(sc && !marching && sc.rows.some((row) => row.slots.some((x) => !x.by && x.g === g))) && rnd() < T.scarceSell) over = 1;
+      if (over > 0) { st[g] = (st[g] ?? 0) - over; bump(s.ledger.gSink, "gate", over); give(ctx, r.id, over * gate(ctx, g) * 0.5, "gate"); }
     }
   }
   // Charters: raise the next one, subscribe.
@@ -934,6 +1206,19 @@ export function audit(ctx: Ctx): void {
   if (s.prize) s.prize.until = Math.max(0, s.prize.until - per);
   if (s.election) s.election.at = Math.max(0, s.election.at - per);
   if (s.pickBy >= 0) s.pickBy = 0;
+  if (s.named) s.named.at = 0;
+  // The era's course of the monument is measured and entered: it is what the town made of the goods the Company was about to take.
+  const m = s.monument;
+  if (m && m.eraCrates > 0) {
+    const era = ctx.state.clock.era;
+    const hands = Object.entries(m.eraHands).sort((a, b) => b[1] - a[1]);
+    m.eras.push({ era, crates: m.eraCrates, hands: hands.length, top: hands[0]?.[0] });
+    if (m.eras.length > 12) m.eras.splice(0, m.eras.length - 12);
+    ctx.enter(`The monument course of Era ${era}`, `${m.eraCrates} crates by ${plural(hands.length, "hand")}`, { record: true, place: "town" });
+    ctx.notice(`The monument course of Era ${era} is measured at the gates: ${plural(m.eraCrates, "crate")} from ${plural(hands.length, "hand")}, most from ${nameOf(ctx, hands[0]?.[0])}. It stands at ${plural(monumentCourses(s), "course")}.`, { kind: "board", place: "town", cause: "The town" });
+    minute(ctx, `Monument course of Era ${era}: ${m.eraCrates} crates, ${hands.length} hands.`);
+    m.eraCrates = 0; m.eraHands = {};
+  }
   ctx.state.mods.forEach((m) => { if (m.cause.startsWith("Mayor") && m.untilShift !== undefined) m.untilShift = Math.max(1, m.untilShift - per); });
   for (const [id, st] of Object.entries(s.stock)) { bump(s.ledger.gSink, "audit", sum(st)); s.stock[id] = {}; }
   for (const id of Object.keys(s.purse)) { const d = (s.purse[id] ?? 0) - 1000; if (d > 0) bump(s.ledger.sink, "audit", d); else bump(s.ledger.src, "audit", -d); s.purse[id] = 1000; }
@@ -958,7 +1243,8 @@ export function onHearing(ctx: Ctx, p: { lineId?: string; loser?: string; winner
 export function setup(ctx: Ctx): void {
   const s = town(ctx);
   for (const r of sims(ctx)) { if (s.purse[r.id] === undefined) { s.purse[r.id] = 1000; bump(s.ledger.src, "start", 1000); } s.stock[r.id] ??= {}; }
-  if (!s.schemes.length && !s.draw.length) drawNext(ctx);
+  // A new town's first scheme is drawn and goes up at once: the gates open on a Monday.
+  if (!s.schemes.length && !s.draw.length) { drawNext(ctx); if (s.named) openScheme(ctx, s.named.key, s.named.by); }
   if (!s.orders.length && ctx.day() <= 4) postOrders(ctx, weekStart(ctx));
 }
 
@@ -984,6 +1270,10 @@ export function docket(ctx: Ctx): DocketLine[] {
     const pay = n ? `Your ${n} crate${n > 1 ? "s" : ""} (${fits.map(goodName).join(", ")}): ${plural(n, "share")} and more for bonds${def.takings ? `, in ${def.takings} cr a week of takings` : ""}${n >= left ? ", and the star for the last crate" : ""}`
       : `A share a crate, one more for each bond with another street${def.takings ? `; ${def.takings} cr a week in dividends` : ""}`;
     out.push({ span: "week", text: `${def.name}: ${left} crate${left === 1 ? "" : "s"} to topping out. Open: ${tally(openSlots(sc).map((o) => sc.rows[o.r]!.slots[o.i]!.g))}.`, pay, mark: left <= 12, go: { place: "town", sub: "scheme" } });
+  }
+  if (!sc && s.monument) {
+    const m = s.monument;
+    out.push({ span: "week", text: `The monument stands at ${plural(monumentCourses(s), "course")}: ${T.course - (m.total % T.course)} crates to the next. ${plural(m.week === ctx.week() ? m.weekCrates : 0, "crate")} placed this week.`, pay: "Any crate of any good. Your name on its plaque; no shares", go: { place: "town", sub: "scheme" } });
   }
   const o = s.orders.filter((x) => x.leaves > now).sort((a, b) => a.leaves - b.leaves)[0];
   if (o) {
@@ -1089,6 +1379,30 @@ export function demo(ctx: Ctx): boolean {
     );
   }
   return true;
+}
+
+/** `#town/demo-monument`: every scheme topped out by the residents' hands, and a first course on the monument. */
+export function demoWallDone(ctx: Ctx): void {
+  const s = town(ctx);
+  setup(ctx);
+  const people = sims(ctx);
+  const rnd = ctx.rng("town.demo.monument");
+  let guard = 0;
+  while (!wallDone(s) && guard++ < 20000) {
+    const sc = current(s);
+    if (!sc) { if (s.draw[0]) openScheme(ctx, s.draw[0], "lot"); else drawNext(ctx); continue; }
+    const o = openSlots(sc)[0];
+    if (!o) break;
+    bump(s.ledger.gSrc, "works");
+    putCrate(ctx, sc, o.r, o.i, people[Math.floor(rnd() * people.length)]!.id);
+  }
+  if (!s.monument) drawNext(ctx);
+  for (let i = 0; i < 31; i++) {
+    const who = people[Math.floor(rnd() * people.length)]!.id;
+    giveCrates(ctx, who, "plate", 1); bump(s.ledger.gSrc, "works");
+    placeMonument(ctx, who, "plate", 1);
+  }
+  ctx.addGoods("plate", 4); ctx.addGoods("grit", 3);
 }
 
 /** Snapshot of everything the town holds, for the conservation check. */
