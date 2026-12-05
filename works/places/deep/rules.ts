@@ -196,7 +196,7 @@ export function inForce(ctx: Ctx, level?: number): { text: string; cause: string
   for (const H of HORIZONS) {
     if (level !== undefined && horizonOf(level).n !== H.n) continue;
     if (quietIn(ctx, H.n)) out.push({ text: `${H.name} are quiet: ordinary faces stand empty and no cache is locked.`, cause: causeOf(ctx, `deep.quiet.H${H.n}`) });
-    if (noBossIn(ctx, H.n)) out.push({ text: `The post at the bottom of ${H.name} is abandoned: ${MAINS[H.n - 1]!.house} stands open.`, cause: causeOf(ctx, `deep.noBoss.H${H.n}`) });
+    if (noBossIn(ctx, H.n)) out.push({ text: `The post at the bottom of ${H.name.replace(/^The /, "the ")} is abandoned: ${MAINS[H.n - 1]!.house} stands open.`, cause: causeOf(ctx, `deep.noBoss.H${H.n}`) });
   }
   if (level === undefined || level > 0) {
     const all = Math.round(ctx.mod(MOD.deepClass, 0));
@@ -795,17 +795,18 @@ function wake(ctx: Ctx, d: Descent, f: FaceSt): void {
 }
 function recordOfficial(ctx: Ctx, who: string, level: number): void {
   const o = officialOn(level)!; const name = ctx.resident(who)?.name ?? playerName(ctx);
-  ctx.count(DEED.official(level), who);
   ctx.enter(`Beat ${o.name} on Level ${level}`, name, { place: "deep" });
   ctx.notice(`${name} beat ${o.name} on Level ${level}. His lamp goes to the Museum.`, { cause: name, place: "deep", kind: "board" });
+  // The event goes out before the count, so the State of the Works has the man's name when the count crosses a share.
   ctx.emit(EV.official, { who, level, name: o.name });
+  ctx.count(DEED.official(level), who);
 }
 function recordBoss(ctx: Ctx, who: string, horizon: number): void {
   const b = BOSSES[horizon - 1]!; const name = ctx.resident(who)?.name ?? playerName(ctx); const m = MAINS[horizon - 1]!;
-  ctx.count(DEED.boss(horizon), who);
   ctx.enter(`Beat ${b.name} at the bottom of ${HORIZONS[horizon - 1]!.name}`, name, { place: "deep" });
   ctx.notice(`${name} beat ${b.name} on Level ${b.level}. ${m.house[0]!.toUpperCase()}${m.house.slice(1)} stands open.`, { cause: name, place: "deep", kind: "board" });
   ctx.emit(EV.boss, { who, horizon, name: b.name });
+  ctx.count(DEED.boss(horizon), who);
 }
 function recordInset(ctx: Ctx, who: string, level: number): void {
   const name = ctx.resident(who)?.name ?? playerName(ctx);

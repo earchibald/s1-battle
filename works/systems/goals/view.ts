@@ -104,7 +104,7 @@ function standing(ctx: Ctx, s: ReturnType<typeof slice>): Node[] {
   const pending = st.fixtures.filter((f) => !f.result && f.shift >= st.clock.shift && [f.a.owner, f.b.owner].some((o) => o && crewIds.has(o)));
   if (pending.length) out.push(h("div.g-stand", h("span.g-k", "PENDING"), pending.slice(0, 3).map((f) => `${f.title}, ${shortWhen(f.shift)}`).join("; ") + "."));
   const recent = s.cameIn.filter((c) => c.era === st.clock.era && st.clock.shift - c.shift <= 21).slice(-3).reverse();
-  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), ` ${c.who} stamped "${c.text}" (${shortWhen(c.shift)})`]))));
+  if (recent.length) out.push(h("div.g-stand.g-came", h("span.g-k", "CAME IN"), h("span", recent.map((c, i) => [i ? h("br") : null, h(`span.g-stamp.g-stamp-${c.stamp.toLowerCase()}`, c.stamp), ` ${c.who} stamped "${c.text.replace(/(^|[.:] )you /g, "$1You ")}" (${shortWhen(c.shift)})`]))));
   return out;
 }
 

@@ -81,7 +81,8 @@ const CSS = `
 .deep-slate { font: 12.5px/1.5 var(--mono); color: var(--paper-ink); background: var(--paper); padding: 10px 12px; border-radius: 3px; }
 .deep-slate div:last-child { font-weight: 600; }
 .deep-face { background: #0c1a16; border: 1px solid var(--line); border-radius: 6px; padding: 12px; min-height: 240px; }
-.deep-force { font: 12.5px/1.5 var(--mono); color: var(--ink); margin: -6px 0 12px; }
+.deep-force { font: 12.5px/1.5 var(--mono); color: var(--ink); margin: 6px 0 12px; }
+.deep-head + .deep-force { margin-top: -6px; }
 .deep-force .cause { color: var(--dim); }
 .deep-legend { display: flex; gap: 4px 14px; flex-wrap: wrap; font: 11px var(--mono); color: var(--dim); margin: -6px 0 12px; }
 `;

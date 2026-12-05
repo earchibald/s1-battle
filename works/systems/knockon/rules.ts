@@ -333,10 +333,14 @@ export function deedLabel(s: KnockonState, deed: string): string {
   if (kind === "inset") return `Level ${arg} inset thrown`;
   if (kind === "official") return `${cap(s.names[deed] ?? "The pit official")} of Level ${arg} beaten`;
   if (kind === "boss") return `${cap(s.names[deed] ?? "The boss")} of ${HORIZONS[Number(arg) - 1] ?? `horizon ${arg}`} beaten`;
-  if (kind === "strongroom") return `${cap(arg)} strongroom opened`;
+  if (kind === "strongroom") return `${dept(arg)} strongroom opened`;
   return deed;
 }
 function cap(t: string): string { return t ? t[0]!.toUpperCase() + t.slice(1) : t; }
+/** A department of the Offices by the name on its door, from the id its strongroom deed carries. */
+const DEPT_DOOR: Record<string, string> = { post: "Post Room", timekeeper: "Timekeeper's Office", drawing: "Drawing Office", secretary: "Secretary's Office", boiler: "Boiler House" };
+function dept(id: string): string { return DEPT_DOOR[id] ?? cap(id); }
+function inDept(id: string): string { return DEPT_DOOR[id] ? `the ${DEPT_DOOR[id]}` : cap(id); }
 export function deedPlace(deed: string): PlaceId { return parseDeed(deed).kind === "strongroom" ? "offices" : "deep"; }
 /** What each share of the town brings, stated before anyone goes. */
 export function deedBrings(deed: string, share: "first" | "tenth" | "half"): string {
@@ -390,10 +394,10 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
     } else if (share === "half") said = eraLong(`The post in ${where} is abandoned: no boss there for the rest of the era.`, "deep", [[`deep.noBoss.H${h}`, 1]]).what;
   } else if (kind === "strongroom") {
     if (share === "first") {
-      atOnce(`The watchman doubles his round in ${cap(arg)}, and every drawer on the floor below is unlocked while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
-      said = addEffect(ctx, s, { what: `The ${cap(arg)} files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
-    } else if (share === "tenth") said = eraLong(`The ${cap(arg)} files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
-    else said = eraLong(`The Audit clerk has moved into ${cap(arg)}: the department is harder from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
+      atOnce(`The watchman doubles his round in ${inDept(arg)}, and every drawer on the floor below is unlocked while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
+      said = addEffect(ctx, s, { what: `The ${dept(arg)} files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
+    } else if (share === "tenth") said = eraLong(`The ${dept(arg)} files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
+    else said = eraLong(`The Audit clerk has moved into ${inDept(arg)}: the department is harder from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
   }
   if (!said) return;
   hooter(ctx, `${label} by ${whoTxt}, ${nth}. ${said}`, whoTxt, deedPlace(deed));

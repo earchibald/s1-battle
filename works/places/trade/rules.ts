@@ -1065,7 +1065,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   if (docks[0]) {
     const { l, ls } = docks[0];
     out.push({
-      span: "yours", text: `Dock ${l.id}: ${ls.dock}/${DOCK_CAP} ${GOOD_LABEL[l.good]}. ${ls.dock >= DOCK_CAP ? "The line has stopped." : "Full by the next whistle; then the line stops."}`,
+      span: "yours", text: `Dock ${l.id}: ${ls.dock}/${DOCK_CAP} ${GOOD_LABEL[l.good]}. ${ls.dock >= DOCK_CAP ? "The line has stopped." : "Nearly full: at the next whistle if the line is fed, a few later if not. A full dock stops the line."}`,
       pay: `${ls.dock * gatePay(st, s, l.good)} cr at the gate`, mark: true, go: { place: "trade", sub: `dock-${l.id}` },
     });
   }

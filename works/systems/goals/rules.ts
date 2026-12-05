@@ -149,6 +149,10 @@ export function classify(st: WorldState, n: Notice): { g: Group; c: string; who?
     } else if (crew) g = crew.id === youCrew ? "crew" : "town";
     else if (/town|clerk of works|treasurer|marshal|mayor|street|meeting|chest|gatehouse|subscri/i.test(raw) && !/company/i.test(raw)) g = "town";
     else g = "company";
+    // A result from the Tote or the town ground that is about the player's slip or machine is the player's news.
+    const shed = (st.places as Record<string, any>).lines?.shed?.name as string | undefined;
+    const mine = [st.player.bot?.name, shed].filter((x): x is string => !!x);
+    if (!r && !crew && (/\byour (slip|double|treble|stake|claim|machine)\b/i.test(n.text) || mine.some((m) => n.text.includes(m)))) g = "yours";
   }
   if (n.kind === "hooter") g = "hooter";
   return { g, c: label, who };

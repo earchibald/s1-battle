@@ -267,6 +267,7 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
         `Charge                   ${CLAIM_CHARGE}`,
       ], { title: "THE COMPANY: CLAIM TO A LINE" }),
       para("Form guide, from trial fights against the holder's present unit: ", form),
+      para(`Won, the line is your crew's. Its dock fills with ${GOOD_LABEL[line.good]} every shift, yours to carry from Trade with nothing to pay for the crates, and your machine stands for it at later hearings without you.`),
       sl.shed ? row(
         button(`${machineOf(ctx, "bench").name}`, () => { machine = "bench"; draw(); }, { tone: machine === "bench" ? "go" : "plain" }),
         button(`${sl.shed.name}`, () => { machine = "shed"; draw(); }, { tone: machine === "shed" ? "go" : "plain" }),
