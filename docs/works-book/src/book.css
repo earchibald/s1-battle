@@ -111,3 +111,47 @@ td:first-child{font-weight:600}
 .foot{background:var(--enamel);color:var(--enamel-dim);font-size:.85rem}
 .foot .wrap{padding-block:1.25rem}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+/* the glossary: a term in the text is quiet, a dotted rule under words in their own colour */
+a.gl{color:inherit;text-decoration:underline dotted;text-decoration-thickness:1.5px;text-underline-offset:.22em;text-decoration-color:var(--ink-2);text-decoration-skip-ink:auto;border-radius:2px}
+a.gl:hover{text-decoration-style:solid;text-decoration-color:currentColor}
+a.gl:focus-visible{outline:2px solid var(--lamp);outline-offset:1px;text-decoration-style:solid}
+.note a.gl{text-decoration-color:var(--ink-2)}
+.export a.export-btn{text-decoration:none;display:inline-flex;align-items:center}
+.export-btn.gl-btn{background:transparent;color:var(--enamel-ink);border:1.5px solid var(--enamel-dim)}
+/* the Glossary tab stays at the end of the strip, so it is one press away whatever part is open */
+.tab.tab-gl{position:sticky;right:0;margin-left:auto;background:var(--enamel);box-shadow:24px 0 0 var(--enamel),-14px 0 10px -6px var(--enamel)}
+.tab.tab-gl[aria-current="page"]{background:var(--paper)}
+.gl-card{position:absolute;z-index:20;background:var(--panel);color:var(--ink);border:1.5px solid var(--ink);border-radius:6px;box-shadow:0 6px 22px rgba(0,0,0,.22);padding:.65rem .85rem .55rem;font-size:.93rem;line-height:1.5}
+.gl-card[hidden]{display:none}
+.gl-card-head{font-family:var(--mono);font-size:.78rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .3rem}
+.gl-card-def p{margin:0}
+.gl-card-def p+p{margin-top:.5rem}
+.gl-card-foot{margin:.5rem 0 0;padding-top:.4rem;border-top:1px solid var(--rule);font-family:var(--mono);font-size:.76rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.gl-card-foot a{display:inline-block;padding:.2rem 0}
+.gl-card-foot a::after{content:" \2192"}
+@media (prefers-reduced-motion:no-preference){.gl-card:not([hidden]){animation:gl-in .12s ease-out}}
+@keyframes gl-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+/* the Glossary part */
+.gl-az{display:flex;flex-wrap:wrap;gap:.12rem;font-family:var(--mono);font-size:.85rem;font-weight:600}
+.gl-az a,.gl-az span{min-width:1.85rem;min-height:2.1rem;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--rule);border-radius:3px;text-decoration:none;background:var(--panel)}
+.gl-az a{color:var(--ink)}
+.gl-az span{color:var(--rule);background:transparent}
+.gl-filter{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .75rem;font-family:var(--mono);font-size:.8rem}
+.gl-filter label{font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.gl-filter input{font:inherit;font-size:1rem;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);border-radius:4px;padding:.4rem .55rem;min-height:44px;flex:1 1 12rem;max-width:22rem}
+.gl-filter input:focus-visible{outline:2px solid var(--lamp);outline-offset:1px}
+.gl-count{color:var(--ink-2)}
+.gl-entry{max-width:70ch;padding:.55rem .8rem .6rem;border-left:4px solid var(--rule);background:var(--panel);border-radius:0 4px 4px 0;display:flex;flex-direction:column;gap:.5rem}
+.gl-entry[hidden]{display:none}
+.gl-entry p{margin:0}
+.gl-note{scroll-margin-top:4.5rem;display:flex;flex-direction:column;gap:.25rem}
+.gl-head{margin:0}
+.gl-head dfn{font-style:normal;font-family:var(--display);font-weight:700;font-size:1.3rem;letter-spacing:.03em;text-transform:uppercase}
+.gl-used{font-family:var(--mono);font-size:.74rem;color:var(--ink-2)}
+.gl-flash{border-left-color:var(--lamp);background:color-mix(in srgb,var(--lamp) 22%,var(--panel))}
+@media (prefers-reduced-motion:no-preference){.gl-entry{transition:background-color .8s ease,border-color .8s ease}}
+@media print{
+  a.gl{color:inherit;text-decoration:none}
+  .gl-card,.gl-filter,.gl-btn{display:none!important}
+}

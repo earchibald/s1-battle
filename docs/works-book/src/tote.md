@@ -1,96 +1,118 @@
 # The Tote
 
 :::lede
-The Tote is the totalisator in the Grandstand. It takes bets on any fight with a docket, pays out from the pool and passes a share of its rake to the town's chest. Every market that takes money can be used from the docket in a short visit, being present adds only free games, and on the other screens betting appears as a slip along the bottom. This is the second version, revised after review, and it has not been played {mine}.
+The Tote is the Works's betting office. It puts a price on every fight between machines, takes small bets in credits from any resident, and pays them out at the whistle the fight is fought. This part says which fights carry a price, the two ways to bet, where a bet is placed, and the limits.
 
-The prototype built the early price, the pool, a slip with a ledger that balances to the credit, the strip along the bottom of the other screens, and the standing bet for the Foreman's ticket that the ticket office issues (see [Progression](#progress)) {changed}. It built doubles and trebles too and has taken them off the slip until there is a server, for a reason given under Prices. The coupon, the sweep and the slate are not built, so the free markets for people present, which are the half of this part I care about most, are still untested.
+Nothing else in the Works needs a bet, and the limits keep the Tote from being a living. It is there for a resident who has read a machine's record and wants to back that reading, and it gives a town something to watch together.
 :::
 
-## Markets
+## The fights
 
-| Market | On | Open to | Closes |
-|---|---|---|---|
-| Early price | A fixed price on a hearing, limited in size and set from both sides' public history before either has sealed an entry | Anyone, from the docket | When the first entry is sealed |
-| The pool | Who wins a hearing, a grudge match, Saturday's bout, or the hearing at No. 1 Gate | Anyone, from the docket | When the docket closes, ten minutes before the bell |
-| The treble | Three results on one day's docket. Off the slip in the prototype until there is a server | Anyone | With the first of the three |
-| A standing bet | A rule set once, such as 50 cr on your own machine in each fight it stands in | Holders of the Foreman's first town ticket | Rides on your presses until stopped |
-| The coupon | A free forecast of every fight on tomorrow's docket. You can copy another resident's coupon in one tap. | Anyone | At the day's first whistle |
-| The sweep | A free draw for everyone watching a hearing live. Your ticket is the second the fight ends, or the hazard that strikes first. | People watching live | Drawn at the bell |
-| The slate | Free, during a live boss attempt in the Deep: you forecast what happens in the next beat | People watching live | Each beat |
+The Tote takes money on three kinds of fight.
 
-Every market that takes a stake can be used from the docket in a two-minute visit, and because a hearing's replay is the same fight as the live showing, money does not depend on being there. The two markets that do need you present are free: the sweep's prize is a cache key or a tool use for the Deep, and the slate earns a ribbon.
+- **A hearing.** A claim on a line is heard in the yard as a fight between the claimant's machine and the holder's ([Lines](#lines)). Each claim is its own fight, so three claims on one line are three fights.
+- **A claim at the Audit.** In the era's last fortnight the Company's units come for the lines, and each of those claims is a fight ([Atlas](#atlas)).
+- **A bout on the town ground.** The town ground has a card of exhibition bouts: one at 14.00 and one at 22.00 every day, and on Saturday two at 14.00 and the open challenge at 22.00. No line rides on any of them.
 
-In the prototype the Tote opens a market the moment a claim is filed, without waiting for the next whistle {new}. A resident who seals a claim can turn to the Grandstand and find their own hearing priced, which is the join between the two places that I most wanted to see working. The Tote also posts a card of its own {new}: two exhibition bouts a day on the town ground, three on Saturday. No line rides on these. The card is there so that the board always has something on it, since hearings alone come to about 2.4 fixtures a day in the yard's check {model}. Under the rule of [Neighbours](#neighbours) that a name is a person, a neighbour's machine goes on the card only if its owner looked in at the whistle the card was drawn, and the Company fills every other place with its own units under its own name {changed}. For each bout the matchmaker tries five opponents among the machines entered and takes the closest by the catalogue. Saturday's last bout is an open challenge, posted empty. It becomes a fight only when a resident presses Enter, on the Tote's panel or on the docket line that offers it with what it pays, and the Company then sends the unit of Classes C to F that makes the closest match. Your own machine goes on the card no other way. Understudies enter by habit at a whistle they look in. In an era at 24 people the card held 116 bouts, of which 2 were the Company's units alone, and understudies entered 4 open challenges {model}.
+The card is posted for today and the three days after. A neighbour's machine is drawn for a bout only if its owner looked in at the whistle the card was drawn, and the Company fills the other places with units of its own. A machine fights once a day on the town ground. The open challenge is posted empty: a resident enters their own machine by their own press, entries close two whistles before the bell, and the Company sends the unit of Classes C to F that is the closest match.
 
-The bout that one resident asks of another on a slip is a different thing. It is fought on the town ground with nothing on it, its result is seen only by the two of them, and the Tote takes no money on it ([Neighbours](#neighbours)). The Audit's claims in weeks 7 and 8 are fixtures like any other, so the Tote opens a market on each of them at the whistle it is filed {new}, and in week 8 that is two more fights a whistle on the board.
+A bout that two residents arrange between themselves is not on the card, and the Tote takes no money on it ([Neighbours](#neighbours)).
 
-The first draft had two more markets for those present, and both are gone: staking beat by beat on a friend's live fight rewarded an operator for playing badly while the friend bet against them, and letting residents offer odds to each other gave one account a way to pay another.
+## Two ways to bet
 
-## Prices
+**The early price** is the Company's book. The Company takes the other side of every bet struck at it, and the price is fixed when the bet is struck.
 
-The early price uses the fixed-odds book that already exists in the project, run on public history. It rewards you for looking at the docket the evening before, which suits a once-a-day visitor. Once entries start to be sealed, stakes go into the pool. Until the bell the Tote shows an indicative pool price from fifty trial fights; afterwards it shows the price that the two sealed entries would have given.
+- The price is made from what anyone may read: 24 trial fights between the two machines as each last fought in public. A Company unit is taken as its plate says, and a machine never yet seen as it was issued, with its certificate.
+- Nobody outside a crew has seen its entry, so a machine refitted since its last fight is priced as it was. Reading where the trials have sold a machine short is the punter's business.
+- Prices are quoted as a bookmaker's fractions, 5/6 or 7/4, and carry a margin of 6 parts in 100.
+- A side with less than 8 chances in 100 of winning, or more than 92, has no early price.
+- A price shortens as bets on that side build up.
 
-The prototype first priced differently {changed}. Its early price was not drawn from public history: it was the engine's chance from 24 trial fights between the two entries as they stood on the docket, loaded by a tenth of a standard error and a margin of 3%, and rounded down to a bookmaker's ladder so that rounding favours the book. That was a better price than history would give and a worse secret, because a price worked out from the entries told a careful reader something about entries that are meant to be sealed.
+**The pool** is residents' stakes and nothing else. It pays out what is in it, less a rake of 5 parts in 100, to those who backed the winner in proportion to their stakes. A third of the rake goes to the town's chest. The rake is never more than the losing side put in, and with money on one side only every stake comes back. The pool's list names those who staked.
 
-That was a fault, and the rule is now stated outright {changed}. The Tote prices only from what any resident can read: each side's record of results, the class on a Company unit's plate, and the builds and rule trees a machine has fielded at past hearings. It never runs a sealed entry before the bell. The indicative pool price from fifty trial fights is fought between the machines as each last fielded them in public, and the price the two sealed entries would have given is shown only after the bell, as the paragraph above has it. The reason is the seal: a hearing is a duel in which each side guesses the other's entry from its history, and a price computed from the entries would hand that guess to anyone who can read a fraction. A price from history is a worse forecast, and it is the same forecast both sides are working from, which makes it the honest one.
+Both shut before the fight.
 
-The prototype now keeps to the rule {changed}. A first attempt priced from the catalogue of stock patterns alone, reading no build at all, and lost 14 to 21% of turnover even to a punter choosing sides at random, because a resident's own build is not the catalogue's. The early price is now the engine's chance from 24 trial fights between each machine as it last fought in public: a Company unit as its plate says, and a machine never yet seen in public as issued, moved by its certificate where that is above Class F. It never runs a sealed entry. Each machine's form is kept beside the price: every fight it has fought in public, how it ended and what the floor did to it. The simulated punters read that form and move the book's chance by how far a machine has run ahead of what the catalogue expected, so a careful reader can beat the price, which is what form is for. After the bell the board says what a price made from the two entries would have been. A machine of your own crew that has been refitted since it last fought in public takes no stake from its crew, and a slip on it is void if it is refitted before the bell, because the price is a price on the machine the public has seen. The price still shortens on a side as the book's liability there grows.
+| Fight | The early price shuts | The pool shuts |
+|---|---|---|
+| A bout on the town ground | A whistle before the bell | At the bell |
+| A hearing | When the yard's docket closes, three whistles before | With it |
+| A claim at the Audit | A whistle before | With it |
 
-Against a scripted punter choosing sides at random over 2,000 fixtures the morning's book kept 11.9% of turnover {model}, which is more than its margin because of the rounding. A book that takes that much from the town is too hungry for a game with no use for the money. The margin was cut to 2% and is now 6%, because a chance taken from 24 trial fights is itself uncertain, and a punter gains more on the side the trials sold short than he loses on the other. On 2,000 bouts of the town ground the book now keeps 2.4% against a random punter and 0.3% against one who reads form, and loses 0.2% against the best legal line, form read and value only {model}. The form book moved a careful reader's chance more than 5 in 100 off the price on 45% of bouts. Skill earns a small edge, and the limits below keep it small. In an era at 24 people the house kept 239 cr and 29 cr of rake went to the chest {model}.
+A hearing shuts early because its entries are sealed when the docket closes. From the seal nothing can change how the fight will fall, so the Tote takes no more money on it. A bout on the town ground is drawn at its bell from the town as that whistle left it.
 
-Every bout used to run from a seed fixed when the fixture was posted, and the prototype runs in the browser, so a resident with developer tools could run the fight before the bell and bet on a certainty. The economy check's scripted bettor who did that took 1,780 cr in three weeks at no charge {model}. The Tote now keeps a tape, a running hash of the town's state at every whistle and of every slip as it is struck {new}. Its own bouts have no seed until their bell, when one is drawn from the town as that whistle left it. Hearings and the Audit's claims are fought by other places before the Tote's turn, so they take a new seed each time the tape moves until their entries are sealed, and then the seed is drawn for the last time and nothing moves it {changed}. A hearing is sealed when the yard's docket closes, three shifts before the bell, and an Audit claim a whistle before. The early price and the pool on that fight shut at the same whistle. A resident who reads the save can work the seed out and can do nothing with it. The red team had shown that a 1 cr slip elsewhere used to move a hearing's seed, and slipping until the forecast was a win took a resident's hearings from 7 won in 10 to 11 in 11. With the seal, 160 such slips turned no hearing {model}.
+## Placing a bet
 
-One road stays open. A copied save can strike a slip, sound the whistle, and go back if it lost. A reloaded treble paid several times its stake, so the Tote takes singles only until there is a server {changed}. A reloaded single pays about its stake again, and under the limits below the red team's reloader took about 237 cr a week on seed 7 {model}. A server that holds the save and draws the seed at the bell closes it (see [Building it for real](#server)).
-
-A fight with money on it accepts only rule trees and graded brains as drivers, as the concept required, so that it cannot be thrown.
-
-## Betting and planning
-
-- You can plan a fight at any time, since the bench is on the yard and an entry can be changed until the docket closes.
-- You can back your own machine but cannot bet against it. The prototype enforces this on every fixture that names an owner.
-- Betting and planning are independent of each other, and there is no penalty for leaving the Tote alone.
-- The standing bet never goes on by itself {changed}. In the prototype its stake of 25, 50 or 100 cr goes on each priced fight of your machine still taking money at the moment you press something of yours (a claim, a Stand, an entry, a slip) or a box of yours is settled at the whistle, once a fight. A hearing's box does not count, since the yard put it there. A standing order must not make the visit for you (see [Progression](#progress)).
-
-## The slip
-
-The Grandstand is the only screen given over to betting. Everywhere else it appears as a slip, either on the docket or as a strip along the bottom of the screen.
-
-On the docket, each fight carries its prices and a button for each side, so a bet is one tap and a stake.
+A hearing's price is on its row in the yard. The head of the list of hearings sets a stake of 10, 25, 50 or 100 cr, and a press on a price strikes one bet at that stake. A row reads one of three ways, by how near the fight is.
 
 ```
-DOCKET  THU 14.00  LINE 4  |  BR. 12 v BR. 31     EARLY 10/11, 11/10     [ BACK 12: 100 ]  [ BACK 31: 100 ]
+[ BRASS NECK 5/6 ]   [ FLATIRON 5/6 ]    pool empty    [ FORM ]  [ MORE ]
+[ NIGHT SOIL POOL ]  [ FLATIRON 11/2 ]   pool 90 cr    [ FORM ]  [ MORE ]
+Sealed: the Tote takes no more money. Pool 100 cr.     [ FORM ]
 ```
 
-What the strip shows depends on where you are.
+A button that reads POOL in place of a price is a side with no early price, and a bet on it goes into the pool. FORM opens both machines' form cards. MORE opens the fight at the Grandstand.
 
-| Screen | The strip shows |
-|---|---|
-| The yard | Your own lines' next hearing with its price, and your stake if you have one |
-| The bench | The fight you are preparing for: pool size and price beside your trial results |
-| The town, on Saturday | The bout |
-| The Grandstand | Hidden, because the whole screen is already the board |
-| The works plan, the Deep, the Offices | A count of your open bets only |
+A struck bet is confirmed in one line: "Struck: 25 cr on FLATIRON, Hearing, Line 12-C, Fri 14.00, at 6/1." The stake leaves the purse and is held by the Tote until the fight. A bet settles at its whistle whether or not the resident is there. While a fight a resident has money on is near, their betting slip runs along the foot of the docket and the yard.
 
-The prototype's strip keeps to the first and last rows {new}. On the yard and the docket it leads with your next fight and its price, everywhere else it is a count of open bets, and opened it shows four rows, named open, closed, fought and paid where this part says running and settled. The bench and the Saturday town are not treated apart.
+One bet can be automatic. A resident who holds the Foreman's Standing bet ticket may have a set stake go on their own machine each time it fights ([Progression](#progress)).
 
-The Tote is no longer a tab {changed}. In the [Verdict](#verdict)'s 165 whistles one bet mattered, the one on the resident's own machine, so the prices went where the fights are: each hearing's row on the yard, and each Audit claim's, carries the early price, a one-press bet, the form and a way to the rest. The Grandstand, with the town ground's card, your bets and the tipsters' table, opens as a sheet over the yard. Every pairing the public can see is now priced ahead in a table of 4,186 prices, each exactly the engine's chance, and the Tote's check fails if the table is stale, so the Tote's work fell from 5.0 s to 0.38 s for 30 whistles {model}.
+## The Grandstand
 
-The opened slip has four rows, and a bet moves down them: open, closed, running, settled. Results are kept off the strip as they settle and wait in the settled row until you open the slip, and a win on your own keeper is also reported with the hearing's result on the yard.
+The Tote is not one of the places a resident goes to. The Grandstand is a sheet that opens over the docket or the yard, with four tabs.
 
-A betting line fixed to every screen would make the pool look like the centre of the game and train residents to check it, so the strip shows a price only on screens where a fight is being decided or watched.
+**The board** lists every fight on the card. Each machine has its kind, its certificate, its owner, its last five results, a price button and a pool button with what is in the pool.
 
-## How the slip moves
+```
+Fri 14.00   in 13 whistles
+Hearing, Line 12-C
+Line 12-C (tool steel): Branch 36 claims from Branch 07
 
-- Every screen shows the same bets, led by whichever is relevant to that screen, as in the table above.
-- A bet placed from the docket on Tuesday is in the closed row on Thursday morning, running at 14.00 and settled a minute later.
-- The slip belongs to your account, so it is the same on a phone and on a desktop computer.
-- The Shift Report posted to a crew's Discord channel carries the next docket, with a link for each fight that opens the docket at that fight. When slash commands and the embedded Activity arrive they will open the same docket and slip, and bets will still be placed only there.
+BRASS NECK                                    Wwrk Lwrk Wwrk Wpit Wpit
+grabber, certified to Class C. gus, Branch 36      [ 5/6 ]  [ POOL ]  0 cr in
+
+FLATIRON  YOUR CREW                           Wwrk Lpit Lwrk Wwrk Wwrk
+torch, certified to Class C. len, Branch 07        [ 5/6 ]  [ POOL ]  0 cr in
+
+Early price made from: BRASS NECK as it fought Sat 14.00 against
+FLATIRON as it fought Fri 14.00. The yard's docket closes Thu 14.00:
+entries are sealed then, and the early price and the pool shut with them.
+Who is on what is posted when the early price shuts.
+[ FORM CARD ]
+```
+
+The last five read oldest first. W is won, L lost and D no decision, and the letters after say how: pit for ended in the pit, wrk for wrecked, crd for the judges' cards. A form card gives a machine's whole record, how often it won against how often the Tote's prices expected it to, and what the floor has done to it.
+
+**Your bets** follows each bet down the sheet: open, closed once nothing more can be done to it, fought, and paid once the resident has read the result. Beside it is the resident's book for the week: staked, returned, up or down, what the Tote holds, and the room left under the week's limit.
+
+```
+OPEN   Struck, and more than a whistle from the fight.
+Fri 14.00 FLATIRON 6/1
+Hearing, Line 12-C
+25 cr on, 175 cr back if it comes in
+```
+
+**Neighbours** is the tipsters' table: every resident who has bet this era, with bets struck, bets that came in, credits staked and how far up or down they stand. Every bet is struck by name, and once a fight has closed the table shows who is on which side. The table pays nothing. A resident may follow one neighbour at a time, at no cost, and is then told when that neighbour has a bet on and how it went.
+
+**Results** lists the fights fought: how each went, who was on it, the early price at the close, and the pool. After a fight the sealed entries can be opened, which shows how far out the early price was, and the fight can be watched again. The era's largest return goes into the Register.
 
 ## Limits
 
-- The pool is raked 5%, a third of which goes to the town's chest.
-- Early prices are limited in size, both for each fight and for each account. In the prototype one account, the person's or an understudy's, may stake 100 cr on one fight across all its slips and 300 cr in a week, about a third of an ordinary week's pay; no slip returns more than 300 cr, so 100 cr goes on at up to 2/1 and a longer price takes less; and the book will stand to lose at most 3,000 cr on one side of one fight, which is what 24 residents at the limit on one side at evens would owe and a little more {changed}. The limits went from 50 cr to 500 cr a fight when prices across the game were multiplied by ten, and came down again when [the visit](#visit) cut what the Company pays to a tenth. None of them has been tested with play.
-- Understudies stake only at a whistle they look in, from their own purses, and keep 40 cr back. In an era at 24 people they struck 395 slips {model}.
-- Because the Tote does not take the other side of the pool, the pool pays only when both sides have money on them. In a town too small to make a pool, the coupon and the sweep still run. In the prototype a one-sided pool or a drawn fight returns every stake in full.
-- A void fight returns its stakes, and that includes a fight the Audit prevented {changed}. A stake is a wager on a fight, so when there is no fight there is nothing to have lost. At the gates every slip still open is settled void and its stake goes back to the purse before the Audit clears the purse. The resident ends the era with the same nothing either way, but the slip reads "void, stake returned" and the Tote's ledger shows it kept none of the money. The prototype wrote off open stakes at the Audit until this afternoon, and now returns them {changed}. A stake leaves the purse when the slip is struck and leaves the Tote's books only when it is paid, lost or returned, so nothing is written off at any whistle.
-- Each Monday the prototype posts a tipsters' table naming the resident who finished furthest ahead on the week {new}. It pays nothing.
+| Rule | Figure |
+|---|---|
+| Most staked on one fight | 100 cr |
+| Most staked in a week | 300 cr |
+| Most one bet may return | 300 cr, so 100 cr goes on at up to 2/1 and a longer price takes a smaller stake |
+| Kinds of bet | Singles only: one selection a fight, with no doubles and no trebles |
+| The pool's rake | 5 parts in 100, a third of it to the town's chest |
+
+- Every resident is held to the same limits and stakes from their own purse, in credits only. Credits are cleared at the Audit, so winnings do not outlast the era.
+- A resident may back a machine of their own crew and may never bet against one.
+- A bet on a crew's own machine is a bet on the machine the public has seen. The Tote refuses it if the machine has been refitted since it last fought, and returns the stake if it is refitted before the bell.
+- A fight not fought, or drawn, returns every stake on it, and a returned stake does not count against the week. The Tote writes nothing off.
+- A bet is not a deed. Winning one is not something a neighbour can cast a brass plate for, and it earns nothing but the credits.
+
+Over time the early price keeps a few credits in every 100 staked at random. A resident's first bet signs off a row of the Induction card, which pays 40 cr once.
+
+In the prototype: the town is saved in the browser, so a resident can keep a copy before a fight and read it back in after losing. On one scripted town that was worth about 237 cr a week {model}. Only a server closes it.
+
+Unsettled: whether a pool among two dozen residents ever holds enough to be worth reading. In a scripted town of 24, pools in the fifth week held between nothing and 110 cr {model}.

@@ -262,6 +262,15 @@
       '.mock .cap{font-family:' + mono + ';font-size:.72em;letter-spacing:.05em;text-transform:uppercase;color:' + C['ink-2'] + ';padding:.5em .7em;margin:0;border-top:1px solid ' + C.rule + '}',
       '.cover{margin:0;padding:0;text-align:center}',
       '.cover img{max-width:100%;max-height:100%}',
+      // glossary terms read as text with a dotted rule under them, in the reader's own colour
+      'a.gl{color:inherit;text-decoration:underline;text-decoration-style:dotted}',
+      '.gl-az{font-family:' + mono + ';font-weight:600;margin:0 0 1em}',
+      '.gl-az a,.gl-az span{display:inline-block;min-width:1.6em;text-align:center}',
+      '.gl-entry{margin:0 0 1.1em;padding-left:.7em;border-left:3px solid ' + C.rule + '}',
+      '.gl-head{margin:0 0 .2em}',
+      'dfn{font-style:normal;font-family:' + DISPLAY + ';font-weight:700;font-size:1.15em;letter-spacing:.03em;text-transform:uppercase}',
+      '.gl-def p{margin:0 0 .5em}',
+      '.gl-used{font-family:' + mono + ';font-size:.75em}',
       'nav ol{list-style:none;padding-left:0}',
       'nav ol ol{padding-left:1.2em;font-size:.92em}'
     ].join('\n') + '\n';
@@ -310,6 +319,18 @@
       box.className = 'part';
       Array.prototype.forEach.call(src.childNodes, function (n) { box.appendChild(inert.importNode(n, true)); });
       Array.prototype.forEach.call(box.querySelectorAll('script,style,button,[data-page-only]'), function (n) { n.parentNode.removeChild(n); });
+
+      // glossary terms: what the page's script added to them stays on the page. In the book a term is a
+      // note reference (Apple Books shows its target as a pop-up) and, for assistive technology, a glossref.
+      var isGlossary = sec.id === 'glossary';
+      Array.prototype.forEach.call(box.querySelectorAll('a.gl'), function (a) {
+        ['aria-describedby', 'data-g', 'data-manual'].forEach(function (k) { a.removeAttribute(k); });
+        a.setAttribute('role', 'doc-glossref');
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('.gl-entry'), function (n) { n.removeAttribute('data-entry'); n.classList.remove('gl-flash'); });
+      Array.prototype.forEach.call(box.querySelectorAll('.gl-def[id]'), function (n) { n.removeAttribute('id'); });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-nogloss]'), function (n) { n.removeAttribute('data-nogloss'); });
+      if (isGlossary) box.setAttribute('role', 'doc-glossary');
 
       // screen mock-ups become pictures
       Array.prototype.forEach.call(box.querySelectorAll('pre.term'), function (pre) {
@@ -393,9 +414,13 @@
       var h1 = box.querySelector('h1');
       var title = sec.getAttribute('data-title') || (h1 ? h1.textContent.trim() : sec.id);
       var heads = Array.prototype.map.call(box.querySelectorAll('h2[id]'), function (h) { return { id: h.id, text: h.textContent.replace(/\s+/g, ' ').trim() }; });
-      files.push({ path: 'OEBPS/' + file, data: xhtmlDoc(title, box, 'bodymatter chapter'), media: false });
+      // the glossary chapter stays readable as a chapter: its entries are divs, which Apple Books leaves
+      // on the page, where an aside marked as a footnote would be hidden
+      var typed = [['a.gl', 'noteref']];
+      if (isGlossary) typed = typed.concat([['section.part', 'glossary'], ['.gl-note', 'footnote'], ['dfn', 'glossterm'], ['.gl-def', 'glossdef']]);
+      files.push({ path: 'OEBPS/' + file, data: xhtmlDoc(title, box, isGlossary ? 'backmatter' : 'bodymatter chapter', typed), media: false });
       manifest.push({ id: 'ch-' + pad(i + 1), href: file, type: 'application/xhtml+xml', props: svgs.length ? 'svg' : '', spine: true });
-      chapters.push({ file: file, title: title, heads: heads });
+      chapters.push({ file: file, title: title, heads: heads, glossary: isGlossary });
     }
 
     say('Packing the fonts');
@@ -428,12 +453,15 @@
     var marks = el('nav', { id: 'landmarks', hidden: 'hidden' });
     marks.appendChild(el('h2', null, 'Guide'));
     var mlist = el('ol');
-    [['cover', 'cover.xhtml', 'Cover'], ['toc', 'nav.xhtml#toc', 'Contents'], ['bodymatter', chapters[0].file, 'Start of the book']].forEach(function (m) {
+    var landmarks = [['cover', 'cover.xhtml', 'Cover'], ['toc', 'nav.xhtml#toc', 'Contents'], ['bodymatter', chapters[0].file, 'Start of the book']];
+    var glossaryChapter = chapters.filter(function (c) { return c.glossary; })[0];
+    if (glossaryChapter) landmarks.push(['glossary', glossaryChapter.file, 'Glossary']);
+    landmarks.forEach(function (m) {
       var li = linkItem(m[1], m[2]); li.firstChild.setAttribute('data-mark', m[0]); mlist.appendChild(li);
     });
     marks.appendChild(mlist); navBox.appendChild(marks);
     var navXml = xhtmlDoc('Contents', navBox, '', [['#toc', 'toc'], ['#landmarks', 'landmarks'],
-      ['a[data-mark="cover"]', 'cover'], ['a[data-mark="toc"]', 'toc'], ['a[data-mark="bodymatter"]', 'bodymatter']]);
+      ['a[data-mark="cover"]', 'cover'], ['a[data-mark="toc"]', 'toc'], ['a[data-mark="bodymatter"]', 'bodymatter'], ['a[data-mark="glossary"]', 'glossary']]);
 
     var opf = '<?xml version="1.0" encoding="utf-8"?>\n' +
       '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="en-GB" prefix="ibooks: http://vocabulary.itunes.apple.com/rdf/ibooks/vocabulary-extensions-1.0/">\n' +

@@ -1,52 +1,178 @@
 # The prototype
 
 :::lede
-On 5 December 2026 the whole of this book was built as one browser page, in a morning, so that we could feel it before deciding anything else. This part says what that page is, how to run it, and how far to trust it. The Play report that follows says whether it is any good.
+The prototype is the game as it can be played today: one browser page, with one person in the town. This part says how to run it and check it, what it puts in the place of other people, a running clock and a server, and what of the design it does not have. Every figure in the book tagged model came out of it, and every note in another part that begins "In the prototype:" refers here, so a reader who wants to know how far a claim can be trusted needs this part.
 :::
 
 ## What it is
 
-One page, `works.html`, with no server behind it. You are one resident of a town of 24 houses in six streets of four, and a street is a crew. In the morning the other 23 were simulated residents who each did a day's business at every whistle. Since [Neighbours](#neighbours) was built {changed}, `?people=` sets how many houses are occupied, 3, 6, 12 or 24 (24 if not given), and the rest stand TO LET with no card. The others in the town are understudies for people. Each has a name, a street, a habit and a temper that says how often it looks in, and it acts only at a whistle when it does, under the rules a person's press would meet, from its own purse and store. Its lamp is lit while it has been seen in the last 21 whistles. The clock stands still until you press **Sound the whistle**, which passes one shift for the whole town. Three whistles make a day, 21 a week and 168 an era.
+One page, `works.html`, with no server behind it. The person is one resident of Gatehouse, in a house on Gasworks Row, in the crew called Branch 07, and is issued a saw named TIN OPENER.
 
-Every place in the book is there and playable, seven of them as tabs {changed}: the docket with the day sheet at its head and the Shift Report, the yard with its twelve lines and weekly hearings, the town and its wall, the Deep with fights at a face, the Offices at night, the ticket office, and the State of the Works, which shows what one place has done to another. Trade and the Tote were tabs until the verdict's play said each had lost its job to the docket. Trade is now the whole board, a sheet opened from the day sheet or from a line on the yard, and the Tote is the Grandstand, a sheet opened from the yard, whose hearing rows carry the price and a one-press bet. A machine does one job a shift. You post it to a box of the day sheet, the next three whistles ahead, and the town's postings are settled together at each whistle ([the visit](#visit)).
+All seven places are there and can be played from the letter of engagement to the Audit and on into a second era. The whole board and the Grandstand open as sheets. Fights are real: each hearing, trial, bout and face is fought in the arena's simulator, with the trained brain driving the Company's units, and any hearing can be watched again exactly as it went.
 
-The day sheet has a fourth offer above the Company's, the town's and the crew's {new}. A resident pins one thing they are working toward (a room, a step of their ambition, a ticket's practical, a share at the wall or the train, a course of the monument, or a mate's open slip), and the YOURS row states it, how far along it is, and every way to the crates it lacks with what each costs, the cheapest sure one first {changed}. With nothing pinned it is one line and a list to pin from. Each understudy pins by its temper, and its pin shows on its card. A box left open is not idle: at its whistle it is worked on the Company's waybill as the call gives it, while the resident's lamp is lit, so the Company's row is said on the sheet and not offered {changed}. On the first day a crew-mate looks in and sends the newcomer a slip {changed}. When a neighbour answers a slip, the asker's next Shift Report says under YOURS what the answer did, in the thing's own terms, and the answerer's says what they gave. PASSED prints a line only when something happened because of an offer passed over. For a newcomer's first 21 whistles each place shows only what can be acted on, with the rest behind one closed row each, which took the named things met in a first hour from 224 to 86, counting each member of a set, and a check now fails above 90 (see [Evidence](#evidence)). Fights are real. They run in the arena's simulator with the trained brain for the Company's units, and any fight can be watched again exactly as it was fought.
+Three things are stood in for, and each has a section below: the other residents, the clock and the server.
 
-The game is saved in the browser. The footer exports and imports a save, and starts a new town.
-
-## Run it
+## Running it
 
 | Step | What to type or press |
 |---|---|
 | Fetch the code | `git checkout works-prototype`, then `npm install` |
-| Start it | `npx vite --port 5273` and open `localhost:5273/works.html` |
-| A game that is not saved | add `?fresh=1` to the address |
-| Another town | add `?seed=7`, or any number |
-| Fewer people | add `?people=6`, or 3 or 12; the New town sheet also asks |
-| Keys | `1` to `7` change place {changed}, `W` sounds the whistle, `?` opens the help sheet, `Esc` shuts a sheet |
-| Check it | `npx tsx scripts/works-check.ts` plays a whole era with every place running |
-| Check all of it | `bash scripts/works-checks.sh` runs every check, a line each, in about fifteen minutes; name checks after it to run a few |
+| Start it | `npx vite --port 5273`, then open `http://localhost:5273/works.html` |
+| Start again | The New town button at the foot of the page |
 
-A walkthrough in slides, with a first week laid out day by day, is at [the deck](https://claude.ai/artifact/VSMqSTRsC1HzFbfJo1y4cx).
+The page saves the town in the browser after everything the person does, and opens on the saved town the next time.
 
-## How it was built
+## Address options
 
-I wrote a small shared core first: the town's state, the clock, a seeded source of chance, a ledger, events, and a contract saying how a place plugs in. Eleven agents then built one place each against that contract, at the same time, and a twelfth joined them up. After that, scripted testers drove the page in a real browser: one played a new resident's first week, one went deep into the Deep and the Offices, one ran three weeks on end and measured the economy. Their findings were fixed the same morning and are listed in [Evidence](#evidence). Since then further rounds of agents, one to each place, have widened it with the bench, the Audit's fortnight, the Offices' upper floors, a slower wall, the Tote's public prices and a ticket office. The next two rounds built the two design parts written in the afternoon into every place: [the visit](#visit), which gives a machine one posting a shift and sets pay at a tenth, and [Neighbours](#neighbours), which gives the town houses, lamps, purses, crews of four and understudies who act only as a person could. The last round acted on the [Verdict](#verdict), a designer's three sittings on the built game, under seven rulings of the lead designer: the pin and its row, answers seen, PASSED as consequences, an Audit that builds to the gates, seven places, fewer nouns in the first hour, and the faults the sittings met {new}. The round after it built three more rulings: a box left open worked on the Company's waybill at the call, rooms and a course of the monument asked in kind from several hands, and a crew-mate's slip to a newcomer on the first day {changed}.
+These go on the end of the address. They exist so that a test or a screenshot can reach a known state.
 
-Each place has a check that plays it without a browser, and the era check runs at 3, 6, 12 and 24 people. One check plays a scripted fortnight and now asserts 41 joins between places, such as a claim filed in the yard opening a market at the Tote in the same shift, and a town posting bringing a hold home from the gate to be placed on the wall. Two checks were added in the last round {changed}: one walks a newcomer's first hour in a browser and fails if it meets more than 90 named things, and one asserts that a slip is open to the newcomer by the first whistle.
+| Option | What it does |
+|---|---|
+| `?fresh=1` | Starts a new town, ignores the saved one and saves nothing |
+| `&seed=7` | With `fresh`, picks the town by number. The same number makes the same town. Without it the town is No. 1961. |
+| `&people=6` | Lets 3, 6, 12 or 24 of the houses in a new town. The rest stand TO LET. Without it, 24. |
+| `&skip=84` | Sounds the whistle that many times as the page loads: 84 is Monday of week 5, 126 is the first whistle of the Audit, and 167 is one whistle short of the gates |
+| `#lines` | Opens a place: `goals` is the docket, `lines` the yard, then `town`, `deep`, `offices`, `progress` for the ticket office and `knockon` for the State of the Works |
+| `#lines/bench` | Opens a part of a place. Others are `#town/hall`, `#goals/register`, `#tote/slips`, and `#goals/who-r0` for a resident's card. |
+| `#trade`, `#tote` | Open the whole board and the Grandstand as sheets |
+| `#deep/demo`, `#deep/face-demo` | A descent already under way on Level 2, and a face ready to fight |
+| `?kit=1` | A page of samples of the buttons, tables and panels the screens are made from |
 
-## How far to trust it
+A town reached with `skip` has had no press from the person, so by the twenty-second whistle their lamp is out and their open boxes earn nothing until something is pressed.
 
-| Part | In the prototype | In the game this book describes |
+## Keys
+
+| Key | Does |
+|---|---|
+| `1` to `7` | Open the seven places in the order of the tabs |
+| `W` | Sounds the whistle |
+| `?` | Opens the help sheet |
+| `Esc` | Shuts a sheet, or puts the chit away |
+| Back and Forward in the browser | Walk the places and sheets already opened |
+
+At a face and inside the Offices the digits and letters give orders instead, and each button there shows its key.
+
+## Checking it
+
+`bash scripts/works-checks.sh` runs every check and prints one line for each, in about fifteen minutes. It exits with 1 if any check fails. Naming checks after the command runs only those: `bash scripts/works-checks.sh shell pin`. The full output of each check is kept in a folder the last line names.
+
+| Check | What it does |
+|---|---|
+| `tsc` | Type-checks the code |
+| `era` | Plays a whole era and a week of the next with every place running and nobody pressing anything, at 24 people and again at 3, 6 and 12 |
+| `joins` | Plays a scripted fortnight and asserts that each place sees what the others do |
+| `economy` | Plays the first two weeks under several scripted residents and asserts what each earns |
+| `engine`, `face` | Fights in the arena and at a face: that a fight replays exactly, the ladder of classes, and timings |
+| `deep`, `offices`, `knockon`, `goals`, `lines`, `trade`, `town`, `tote`, `progress` | Each place's own rules, played through its main paths |
+| `audit` | A whole era with a resident who stands where the docket says, and the count of lines at the gates |
+| `shell` | The chit's figures over an era, the guard on Read a copy in, the seven places and the two sheets |
+| `pin` | A resident who follows the YOURS row against one who takes the best-paid offer, over weeks 5 to 7 |
+| `firstday` | That a crew-mate's slip is open to a newcomer by the first whistle |
+| `nouns` | Walks a newcomer's first hour in a real browser and fails if it meets more than 90 named things |
+
+The `nouns` check needs the page running, Chrome, and the `playwright-core` package. The paths to the last two are given in `WORKS_CHROME` and `WORKS_PLAYWRIGHT`. The other checks run with no browser.
+
+What the checks report on the code as it stands {model}:
+
+| | Figure |
+|---|---|
+| Named things met in a first hour | 88, under the limit of 90 |
+| Lines the town holds at the gates | 2 to 6 of 12 in 90 draws of 100 |
+| A resident who follows the pinned row | Earns 92 in 100 of one who takes the best-paid offer |
+| A resident who visits once a day | Earns 91 to 101 in 100 of one who visits at every whistle |
+
+## In place of people: understudies
+
+The design has a person in every occupied house. The prototype has one person. Every other name in the town is an **understudy**: a resident worked by rule, standing in for a person who is not there. No screen of the game uses the word, and the help sheet says only that the other names are worked by rule.
+
+An understudy has what a person has: a name, a house, a crew, a machine, a purse that starts at 100 cr, a store and a lamp. It acts only at a whistle, only when it looks in, and only as a person could: from its own purse and store, within every limit a person is under. Nothing is done in an understudy's name at a whistle it did not look in at, and nothing acts for a house that stands TO LET.
+
+Each has two settings, drawn with the town.
+
+| Setting | Values | What it decides |
 |---|---|---|
-| Fights | Real | The same |
-| Each place's rules | Real, carried over from the paper models where one existed | The same, tuned with people |
-| The clock | You press it | Three whistles a day, at 06.00, 14.00 and 22.00 |
-| Your neighbours | 2 to 23 understudies, acting only when they look in and only as a person could | People |
-| Going in together | Alone | Crews in the Deep and pairs in the Offices |
-| How residents speak | Two stamps on a deed, and printed ask slips to one resident | The same |
-| The saved game | This browser | A server, as [Building it for real](#server) sets out |
+| Habit | hauler, keeper, builder, delver, clerk, punter | Where it mostly spends its visits: carrying, the lines, the wall, the Deep, the Offices or the Tote. It shows on the resident's card as their trade. |
+| Temper | keen, steady, weekly | How often it looks in |
 
-The page can tell us whether the design can be built, whether a week holds together, and where a resident's attention goes. It cannot tell us the thing the game is for, which is whether neighbours make it better. No person has played it yet. Every result from the morning came from a script or a simulation, and is tagged {model} wherever this book quotes one.
+| Temper | Share of the town | Looks in |
+|---|---|---|
+| Keen | One in six | At two whistles in three |
+| Steady | Three in six | At one whistle a day, on about five days in seven |
+| Weekly | Two in six | At one whistle a day, on about two days in seven |
 
-I expect most of what the page does today to change, and some of it to go {mine}. It was built to be argued with.
+Any understudy is away for a whole week one week in eight, though never the first week, and its lamp goes out as a person's would.
+
+What an understudy does when it looks in:
+
+- It fills the boxes of its day sheet by its habit, and pins one thing of its own, which shows on its card.
+- It answers a slip sent to it by a throw of dice, and never by what the asker has done for it. The chances are in the table below.
+- It sends about one slip a week.
+- It gives its say on a main 6 times in 10.
+- It stamps COMMENDED on one line of the person's last three reports, picked by chance.
+- It holds a chair in the town only while it looks in. One that is Clerk of Works picks the scheme whose goods its own street brings in.
+- The person's crew-mates all look in at the first whistle after the person's first press. Within two whistles one of them sends the person a slip for something it needs, and where none has a need the keenest offers a bout. In nine new towns tried, all nine had a slip by the first whistle {model}.
+
+| Slip sent to an understudy | Chance it says yes |
+|---|---|
+| Stand for my claim | 7 in 10 |
+| A bout | 6 in 10 |
+| A signature, the cage | 5 in 10 |
+| Your card | 4 in 10 |
+| Crates | 3 in 10 |
+
+The Company's units are not understudies. They are the Company's own machines under its own name, and they are in the design as they are here.
+
+How many houses are let changes the crews, because two streets fill together first.
+
+| Houses let | Crews |
+|---|---|
+| 3 | Two: the person and one crew-mate on Gasworks Row, and one resident on Weighbridge Lane |
+| 6 | Two of three: Branch 07 and Branch 19 |
+| 12 | Three of four |
+| 24 | Six of four |
+
+## In place of the clock: a button
+
+The design sounds three whistles a day by the real clock. In the prototype nothing moves until the person presses SOUND THE WHISTLE or the W key, and each press is one shift for the whole town. While the page is shut the clock stands still and the bank of charge keeps what is in it.
+
+Two things follow. A resident can never be late or absent, so nothing here tests what an absence costs. The person is also the only one who decides when the town moves, so the understudies' hours are counted in presses.
+
+## In place of a server: the browser's save
+
+The whole town is one record kept in the browser's own storage under the name `the-works-prototype-v1`. It is between 150 and 400 KB of text, growing through the first era {model}.
+
+| Button at the foot | Does |
+|---|---|
+| Keep a copy | Writes the town to a file named for the town, its number, the era and the shift, or shows it as text to copy |
+| Read a copy in | Reads such a file back, in this browser or another |
+| New town | Asks for a town number and how many houses to let, then clears the saved town and starts again |
+
+A save that cannot be read is not thrown away: a new town is started and the old record is kept beside it.
+
+Because the record is the resident's to copy, a resident can copy it, sound the whistle to see what happens and put the copy back. [Known and open](#open) gives what that is worth, and [Building it for real](#server) says how a server closes it.
+
+## What of the design it does not have
+
+| The design | The prototype |
+|---|---|
+| A person in every occupied house | One person and understudies |
+| Whistles at 06.00, 14.00 and 22.00 by the clock | A button |
+| The town kept on a server | The town kept in the browser |
+| Signing in, a house found for a newcomer, a town to join | The New town button |
+| Going below with a neighbour in the cage | Alone. A cage slip answered hangs the two pegs and does no more. |
+| A second signature in the Offices | Alone. A signature slip answered hangs the two pegs and does no more. |
+| The Tote's pool made by people at the rail | Understudies stake by rule |
+| A ticket holder standing by for a neighbour, or sitting beside a neighbour's practical | Only understudies do either |
+| A bar of open bets along the foot of the docket and the yard | Not shown, though the help sheet describes it |
+| A free word between friends, on the crew's own Discord server | Nothing outside the page |
+
+Everything that bars the way in the Deep is a Company unit.
+
+## Faults known in the page
+
+- The bar of open bets never appears. A bet struck is found only in the Grandstand under YOUR BETS.
+- On a telephone the bench's form guide runs off the right of the screen. [Screens](#screens) lists what else is small at that width.
+- An understudy's stamp falls on a routine carry as readily as on a line held, so a COMMENDED from one says nothing.
+- Three lines on screens disagree with the rule beneath them. The caption under the gate's table on the whole board says the gate sells every good, and it sells grit and coolant only. The hall says that a tied by-law vote with no Mayor adopts the first draft drawn, and nothing is adopted. One line of the hall's agenda gives the Treasurer's chair to crates on the wall, and it goes by crates loaded on full trains.
+- A brass plate can be cast for a win at the Tote, though a bet is not a deed.
+- The development server reloads the page whenever a file in the project changes, and a town opened with `?fresh=1` is lost when it does.

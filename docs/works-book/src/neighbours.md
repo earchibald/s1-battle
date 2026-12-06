@@ -1,318 +1,256 @@
 # Neighbours
 
 :::lede
-Four of the outside readers' objections are about what residents are to one another, and the first reader's verdicts on them in [Critics](#critics) were left for a second opinion. This part gives it. I looked at the build as it stands, ran the town with its houses emptied, modelled the wall with scripted people, wrote rules, and sent them twice to the two outside models to be attacked. The rules below are what survived, and they overturn three of the first reader's verdicts. Nothing here is built and no person has played any of it. The calls are mine {mine} unless tagged otherwise.
+This part states what residents may do for, with and to one another. The Works has no chat and no box to type in. What passes between two residents is a printed slip answered with one press, a crate with a docket on it, or a deed entered in the log under a name.
+
+A resident cares because the neighbours are what the game is for, and these rules decide how much one resident can matter to another.
 :::
-
-## The four objections
-
-**The simulated residents do the town's social work.** In the prototype 23 named residents place crates, subscribe to charters, give turns on the mains, take chairs, stamp notices and enter firsts. A person's crate is one of some 260 on the wall in an era and the wall goes up without it. The first reader accepted this in part: the simulated resident becomes the Company's relief, which hauls, feeds and defends the lines of its house and keeps out of anything that is a choice between people.
-
-**A crew-mate can spend what is yours.** A simulated crew-mate files a claim and your machine fights it. On the docket I opened at Monday 06.00 of week 4, with the person having done nothing since the era began, mara had filed four claims that week with TIN OPENER, one of them at form 38% {model}. The wider question is what a crew-mate may do with anything of yours, and what a crew may ask of you.
-
-**Brass and tape buy an edge in a hearing.** The re-entry slip files a lost claim again for nothing and the shed holds a second machine that can keep a line or file. Brass comes from hours in the Deep and is kept across the Audit. The fairness rule says only a 60-point machine and its rule tree go into a hearing.
-
-**Residents can say almost nothing to each other.** They have three stamps and, by decision, no free text. The readers asked whether NOTED, OBLIGED and COMMENDED are a language, and behind that is the larger question of what residents do for, with and to one another in a week.
-
-## What the build does today
-
-I opened the docket, six residents' cards, the yard, the town hall, the Tote and trade at week 4, and wrote down for each what I could do to or for a named neighbour and what a neighbour could do that I would notice.
-
-What I can do for or to a named resident today: stamp a line of theirs; file against a line their crew holds; fill a want or a favour job their crew posted; subscribe beside them; place a crate next to theirs for a bond; back their machine at the Tote; ask a ticket holder to stand by; in the Audit, stand my machine for their crew's line. Only the stamp is addressed to a person. Every other one is addressed to a crew, a list or a price.
-
-What a neighbour does that I notice: mara commits my machine. My crew-mates take and lose lines in my crew's name ("Your crew holds 12-B, 17-C", with the person idle). Residents' names appear on firsts, in the Tote's pools and on plaques. Stamps come back from residents who did not look.
-
-Then I ran the prototype for an era with the person idle and some of the houses emptied, on today's rules and sizes, over three seeds {model}.
-
-| Simulated residents in their houses | Schemes topped out | Chairs founded | Lines held by crews at week 6 | Register entries |
-|---|---|---|---|---|
-| 23 | 4 to 5 | 4 | 10 to 12 | 178 to 188 |
-| 11 | 2 | 2 to 3 | 9 to 10 | 135 to 140 |
-| 5 | 0 to 1 | 0 to 1 | 9 to 10 | 76 to 80 |
-| 2 | 0 | 0 | 5 to 6 | 24 to 52 |
-
-The top row is the first objection as a measurement: the town does everything with nobody there. The bottom row is its opposite. With two crew-mates and twenty empty houses nothing is built in eight weeks, because a scheme is 24 to 72 crates whoever is in town. In that same row the idle person's crew holds five or six lines, each one taken by the person's machine on a crew-mate's filing.
-
-The second measurement changed how I read the objection. I modelled the wall with scripted people in place of simulated residents: one keen resident in six, three steady, two who look in about twice a week, each hauling by the hold of 20 as trade teaches them to. On today's rule (a scheme of fixed size, no limit on one resident) the keenest resident placed 63 to 82% of each scheme, about two names went on it, and the twice-a-week residents got a crate onto 3% of schemes in a town of 24 {model}. A town of 24 real people has the fault the readers found in a town of simulated ones. The fault is that the town does not need you. Simulated residents are one way to get it, and four keen people among 24 are another.
 
 ## A name is a person
 
-The rule {mine}: **nothing that carries a resident's name is done by a simulation.** That covers a crate on the wall, a subscription, a turn, a vote, a chair, a stamp, a claim, a stake in a pool, a favour, a Register entry and a card in Personnel.
+A town is 24 houses in six streets of four. Every name a resident reads on a roll, a card or a slip belongs to a person who lives in one of those houses. A house nobody has taken stands TO LET with no name on it, and nothing acts for an empty house.
 
-I go further than the first reader and keep no relief at all. An empty house is empty, with a board that says TO LET, and it has no card. His reason for keeping the relief was that a town of three would have nobody at the docks, no other crew on the lines and no traffic for a run to read. All three are already supplied by the Company under its own name. The Company's docks sell and its bins buy. Its gangs hold every line no crew holds and file against the ones crews do, and [Lines](#lines) says that this gives a crew of three its fights "with no need for rival crews or simulated neighbours". Carters of its own can fill the bins nobody fills, which is the one new thing this asks of the Company. A relief with a resident's name adds one thing to that, which is a name that is not a person, and once a town has some of those a resident has to check who is real before caring about anything a name does. That check is what made a Commended mean nothing in the play report.
+The town is therefore as large as the people in it, and its shared jobs are sized to them. A scheme on the wall, a train's order and a charter's fee are cut each week to the hands the town has ([The town](#town)). Where a rule counts the town, it counts lamps lit: the residents seen in the last week.
 
-The Company gives way to people by one rule: **it takes up only what has stood two whistles untaken.** A line no crew holds is a gang's. A bin's want that has stood two whistles is open to the Company's carters. A person who turns up always has first call.
+In the prototype: one person plays, and the other names are stand-ins worked by rule. Each looks in at its own hours and then acts under the rules a person is under. 3, 6, 12 or 24 of the houses may be let. How the stand-ins are worked is in [The prototype](#prototype).
 
-Nobody plays for a resident who is away either, which removes the cover by relief in [Building it for real](#server). Their machine goes on keeping their line as last fitted. Their absence is visible to their crew, and what named neighbours do about it is in the verbs below.
+## A crew is a street of four
 
-The prototype needs its simulated residents for a different job, as understudies for people so that one person can feel a town. They should act under the same rules as a person and there should be a setting for how many houses are occupied: `?people=3`, `6`, `12` or `24`. The rest stand empty.
+The residents of one street are a crew, four at most. A crew is known by its branch number: Gasworks Row is Branch 07.
 
-### Sized to hands
-
-Every town job is cut into equal shares, one a hand.
-
-- A **hand** at the wall is a resident who placed on the last scheme. At the train it is one who loaded the last train. In the first week of an era, and for charters, it is any resident whose lamp is lit, meaning they have been seen in the last 21 whistles. Hands are never counted at fewer than a third of the lamps lit.
-- A job's **size** is its plan size times hands over 24. A scheme is never under 12 crates.
-- A **share** is the size divided by the hands, rounded up.
-- A resident who is not a hand may still give one share, and is a hand next week.
-- Chairs open with the town: one for every three lamps lit, so the Clerk at 3, the Treasurer at 6, the Marshal at 9, the Mayor at 12 {guess}. A count's tenth and half are of lamps lit, where the build takes them of 24 houses.
-
-| Lamps lit | A scheme planned at 72 crates | A share of it | A charter planned at 3,200 cr | A share of it | Chairs |
-|---|---|---|---|---|---|
-| 3 | 12 | 4 crates | 400 cr | 134 cr | Clerk |
-| 6 | 18 | 3 crates | 800 cr | 134 cr | Clerk, Treasurer |
-| 12 | 36 | 3 crates | 1,600 cr | 134 cr | all four |
-| 24 | 72 | 3 crates | 3,200 cr | 134 cr | all four |
-
-### Your share is held
-
-Sizing alone makes things worse. In the model a sized scheme with no limit was placed entire by one resident in towns of 3 and 6 {model}. So the second half of the rule is a limit, and it is the part a resident will feel.
-
-1. Until Thursday 22.00 no resident gives more than one share of a town job.
-2. From Friday 06.00 any resident may give one share more. That is how the shares of people who did not come get used. Nobody gives more than two shares in a week.
-3. A scheme that is not finished carries over and is cut again on Monday among the hands it then has.
-4. Once a scheme has topped out, a resident who has not placed that week lays one share as footings of the next scheme, under their name on that scheme's roll. Nobody who comes to build is turned away.
-5. A charter takes two shares a week from one resident and never more than a third of its fee from one resident in all, which keeps the first reader's cap.
-
-The scheme's screen then lists the town by name:
-
-```
-THE BATHS         plan 60 crates. Cut for 5 hands: 13 crates, 3 a share.
-mara      3 of 3   Monday 06.00
-ox        3 of 3   Monday 14.00
-pim       0 of 3   held for him to Thursday 22.00
-fitch     0 of 3   held for him to Thursday 22.00
-len       0 of 3   held for him to Thursday 22.00. Lamp out since Tuesday.
-tab       not on Monday's cut. One share is open to her.
-From Friday 06.00 any resident may give one share more.
-```
-
-The same model, six building weeks, mean of 400 eras {model}:
-
-| People | Rule | Schemes topped out | Largest part of a scheme from one resident | Names on a scheme | Twice-a-week residents on a roll | Visits that came to build and found the list full |
-|---|---|---|---|---|---|---|
-| 3 | today | 5.8 | 82% | 1.6 | 19% | 9 |
-| 3 | held shares | 5.5 | 58% | 2.3 | 53% | 0 |
-| 6 | today | 6.0 | 69% | 2.1 | 13% | 37 |
-| 6 | held shares | 5.6 | 32% | 4.4 | 53% | 0 |
-| 12 | today | 6.0 | 63% | 2.3 | 6% | 125 |
-| 12 | held shares | 5.8 | 18% | 8.7 | 52% | 0 |
-| 24 | today | 6.0 | 63% | 2.3 | 3% | 314 |
-| 24 | held shares | 5.9 | 10% | 17.2 | 51% | 0 |
-
-The pace holds at every size, at a cost of up to half a building an era in the small towns. The 51 to 53% is close to the ceiling the script allows, since a twice-a-week resident in it brings crates to the wall in about two weeks of three. The model's people are temperaments I made up. It shows the arithmetic works. Whether a keen resident minds being held to two shares is a question for people.
-
-A person's choice changes the town at any size under these rules. In a town of three each share is a third of the building. In a town of 24 the scheme wants at least 12 residents, and a share left unplaced is a line on the wall with a name on it.
-
-## What a crew is
-
-A crew is the residents of one street, four at most {mine}{guess}. The first reader would start the cap at six. I hold to four because a town of 12 is then three crews, which gives it a third party, where two crews of six can only face each other. A larger crew also has more machines to choose from for every hearing, which is power that comes from numbers. The cost is that five friends are two streets, and I may be wrong about how much that hurts.
-
-The rule for everything inside a crew {mine}: **you may spend what is yours for the crew, and nobody spends what is a crew-mate's.**
-
-| Yours alone | The crew's |
+| The crew's | Each member's own |
 |---|---|
-| Your machine, its build and its rule card | The lines it holds, with their docks and junctions |
-| Your charge, purse and store | Its page, its ambition and its street |
-| Your brass, tape, tickets, kit and house | The hour of a line's hearing, set by the resident whose machine keeps it |
-| Your vote, turn, stamps and slips | |
-| Favours you owe and hold | |
+| The lines it has won at hearings, and each line's dock | Credits |
+| A row each on one another's day sheets | Crates in the store at home |
+| One vote for the street on the era's by-law and on the Mayor | The machine, its build and its rule card |
+| Gifts of crates to one another without a weekly limit | Tickets, kit, articles and the house |
 
-**Filing.** A claim is filed with the filer's own machine, charge and fee, so it always stands. The filer may ask one crew-mate to stand their machine in its place. The ask stays open until the docket closes. If the mate presses Stand, their machine as then fitted is the entry, at no cost to them. If they do not, the filer's machine fights. A machine stands for one crew-mate's claim a week {guess}. The Register names both: "filed by pim, fought by tab's DOORSTOP".
+A crew-mate cannot spend anything in the second column. A machine goes into a hearing on its owner's press and no other way.
+
+A line's dock is the stack of crates the line has made. It belongs to the crew, and crates leave it only on a member's posting, so a line pays the members who carry from it ([Trade](#trade)).
+
+Unsettled: how a newcomer comes by a house on one street and not another, and whether a resident may move.
+
+## What a crew sees of one another's day
+
+The day sheet has a box for each of the next three whistles, and a box holds one posting ([A visit](#visit)). Under a resident's own row the sheet carries a row for each crew-mate, with what that mate has posted in the same three boxes. Postings are shown to the crew and to nobody else until the whistle, when every posting in the town is settled and reported.
+
+A crew shares out its work by reading those rows. A resident who sees a mate carrying feed to the crew's line at 14.00 posts for the train instead, and neither has sent a word.
+
+Of the three offers under an open box, one comes from the crew or a neighbour: a crew line short of feed, a favour owed, or a mate's open slip.
+
+## Standing a machine for a mate's claim
+
+A claim on a line is filed by one resident, who spends the 12 charge, pays the 300 cr fee and enters their own machine ([Lines](#lines)). The claim stands whatever anyone else does.
+
+On filing, the filer may name one crew-mate to ask. The yard writes that mate a slip with both machines' form against the holder on it:
 
 ```
-FROM mara, your crew                     open to Friday 22.00
-Stand TIN OPENER for the claim on Line 17-B (plate), heard Saturday 22.00.
-Filed with her BRADAWL, form 38%. Yours stands at 61%.
-The fee and the charge are paid. It costs you nothing.
-[ STAND ]   [ LEAVE IT ]
-If you leave it, BRADAWL fights.
+FROM  ox, your crew                              open to Wednesday 22.00
+Stand TIN OPENER for the claim on Line 12-B (cells), heard Thursday 22.00.
+Filed with BRASS NECK, form 86%. Yours stands at 100%. The fee and the
+charge are paid. It costs you nothing. If you leave it, BRASS NECK fights.
+[ STAND ]  [ LEAVE IT ]
 ```
 
-This differs from the first reader's verdict in two places. He would have a crew-mate's claim on your machine wait as a proposal that lapses with the fee returned, and I would have it stand with the filer's machine, so that silence costs the crew some form and never the claim. He would also allow standing leave to file with a mate's machine. I had a narrower leave in my first draft and cut it after the outside reading. There is no leave: a machine goes into a hearing on its owner's press and no other way.
+- STAND makes the mate's machine, as fitted at that moment, the claim's entry. The mate pays nothing.
+- The slip is open until the docket closes, three whistles before the hearing. Left or lapsed, the filer's machine fights.
+- A machine stands for one crew-mate's claim a week.
+- The second machine a resident may buy with brass cannot file, keep a line or stand.
 
-**Keeping.** A line's keeper is the machine that took it until its owner stands it down or a crew-mate puts their own machine in its place by their own press. So a mate can relieve the keeper of a resident who is away, with their own machine and their own name.
+The same press serves a line the crew already holds. The machine that stands for a held line is its keeper, and it stays until its owner stands it down. A crew-mate may put a machine in only when the line has no keeper or the keeper's lamp is out. During the Audit a mate may also put in a machine whose form against the Company's unit is higher than the keeper's.
 
-**The dock.** A held line's output is split equally among the crew's members whose lamps are lit. A share that has stood three whistles may be fetched by any crew-mate and is then theirs. Nothing accrues to a resident who is away, and nobody who is present can stall a line by neglect.
+## Slips
 
-**Favours.** A favour is owed by the resident who asked for the help, where today it is owed by their crew. A resident owes two at most and holds five. A crew-mate may pay one for them, as a gift. A debt whose debtor's lamp is out is frozen, and lapses at the Audit if the lamp is still out.
+A slip is a printed request from one resident to another. There are six, each with its own answering press.
 
-**Paying for a mate.** Credits never pass from purse to purse. A resident may pay a named cost for a neighbour: the fee on a crew-mate's claim, a share of a charter, the brass entry for a practical. The money goes to the Company or the town and the docket names who paid.
+| Slip | What it asks | Answering press | What the press does |
+|---|---|---|---|
+| Stand | A crew-mate's machine for a claim just filed. Written by the yard, to crew-mates only. | STAND | The mate's machine is the entry. |
+| Crates | One or two holds of a named good, by a named day, for a favour or for nothing. | SEND THE CRATES | The crates go from the answerer's store to the asker's, on a docket naming the giver. |
+| Signature | A second signature at the Offices on a named night. | SIGN | Both names go on the peg board for the Offices that night. |
+| Cage | A place in the cage going below at a named hour. | TAKE THE PLACE | Both names go on the peg board for that descent. |
+| Card | "Cut me your card." | CUT THE CARD | The answerer spends 1 punch tape. The asker gets a pattern of the answerer's machine: its build and rule card, to read and to fight on the bench, never to field. |
+| Bout | "A bout on the town ground. Nothing on it." | ACCEPT | The two machines fight once. Nothing is staked, the Tote takes no money on it, and the result goes on the two residents' cards. |
 
-**What a crew asks of you.** By rule, nothing. An ask lapses, a share goes to whoever fetches it, a favour is your own. Nobody is put out of a crew. A resident may move to an empty house on the first Monday of an era. I keep the first reader's crew page with its invitation slips, its Discord invite and its one-press polls, and drop the founder's casting vote: a tied poll leaves things as they were.
+The rules are the same for all six.
 
-## Hours and fights
+- A resident has two slips open at a time, and one to any one neighbour.
+- A slip lapses after six whistles. A slip for an hour lapses when the hour has passed.
+- LEAVE IT declines. The asker reads that it was declined, and on a crates slip the reason, such as none of the good held.
+- A lapse tells the asker one thing: "Your slip to mara lapsed." It does not say whether the slip was read.
+- An answer prints a sentence on both sides, in each resident's next Shift Report. The sender of crates reads "You sent len 2 grit on the slip. len has 2 of 2 grit for the front door and step." and len reads "ox sent you 2 grit on your slip. You have 2 of 2 grit for the front door and step."
 
-**Hours never beat a neighbour** {mine}. A hearing between residents is two sealed 60-point entries and nothing else. Nothing bought with brass or tape adds a filing, a machine or knowledge of a neighbour's entry.
+A slip arrives on the docket with the way to answer it worked out, so that a resident who holds none of the good can still answer in one press:
 
-I uphold the first reader here and add a reason. The re-entry slip goes. The shed's machine works below and on the floors and cannot file or keep. His reason was the fairness rule. Mine is that a crew's second machine in a hearing ought to be a crew-mate's, got by asking, and a brass-bought one replaces a neighbour with hours. The scouting report stays, since it is knowledge about the Company, and it should be posted to the crew's board when bought so that one resident's tape serves four.
+```
+FROM  ox, your crew                              open to Wednesday 14.00
+Crates wanted: 2 grit for the front door and step, by Wednesday, for a favour.
+One posting does it: 2 grit home from the gate, 50 cr out.
+[ POST IT FOR 22.00 ]  [ SEND THE CRATES ]  [ LEAVE IT ]
+You hold 0 grit, short of 2.
+```
 
-What brass and tape buy in its place {mine}: **what you bring up from below you may spend on the town or on a neighbour, never against one.**
+A neighbour's open slip may be pinned like any other want, and the day sheet then lays out the ways to it.
 
-- **A plate.** 2 brass, one a week. Cast for a named deed in the log that another resident did, and fixed on their mantelpiece with both names and the deed. It is the heavy form of Commended and it cannot be cast for a crew-mate more than once an era.
-- **A pattern.** 1 tape. It copies your machine's build and rule card as they stand for one named resident. They can read it and fight it in trials on their bench. They cannot field it {theirs:DeepSeek}. Giving a rival your pattern gives them your measure.
-- **An entry.** The brass fee for another resident's first or second practical in a trade, one a week. The ticket records "entered by mara".
+In the prototype: the signature and cage slips hang the two pegs and do no more, because nobody else can go below or into the Offices.
 
-## The verbs
+## Gifts
 
-Every verb between residents that the build or the book has, and my verdict on each.
+A resident sends crates from their own store to a named resident's store, with or without a slip. The crates arrive on a docket naming who gave them.
 
-| Verb | Today | Verdict |
+| Rule | Figure |
+|---|---|
+| To residents outside the crew | Three holds a week, which is 6 crates |
+| To crew-mates | No weekly limit |
+| Either way | No more than the receiver's store has room for |
+
+Credits never pass from one purse to another, so nobody can be paid for a vote, a fight or a friendship.
+
+Brass and punch tape are earned by time spent in person, and three things they buy are for somebody else ([Progression](#progress)).
+
+| Gift | Cost | What the other resident has afterwards |
 |---|---|---|
-| Stamp NOTED | Built | Cut. It says nothing, and its one effect was on trade. |
-| Stamp OBLIGED | Built, on any line | Keep, but only the resident a deed was done for, or one of their crew, may put it on that deed. |
-| Stamp COMMENDED | Built, on any line | Keep. Three a week, on a deed in the log. |
-| Stamps raising what a favour is worth | Built | Cut. A stamp is thanks and buys nothing. |
-| File against a crew's line | Built | Keep, with the limits under the worst things below. |
-| Crew-mate files with your machine | Built | Cut. Replaced by the ask to stand. |
-| Stand for another crew's line in the Audit | Built | Keep, with a floor on form. |
-| Fill a crew's want, do a favour job | Built | Keep. The debt becomes a resident's. |
-| Ask for a load, open to anyone | Built | Keep, and add the ask by name. |
-| Sign a favour over to a third resident | Built | Cut. A debt between two people should stay there. |
-| Subscribe, place for a bond, load the train | Built | Keep, under held shares. |
-| Down tools, give a turn, vote | Built | Keep. People only. |
-| Back a machine, pools naming who staked | Built | Keep. People only. The early price is the Company's book. |
-| Ask a holder to stand by, sit beside a practical | Built in part | Keep. |
-| Wake or clear a stray, firsts and counts by name | Built | Keep. |
-| Chalk marks, carving on the bench, knocking | In the book | Leave unbuilt until the three below are tried. |
-| Printed lines to a named resident | Accepted by the first reader | Build, as the ask slips. |
+| A brass plate | 2 brass, one a week | A plate on their mantelpiece for a named deed of theirs in the log, with both names on it. Never for the same crew-mate twice in an era. |
+| A pattern | 1 punch tape | The giver's build and rule card, to read and to fight on the bench |
+| An entry | The brass fee, one a week | Their first or second practical in a trade paid for. The ticket records "entered by" and the giver's name. |
 
-Three verbs are added {mine}. Between them they carry giving, asking, owing, vouching, teaching, rivalry and being missed, and none of them needs text.
+Each town also has one carriage clock from Lost Property, which does not work. It cannot be sold or kept, only handed on to a named resident, who may refuse it. An offer stands six whistles. The clock cannot go to the same resident twice in an era, and its docket lists everyone who has held it.
 
-**Ask, by name.** A printed slip from a short list, addressed to one resident. They answer it by doing the thing with one press, or it lapses after six whistles. The asker is told that it lapsed and nothing more.
+## Favours
 
-```
-1. Stand your machine for this claim.            crew-mates only
-2. Crates wanted: 20 plate at the Baths by Thursday, for 31 cr a crate, a favour, or nothing.
-3. A second signature wanted at the Offices tonight.
-4. A place in the cage at Saturday 14.00.
-5. Cut me your card.
-6. A bout on the town ground. Nothing on it.
-```
+A crates slip sent "for a favour" enters a favour when it is answered. A favour is a debt of one posting between two named residents, and it is never signed over to a third.
 
-A resident sends two at a time and has one open to any one neighbour. There is no limit on what they may receive. They may shut their door to a named neighbour, whose slips then lapse and who is not told. Beside the slips is a peg board at the pit head {theirs:Gemini}: a resident may hang one peg against one of the next six whistles under GOING BELOW, THE OFFICES, THE MAINS or THE TRAIN, so that others can come at the same hour.
+- The holder calls it in as a hold of feed to the lowest bin of a line their crew holds, or as a guard on such a line for a shift. The call names a day.
+- A resident holds five favours at most and owes two at most. Where a limit is met the crates stand as a gift.
+- A called favour not paid in its week goes red, and the debtor may ask no favour until it is paid.
+- A crew-mate may pay it for the debtor with a posting of their own. The ledger at the gate then reads "paid by" one name "for" the other.
+- A favour is frozen while the debtor's lamp is out, and lapses at the Audit if the lamp is still out. Otherwise the Audit does not clear it.
 
-**Give, with a docket.** Crates, an article, a pattern, a plate, a cost paid. The thing records who gave it and keeps the record. A resident may give one hold of 20 crates a week to residents outside their crew. Credits are never given. Two of the gifts do particular work. The invitation slip is a gift that the newcomer's card remembers ("signed on by pim"), which is vouching. And each town has one article from Lost Property that cannot be sold or kept, only handed on: a carriage clock, not working. Its docket lists every resident who has held it. It cannot go to the same resident twice in an era and it may be refused. That is as near to a standing joke as I can get without words {guess}.
+## Stamps
 
-**Cover, and the lamp.** A house's lamp is lit while its resident has been seen in the last 21 whistles. Crew-mates see whose lamp is out and since when. They may relieve the keeper and fetch the stale shares, as above. When the resident comes back, the return report the first reader asked for names who did what, each line with OBLIGED beside it. The game never sends for anyone and takes nothing from them for being away. The lamp is the whole of what a town sees of an absence: lit, or out since a day.
+Every deed in the log can carry two stamps.
 
-The bout is rivalry. It happens only if the slip is accepted {theirs:DeepSeek}, nothing rides on it, the Tote takes no money on it, and its result goes on the two residents' cards under BETWEEN YOU, where only the two of them see it.
-
-## What a resident sees of a neighbour
-
-The card today leads with what the resident is known for. I would lead with what stands between the reader and them, since that is the part no other reader sees and the part that makes a name a neighbour. This is tab's card as mara sees it at the end of the week told below.
-
-```
-tab                                  Branch 19. Lamp lit.
-On the books since Thursday of week 3. Signed on by pim.
-
-BETWEEN YOU                          seen by the two of you. The Audit does not clear it.
-Hearings     1. Line 17-B, Saturday 22.00: her DOORSTOP beat your BRADAWL in 41 s.
-Bouts        1. Monday 14.00: your BRADAWL beat her DOORSTOP.
-Given        You entered her for the first Lampman's practical. She holds your pattern of BRADAWL.
-Owed         Nothing either way.
-On the wall  The Baths: her crates stand beside yours in bay 2.
-
-HER MACHINE  DOORSTOP, a ram, Class C. Fought 1 in public, won 1.
-THIS ERA     Ambition: the lines. Entered for the first Lampman's. No turn on the mains yet.
-GIVEN HER    A plate: for the hearing at Line 17-B, Saturday 22.00. Cast by mara.
-ON HER DOOR  NO HAWKERS.
-```
-
-The door plate is one printed notice the resident picks from the Company's stock. The machine shows its public form and not its rule card, which is seen only by gift. The card never shows hours, the time a resident was last seen, slips they let lapse or doors they have shut.
-
-## The three worst things
-
-**Taking a liberty with a crew-mate's things.** Entering their machine at 38%, running up debts in the crew's name, leaving a dock to fill. The remedy is the owner's press, the personal favour and the stale share, all above. A check can assert it: no entry on any docket carries a machine whose owner did not press for that claim.
-
-**Hounding a weaker neighbour.** Today a hearing takes up to four claims and a crew may file on any line, so two allied crews or one resident with two houses can fill a docket against a third. Three rules {mine}{guess}:
-
-1. One claim a crew at a hearing, and none on a line it holds.
-2. No crew files against a crew that holds fewer lines than it does. Equal or more is allowed.
-3. A crew that lost a line to another crew may file for that line at its next hearing whatever the count {theirs:DeepSeek}.
-
-So the crew that wins may not press, the crew that loses may always reply, and the crew with most lines is the one everybody may go for. The Company's gangs file against anyone.
-
-**Crowding a neighbour out, or helping them into a loss.** The held share answers the first. The second is in the build now: in the Audit a resident may stand any machine in place of another crew's keeper, there is no test of form, and the entry seals a whistle before the fight, so a stripped machine stood "for" a neighbour loses them the line while they sleep. A stand-in should replace a keeper only where its form against the Audit's unit is the higher.
-
-Some harm stays possible. A resident can let every slip lapse, or shut a door. A crew can ignore a member, who can move at the era's turn. One person can hold two houses, and nothing in a game with no staff stops that. What these rules do is limit what the second house is worth: two shares of each job, one vote, one machine that fights when its own account presses, and its card says for good who signed it on.
-
-## Against the fairness rule
-
-A late joiner matters on the first day. Their 60-point machine can be asked for by a crew-mate that week and may be the best the crew has against some keeper. One share at the wall is open to them before they are a hand. Their crew, if it holds fewer lines than its neighbours, may file on any of them and cannot be filed on by them. Their first practical may be entered by a neighbour.
-
-Power does not compound through any of the additions. A plate is display. A pattern cannot be fielded. A gift of crates is a hold a week. Credits do not move between purses. Brass and tape no longer reach a hearing at all.
-
-The [Red team](#redteam) sent a late joiner in at week 5, who found no Company line left to claim, nine lines fileable and 18 of the era's firsts entered, and made 79 to 92 in 100 of a first fortnight's worth {model}. No filing downward is aimed at that table: a crew that arrives with no line may file on any crew's and is not filed on by a larger one. The firsts are still gone, and the Induction card is the first reader's answer to that. The red team's one griefing fault between residents, a single M-7 form holding the shutters open against the town's vote for a week, is the wall's fault in another place, one resident's act standing for the town's. It wants the same kind of limit and it belongs to [Knock-on effects](#knockon).
-
-Of the outside readers' collusion findings: a stuffed docket ends with one claim a crew a hearing. A charter bought by one resident ends with shares. Debts left by dead accounts freeze and lapse. Head counts that half-interested residents could never reach are taken of lamps and hands. A thrown hearing still passes a line between friends, but only from a crew that holds as many lines as its friend or more, and the Tote's limits are the first reader's answer to the bet on it. Spite on the mains is one turn a week from anyone and I have not touched it.
-
-## What this replaces or removes
-
-- The Company's relief in empty houses, the relief covering absence, and a newcomer inheriting a relief's holdings ([Building it for real](#server)). A newcomer arrives in an empty house with their own machine, an open share and whatever their street holds. I keep the first reader's free claim a week for a crew with no line.
-- Simulated residents doing anything with a name, in the game. In the prototype they stay as understudies behind `?people=`.
-- A crew-mate filing with your machine; the proposal that lapses with a refund; standing leave to file.
-- A crew of six, for a crew of four.
-- The re-entry slip, and the shed machine in hearings, as the first reader decided.
-- NOTED, a stamp's effect on trade, a stamp from anyone a deed was not done for.
-- Crew-held debts, and signing a favour over.
-- Fixed sizes for schemes, the train and charters, and counts taken of 24 houses.
-- Up to four claims at a hearing, and filing downward.
-
-## A week in a town of six
-
-Six people and eighteen houses to let. In the prototype this is `?people=6`, with five understudies. Under these rules the eighteen do nothing, so they are not in the story. Branch 07 is mara, ox and len and holds three lines. Branch 19 is pim, fitch and tab and holds two. The Company's gangs hold the other seven. It is week 4. tab came the Thursday before on pim's slip.
-
-**Monday.** The Baths is cut at 06.00 for five hands, since tab has not yet placed: 13 crates, 3 a share. mara places her three before work and can place no more until Friday. len was last in on the Tuesday before. His share of the 7-C dock has stood three whistles, so mara fetches it.
-
-**Tuesday.** len's lamp goes out and the docks are cut two ways. mara has brass from the Deep and tab has none, because tab has not been below. mara pays the 2 brass that enters tab for the first Lampman's practical. tab's ticket will say who entered her. At 14.00 pim files on Line 17-B, which Branch 07 holds. He may, because his crew holds fewer lines than hers, and for the same reason hers may not file on his. He files with his own SLOW COACH at form 34% and sends tab a slip to stand DOORSTOP, which would go in at 61%.
-
-**Wednesday.** tab looks in at night, presses Stand, and places three crates on the Baths as the share open to her. mara sees on the docket that Branch 19 has filed on 17-B. The entry is sealed. The keeper there is len's FLATIRON as he left it, so she puts her own BRADAWL in its place.
-
-**Thursday.** A gang files on 12-B. Nothing passes between the two crews.
-
-**Friday.** At 06.00 the Baths stands at 12 of 13, with fitch and len not placed. mara gives one crate as her second share and it tops out with four names on it.
-
-**Saturday.** fitch comes to build, finds the Baths up, and lays three crates as footings of next week's scheme under his name. At 22.00 DOORSTOP beats BRADAWL in 41 seconds. Line 17-B goes to Branch 19, which now holds three lines to Branch 07's two. The Register reads "filed by pim, fought by tab's DOORSTOP", nine days after she arrived. Branch 19 may not now file on Branch 07. Branch 07 may reply for 17-B next Saturday.
-
-**Sunday.** mara casts a plate for tab, for the hearing at 17-B, and sends her a slip for a bout. tab accepts. len comes back to a return report: mara fetched his share on Monday and stood BRADAWL for his FLATIRON on Wednesday, which lost. Each line has OBLIGED beside it and he presses the first.
-
-**Monday.** mara has refitted and wins the bout. She cuts a pattern of BRADAWL and gives it to tab, five days before the reply at 17-B. tab can now run trials against the machine she will meet, as it stood on Monday.
-
-In that week mara paid a fee for tab, lost a line to her, cast her a plate, fought her for nothing and gave her the means to win the reply, and neither of them wrote a word. I do not know whether that reads to a person as a friendship or as bookkeeping, and it is the thing I most want played.
-
-## What the outside critics said, and what I changed
-
-Each model was sent the proposal in about 1,700 words with the facts above, asked for three ways it fails with 24 people and three with 4, and told not to praise. I then sent the changed rules back for a second attack. The models were Gemini 3.1 Pro (preview) and DeepSeek V4 Pro.
-
-| Objection | From | What I did |
+| Stamp | Who may put it on | Limit |
 |---|---|---|
-| Standing leave lets one person field the machines of second accounts, and lets a crew lean on a quiet member to switch it on. In the second round both said even a narrowed leave becomes the crew's armoury. | Gemini twice, DeepSeek in round two | Cut. No leave of any kind. DeepSeek first wanted a wider leave for absent members, and I went the other way: an owner who is away loses the crew some form, which is cheap beside a rule with an exception in it. |
-| A lamp is not a hand. Regulars will resent residents who look in, are counted, and do not haul. | DeepSeek | Changed. A hand is a resident who did that job last time, with a floor of a third of the lamps. |
-| At Friday 06.00 the keen take the released shares and the weekend visitor finds the list full. | Gemini | Changed. Footings: a resident who has not placed always lays one share. DeepSeek then said the name belongs on the next scheme's roll, where the crates go, and it does. |
-| "A crew's last line cannot be claimed" freezes a small town, shelters a second account's street, and with a 21-whistle bar it is a harvest rota for two allied crews. | Both | Both rules replaced by no filing downward. DeepSeek then showed that a crew with no line could raid without reply, so the loser's right of reply was added. |
-| The bout as drafted needed no consent and left a public loss on a card for good. | DeepSeek | Changed. It is a slip that must be accepted, and the result is seen by the two residents only. |
-| A pattern that can be fielded puts one build in every crew-mate's entry by week 2. | DeepSeek | Changed. A pattern is read and fought on the bench and never fielded. |
-| A resident who never plays draws the crew's output. | Gemini, DeepSeek | Made explicit. The dock is split among lit lamps and a stale share is the fetcher's. I rejected DeepSeek's vote to move a member out. |
-| Two residents can fill a third's slips. | Gemini | A misreading that showed the rule was badly put. The limit is on slips sent. |
-| Residents cannot give credits, and a good fighter may lack a fee. | DeepSeek | Accepted as a paid cost. A mate may pay the fee on a claim. Purse to purse stays shut. |
-| Strangers cannot agree an hour. | Gemini | The peg board. |
-| One machine fights all a crew's claims. | DeepSeek | A machine stands for one crew-mate's claim a week. |
-| Sizes should be fixed and shares unlimited. | Gemini, round two | Rejected. That is today's rule, and the model's keenest resident places 63% of the wall under it. |
-| A share of 3 crates is nothing beside a hold of 20. | Gemini, round two | Right, and not mine to settle. See below. |
-| Entry by invitation alone closes a town to strangers. | Gemini, round two | Not changed here. The housing list in [Building it for real](#server) is the answer already in the book. |
-| Second accounts fill empty houses. | Both | No remedy without staff. Slips name their giver, and the rules above bound what a second house is worth. I rejected device checks. |
+| OBLIGED | The resident a deed was done for, or one of their crew | None |
+| COMMENDED | Any resident, on any deed in the log | Three a week |
 
-## Still a guess
+A stamp buys nothing. It shows on the deed, and between the two residents on each one's card of the other.
 
-These can only be settled by people playing.
+## The lamp
 
-- Whether a held share feels like being needed or being rationed. The keen resident is the one who will say.
-- Whether Friday 06.00 is the right hour to release shares. A town has one time zone and early risers get the spare shares. In the model moving the release to Sunday cost half a building an era in a town of 12.
-- Whether a crew of four splits friends who wanted to be together.
-- Whether no filing downward leaves enough fights between crews, or makes holding the most lines a nuisance nobody wants. It needs a headless run with crews under the rule, which I could not make without changing the yard.
-- Whether a town of three with 21 boards to let is a place anyone wants to be while it fills. The rules make it work as arithmetic.
-- Whether a share of three crates is worth a visit. Today's plans make a week's wall about six crates a resident against a hold of 20, so the wall stops being anywhere to put crates. Plans of six or ten crates a hand would mend that without changing a rule here, and the figure belongs to [Trade](#trade).
-- Whether six slips are the right six, and whether anyone shuts a door.
-- Whether a plate from a neighbour is wanted, and whether the clock is funny. If nobody casts a plate or hands the clock on in an era, cut them.
-- Whether a lamp that is out reads as "we miss len" or as a mark against him. I have kept every other trace of absence off the card for that reason.
+Each house has a lamp. It is lit while its resident has been seen in the last 21 whistles, which is a week, and only a press that changes something counts as being seen.
+
+| While the lamp is lit | Once it is out |
+|---|---|
+| A box left open on the day sheet is worked on a Company waybill | The machine stands idle |
+| The resident counts toward the town's size for charter fees, the chairs and the town counts | They do not count |
+| The resident may be given a chair | No chair passes to them |
+| The resident's machine keeps the line it stands for | A crew-mate may put their own machine in |
+| Favours they owe can be called | Favours they owe are frozen |
+
+A share already held at the wall stays held to Thursday 22.00 whether or not the lamp is lit, and the roll says beside it since when the lamp has been out.
+
+Any resident's card says whether the lamp is lit. A crew-mate's card also gives the day it went out. No card gives the hour a resident was last seen.
+
+On return, the resident's first Shift Report lists what neighbours did for them and their crew while the lamp was out, each line with OBLIGED beside it. Nothing they owned has been taken.
+
+## The peg board and the door
+
+The peg board is at the pit head. Each resident may hang one peg against one of the next six whistles, under one of four headings, so that others can come at the same hour.
+
+| Heading | Says |
+|---|---|
+| GOING BELOW | A descent into the Deep at that hour |
+| THE OFFICES | A night in the Offices |
+| THE MAINS | Going down to a main to throw it by hand |
+| THE TRAIN | Loading at the sidings |
+
+A peg binds nobody.
+
+A resident may put one of ten printed plates on the front door, such as NO HAWKERS or PLEASE WIPE YOUR FEET. It shows on their card.
+
+A resident may shut the door to a named neighbour. Slips from that neighbour then lapse unseen, and the neighbour is not told.
+
+## The resident's card
+
+Any name on any screen opens that resident's card. It is the one place where what lies between two residents is kept.
+
+```
+MARA
+Branch 07. Lamp lit.
+YOUR CREW
+BETWEEN YOU   seen by the two of you. The Audit does not clear it.
+Crew          A crew-mate, Branch 07. A machine goes into a hearing on its owner's press and no other way.
+Owed          Nothing either way.
+MACHINE       BRADAWL, flamethrower, stock pattern, 48 of 60 points.
+KNOWN FOR     Clocked in at the Offices 3 nights.
+ON THE DOOR   NO HAWKERS
+PINNED        Foreman, Trials' practical: 2 of 2 punch tape, 0 of 1 practical passed.
+```
+
+BETWEEN YOU is seen by the two residents and nobody else. It has a row for each of these that has anything in it: hearings and bouts fought against each other, crates given, favours owed, stamps, open slips, crates beside each other on the wall, pegs on the same hour, and bets on each other's fights.
+
+Below it the card gives the public record: the machine, what the resident is known for, the crew and its lines, their trade, the plate on the door, what they have pinned, their fights and bets, the era's deeds and the latest of them. The six slips are at the foot, ready to send.
+
+A card never shows a slip that lapsed or a door that was shut.
+
+## A first day
+
+A newcomer finds these on a first visit.
+
+- A street with up to three names on it. Their rows are on the newcomer's day sheet, so the first thing read is what the crew is doing in the next three shifts.
+- An offer from the crew or a neighbour under the first open box.
+- A share of the scheme under scaffold. In an era's first week one is held for every lamp lit, and in a later week one is open to anybody who was not on Monday's cut ([The town](#town)).
+- A claim without the fee, if the crew holds no line.
+- The six slips at the foot of every card.
+
+For the first week most of the other screens are folded to a line that says what opens them, so that the crew and the day sheet are read first.
+
+In the prototype: every crew-mate looks in at the first whistle after the person arrives, and within two whistles one of them sends a slip by name for something they need: crates a pinned want is short of, a place in the cage or a second signature. Where no mate has such a need, one offers a bout. Nine starts in nine brought a slip by the first whistle {model}.
+
+Unsettled: with people in the houses nothing can make a crew-mate send that slip. Whether a newcomer is asked for something on the first day is the thing most worth watching when people play.
+
+## What can be done for and to a named resident
+
+None of these takes a typed word.
+
+| Deed | Cost to the doer | What the other resident reads |
+|---|---|---|
+| Answer their slip | The thing asked | What it did, in their next Shift Report |
+| Send crates | The crates | A docket with the giver's name |
+| Stand a machine for their claim | Nothing | Whose machine fought, and how |
+| Put a machine in for their line while their lamp is out | Nothing | It in the report on their return |
+| Pay a favour a crew-mate owes | A posting | "Paid by" and "for" in the ledger |
+| Guard a line of theirs against a stray, or clear it | A posting, or a fight | The deed, with OBLIGED beside it |
+| Cast them a brass plate | 2 brass | The plate, with both names |
+| Cut them a pattern | 1 punch tape | A machine to fight on the bench |
+| Pay their entry to a practical | The brass fee | "Entered by" on the ticket |
+| Hand on the carriage clock | Nothing | The clock, and the names before theirs |
+| Stamp a deed of theirs | Nothing | OBLIGED or COMMENDED on the deed |
+| Place a crate beside theirs on the wall | The crate | One more holding each, if the two are of different streets ([The town](#town)) |
+| Subscribe to a charter they raised | Credits | The name on the list |
+| Hang a peg on their hour | Nothing | The name beside theirs |
+| Vote for them as Mayor | Nothing | The streets carried |
+| Send a bout slip | Nothing | The slip, and the result on both cards |
+| File a claim on a line their crew holds | 12 charge and 300 cr | The claim on the docket, by name |
+| Shut the door to them | Nothing | Nothing |
+
+## The worst one resident can do to another
+
+| The act | What bounds it |
+|---|---|
+| Take a line from their crew | A crew files one claim at a hearing, and none against a crew that holds fewer lines. A crew that lost a line to another may always file for it at its next hearing, and a crew with no line files one claim a week without the fee. |
+| Wake a stray in the Deep and leave it | It walks to a line of the crew that woke it, and whoever clears it takes its hoard. A crew with no line is the exception ([Knock-on](#knockon)). |
+| Give a say on a main against their interest | One say a resident a week, a tie leaves the main where it was, and a throw by hand lasts three shifts ([Knock-on](#knockon)). |
+| Take the places on the wall or the train | A share is held for each hand until Thursday 22.00, and nobody gives more than two shares in a week. |
+| Send slips they do not want | Two open at a time and one to any one neighbour. A shut door ends them. |
+| Leave their slip unanswered | The slip lapses in six whistles and the asker's two are free again. |
+| Leave a favour unpaid | Two owed at most. A missed favour goes red and the debtor may ask no more. |
+| Go quiet while keeping the crew's line | Once the keeper's lamp is out any crew-mate may put a machine in. |
+| Pay somebody to act against them | Credits do not pass between purses. Outside a crew, crates pass at three holds a week. |
+
+Nothing a resident owns can be taken by another: the purse, the store, the machine, the house and what is on the mantelpiece are out of every neighbour's reach. What can be lost to a neighbour is a line, which is the crew's, and a place in a week's work.
+
+Unsettled: whether refusing claims against a crew with fewer lines leaves the leading crews with too few they may challenge. No town of people has played an era.
