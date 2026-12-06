@@ -272,7 +272,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     el.append(h("h2", "State of the Works"),
       h("p.ko-lede", given ? "Your say on the mains this week is given and counted. Nothing else here is yours to do this week."
         : "Nothing here is yours to do yet. The mains stay with the Company until a resident throws the Level 3 inset; then you have one say a week on them, given here."),
-      fold("The whole board", board));
+      fold("The pit-top board", board));
     return;
   }
   el.append(h("h2", "State of the Works"), ...board);

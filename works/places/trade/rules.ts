@@ -794,7 +794,7 @@ export function neighbourOffers(ctx: Ctx, who: string, at?: number): Offer[] {
       const sup = supplyFor(ctx, who, w.good, `home:${w.who}`, false, pend);
       if (!sup) continue;
       out.push({ asker: "neighbour", need: mates(ctx, who, w.who) ? 3 : 1, pay: sup.q.net, who: w.who,
-        posting: { kind: "want", by: "trade", label: `want, ${nameOf(ctx, w.who)}'s store`, ref: w.id },
+        posting: { kind: "want", by: "trade", label: `want, ${w.who === "you" ? ctx.state.player.name : nameOf(ctx, w.who)}'s store`, ref: w.id },
         text: `${NameOf(ctx, w.who)} wants ${HOLD} ${GOOD_LABEL[w.good]} carried home, ${w.price} cr. From ${srcLabel(ctx, sup.spec.from)}${sup.q.buy ? `, ${sup.q.buy} cr out` : ""}.` });
       continue;
     }
@@ -980,7 +980,7 @@ export function passedConsequence(ctx: Ctx, who: string, at: number, kind: strin
     const whose = e.who === who ? "your" : e.who ? `${nameOf(ctx, e.who)}'s` : `${crewName(ctx, e.by)}'s`;
     const what = `${whose} want for ${e.qty} ${GOOD_LABEL[e.good]} ${e.lineId === "home" ? "carried home" : `at the ${e.lineId} bin`}`;
     if (e.end === "lapsed") return `${what.charAt(0).toUpperCase()}${what.slice(1)} lapsed unfilled.`;
-    if (e.end === "carters") return `The Company's carters filled ${what}, untaken two whistles.`;
+    if (e.end === "carters") return `The Company's carters filled ${what}, which had stood untaken.`;
     if (e.filler && e.filler !== who) return `${NameOf(ctx, e.filler)} carried on ${what}.`;
     return null;
   }
@@ -1638,7 +1638,7 @@ export function giveCrates(ctx: Ctx, from: string, to: string, g: Good, n: numbe
   s.gifts = [...s.gifts, { from, to, good: g, n, at: now, week: Math.floor(now / SHIFTS_PER_WEEK) }].slice(-40);
   const giver = from === "you" ? st.player.name : whoName(ctx, from);
   if (from === "you" || to === "you" || mates(ctx, "you", from) || mates(ctx, "you", to))
-    ctx.notice(`Given: ${n} ${GOOD_LABEL[g]} from ${giver} to ${to === "you" ? "you" : whoName(ctx, to)}${why ? `, ${why}` : ""}. The docket at the gate records who gave it.`, { place: "trade", cause: giver });
+    ctx.notice(`Given: ${n} ${GOOD_LABEL[g]} from ${giver} to ${to === "you" ? "you" : whoName(ctx, to)}${why ? `, ${why}` : ""}. The ledger at the gate records who gave it.`, { place: "trade", cause: giver });
   return null;
 }
 /**

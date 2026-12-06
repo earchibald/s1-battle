@@ -128,7 +128,7 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
   const take = (w: NonNullable<typeof row.ways>[number]) => () => {
     let f: string | null = null;
     if (w.want) f = postHomeWant(ctx, "you", w.want);
-    else if (w.slip) f = askForCrates(ctx, w.slip, row!.want.title.toLowerCase());
+    else if (w.slip) f = askForCrates(ctx, w.slip, row!.want.title.replace(/^Your\b/, "my").replace(/^(The|A)\b/, (m) => m.toLowerCase()));
     else if (at !== null && (w.trade || w.post)) { const r = w.trade ? postOffer(ctx, "you", at, w.trade) : ctx.post("you", at, w.post!); f = r.ok ? null : r.why ?? "The box is taken."; }
     toast(f ?? (w.want ? "Want posted. No box taken." : w.slip ? `Slip sent to ${w.slip.name}.` : `Posted for ${boxHead(ctx, at!)}.`), f ? "bad" : "good");
     ctx.redraw();
@@ -144,7 +144,7 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
       row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
       more,
       h("div.n-yours-change", h("button.g-name", { type: "button", onclick: () => { pickOpen = !pickOpen; ctx.redraw(); } }, pickOpen ? "keep it" : "pin another"), " | ",
-        h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "unpin")),
+        h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "take it down")),
       picker()),
     act);
 }

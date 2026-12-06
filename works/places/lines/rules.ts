@@ -566,7 +566,7 @@ export function onAnswer(ctx: Ctx, p: { id?: string; who?: string; kind?: string
   const theirs = pct(chance(ctx, residentFighter(ctx, who), holder)), filer = pct(chance(ctx, residentFighter(ctx, c.who), holder));
   ctx.emit(EV.slipDone, {
     id: c.ask.id, kind: "stand", from: c.who, to: who,
-    asker: `${by} stood ${m} for your claim on ${line.id}: form ${theirs} in 100 to your ${filer}.`,
+    asker: `${by} stood ${m} for your claim on ${line.id}: form ${theirs}% to your ${filer}%.`,
     answerer: `You stood ${m} for ${whoName(ctx, c.who)}'s claim on ${line.id}, heard ${slipHour(ctx, c.hearing)}.`,
   });
   return true;

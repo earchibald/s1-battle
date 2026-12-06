@@ -178,11 +178,11 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     docketRows.push(h("div.claim",
       para(h("b", w.title), `. Your crew lost it ${gone ? hourLabel(ctx, gone.at) : "this era"}; it stands with ${line.holder ? crewName(ctx, line.holder) : `the Company (${holderLabel(ctx, line)})`}. ${w.needs.map((n) => (n.of === "cr" ? `${n.have} of ${n.need} cr for the fee` : `${n.label}: ${n.have ? "yes" : "not yet"}`)).join(", ")}.`),
       row(
-        pinned === w.id ? tag("pinned", "good") : button("Pin", () => { ctx.emit(EV.pin, { who: "you", id: w.id }); ctx.redraw(); }, { title: "Pin it: every day sheet then carries it above the three offers" }),
+        pinned === w.id ? tag("pinned", "good") : button("Pin", () => { ctx.emit(EV.pin, { who: "you", id: w.id }); ctx.redraw(); }, { title: "Pin this as the one thing you are working toward. One pin at a time." }),
         can.ok ? button(can.reply ? "File a reply" : "File a claim", () => claimForm(ctx, line), { tone: "go" }) : h("span.dim", can.why),
       )));
   }
-  if (!docketRows.length) docketRows.push(para("Nothing filed. Pick a line below and file a claim: your machine fights its holder at the line's hearing."));
+  if (!docketRows.length) docketRows.push(para("Nothing filed. File a claim on a line below: your machine fights its holder at the line's hearing."));
   // Entries by rule: the order names the claim, and the resident files it with one press. Nothing is filed at the whistle.
   const cap = byRuleClass(ctx);
   if (cap) {
@@ -337,7 +337,7 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
 /** A line's id as a press: Trade's whole board opens over the yard at that line's dock and bins (R5). */
 function boardLink(ctx: Ctx, line: WorksLine): HTMLElement {
   return h("span", h("b", line.id), h("br"),
-    h("button.btn.ln-board", { type: "button", title: `The whole board: every offer, and Line ${line.id}'s dock and bins on the works plan`, onclick: () => ctx.go("trade", `line:${line.id}`) }, "[ the board ]"));
+    h("button.btn.ln-board", { type: "button", title: `The whole board: every offer, and Line ${line.id}'s dock and bins on the works plan`, onclick: () => ctx.go("trade", `line:${line.id}`) }, "[ whole board ]"));
 }
 
 function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {

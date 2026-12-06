@@ -28,7 +28,7 @@ let signFault = "";
 let visit: { abs: number; seen: string[] | null } = { abs: -1, seen: null };
 
 const TABS: [string, string | undefined][] = [["Docket", undefined], ["Register", "register"], ["Notice board", "board"], ["Letter of engagement", "letter"]];
-const PLACE_NAME: Record<string, string> = { lines: "the yard", trade: "Trade", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Tote", knockon: "the State of the Works", goals: "the docket", audit: "the Audit", progress: "the ticket office" };
+const PLACE_NAME: Record<string, string> = { lines: "the yard", trade: "the whole board", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Grandstand", knockon: "the State of the Works", goals: "the docket", audit: "the Audit", progress: "the ticket office" };
 /** A place as print names it. A system this screen was written without is named by its own title. */
 let systemTitles: Record<string, string> = {};
 const placeName = (id: string) => PLACE_NAME[id] ?? systemTitles[id] ?? id;

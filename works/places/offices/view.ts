@@ -772,7 +772,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   const wantId = N.strongroomWant(dept), pinned = ctx.pinOf("you") === wantId, mineOpen = S.opened.includes(dept.id);
   const pinRow = dept.id === N.rotaDept(ctx).id && !mineOpen ? h("div.row", { style: { marginTop: "6px" } },
     h("span", `The strongroom in ${dept.name}: not yet opened by you this era. It pays 2 punch tape, its wage packet and the prize.`),
-    button(pinned ? "Unpin" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: pinned ? "" : wantId }); ctx.redraw(); }, { title: pinned ? "Take it off your day sheet." : "Keep it on your day sheet as the one thing you are working toward." })) : null;
+    button(pinned ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: pinned ? "" : wantId }); ctx.redraw(); }, { title: pinned ? "Your pin. Press to take it down." : "Pin this as the one thing you are working toward. One pin at a time." })) : null;
   // The full sheet: the department's one thing, its floor, the directory, the rounds, the costs, the tenders.
   const full: (HTMLElement | null)[] = [];
   const knownRow = h("div", h("b", `${known?.label ?? dept.name}. `), known?.text ?? dept.filed);

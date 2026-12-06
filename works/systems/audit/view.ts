@@ -5,7 +5,7 @@ import { CLASSES } from "../../engine/api";
 import { button, facts, h, note, para, table, tag, toast } from "../../ui/kit";
 import {
   A, CLAIM_AHEAD, MARCH_FROM, PICTURE_FLAG, RESOLUTIONS, TUNE, VOTE_FROM, auditFixtures, canVote, claimsAt, giveVote, heldLines, marchText, phase,
-  matchTarget, resolutionDef, tally, toGates, unitClass, type Picture, type PictureLine,
+  foundingWords, matchTarget, resolutionDef, tally, toGates, unitClass, type Picture, type PictureLine,
 } from "./rules";
 
 let pending: string | null = null;
@@ -76,7 +76,7 @@ export function auditPanel(ctx: Ctx): HTMLElement | null {
       h("h4.ko-sub", `Company claims on the calendar (${open.length})`),
       table(["Heard", "Line", "The Company's unit", "Stands for the line", ""], open.map((f) => [
         ctx.when(f.shift).split(", ").slice(1).join(", "), f.title.replace("The Audit, ", ""), `${f.a.name}, Class ${f.a.grade ?? "?"} ${f.a.kind}`, `${f.b.name}${f.b.owner === "you" ? ", yours" : ""}`,
-        h("span", button("The yard", () => ctx.go("lines", "board"), { tone: "go", title: "See the form and stand a machine for the line" }), " ", button("The Tote", () => ctx.go("tote"), { title: "The Tote prices every claim" })),
+        h("span", button("The yard", () => ctx.go("lines", "board"), { tone: "go", title: "See the form and stand a machine for the line" }), " ", button("The Grandstand", () => ctx.go("tote"), { title: "The Tote prices every claim" })),
       ])),
     ] : marching ? note("No claim stands on the calendar.") : null,
     resolutionBlock(ctx)));
@@ -127,7 +127,7 @@ function pictureBody(p: Picture, total: number): HTMLElement {
       ["The monument", !mon ? "The town keeps no monument." : mon.courses.length
         ? h("span", mon.courses.map((c) => h("span", h("strong", `Course ${c.n}${c.title ? `, ${c.title}` : ""}: `), c.names.length ? c.names.join(", ") : "no names", ". ")))
         : `${mon.crates} crates laid this era, ${Math.floor(mon.total / 24)} courses in all. ${mon.hands.length ? `Laid by ${mon.hands.join(", ")}.` : "Nobody laid a crate on it this era."}`],
-      ["Chairs founded", p.chairs.length ? p.chairs.map((c) => `${c.what} (${c.who})`).join("; ") : "None."],
+      ["Chairs founded", p.chairs.length ? p.chairs.map((c) => `${foundingWords(c.what)} (${c.who})`).join("; ") : "None."],
       ["Resolved for the next era", p.resolution ? `${p.resolution.name}, ${p.resolution.votes} of the ${p.resolution.of} given.` : "Nothing was resolved."],
       ["Cancelled", "Every purse and every store in town, and every claim on the calendar."],
       ["Kept", "Tickets, kit and articles, the wall, the chairs, the monument and the Register."],

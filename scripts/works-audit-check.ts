@@ -332,7 +332,7 @@ const U = play(seed, false);
   const slip = (s3.places.lines as YardSlice).claims.find((c) => c.lineId === target.id && c.who === "you")?.ask;
   c3.emit(EV.answer, { id: slip?.id, who: mate3, kind: "stand", ref: slip?.ref, from: "you" });
   const st3 = said.find((x) => x.kind === "stand");
-  ok(!!st3 && new RegExp(`^\\S+ stood [A-Z ]+ for your claim on ${target.id}: form \\d+ in 100 to your \\d+\\.$`).test(st3.asker), `the asker's line says what the stand did: "${st3?.asker}"`);
+  ok(!!st3 && new RegExp(`^\\S+ stood [A-Z ]+ for your claim on ${target.id}: form \\d+% to your \\d+%\\.$`).test(st3.asker), `the asker's line says what the stand did: "${st3?.asker}"`);
   ok(!!st3 && new RegExp(`^You stood [A-Z ]+ for \\S+'s claim on ${target.id}, heard `).test(st3.answerer), `and the answerer's what they gave: "${st3?.answerer}"`);
   c3.emit(EV.answer, { id: "card1", who: mate3, kind: "card", from: "you" });
   const cd = said.find((x) => x.kind === "card");

@@ -85,9 +85,9 @@ function conditions(ctx: Ctx, t: TicketDef, best: R.Attempt | null): HTMLElement
 function pinButton(ctx: Ctx, t: TicketDef): HTMLElement {
   const id = R.wantId(t.id);
   if (ctx.pinOf("you") === id) {
-    return h("span.pg-pin", tag("pinned", "good"), " ", button("Unpin", () => { ctx.emit(EV.pin, { who: "you", id: "" }); ctx.redraw(); }, { title: "Take the pin out. The day sheet's YOURS row goes with it." }));
+    return h("span.pg-pin", tag("pinned", "good"), " ", button("Take it down", () => { ctx.emit(EV.pin, { who: "you", id: "" }); ctx.redraw(); }, { title: "Your pin. Press to take it down: the YOURS row on the day sheet goes with it." }));
   }
-  return button("Pin", () => { ctx.emit(EV.pin, { who: "you", id }); ctx.redraw(); }, { title: "Pin this practical. One thing is pinned at a time, and every day sheet carries its row with how far along it is." });
+  return button("Pin", () => { ctx.emit(EV.pin, { who: "you", id }); ctx.redraw(); }, { title: "Pin this as the one thing you are working toward. One pin at a time." });
 }
 function neighbourButton(ctx: Ctx, t: TicketDef): HTMLElement | null {
   const can = R.canAsk(ctx, t.id);

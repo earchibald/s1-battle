@@ -121,7 +121,7 @@ const done = (ctx: Ctx, err: string | null, ok?: string) => { if (err) toast(err
  */
 function pinButton(ctx: Ctx, id: string, what: string): HTMLElement {
   const on = ctx.pinOf("you") === id;
-  return button(on ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: on ? "" : id }); toast(on ? `${what}: unpinned.` : `${what}: pinned. Your day sheet carries a row for it.`, "good"); ctx.redraw(); },
+  return button(on ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: on ? "" : id }); toast(on ? `${what}: taken down.` : `${what}: pinned. Your day sheet carries a row for it.`, "good"); ctx.redraw(); },
     { tone: on ? "go" : "plain", title: on ? "Your pin. Press to take it down." : "Pin this as the one thing you are working toward. One pin at a time." });
 }
 /** A newcomer's closed row (R6), or the children as they are once the first days are over. */

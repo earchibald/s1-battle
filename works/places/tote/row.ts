@@ -33,7 +33,7 @@ function css(): void {
 /** "Stake on a press: 10 25 50 100 cr", with the Grandstand beside it. */
 export function stakePicker(ctx: Ctx): HTMLElement {
   css();
-  return h("span.tr-tote-stake", "The Tote, a press on a price strikes",
+  return h("span.tr-tote-stake", "The Tote: a press on a price strikes",
     STAKES.map((n) => { const b = button(`${n}`, () => { stake = n; ctx.redraw(); }); if (n === stake) b.classList.add("on"); return b; }),
     "cr.", button("The Grandstand", () => ctx.go(ID)));
 }
@@ -45,7 +45,7 @@ export function toteCell(ctx: Ctx, f: Fixture): HTMLElement | null {
   if (!m) return null;
   const pool = m.pool.a + m.pool.b;
   const form = button("Form", () => modal(`Form: ${f.a.name} and ${f.b.name}`, h("div.tote-card", formCard(ctx, t, f.a), formCard(ctx, t, f.b)), { wide: true }), { title: "Each machine's last five fights in public" });
-  const grand = button("More", () => ctx.go(ID, `fixture:${f.id}`), { title: "This fight on the Grandstand's board" });
+  const grand = button("More", () => ctx.go(ID, `fixture:${f.id}`), { title: "This fight at the Grandstand" });
   if (isSealed(f, n) || !poolOpen(f, n)) return h("div.tr-tote", h("span.tr-tote-dim", `Sealed: the Tote takes no more money.${pool ? ` Pool ${pool} cr.` : ""}`), form);
   const early = earlyOpen(f, n);
   const side = (s: Side) => {

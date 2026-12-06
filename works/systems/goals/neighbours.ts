@@ -327,7 +327,7 @@ function wantStands(ctx: Ctx, sl: Slip, g: Good): { have: number; need: number; 
 /** A want's title as said of its owner: "the front door and step"; "pim's share of the Baths" for "Your share of the Baths". */
 export function wantFor(st: WorldState, w: Want, owner: string): string {
   if (/^your\b/i.test(w.title)) return w.title.replace(/^your\b/i, owner === "you" ? "your" : `${nameOf(st, owner)}'s`);
-  return w.title.replace(/^The\b/, "the");
+  return w.title.replace(/^(The|A)\b/, (m) => m.toLowerCase());
 }
 function close(ctx: Ctx, sl: Slip, answer: "done" | "left" | "lapsed", why?: string): void {
   const st = ctx.state, n = nb(ctx);
@@ -743,11 +743,11 @@ export function firstDay(ctx: Ctx): Slip | null {
   let from: Resident;
   if (pick) {
     from = pick.r;
-    const asked = Math.min(HOLD, pick.short), held = ctx.held("you", pick.g), G = GOOD_LABEL[pick.g];
+    const asked = Math.min(HOLD, pick.short), G = GOOD_LABEL[pick.g];
     const until = now + ASK_WHISTLES;
     const by = DAYS[Math.floor(((until - 1) % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!;
     const how = offer(pick.g)!;
-    const text = `Crates wanted: ${asked} ${G} for ${wantFor(st, pick.w, from.id)}, by ${by}, for a favour.\nYou hold ${held ? `${held} ${G}` : `no ${G}`} yet. One posting does it: ${how.text}`;
+    const text = `Crates wanted: ${asked} ${G} for ${wantFor(st, pick.w, from.id)}, by ${by}, for a favour.\nOne posting does it: ${how.text}`;
     // The crew-mate pins the want it asks for, as a person asking for it would.
     if (!pick.pinned) setPin(ctx, from.id, pick.w.id, pick.w.title);
     made = sendAsk(ctx, { from: from.id, to: "you", kind: "crates", text, until, ref: `crates:${pick.g}:${asked}:${pick.w.id}`, by: "goals" });

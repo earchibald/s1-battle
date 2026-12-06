@@ -63,15 +63,15 @@ export function howText(world: World): [string, string[]][] {
     ]],
     ["The day sheet", [
       `Your machine does one job a shift. The day sheet has a box for each of the next ${SHEET_BOXES} whistles, and a box holds one posting: a hold of two crates carried on a Company waybill, or for your crew, a neighbour or the town, or a hearing, or a visit below or to the Offices that takes the machine with you. Every posting in the town is settled at its whistle, in the order of call. A posting costs no charge.`,
-      "Under the open box are three offers, one each from the Company, the town and your crew or a neighbour, never sorted by pay. The whole board, with every offer by asker, the works plan, wants, favours and gifts, your store, the gate and the schedule of rates, opens as a sheet from the day sheet and from a line on the yard.",
-      "Pin one thing you are working toward: a room, a step of your ambition, a ticket's practical, a share at the wall or the train, a course of the monument, or a mate's open slip. Press PIN beside it where it is offered. Every day sheet then carries a fourth offer above the three, YOURS: what you pinned, how far along it is, and the one posting that advances it most. With nothing pinned, YOURS is one line and an offer to pin.",
+      "Under the open box are three offers, one each from the Company, the town and your crew or a neighbour, never sorted by pay. The whole board, with every offer by asker, the works plan, wants, favours and gifts, your store, the gate and the schedule of rates, opens as a sheet from the day sheet and from a line's row in the yard.",
+      "Pin one thing you are working toward: a room, a step of your ambition, a ticket's practical, a share at the wall or the train, a course of the monument, or a neighbour's open slip. Press PIN beside it where it is offered. Every day sheet then carries a row above the three offers, YOURS: what you pinned, how far along it is, and the posting that does most for it. One thing is pinned at a time, and it is taken down from that row. With nothing pinned, YOURS says so and offers a list to pin from.",
     ]],
     ["Charge", [
       `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. While you are away the clock stops and the bank keeps what is in it. Brass and punch tape join the strip once you hold some.`,
     ]],
     [`The ${words[n] ?? n} places`, [
       ...placeList,
-      "The Tote is not a place of its own. Its prices sit on each hearing's row in the yard, your betting slip runs along the foot of the docket and the yard while a fight of yours is near, and the Grandstand, with the town ground's card, your bets and the tipsters' table, opens as a sheet from either.",
+      "The Tote is not one of the places. Its prices are on each hearing's row in the yard, and your betting slip runs along the foot of the docket and the yard while a fight of yours is near. The Grandstand opens as a sheet from either: the town ground's card, your bets and the tipsters' table.",
     ]],
     ["The other residents", [
       `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews, and ${st.houses.length - st.residents.length} houses to let. In this prototype you are the only person. The other ${others} names are worked by rule: each looks in at its own hours and then acts under exactly the rules you do. A house's lamp is lit while its resident has done something in the last 21 whistles.`,

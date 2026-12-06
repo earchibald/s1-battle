@@ -199,6 +199,18 @@ Terms settled when every printed line was read through in one sitting {new}. The
 | say | A resident's vote on a main at the weekly vote, or on the Audit's resolution: "give your say on the pumps". One a week each, counted on one press {changed} | "turn", which is the Offices' turn of three beats |
 | understudy | Nothing a resident reads. The ? sheet says the other names are worked by rule | The word itself, on any screen |
 | Keep a copy, Read a copy in | The two buttons that write the town to a file and read one back. A town has a number, not a seed | "save", "load", "export", "import", "seed" |
+| pin | The one thing a resident is working toward: a room, a step of an ambition, a practical, a share, a course of the monument or a neighbour's open slip. It is pinned where it is offered, one at a time, and taken down from the day sheet. Printed, it is "your pin" or "what you pinned" {new} | "unpin"; "a want" for the thing pinned |
+| YOURS | On the day sheet, the row for the pin, above the three offers. The Shift Report has a YOURS of its own, for what the shift did to the resident {new} | "a fourth offer" |
+| want | A request for crates posted with the Company, credits put up: at a line's bin, or "a want for a hold carried home", which takes no box. A neighbour carries it at the call {new} | The thing pinned |
+| carters | The Company's carters fill a want nobody has taken: after two whistles at a bin, five for a hold carried home {new} | |
+| bill | What a scheme on the wall takes to top out, row by row in crates: "the Fire Station's bill". A room and a course of the monument print "Takes" {new} | "cost", "price" |
+| the whole board | The sheet that holds every offer by asker, the works plan, wants, favours and gifts, your store, the gate and the schedule of rates. It opens from the day sheet and from a line's row in the yard {new} | "Trade" as somewhere to go; any other board, which has its own name (the pit-top board, the notice board, the peg board) |
+| the Grandstand | The sheet with the whole card, your bets, the neighbours at the rail and the results. The Tote is the book that strikes bets, and its prices are printed on the yard's rows {new} | "go to the Tote" |
+| open box, left open | A box of the day sheet with no posting in it. Left open, it is worked on the Company's waybill at the call {new} | "empty", "idle" |
+| the town's picture | What the Audit takes at the gates when it closes an era: the lines held and who stood for each, the wall, the monument, each resident's best deed. It is put up over the screen once, and stays on the docket and at the yard {new} | "summary", "results" |
+| Other papers | The docket's fold for the Register and the notice board {new} | |
+
+The last ten rows were settled at a second reading, once the pin, the two sheets and the picture had been built {new}. The thing pinned was being called a want on three screens, and a want is a paper with credits put up. "The whole board" stood at the head of three boards, and one of them keeps it. A button said "Go to Trade" and another "Go to the Tote", and neither is a place any longer.
 
 Four collisions were left, because settling them meant changing more than words. Two have since been settled {changed}. A vote on a main or on the Audit's resolution is now a say, and a turn is only the Offices' three beats. The Offices name the box a visit takes ("the 06.00 box on your day sheet") where they said "tonight". Two remain. The bond that the earlier table left with two meanings still has them: a bond between crates and the Treasurer's bond issue are both in print. A fight at a hearing is a bout at the bench, on the town ground and on the Tote's Saturday card.
 

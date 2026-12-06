@@ -64,8 +64,8 @@ export function pinNote(ctx: Ctx, text: string): string {
   const w = pinnedWant(ctx, "you");
   const id = pinOf(ctx, "you");
   if (w) return `${text} Pinned now: ${w.title}.`;
-  if (id) return `${text} Pinned now: ${pins(ctx).titles.you ?? "another want"}.`;
-  return `${text} Nothing is pinned now; pick the next from the day sheet.`;
+  if (id) return `${text} Pinned now: ${pins(ctx).titles.you ?? "something else"}.`;
+  return `${text} Nothing is pinned now.`;
 }
 /** Put a PASSED line in the person's next report: something that happened because of an offer passed. */
 export function tellPassed(ctx: Ctx, text: string): void { const b = inbox(ctx); if (!b.passed.includes(text)) b.passed.push(text); }
@@ -226,7 +226,7 @@ const GATE_BACKED: Good[] = ["grit", "coolant"];
 export function askForCrates(ctx: Ctx, s: NonNullable<YoursRow["slip"]>, forWhat: string): string | null {
   const st = ctx.state, now = nowAbs(st);
   const by = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][Math.floor(((now + 6) % SHIFTS_PER_WEEK) / 3)]!;
-  const r = sendAsk(ctx, { from: "you", to: s.to, kind: "crates", text: `Crates wanted: ${s.n} ${GOOD_LABEL[s.good]} for ${forWhat} by ${by}, for nothing.`, ref: `crates:${s.good}:${s.n}:home`, by: "goals" });
+  const r = sendAsk(ctx, { from: "you", to: s.to, kind: "crates", text: `Crates wanted: ${s.n} ${GOOD_LABEL[s.good]} for ${forWhat}, by ${by}, for nothing.`, ref: `crates:${s.good}:${s.n}:home`, by: "goals" });
   return typeof r === "string" ? r : null;
 }
 const money = (n: number) => (n > 0 ? `${n} cr` : n < 0 ? `${-n} cr out` : undefined);
@@ -309,17 +309,17 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
     // which moves from 20 to 70 cr from one box to the next.
     const boxes = Math.max(1, Math.ceil(left / PAID_BOX));
     const head2 = `Only credits now: ${left} cr to go, about ${boxes} paid ${boxes === 1 ? "box" : "boxes"}. A box left open earns them at the call`;
-    if (paid && paid.pay > 0) return { want: w, head, ready, anyPaid: true, trade: paid, text: `${head2}; the best paid row this box pays about ${paid.pay} cr` };
+    if (paid && paid.pay > 0) return { want: w, head, ready, anyPaid: true, trade: paid, text: `${head2}; the best offer for this box pays about ${paid.pay} cr` };
     return { want: w, head, ready, text: head2 };
   }
   if (g) {
     // Crates short and no way the purse can pay for yet: the open boxes earn it.
     const room = Math.max(0, spare);
-    return { want: w, head, ready, text: `No way to bring ${GOOD_LABEL[g]} home the purse can pay for yet, with ${room} cr in it${spare < purse ? " after the boxes posted" : ""}. Boxes left open earn it at the call` };
+    return { want: w, head, ready, text: `The purse cannot yet pay to bring ${GOOD_LABEL[g]} home: ${room} cr in it${spare < purse ? " after the boxes posted" : ""}. Boxes left open earn it at the call` };
   }
   return { want: w, head, ready, text: `No posting does it. It is done in person${where ? ` at ${where}` : ""}` };
 }
-const PLACE_WORDS: Record<string, string> = { lines: "the yard", trade: "the gate", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Tote", knockon: "the State of the Works", goals: "the docket", progress: "the ticket office", audit: "the Audit" };
+const PLACE_WORDS: Record<string, string> = { lines: "the yard", trade: "the whole board", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Grandstand", knockon: "the State of the Works", goals: "the docket", progress: "the ticket office", audit: "the Audit" };
 export const placeWords = (id: string) => PLACE_WORDS[id] ?? id;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -395,7 +395,7 @@ export function sweepPins(ctx: Ctx): void {
       const w = list.find((x) => x.id === id);
       if (w?.met) wantMet(ctx, r.id, id, w.title);
       else if (!w) {
-        const name = p.titles[r.id] ?? "The pinned want";
+        const name = p.titles[r.id] ?? "What you pinned";
         setPin(ctx, r.id, null);
         if (r.id === "you") tellPinEnded(ctx, `${name} is no longer open.`);
       } else if (w.title !== p.titles[r.id]) p.titles[r.id] = w.title;

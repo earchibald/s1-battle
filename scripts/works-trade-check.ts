@@ -472,7 +472,7 @@ function gifts(): string {
   check(ctx.held(out, "plate") === 6 && st.player.store.plate === 6, `crates not where the gifts put them (${ctx.held(out, "plate")} with the neighbour, ${st.player.store.plate} kept)`);
   check(R.giveCrates(ctx, out, "you", "coolant", 2) !== null, "a resident gave crates they did not hold");
   const g = R.slice(ctx).gifts;
-  check(g.length === 3 && g.every((x) => x.from === "you") && st.notices.filter((n) => /^Given: .* docket/.test(n.text)).length === 3, "a gift was not docketed with who gave it");
+  check(g.length === 3 && g.every((x) => x.from === "you") && st.notices.filter((n) => /^Given: .* ledger/.test(n.text)).length === 3, "a gift was not docketed with who gave it");
   for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
   check(R.giveCrates(ctx, "you", out, "plate", 2) === null, "a gift was refused the next week");
   return `Gifts: ${R.GIFT_WEEK} crates a week outside the crew and refused past it, any number to a crew-mate, from the giver's own store only, docketed`;

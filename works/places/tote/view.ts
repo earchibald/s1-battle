@@ -528,7 +528,7 @@ export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
   };
   // The Grandstand is a sheet over the yard or the docket (R5): the sheet's head names it, so the screen has no heading.
   el.append(
-    note("The Tote's whole board: every fight on the card, your bets, the neighbours at the rail and the results. Each hearing's price is also on its row in the yard. Stakes are in credits only, and credits are cleared at the Audit."),
+    note("Every fight on the card, your bets, the neighbours at the rail and the results. Each hearing's price is also on its row in the yard. Stakes are in credits only, and credits are cleared at the Audit."),
     h("div.tote-tabs", tabBtn("board", "The board"), tabBtn("slips", `Your bets (${openN} open${unread ? `, ${unread} to read` : ""})`), tabBtn("neighbours", "Neighbours"), tabBtn("records", "Results")),
   );
   scheduleStrip(ctx);

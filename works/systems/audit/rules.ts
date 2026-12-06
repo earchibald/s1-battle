@@ -147,6 +147,9 @@ export interface AuditState {
   /** Audit claims each line has held off since its crew last took it: with `TUNE.escalate`, the next unit stands higher. */
   def?: Record<string, number>;
 }
+/** A founding as print names it. The town's event carries its key ("clerk"); the picture and the deeds print the name. */
+const FOUNDING_WORDS: Record<string, string> = { clerk: "the Clerk of Works", treasurer: "the Treasurer", marshal: "the Marshal", mayoralty: "the mayoralty", school: "the school" };
+export const foundingWords = (what: string): string => FOUNDING_WORDS[what] ?? what;
 /** Queue a hooter line. The higher the rank, the later it sounds, and the strip shows the latest first. */
 function hoot(s: AuditState, rank: number, text: string, cause: string, place = "knockon"): void { s.say.push({ rank, text, cause, place }); }
 /** Sound what the Audit has to say this whistle. State of the Works calls it last of all; alone, the Audit calls it itself. */
@@ -625,7 +628,7 @@ export function subscribe(ctx: Ctx): void {
   });
   ctx.on(EV.strayCleared, (p) => deed(s(), p?.who, `Cleared the stray ${p?.name ?? ""}`.trim(), 45));
   ctx.on(EV.oldHand, (p) => deed(s(), p?.who, "Brought an old hand up", 28));
-  ctx.on(EV.founded, (p) => { const what = String(p?.what ?? ""); if (what) { s().chairs.push({ what, who: nameOf(ctx, String(p?.who ?? "the town")) }); deed(s(), p?.who, `Moved a founding at the town meeting: ${what}`, 55); } });
+  ctx.on(EV.founded, (p) => { const what = String(p?.what ?? ""); if (what) { s().chairs.push({ what, who: nameOf(ctx, String(p?.who ?? "the town")) }); deed(s(), p?.who, `Moved a founding at the town meeting: ${foundingWords(what)}`, 55); } });
   ctx.on(EV.toppedOut, (p) => { const name = String(p?.name ?? p?.schemeId ?? ""); if (name && !s().wall.topped.includes(name)) s().wall.topped.push(name); });
   ctx.on(EV.placed, (p) => { const n = Number(p?.crates) || 0; s().wall.crates += n; if (n > 0) deed(s(), p?.who, `Placed ${n} crates on the wall at one visit`, Math.min(27, 5 + n)); });
   ctx.on(EV.wantFilled, (p) => deed(s(), p?.who, "Filled a neighbour's want", 9));

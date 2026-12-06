@@ -103,7 +103,7 @@ const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
 /** The pin (R1b): one want at a time; goals keeps it and gives it a row on every day sheet. Pressed again, it comes down. */
 function pinButton(ctx: Ctx, id: string, what: string): HTMLElement {
   const on = ctx.pinOf("you") === id;
-  return button(on ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: on ? "" : id }); toast(on ? `${what}: unpinned.` : `${what}: pinned. Your day sheet carries a row for it.`, "good"); ctx.redraw(); },
+  return button(on ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: on ? "" : id }); toast(on ? `${what}: taken down.` : `${what}: pinned. Your day sheet carries a row for it.`, "good"); ctx.redraw(); },
     { tone: on ? "go" : "plain", title: on ? "Your pin. Press to take it down." : "Pin this as the one thing you are working toward. One pin at a time." });
 }
 const fail = (ctx: Ctx, why: string | null) => { if (why) toast(why, "bad"); ctx.redraw(); };
