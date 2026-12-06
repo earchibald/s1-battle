@@ -85,21 +85,21 @@ A **credit** (cr) is Company scrip, and the Company is its only source. It pays 
 | A week of | Earns |
 |---|---|
 | Every box left open, lamp lit | 852 to 971 cr {model} |
-| Company waybills chosen by hand | 806 to 923 cr {model} |
-| A keen first week, filling every box for the best return | 1,120 to 1,194 cr {model} |
+| Company waybills chosen by hand | 810 to 921 cr {model} |
+| A keen first week, filling every box for the best return | 1,120 to 1,273 cr, of which 280 cr is the Induction card {model} |
 
-A resident who fills three boxes once a day at 22.00 earns 95 to 99 in 100 of one who chooses afresh at every whistle {model}. A resident who never fills a box earns about four fifths of a keen one's wage, because the game is not meant to pay for attendance.
+A resident who fills three boxes once a day at 22.00 earns 91 to 101 in 100 of one who chooses afresh at every whistle {model}. A resident who never fills a box earns as much as one who posts the Company's waybills by hand, 103 to 108 in 100 of it {model}, because the game does not pay for attendance.
 
-A posting that is not for the Company usually pays less in credits and more in something else. A hold brought home costs its price at the gate and earns nothing until it is placed on the wall, loaded on the train or built into a room. A carry for a neighbour's want pays the want's price, or a favour. A hold off the crew's own dock, sold to the Company, nets 1.05 to 1.10 waybills {model}, so a line is worth its crates and what they do, never a better wage.
+A posting that is not for the Company usually pays less in credits and more in something else. A hold brought home costs its price at the gate and earns nothing until it is placed on the wall, loaded on the train or built into a room. A carry for a neighbour's want pays the want's price, or a favour. A hold off the crew's own dock, sold to the Company, nets 1.03 to 1.10 waybills {model}, so a line is worth its crates and what they do, never a better wage.
 
 What things cost, against a shift at 40 cr:
 
 | | In credits | In shifts of pay |
 |---|---|---|
-| A hold of grit or coolant bought at the gate | 32 to 48 cr | about one |
-| A want posted for a hold carried home | 58 to 74 cr | one and a half to two |
+| A hold of grit or coolant bought at the gate | 48 cr, moving from 42 to 54 with the gate's stock | about one |
+| A want posted for a hold carried home | 50 to 98 cr, by the good's rate | one and a quarter to two and a half |
 | The ride below from Level 1 | 40 cr | one |
-| A share of a charter | 134 cr | three or four |
+| A share of a charter | 100 to 200 cr, by the charter | two and a half to five |
 | A room in the house | 110 to 330 cr, and three or four holds | three to eight, and the holds |
 | A claim's fee, lost with the hearing | 300 cr | seven or eight |
 | A course of the monument | 320 cr and four holds, or 960 cr on the list | eight and the holds, or twenty-four |
@@ -168,7 +168,7 @@ A posting costs none, and neither does town business, a say on the mains, a bet 
 
 A resident may pin one thing they are working toward. PIN is pressed where the thing is offered, or it is picked from a list on the sheet: a room for the house, a share of the building on the wall or of the train, a share of a charter, a course of the monument, a ticket's practical, a line the crew lost, a neighbour's open slip. What can be pinned and what each takes is in [Goals](#goals).
 
-Every day sheet then carries a row above the offers, YOURS, which states the want, how far along it is, and the ways to the thing it is most short of. This is the same Monday with the shed pinned:
+Every day sheet then carries a row above the offers, YOURS, which states what is pinned, how far along it is, and the ways to the thing it is most short of. This is the same Monday with the shed pinned:
 
 ```
 YOURS     The shed: 0 of 4 tool steel, 0 of 2 cells, 0 of 2 grit in store, 250 of 250 cr.
@@ -178,41 +178,35 @@ YOURS     The shed: 0 of 4 tool steel, 0 of 2 cells, 0 of 2 grit in store, 250 o
           pin another | take it down                                     [ POST IT FOR 14.00 ]
 ```
 
-A want is built in kind: a room asks crates of two or three goods and some credits. The row lays out every way to a hold of the good most short and leads with the cheapest sure one:
+Most things pinned are built in kind: a room asks crates of two or three goods and some credits. The row lays out every way to a hold of the good most short and leads with the cheapest sure one:
 
 - off the crew's own dock, for the tolls and a box;
 - off a Company dock at the call, for its price and a box;
 - from the gate, which sells a hold home of grit and coolant only;
-- on the town's posting, where the want's good is one the town is carrying that day;
+- on the town's posting, where the good is one the town is carrying that day;
 - on a want posted for a hold carried home, which costs credits put up with the Company and no box. A neighbour carries it at the call, or the Company's carters bring it after five whistles;
 - by asking a neighbour who holds the good, on a slip. This costs nothing and may not be answered, so it is offered as an alternative and never as the lead.
 
 A box is reckoned at what it would otherwise earn, never under the day rate. Crates already on their way home are counted, so the row does not ask twice for the same hold. When only credits are wanting it says how many paid boxes are left and offers nothing new, since an open box earns them.
 
-Over weeks 5 to 7 in a town of 24, a scripted resident who followed the YOURS row completed 7 wants where one who took the best-paid row completed none, and earned 91 to 93 in 100 of the other's pay {model}. Working toward a want costs under a tenth of a wage.
+Over weeks 5 to 7 in each of three towns of 24, a scripted resident who followed the YOURS row finished the seven things pinned in turn, where one who took the best-paid row finished none, and earned 91 to 102 in 100 of the other's pay {model}. Working toward a pin costs a tenth of a wage at most.
 
 ## Two minutes, and an evening
 
-A two-minute visit is the chit, the report and one box. On the first morning of a town, played through, it went like this: pinned the front door and step; saw that it wanted plate, which the gate does not sell for a hold home; posted a want for 2 plate at 58 cr and no box in place of a carry at 44 cr and a box; left all three boxes open. At the next whistle the chit read 40 cr for the open box, and ox had sent a slip asking for 2 plate for his own front door.
+A two-minute visit is the chit, the report and one box. On the first morning of a town it goes like this: pin the front door and step; see that it wants plate, which the gate does not sell for a hold home; post a want for 2 plate at 58 cr and no box in place of a carry at 44 cr and a box; leave all three boxes open. At the next whistle the chit reads 40 cr for the open box, and ox has sent a slip asking for 2 plate for his own front door.
 
-In a played week 5, with a room pinned and a line in the crew, the sheet asked for a decision at 11 of 15 visits and three were a read of the chit and nothing else {model}. The four that were a press without a choice were all carries off the crew's own full dock.
+In a scripted week 5, with a room pinned and a line in the crew, the sheet asked for a decision at 11 of 15 visits, and the other four were carries off the crew's own full dock {model}.
 
 An evening is a visit that spends the bank. It begins the same way and then goes somewhere in person: to the bench to change a rule and run fifty trials before a hearing ([Lines](#lines)), below with the machine for brass ([The Deep](#deep)), into the Offices for punch tape ([The Offices](#offices)), or to the town to place the crates the week's postings brought home ([The town](#town)).
 
 ## What is cancelled and what is kept
 
-| | This era's | Yours | The town's |
-|---|---|---|---|
-| What | Credits and crates | Brass, punch tape, and the tickets, kit and articles they become; the house | The wall, the chairs, the monument, the Register |
-| Comes from | A posting | A visit in person, below or in the Offices | Credits and crates residents give up |
-| At the Audit | Cancelled | Kept | Kept |
-
-Nothing moves between the first two columns. Credits buy no brass or tape, and brass and tape buy nothing that goes into a hearing. The first column reaches the third by a crate placed, a share subscribed or a course of the monument, each under the giver's name. Because the Audit cancels every purse, a credit buys in the third era what it bought in the first, and an old resident and a new one bid with the same eight weeks of wage.
+What a posting earns, credits and crates, is this era's, and the Audit cancels it. What a resident brings out in person, brass and punch tape and what they become, is theirs and is kept, and so is what the town built ([Progression](#progress) has the table). Credits buy no brass or tape, and brass and tape buy nothing that goes into a hearing. Credits and crates reach the town by a crate placed, a share subscribed or a course of the monument, each under the giver's name. Because the Audit cancels every purse, a credit buys in the third era what it bought in the first, and an old resident and a new one bid with the same eight weeks of wage.
 
 ## Unsettled
 
 - Whether a resident will choose a neighbour's want or the train over a better-paid waybill. Nobody but a script has been asked {guess}.
 - A held line makes a hold a whistle and its dock is full in six, so a holder whose crew-mates do not carry is left carrying at every visit. Either the crew-mates' share of the carrying or an open box that may work the crew's own dock would take it off them.
-- Rooms are cheap against the wage: a resident who follows the pin fits all five in about two weeks {model}.
-- Most wants for a hold home are brought by the Company's carters and not by neighbours, 13 to 17 of 22 in one scripted run {model}.
+- Rooms are cheap against the wage: a resident who follows the pin fits all five inside three weeks {model}.
+- About half of the wants for a hold home are brought by the Company's carters and not by neighbours: 8 to 17 of the 18 to 25 one resident posted in three weeks {model}.
 - Whether 300 cr is the right fee for a claim against a wage of about 900 cr a week.

@@ -68,7 +68,7 @@ The rule: anything that pays out of another resident's pocket, or enters the Reg
 | Thing | On the server |
 |---|---|
 | The whistle's dice: fires, strays, the carters, the Tote's card | Drawn from the town's secret |
-| The seed of a hearing or a bout | The fight is posted with a commitment. The seed is made when betting closes and shown with the result, as the house server does now. |
+| The seed of a hearing or a bout | The fight is posted with a commitment. The seed is made when betting closes and shown with the result. |
 | Entries for a hearing | Kept where no page can read them until the hearing |
 | The seed of a descent or a visit | Issued when its charge is spent, so it cannot be drawn again |
 | The bench and trial fights | Open |

@@ -86,7 +86,7 @@ No. 2 Shaft goes down twelve levels in four horizons of three. Each level's inha
 | The Old Stores | 1 to 3 | A, A, B | Week 1 | Racking, crates and dead conveyors |
 | The Wet Levels | 4 to 6 | C, C, D | Week 3 | Flooded galleries on a tide table |
 | The Hot End | 7 to 9 | E, E, F | Week 5 | Furnace floors |
-| The Old Workings | 10 to 12 | G, H, H | Week 6 | Mine galleries with no lighting and no plan |
+| The Old Workings | 10 to 12 | G, G, H | Week 6 | Mine galleries with no lighting and no plan |
 
 The lowest level of each horizon holds its main, the post that guards the main, and for the first three a pit official.
 
@@ -139,7 +139,7 @@ Every department is laid out as eight rooms: the lift landing, the general offic
 | 8 | Two claims at every whistle | The last town meeting. Every resident has one say on one of three resolutions for the next era. | Board floor |
 | Last whistle | The gates shut. Lines, stores and purses go back to the Company, and every purse starts the next era at 100 cr. | The town's picture is taken and kept. The wall, the houses, the monument and the offices founded stay. | |
 
-The three resolutions are a fourth whistle on Saturdays, a longer notice before the Audit, and a second scarce good on the train.
+The three resolutions are a fourth whistle on Saturdays, a longer notice before the Audit, and a second scarce good on the train, which is a second export order on Tuesdays.
 
 ## Not built
 
@@ -160,10 +160,10 @@ These have been drawn up and are in neither the design's rules nor the prototype
 | A workshop | Furniture and street fittings made from goods |
 | A gazette | A weekly paper for the town, drawn from the log |
 | The hearing at No. 1 Gate | The town's entrant against the gate's keeper in week 8 |
-| A sitting of the Board | The resolution passed at one meeting in the Company's boardroom. As it stands the says are counted over the week. |
+| A sitting of the Board | The resolution passed at one meeting in the Company's boardroom. In the game the says are counted over the week. |
 | A raising | The town present together when a scheme tops out |
 | Saturday's sale | Lots sold to the town once a week |
-| The league between towns | A season, a fixed-odds book and trials. The code for it lies unused in the arena. |
+| The league between towns | A season, a fixed-odds book and trials between towns. |
 | Programs as residents | A resident's visit made by a program of their own over the server's interface |
 
 ## Would need a paid model call at each use

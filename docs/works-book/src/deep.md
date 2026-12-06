@@ -18,7 +18,7 @@ This part says what an evening below is like, and then gives the rules.
 
 **Going down together.** The Deep is designed for a party of up to three, talking as they go. Each rider has a cab, a machine and a kit of their own, and at a face each gives their own order for the beat. An operator who has not given one within twenty seconds repeats their last {guess}. A face has two refuges and each works different plant, so two operators cover the floor where one must pick a side. What a face gives up in kit is rolled separately for each operator who took part. A refuge on the plan is where a party waits for a member who has fallen behind. The cage list at the pit top shows who is about to go down and to which level, and a resident of the same town may ask to join. Unsettled: how a party shares a face's salvage and brass, and whether a second person at a face makes it better.
 
-In the prototype: one resident goes down alone. The nearest thing to a party is a place in the cage, booked by an ask slip up to a week ahead. Each rider pays the winder's check on going down and has half of it back once both are in the cage. The two then work the level separately, and the companion shows on your plan as a second lamp. A mate who did not come is named at the pit top before the cage goes down, and the full check stands. The other names on the cage list are understudies (see [Neighbours](#neighbours)).
+In the prototype: one resident goes down alone. The nearest thing to a party is a place in the cage, booked by a cage slip up to a week ahead. Each rider pays the winder's check on going down and has half of it back once both are in the cage. The two then work the level separately, and the companion shows on your plan as a second lamp. A mate who did not come is named at the pit top before the cage goes down, and the full check stands. The other names on the cage list are understudies (see [Neighbours](#neighbours)).
 
 ```
 THE DEEP
@@ -37,10 +37,10 @@ DAY SHEET       A visit below takes your Monday 14.00 box.
 
 - The ride costs 8 charge to Level 1 and 1 more for each level below it. Walking down a shaft to the next level costs 4. Chambers and fights cost no charge.
 - The winder's check is 40 cr, about a shift's pay from the Company.
-- A descent takes the next box on the day sheet, because the machine goes down with you (see [the visit](#visit)). Whatever was posted in that box is given up. One visit below a box. If the box is a hearing's, or is already spent below or in the Offices, the cage refuses before anything is spent.
+- A descent takes the next box on the day sheet, because the machine goes down with you ([A visit](#visit)). Whatever was posted in that box is given up. One visit below a box. If the box is a hearing's, or is already spent below or in the Offices, the cage refuses before anything is spent.
 - A resident who keeps a second machine in the shed may send it down in place of the bench machine. The box is spent either way.
 - The cage stops at Level 1 for everyone, and at any lower level whose inset switch you have thrown this era.
-- A cage made free by a notice waives the charge and the check, once a shift (see [Knock-on effects](#knockon)).
+- A cage made free by a notice waives the charge and the check, once a shift ([Knock-on](#knockon)).
 - The cab has 18 cells and each chamber entered uses one, so signal the winder before they are flat.
 - You may signal the winder from any chamber between fights and come up with everything you carry and everything banked. At the whistle the cage brings you up with what you carry.
 
@@ -161,7 +161,7 @@ A machine sent in with no orders wins 32 faces in 100, and 68 with an operator f
 | 8 | E | 27 | 70 | 72 |
 | 11 | G | 23 | 62 | 67 |
 
-The Company's units at a face carry extra condition by class to hold these figures level with depth (see [Opponents](#opponents)). A fight has a median of four to nine beats {model}.
+The Company's units at a face carry extra condition by class to hold these figures level with depth (see [Opponents](#opponents)). A face is won or lost in four to nine beats at the median {model}.
 
 ## Who is below
 
@@ -172,7 +172,7 @@ The Company's units at a face carry extra condition by class to hold these figur
 | A pit official: the Deputy, the Overman, the Onsetter | An office off the road on Levels 3, 6 and 9 | Two classes over the level | 30 to 38 cr, brass of 5 plus the level's number, a piece of kit from his desk, and his key |
 | A post: the Storekeeper, the Pumpman, the Furnace Master, Plant Item 4/S | The foot of each horizon, in front of the main | Three classes over the level | 50 to 65 cr, brass of 10 plus the level's number, the horizon's Registered piece, and the main's house stands open |
 
-- A stray that is met and then left, by withdrawing or by losing, is woken. The Company posts a bounty on it, and it walks (see [Knock-on effects](#knockon)).
+- A stray that is met and then left, by withdrawing or by losing, is woken. The Company posts a bounty on it, and it walks ([Knock-on](#knockon)).
 - A pit official stays beaten for you until the era ends.
 - A post beaten once lets the whole town through to its main for the rest of the era. Beaten again it pays a small sum and nothing else.
 - Each official and each post is fought as a set piece with a manner of its own, such as the Deputy's inspection, the Pumpman's tide and the Furnace Master's burners.
@@ -180,14 +180,7 @@ The Company's units at a face carry extra condition by class to hold these figur
 
 ## Mains and old hands
 
-Behind each post is a main, a piece of plant that feeds the factory above. A lever thrown by hand holds for three shifts, and a resident has one throw a week on each main. The town's standing setting is decided by its weekly count (see [Knock-on effects](#knockon)).
-
-| Main | Level | The Company's setting | The other setting |
-|---|---|---|---|
-| The stores conveyor | 3 | To the lines: Company lines make double, and caches in the Old Stores are full | To the gate: Company lines make half, a Stores hatch opens in town, and the caches are thin |
-| The pumps | 6 | On the wells: the brine wells make double, and the Wet Levels keep their tide table | On the levels: the wells make half, the basement of the Offices is dry, and it is low tide all week on Levels 4 to 6 |
-| The dampers | 9 | On the lines: glass and steel lines make full output, and the Hot End is at full heat | On the town: those lines make two thirds, the town has gas, lamps see one chamber farther, and hot plate takes half as much |
-| The shutters on No. 4 Seam | 12 | Shut: inhabitants stand at their posted class and no stray walks unless woken | Open: every line makes a quarter more, every inhabitant stands a class higher, and every stray walks |
+Behind each post is a main, a piece of plant that feeds the factory above. A lever thrown by hand holds for three shifts, and a crew has one throw a week on each main. The town's standing setting is decided by its weekly count. The four mains are the stores conveyor on Level 3, the pumps on Level 6, the dampers on Level 9 and the shutters on No. 4 Seam on Level 12, and what each setting does below and above ground is in [Knock-on](#knockon). Below, the conveyor fills or thins the caches of the Old Stores, the pumps set the tide on the Wet Levels, the dampers set the heat of the Hot End, and the shutters raise every inhabitant a class.
 
 An old hand is a Company servant still at a post below, with an errand that can be done in one descent. Closing it pays brass up the bucket, does the town a service, mostly for a week, and puts your name on the notice. While only the Old Stores are open both of their hatches are open. After that one hatch is open in each open horizon, in turn by the week, and it closes for the week once anyone has done the errand.
 
@@ -235,12 +228,12 @@ Kit comes in four grades: Stores issue, Works-modified, Pattern-shop and Present
 
 - Kit is found in caches, in wrecks and in officials' desks, and its grade rises with depth. Nothing of the Pattern shop's is found in the Old Stores. The four Presentation pieces are each held by one post.
 - The Stores hatch at the pit top sells Stores issue for brass only, at 2 to 4 brass a piece, so that credits, which the Audit cancels, cannot be turned into kit, which it does not. Three of its pieces want a resident who has been below the Old Stores or the Wet Levels.
-- Kit is kept in a locker that holds 24 pieces. A piece found below can be broken for brass: 1, 3, 6 or 10 by grade. Stores issue that was issued or bought breaks for nothing, so that no road runs from a hatch to brass.
+- Kit is kept in a locker that holds 24 pieces. A piece found below can be broken for brass at the locker: 1, 3, 6 or 10 by grade. Stores issue that was issued or bought breaks for nothing, so that no road runs from a hatch to brass.
 - Kit cannot be sold for credits.
 
 ## What a descent pays
 
-A descent is meant to be worth an evening and the box it takes, and to pay in what the Audit leaves alone. The Company pays a tenth of what its salvage is worth, as it does everywhere (see [the visit](#visit)), and brass is paid in full.
+A descent is meant to be worth an evening and the box it takes, and to pay in what the Audit leaves alone. The Company pays a tenth of what its salvage is worth, and brass is paid in full.
 
 With the rule-of-thumb operator at every face, 60 descents a row from one inset towards the next, and 120 a row for a machine sent alone {model}:
 
@@ -272,4 +265,4 @@ Unsettled: whether a person with a lamp and a kit comes up often enough to feel 
 
 Each horizon opens to every crew in the same week, which paces the era. How far a town gets below depends on how many live in it. Over an era with nobody at the controls, 21 residents of a town of 24 threw the switch on Level 1, 9 on Level 4 and none below Level 8. In a town of 12 one reached Level 9, in a town of six two reached Level 4, and in a town of three nobody threw an inset {model}.
 
-In weeks 7 and 8 the Company's Audit comes up from No. 1 Gate to the lines (see [Lines and hearings](#lines)). Nothing of the Audit is fought below.
+In weeks 7 and 8 the Company's Audit comes up from No. 1 Gate to the lines ([Lines](#lines)). Nothing of the Audit is fought below.

@@ -27,7 +27,7 @@ The residents of one street are a crew, four at most. A crew is known by its bra
 
 A crew-mate cannot spend anything in the second column. A machine goes into a hearing on its owner's press and no other way.
 
-A line's dock is the stack of crates the line has made. It belongs to the crew, and crates leave it only on a member's posting, so a line pays the members who carry from it ([Trade](#trade)).
+A line's dock is the stack of crates the line has made. The dock is the crew's, and a crate on it belongs to whichever member's machine carries it off, so a line pays the members who carry from it ([Trade](#trade)).
 
 Unsettled: how a newcomer comes by a house on one street and not another, and whether a resident may move.
 
@@ -91,7 +91,7 @@ One posting does it: 2 grit home from the gate, 50 cr out.
 You hold 0 grit, short of 2.
 ```
 
-A neighbour's open slip may be pinned like any other want, and the day sheet then lays out the ways to it.
+A neighbour's open slip may be pinned like a room, and the day sheet then lays out the ways to it.
 
 In the prototype: the signature and cage slips hang the two pegs and do no more, because nobody else can go below or into the Offices.
 
@@ -208,7 +208,7 @@ A newcomer finds these on a first visit.
 
 For the first week most of the other screens are folded to a line that says what opens them, so that the crew and the day sheet are read first.
 
-In the prototype: every crew-mate looks in at the first whistle after the person arrives, and within two whistles one of them sends a slip by name for something they need: crates a pinned want is short of, a place in the cage or a second signature. Where no mate has such a need, one offers a bout. Nine starts in nine brought a slip by the first whistle {model}.
+In the prototype: every crew-mate looks in at the first whistle after the person arrives, and within two whistles one of them sends a slip by name for something they need: crates their pin is short of, a place in the cage or a second signature. Where no mate has such a need, one offers a bout. Nine starts in nine brought a slip by the first whistle {model}.
 
 Unsettled: with people in the houses nothing can make a crew-mate send that slip. Whether a newcomer is asked for something on the first day is the thing most worth watching when people play.
 

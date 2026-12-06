@@ -230,6 +230,6 @@ An era is eight weeks. On each Monday the schedule is posted and the premium mov
 
 - A crew's line asks one of its members for a carry at almost every whistle, and in scripted play crew-mates carried little of it.
 - Rooms may be too cheap against a wage of about 850 cr a week: a scripted resident fitted every room in about two weeks {model}.
-- Most wants at home are filled by the carters. Neighbours carried 8 to 10 of the 19 to 23 one resident posted {model}.
+- Most wants at home are filled by the carters. Neighbours carried 8 to 10 of the 18 to 25 one resident posted in three weeks {model}.
 - A box left open earns as much as a Company waybill posted by hand, 103 to 108 in 100 of it {model}. Whether posting the Company's work should pay more than leaving the box is open.
 - None of these prices has been played by people.

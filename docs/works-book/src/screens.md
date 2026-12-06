@@ -101,18 +101,7 @@ waybill, the earlier name has it.
 
 The resident's row is first and the crew's rows are under it. A box that is filled names its posting in a few words: "below, Level 1", "the train, plate", "HEARING, Line 23-B". The offers under the sheet are for the first open box. LEFT OPEN has no button because leaving the box is the act. A third offer, headed YOUR CREW or A NEIGHBOUR, appears when there is one. What each row means is in [A visit](#visit).
 
-With something pinned, the YOURS row says how far along it is and lays out the ways to what it lacks:
-
-```
-YOURS       The front door and step: 0 of 2 grit, 0 of 4 plate in store, 100 of 110 cr.
-            Post a want for 2 plate carried home, 58 cr put up and no box. A neighbour
-            carries it at the call, or the Company's carters bring it in five whistles.
-            After it: 0 of 2 grit, 2 of 4 plate in store, 42 of 110 cr
-            Or: the 17-B dock at the call, 24th of 24, 44 cr out and a box | the 7-A dock
-            at the call, 24th of 24, 50 cr out and a box | the 23-A dock at the call,
-            24th of 24, 56 cr out and a box
-            keep it | take it down                               [ POST THE WANT, PLATE ]
-```
+With something pinned, the YOURS row says how far along it is and lays out the ways to what it lacks, as [A visit](#visit) shows.
 
 Under the day sheet comes the Shift Report for the last whistle:
 
@@ -216,23 +205,7 @@ The roll goes on to name every resident. The wall, opened, is a drawing of three
 
 At the pit top the Deep is the cage: where it rides to, what the ride costs, which box of the day sheet the visit takes, and one button to go down. Eight folds hold the rest, from what the level pays to who keeps each level.
 
-Below, the screen has two halves. On the left is the section of the shaft, twelve levels in four horizons with a class plate on each, and a slate of what has happened on this descent. On the right is the plan of the level: the chambers charted so far as boxes joined by passages, the cab at its place, and uncharted chambers as dashed boxes holding a question mark and a sign. Under the plan are the cab's ledger and the choices at this chamber:
-
-```
-CAB       cells 18/18  |  Stores lamp  |  weld gun 2  |  fusees 2  |  spent 8 charge
-MACHINE   TIN OPENER  |  condition 100%  |  faces won 0
-CARRIED   nothing
-BANKED    nothing
-
-THE LANDING | THE FORK
-GO ON                     WHAT THE LAMP SHOWS
-[ SOUTH ]                 not charted: a lit hatch
-[ EAST ]                  not charted: quiet
-HERE                      WHAT IT PAYS
-[ SIGNAL THE WINDER ]     Up with everything you carry and everything banked.
-```
-
-At a face the plan gives way to the fighting floor seen from above, with the orders for the coming beat beside it. [The Deep](#deep) describes that screen.
+Below, the screen has two halves. On the left is the section of the shaft, twelve levels in four horizons with a class plate on each, and a slate of what has happened on this descent. On the right is the plan of the level: the chambers charted so far as boxes joined by passages, the cab at its place, and uncharted chambers as dashed boxes holding a question mark and a sign. Under the plan are the cab's ledger and the choices at this chamber. At a face the plan gives way to the fighting floor seen from above, with the orders for the coming beat beside it. [The Deep](#deep) shows both.
 
 ## The Offices
 
@@ -271,36 +244,11 @@ Until a resident has thrown the inset on Level 3 the place says so in one line a
 
 A sheet opens over the place and is shut with CLOSE or the Esc key. The place under it is not changed.
 
-**The whole board** opens from the day sheet's OR row and from a line's row in the yard. It lists every offer for the open boxes by asker, under THE COMPANY, YOUR CREW AND NEIGHBOURS and THE TOWN, each with a POST button, then the resident's place on the call and a table of their last postings as settled. Four folds hold the works plan with every dock and bin, wants and favours and gifts, the store and the gate, and the schedule of rates.
-
-```
-THE WHOLE BOARD                                                                    CLOSE
-Era 1, Week 2, Sunday 14.00. Every offer for an open box on your day sheet, by asker. A
-posting is settled at its whistle with everyone else's, in the order of call, and costs
-no charge.
-
-FOR   [ 22.00, open ]  [ MON 06.00, open ]  [ MON 14.00, open ]
-THE COMPANY                Carriage at the gate, 40 cr a hold. Always open.      [ POST ]
-YOUR CREW AND NEIGHBOURS   Your crew and your neighbours ask nothing.
-THE TOWN                   The Railway Halt goes up next. Carry 2 grit home from the
-                           gate, 36 cr out, to lay as its footings under your name.
-                                                                                 [ POST ]
-OR                         go below | the Offices
-You are 8th of 24 on the call at 22.00. A waybill two machines ask for goes to the
-earlier on the call.
-
-YOUR POSTINGS, AS SETTLED
-THE WORKS PLAN                   every dock and bin
-WANTS, FAVOURS AND GIFTS         favours held and owed; give crates to a neighbour
-YOUR STORE AND THE GATE          0 of 48 crates in store
-THE SCHEDULE OF RATES            this week and next
-```
+**The whole board** opens from the day sheet's OR row and from a line's row in the yard. It lists every offer for the open boxes by asker, each with a POST button, then the resident's place on the call, and four folds hold the rest. [Trade](#trade) shows it in full.
 
 **The Grandstand** opens from the yard. It has four faces: THE BOARD, with every fight on the card, each machine's last five results, its early price and its pool; YOUR BETS, in four groups headed OPEN, CLOSED, FOUGHT and PAID, with the week's book; NEIGHBOURS, the tipsters' table for the era with a button to follow one of them; and RESULTS.
 
-A resident's open bets also run in a bar along the foot of the docket and the yard while a fight of theirs is near. The bar is tagged BETS, opens to the same four groups, and has a button to the Grandstand.
-
-In the prototype: that bar does not appear on any screen, although the help sheet describes it.
+Once a bet is struck, a resident's open bets also run in a bar along the foot of the page. The bar is tagged BETS, opens to the same four groups, and has a button to the Grandstand.
 
 **A resident's card** opens when a name is pressed.
 
@@ -378,18 +326,17 @@ The figures below were taken by a script driving the page at 390 pixels wide and
 
 | | At 390 by 844 |
 |---|---|
-| The strip | 157 pixels high on a quiet shift, 201 with a line on the hooter. It scrolls away with the page, so the whistle is at the top of the page and not always in reach. |
+| The strip | 157 pixels high on a quiet shift, 201 with a line on the hooter. It stays in reach as the page scrolls, and the whistle with it. |
 | The tab bar | 58 pixels, fixed at the foot |
 | The first screen after the letter is signed | The day sheet, PIN ONE and the first POST IT button are all on it without scrolling |
 | The chit | 217 pixels high, about a quarter of the screen, fixed just above the tab bar |
 | A place as a newcomer sees it | One to three screens tall |
 | A place with every fold open | The yard 4 screens, the town 5, the docket 9, the State of the Works 10, the ticket office 11, the Offices 14 |
-| Sideways | No place scrolls sideways as a whole. Wide things scroll inside their own panel: the table of lines, the drawing of the wall, the roll, the Offices' row of rooms, the settings tables of the mains, and the works plan on the whole board, which is nearly three screens wide. |
+| Sideways | No place scrolls sideways as a whole. Wide things scroll inside their own panel: the table of lines, the drawing of the wall, the roll, the Offices' row of rooms, the settings tables of the mains, the bench's folds, and the works plan on the whole board, which is nearly three screens wide. |
 | A face | The fighting floor stays at the top, 351 pixels high, and the orders scroll under it. A first face plays from the bell to its end card with nothing scrolling sideways. The order buttons are 38 pixels high. |
 
-Three faults stand at this width.
+Two faults stand at this width.
 
-- With the bench's form guide open, its table runs off the right of the screen and the whole page becomes 615 pixels wide.
 - Buttons outside a face are 22 to 29 pixels high, which is small for a thumb.
 - The lettering on the three drawings is too small to read: about 6 pixels high on the wall, 5 on a level's plan and 4 on the Offices' plan of a room.
 

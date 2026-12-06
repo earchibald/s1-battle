@@ -68,9 +68,9 @@ Each figure is that kind's wins in 100 against the stock field {measured}. A Cla
 
 A resident's first claim is against a Class A gang, which the machine they were issued usually beats.
 
-**The certificate.** A machine's record shows the highest class it has beaten, as in "certified to Class C". Any win over a Company unit counts, at a hearing, at the bench or against a stray. Changing the machine's kind makes it a new machine and the certificate starts again.
+**The certificate.** A machine's record shows the highest class it has beaten, as in "certified to Class C". Any win over a Company unit counts: at a hearing, in a watched trial at the bench or against a stray. Fitting a changed build starts the certificate again, and so does changing the machine's kind ([Lines](#lines)).
 
-**The Audit.** From Monday of week 7 the Company files one claim a whistle against a held line, and two a whistle in week 8, each heard three whistles later. The day's class starts at C and rises a class every 12 whistles to H, and stands a class higher while the shutters are open. The Company then reads the record of the machine standing for the line. From every kind, and the classes within two of the day's, it sends the unit against which that machine would win nearest to 72 fights in 100. The figure is 95 while the town holds three lines or fewer and 60 while it holds eight or more. A line the Audit takes is held by that unit to the gates. Whether a posted ladder would be better is one of the choices listed in [Known and open](#open).
+**The Audit.** In weeks 7 and 8 the Company fits its unit to the machine standing for each line. From every kind, and the classes within two of the day's, it sends the unit against which that machine would win nearest to 72 fights in 100. The day's class stands a class higher while the shutters are open. [Lines](#lines) has the calendar and the rest of the rule, and whether a posted ladder would be better is one of the choices listed in [Known and open](#open).
 
 **In the Deep.** A unit at a face carries more condition than its class has at a hearing, because an operator's orders are worth a good deal and a face has to stay a contest with them.
 

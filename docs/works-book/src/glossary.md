@@ -58,7 +58,7 @@ The credits one resident holds. Every resident has a purse of their own, startin
 
 :::term crate
 match: crate, crates
-The unit in which goods are counted, carried and built with. A machine carries 2 at a time, a room for a house takes 6 or 8, and a building on the town's wall takes dozens.
+The measure in which goods are counted, carried and built with. A machine carries 2 at a time, a room for a house takes 6 or 8, and a building on the town's wall takes dozens.
 :::
 
 :::term goods
@@ -91,7 +91,7 @@ What a machine carries on one posting: 2 crates. Pay and prices are reckoned in 
 :::
 
 :::term waybill
-match: waybill, waybills, short waybill, Company ticket, Company tickets, short ticket
+match: waybill, waybills, short waybill
 The Company's paper for one hold to be carried, with the price it pays printed on it, usually 40 to 43 cr. A short waybill pays more, because the bin it serves holds less than a hold. A box left open on the day sheet is worked on a waybill.
 
 Where two machines ask for the same waybill, the one earlier on the call has it and the other is paid the next. A resident's first waybill is kept as an article on the mantelpiece.
@@ -99,9 +99,9 @@ Where two machines ask for the same waybill, the one earlier on the call has it 
 
 :::term crew
 match: crew, crews, crew-mate, crew-mates, a mate, mate's
-The residents of one street, four at most. A crew holds lines together and shares what they make, while each member's machine, credits and crates stay their own.
+The residents of one street, four at most. A crew holds lines together, and a crate on a line's dock belongs to whichever member's machine carries it off. Each member's machine, credits and store stay their own.
 
-A crew-mate can ask for your machine and cannot take it. Nobody is put out of a crew, and a resident may move to an empty house on the first Monday of an era. [Neighbours](#neighbours) has the rules.
+A crew-mate can ask for your machine and cannot take it, and nobody is put out of a crew. [Neighbours](#neighbours) has the rules.
 :::
 
 :::term street
@@ -113,7 +113,7 @@ A town vote that goes by streets gives each street one vote.
 
 :::term line
 match: production line, production lines, held line, held lines, lines held, twelve lines, 12 lines, =Line, take a line, takes a line, took a line, holds a line, hold a line, holds no line, Company line, Company lines, the lines, crew's line, crew's lines, its lines, their lines, a line it holds, line's, fed line
-One of the factory's twelve production lines. Each makes one kind of goods, and the crew that holds a line shares its output. The Company's gangs hold them all at the start of an era, and a crew takes one by winning a hearing.
+One of the factory's twelve production lines. Each makes one kind of goods, and the crew that holds a line has its crates, each going to the member who carries it off the dock. The Company's gangs hold them all at the start of an era, and a crew takes one by winning a hearing.
 
 A line makes 2 crates a shift when fed and 1 when not. Its output waits on a dock of 12 crates and a full dock stops it, so a held line is also work: somebody has to carry its crates away. The lines stand in four districts, with stronger gangs farther from the town. [Lines](#lines) has the rest.
 :::
@@ -165,7 +165,7 @@ The town's shared building site, drawn as three terraces of bays. The town build
 match: scheme, schemes
 A building going up on the wall, such as the Baths or the Fire Station. It is finished when its last crate is placed, and from then on it does something for the town: with the Fire Station built, a fire at a line is put out before it spreads. There are nineteen on the plan.
 
-The largest holder's name goes on its name plate, and whoever placed the last crate has a star. A scheme is planned at 24 to 72 crates for a full town and cut to the number of residents building, never under 12. About five are finished in an era, so the wall is the work of several eras.
+The largest holder's name goes on its name plate, and whoever placed the last crate has a star. A scheme is planned at 24 to 72 crates for a full town and cut to the number of residents building, never under 12. Five or six are finished in an era {model}, so the wall is the work of three or four eras.
 :::
 
 :::term share
@@ -182,7 +182,7 @@ The page a resident reads at each visit, saying what the last whistle did. It be
 
 :::term lamp
 match: lamp, lamps
-(1) The lamp over a resident's door, which shows whether they are about. It is lit while they have done something in the last 21 whistles, which is a week. After that it is out, and the day it went out is shown. (2) In the Deep, the lamp on the cab, which the resident aims at a machine to see what it will do next.
+(1) The lamp over a resident's door, which shows whether they are about. It is lit while they have done something in the last 21 whistles, which is a week. After that it is out, and the day it went out is shown. (2) In the Deep, the lamp on the cab, which the resident aims at a machine to see what it will do next. A tender in the Offices has a lamp too, which shows the machines' rounds.
 
 The door lamp is all a town sees of an absence. The town is counted in lamps lit, so jobs, fees and chairs are sized to the residents seen in the last week, and a box left open is worked only while its owner's lamp is lit.
 :::
@@ -299,7 +299,7 @@ The small armoured car a resident rides in the Deep, behind their machine. It ca
 
 :::term cache
 match: cache, caches
-A chamber in the Deep where something was left behind: scrap, a piece of gear, sometimes an article. Opening one needs no fight.
+A chamber in the Deep where something was left behind: crates, scrap, a piece of kit, sometimes an article. Opening one needs no fight.
 :::
 
 :::term cage
@@ -312,6 +312,11 @@ Once enough residents have thrown a level's inset the cage runs express, and any
 :::term call
 match: order of call, on the call, at the call, the call gives
 (1) The order in which the town's postings are settled at a whistle. The Company calls the town's roll one name further down each time, and where two machines ask for the same waybill the earlier name has it. The day sheet prints a resident's place, such as "12th of 24 on the call". (2) At a face, a call is a short order to the machine, such as "hold" or "to me".
+:::
+
+:::term caller
+match: caller, callers
+A resident on a night visit to the Offices. The Offices are planned for two callers on one docket.
 :::
 
 :::term card
@@ -338,7 +343,7 @@ match: cells
 
 :::term certificate
 match: machine's certificate, certified to, the certificate, certificate again
-A machine's proof of strength. "Certified to Class C" means it has won a watched trial against a Company unit of that class. Fitting a changed build starts the certificate again.
+A machine's proof of strength. "Certified to Class C" means it has beaten a Company unit of that class in a watched trial, at a hearing or as a stray. Fitting a changed build starts the certificate again.
 :::
 
 :::term chair
@@ -350,7 +355,12 @@ A resident holds one chair at a time, and it goes only to somebody present to ta
 
 :::term chamber
 match: chamber, chambers
-One stop on a level of the Deep, drawn as a box on the level's plan. The cab moves a chamber at a time, and a chamber may be a passage, a face, a cache, a refuge or the inset.
+One stop on a level of the Deep, drawn as a square on the level's plan. The cab moves a chamber at a time, and a chamber may be a passage, a face, a cache, a refuge or the inset.
+:::
+
+:::term chart
+match: charted, uncharted, you chart, descent charts
+To enter a chamber of the Deep, which draws it on the level's plan. A level's plan is fixed for the era, so what one descent charts is still charted on the next.
 :::
 
 :::term charter
@@ -362,7 +372,7 @@ The fee is cut to the number of lamps lit, so a town of six pays a quarter of wh
 
 :::term chest
 match: chest
-The town's own purse. It fills from a tenth of each full train, a third of the Tote's rake and the tolls at junctions, and the Treasurer and the Marshal spend from it.
+The town's own purse. It fills from a tenth of each full train, a quarter of every scheme's takings, a third of the Tote's rake and the tolls at junctions, and the Treasurer, the Marshal and the Mayor spend from it.
 :::
 
 :::term chit
@@ -390,6 +400,11 @@ The first of the town's chairs. It goes to the resident with the largest holding
 :::term Company unit
 match: Company unit, Company units, a unit, the unit, Audit's unit, Audit's units, gang's unit
 One of the Company's own fighting machines, of a posted class and kind. Units keep the lines as gangs, answer claims, march in the Audit and bar the way in the Deep.
+:::
+
+:::term condition
+match: its condition, machine's condition, of condition, lost condition, extra condition
+How much of a machine is left in a fight, in parts of 100. A machine whose condition is gone is beaten, and in the Deep it carries some of what it lost from one face to the next.
 :::
 
 :::term count
@@ -424,6 +439,11 @@ match: =the Deep, =The Deep, =Deep's
 The ground under the factory: old stores, flooded levels, furnace floors and a mine, twelve levels in all. A resident goes down in person for an evening at a time, riding a cab behind their machine, and what it pays is brass.
 
 [The Deep](#deep) has the levels and the rules of a fight at a face.
+:::
+
+:::term department
+match: department, departments
+One wing of the Offices, such as Accounts or Personnel: a row of eight rooms from the lift landing to the back office, with a strongroom at the back. One department is on the rota each week, and a visit is made to that one.
 :::
 
 :::term descent
@@ -470,7 +490,7 @@ Two changes to the rules, drawn at each Audit for the era that follows, such as 
 match: a face, at a face, the face, first face, faces, face on Level, ordinary face
 A chamber in the Deep where a Company machine bars the way, and the fight fought there. The resident's machine fights by its own rules while the resident, from the cab, aims the lamp, works the chamber's plant and gives one order a beat.
 
-A fight at a face runs five to eight beats. A face won pays salvage and brass. The first face a newcomer meets is a taught one, in which a strip names each order.
+A fight at a face is over in four to nine beats at the median {model}. A face won pays salvage and brass. The first face a newcomer meets is a taught one, in which a strip names each order.
 :::
 
 :::term favour
@@ -479,7 +499,7 @@ A debt of one job between two residents. A resident who is carried for can pay w
 :::
 
 :::term feed
-match: hold of feed, of feed, its feed, feed for, carrying feed, the feed, feed bin, feed premium, unfed, short of feed, =Feed
+match: hold of feed, of feed, its feed, feed for, carrying feed, the feed, feed bin, feed premium, the premium, unfed, short of feed, =Feed
 The goods a line eats to make its own: a plate line eats grit. A line is fed while every bin has a crate in it. A fed line makes 2 crates a shift and an unfed one makes 1, so carrying feed to a line's bin is work for the crew that holds it.
 
 The feed premium is what the Company adds to the price of a crate delivered to a bin, 9 to 18 cr.
@@ -487,7 +507,7 @@ The feed premium is what the Company adds to the price of a crate delivered to a
 
 :::term fire
 match: line alight, alight
-A hearing fought with a torch leaves the line alight three times in ten. A line alight makes half its output for two shifts, and the fire spreads once to the next line in the district unless the town has built the Fire Station.
+A hearing in which a torch fights leaves the line alight three times in ten. A line alight makes half its output for two shifts, and the fire spreads once to the next line in the district unless the town has built the Fire Station.
 :::
 
 :::term firsts
@@ -503,6 +523,11 @@ To make the build on the bench's sheet the one the machine fights with. It costs
 :::term floor
 match: hearing floor, fighting floor, line's floor
 The square arena on which two machines fight, seen from above. It has a pit and other hazards, such as saws that rise and flame vents, and each line has a floor of its own.
+:::
+
+:::term fold
+match: a fold, folds, folded, closed row, closed rows
+A part of a screen shut down to one row, which opens when it is pressed. A newcomer's screens show what can be acted on and keep the rest in folds.
 :::
 
 :::term footings
@@ -537,9 +562,9 @@ match: the gate, the gates, at the gates, to the gates, gate price, =No. 1 Gate
 (1) The gate is the Company's counter where the town meets the works. It sells grit and coolant by the hold and takes in what is carried out. (2) The gates, in the plural, are the end of an era, when the Audit shuts them: "lines held at the gates". (3) No. 1 Gate is the far end of the Deep, at the foot of Level 12.
 :::
 
-:::term gear
-match: gear, locker
-The pieces a resident fits to the cab as kit: lamps, tools and things for the pocket. Gear is found below or bought for brass at the Stores hatch, and a resident's locker holds 24 pieces.
+:::term gatehouse
+match: =gatehouse
+The way into the Offices. A caller clocks in there, a second signature is given there, and its hatch buys what is carried out.
 :::
 
 :::term gift
@@ -549,7 +574,7 @@ Something given to a named neighbour and recorded with a docket: crates, an arti
 
 :::term grade
 match: =Stores issue, =Works-modified, =Pattern-shop, =Presentation piece, =Registered
-How good a piece of gear is. The four grades are Stores issue, Works-modified, Pattern-shop and Presentation. A Registered piece is the only one of its kind, and it goes back to the Company at the Audit.
+How good a piece of kit is. The four grades are Stores issue, Works-modified, Pattern-shop and Presentation. A Registered piece is the only one of its kind, and it goes back to the Company at the Audit.
 :::
 
 :::term the Grandstand
@@ -586,10 +611,10 @@ What a resident's crates have earned them in a scheme: one for each crate placed
 :::
 
 :::term horizon
-match: horizon, horizons, =Old Stores, =Wet Levels, =Hot End, =Old Workings
+match: horizon, horizons, =Old Stores, =Wet Levels, =Hot End, =Old Workings, hot plate
 A band of three levels in the Deep with ground and a rule of its own. The four are the Old Stores (Levels 1 to 3), the Wet Levels (4 to 6), the Hot End (7 to 9) and the Old Workings (10 to 12).
 
-The Old Stores are open from the first day and the lower horizons open in weeks 3, 5 and 6. In the Wet Levels the low galleries flood and drain with a tide, in the Hot End a crossing of hot floor wears the machine, and the Old Workings have no plan or light. Each horizon holds a main.
+The Old Stores are open from the first day and the lower horizons open in weeks 3, 5 and 6. In the Wet Levels the low galleries flood and drain with a tide, in the Hot End a crossing of hot plate, which is heated floor, wears the machine, and the Old Workings have no plan or light. Each horizon holds a main.
 :::
 
 :::term house
@@ -625,13 +650,20 @@ The type of a machine, set by its weapon. There are seven: saw, hammer, grabber,
 :::
 
 :::term kit
-match: kit
+match: kit, locker
 What a resident carries below, fitted to seven places on the cab: a lamp, a line, three tools and two pocket pieces. A weld gun and a fusee are kit.
+
+Kit is found below or bought for brass at the Stores hatch, and it is kept through the Audit. A resident's locker holds 24 pieces, and a piece found below can be broken there for brass.
 :::
 
 :::term knock-on
 match: knock-on, knock-ons
 A change that a deed in one place makes in another. An inset thrown below runs the cage express, and a Winding House built on the wall opens the first floor of the Offices.
+:::
+
+:::term landing
+match: lift landing, a landing, landings, landing's, second landing
+A room of a department in the Offices where the lift stops. A landing has the tube, by which what a caller carries is sent safely out, and the watchman's book hangs there.
 :::
 
 :::term letter of engagement
@@ -645,7 +677,7 @@ One of the twelve floors of the Deep, numbered downward from Level 1. Each has a
 :::
 
 :::term main
-match: a main, mains, the mains, main's, on a main, conveyor main, shutters main
+match: a main, mains, the mains, main's, main's house, on a main, conveyor main, shutters main, pumps main
 One of four great controls under the works: the stores conveyor, the pumps, the dampers and the shutters on No. 4 Seam. Each has two settings, which change rates, lines, levels and rooms for the whole town. The town sets them by its weekly say, and a resident who reaches one can throw it by hand for three shifts.
 
 The four stand at the foot of the four horizons, on Levels 3, 6, 9 and 12, and a main takes a say only once some resident has thrown the inset on its level. Each starts the era at the Company's setting. [Knock-on](#knockon) tables what each setting does.
@@ -663,12 +695,12 @@ The Audit's fortnight of claims, 42 whistles from the Monday of week 7. The Comp
 
 :::term Marshal
 match: =Marshal, =Marshal's
-One of the town's chairs. It goes to the resident who won most hearings over the fortnight, and the Marshal posts a bounty from the chest on a stray at the lines.
+The third of the town's chairs. It goes to the resident who won most hearings over the fortnight, and the Marshal posts a bounty from the chest on a stray at the lines.
 :::
 
 :::term Mayor
-match: =Mayor, =Mayor's, mayoralty, prize list
-The fourth chair, open once twelve lamps are lit and the mayoralty is founded. The streets elect a Mayor for four weeks, who picks one benefit for the town from the six on the prize list.
+match: =Mayor, =Mayor's, mayoralty
+The fourth chair, open once twelve lamps are lit and the mayoralty is founded. The streets elect a Mayor for four weeks, who picks one benefit for the town from three drawn out of six.
 :::
 
 :::term memo
@@ -737,7 +769,7 @@ This is why a missed visit costs so little: the machine still works for the ordi
 
 :::term operator
 match: operator, operators
-The resident at a face: riding the cab, aiming the lamp and working plant while the machine fights. At the taught first face a machine left alone wins 49 times in 100, and one whose operator follows the orders shown wins 79 {model}.
+The resident at a face: riding the cab, aiming the lamp and working plant while the machine fights. At the taught first face a machine left alone wins 49 times in 100, and one whose operator follows the orders shown wins 80 {model}.
 :::
 
 ## P to R
@@ -764,7 +796,7 @@ An unfinished errand left in the Offices, which wants a record from one departme
 
 :::term pin
 match: pin, pins, pinned, =PIN
-The one thing a resident has marked as what they are working toward: a room, a step of their ambition, a practical, a share, a course of the monument or a neighbour's open slip. The mark is made where the thing is offered, on one thing at a time, and it then has a row on every day sheet.
+The one thing a resident has marked as what they are working toward: a room, a step of their ambition, a practical, a share, a course of the monument or a neighbour's open slip. The mark is made where the thing is offered, on one thing at a time, and it then has a row on every day sheet, headed YOURS. The page prints it as "what you pinned".
 :::
 
 :::term pit
@@ -824,6 +856,11 @@ match: =Register
 The town's book of firsts and records, kept across eras: who first took a line from a Class C unit, the shortest winning hearing, the longest a line was held.
 :::
 
+:::term relief
+match: the relief, a relief
+(1) A founding of the town's: a crew that holds no line draws two crates of feed a week from the chest until it takes one. (2) A Company unit sent to take the place of one that was beaten or recalled.
+:::
+
 :::term resolution
 match: resolution, resolutions
 The one decision the town takes about its next era. In week 8 each resident has one say among three choices, such as a fourth whistle on Saturdays or a week's longer notice of the Audit.
@@ -838,7 +875,7 @@ match: scheme's roll, town's roll, on a roll, on the roll, on its roll, the roll
 match: a room, rooms, each room, new room, pinned room, room's
 (1) An addition to a resident's house, built once and kept: the front door and step, the back kitchen, the attic, the shed or the glasshouse. Each takes 110 to 330 cr and three or four holds of two or three goods. (2) In the Offices, one office on a floor, entered for 2 charge.
 
-A room's goods have to come from several places, since the gate sells only one of them. The attic, for instance, takes 4 plate, 2 windings, 2 tool steel and 330 cr.
+A room's goods have to come from several places, since the gate sells a resident at most one of them. The attic, for instance, takes 4 plate, 2 windings, 2 tool steel and 330 cr.
 :::
 
 :::term round
@@ -936,12 +973,17 @@ Credits a resident gives toward a charter. It is made in shares, two a week at m
 
 :::term technique
 match: technique, techniques
-Something a rule may order a machine to do. Closing to attack, backing away and holding are free. The rest cost 1 to 3 points and belong to a weapon: a grabber can drag to the pit and a hammer cannot.
+Something a rule may order a machine to do. Closing to attack, backing away and standing to face the other machine are free. The rest cost 1 to 3 points and belong to a weapon: a grabber can drag to the pit and a hammer cannot.
 :::
 
 :::term tender
 match: tender, tenders, tender's
-The small machine a resident takes into the Offices in place of the fighting machine. It is built from 30 points across six parts, and it carries, lights and opens things.
+The small machine a resident takes into the Offices in place of the fighting machine. It is one of seven patterns, such as the trolley and the fixer, and it carries, lights and opens things and can shield its caller for a beat.
+:::
+
+:::term terrace
+match: =terrace, =terraces
+One of the three tiers of the wall, lower, middle and upper, each 24 bays wide. Every scheme has its place on one of them.
 :::
 
 :::term throw
@@ -954,6 +996,11 @@ match: ticket, tickets, ticket office, book of tickets
 A certificate of competence in a trade, earned by passing a practical and kept through the Audit. Each gives its holder a new action or an exception to a rule in the Deep or the Offices, and none has any effect on a hearing.
 
 A trade's first three tickets come in order, and its fourth is a fork: one of two, of which a resident holds one. The ticket office, one of the seven places, is where a resident enters for a practical and where brass plates, patterns and a neighbour's entry are bought.
+:::
+
+:::term tide
+match: tide, tides, tide table, low tide, low water
+The rise and fall of water on the Wet Levels, Levels 4 to 6. The low galleries are open at low tide, one shift in three, and the pumps main set on the levels makes it low tide all week.
 :::
 
 :::term time card
@@ -999,7 +1046,7 @@ A resident carries three of the four trades on their book at a time.
 
 :::term Treasurer
 match: =Treasurer, =Treasurer's, town works
-One of the town's chairs. It goes to the resident who loaded most onto full trains over the fortnight, and the Treasurer spends from the chest and opens a bond issue each Monday.
+The second of the town's chairs. It goes to the resident who loaded most crates onto full trains over the fortnight, or placed most on the wall if no train left full, and the Treasurer spends from the chest and opens a bond issue each Monday.
 
 Town works are what the Treasurer buys from the chest: things such as the bench in the square, which stand for good and do nothing else.
 :::
@@ -1025,9 +1072,9 @@ The unit of play in the Offices: three beats, in each of which the resident take
 
 :::term want
 match: a want, the want, a want's, post a want, posts a want, posted a want, wants posted, wants filled, wants are, neighbour's want, home want, home wants, crew's want, open wants
-(1) A request for crates with credits put up, posted with the Company: by a crew at its line's bin, or by a resident for a hold carried home. Any neighbour may carry it for the price, or for a favour where one is asked, and the Company's carters fill one that nobody takes. (2) The thing a resident has pinned, with its bill of crates, credits or deeds.
+A request for crates with credits put up, posted with the Company: by a crew at its line's bin, or by a resident for a hold carried home. Any neighbour may carry it for the price, or for a favour where one is asked, and the Company's carters fill one that nobody takes.
 
-A want for a hold carried home takes no box of the asker's, pays the rate at home and 4 cr a crate, and a resident may have four open.
+A want stands six whistles. One for a hold carried home takes no box of the asker's, and a resident may have four open. The thing a resident is working toward is a pin and is never called a want.
 :::
 
 :::term weld gun
@@ -1048,6 +1095,11 @@ The engine at the top of the shaft. To signal the winder is to end a descent and
 :::term working floors
 match: working floors
 The factory's floors above the Deep, where the twelve lines are. People do not go there. Machines do, on postings.
+:::
+
+:::term wrecked
+match: wrecked, a wreck, wrecks
+Beaten in a fight. A machine wrecked at a face is winched home and the descent ends with only what was banked. A machine wrecked at a hearing has lost it, and a town with a memorial cuts the fight into the stone.
 :::
 
 :::term yard

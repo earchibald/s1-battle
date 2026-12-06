@@ -35,7 +35,7 @@ THE WATCHMAN         He walks his round a room a tick. Under each room the plan 
 ## The visit
 
 - Clocking in costs 6 charge. Each room you have not been in costs 2 to walk into, and each turn after the first in a room costs 1. A turn spent only hiding costs nothing.
-- A visit takes the next box on the day sheet, because the machine goes in with its resident (see [the visit](#visit)). One visit a box. The gatehouse refuses before any charge is spent if that box holds a hearing, a descent or a visit already made. Anything else posted in the box is given up.
+- A visit takes the next box on the day sheet, because the machine goes in with its resident ([A visit](#visit)). One visit a box. The gatehouse refuses before any charge is spent if that box holds a hearing, a descent or a visit already made. Anything else posted in the box is given up.
 - Leave by a lift and you keep all you carry.
 - Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.
 - Every visit is a fresh night: the layout and furniture of a department are fixed for the era, and each night changes the rounds and what is in the drawers.
@@ -168,11 +168,11 @@ Each department has one thing no other has, printed first on its briefing sheet.
 | The Secretary's Office | The town's resolutions in draft. Whoever opens the strongroom has read them, and their say on the resolution counts double |
 | The Boiler House | The mains' files. The form for a mains order is filed here and nowhere else |
 
-What the town does elsewhere reaches the Offices: the dampers put the lights on, the shutters make machines run rough more often, and a pit official's key leaves a door on the second floor open (see [Knock-on effects](#knockon)).
+What the town does elsewhere reaches the Offices: the dampers put the lights on, the shutters make machines run rough more often, and a pit official's key leaves a door on the second floor open ([Knock-on](#knockon)).
 
 ## What a visit pays
 
-The gatehouse hatch pays a tenth of what the Company's directory values a thing at, as the Company does everywhere (see [the visit](#visit)). Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 more and a line in the Register, once for each department in an era.
+The gatehouse hatch pays a tenth of what the Company's directory values a thing at. Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 more and a line in the Register, once for each department in an era.
 
 A scripted caller with the fixer, careful, alone, over 150 nights a department {model}:
 

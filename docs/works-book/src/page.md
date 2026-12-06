@@ -36,10 +36,11 @@ The book states the design, which is a town of people on a server at the real cl
 | [Opponents](#opponents) | The Company's machines, graded by strength |
 | [Screens](#screens) | What the game looks like |
 | [Voice and cast](#company) | Who speaks in the game, and how its text is written |
-| [Atlas](#atlas) | The era's calendar, later additions and the order of building |
+| [Atlas](#atlas) | What stands where, the week each part of an era opens, and what is not in the game |
 | [The prototype](#prototype) | What can be played today, how to run it and how far to trust it |
 | [Building it for real](#server) | The server a town of people needs, and what it costs |
-| [Known and open](#open) | What is unsettled |
+| [Known and open](#open) | How far the design can be trusted, where it is weak, and the choices still to be ruled on |
+| [Glossary](#glossary) | Every word of the game's own, defined |
 
 ## Aim
 
@@ -102,22 +103,16 @@ A credit is what the Company pays for work. A posting on a Company waybill usual
 |---|---|
 | A new resident's purse | 100 cr |
 | The Induction card, a newcomer's list of eight first deeds | 40 cr for each of seven, and the first claim's fee refunded |
-| A week on Company waybills alone | 806 to 923 cr {model} |
+| A week on Company waybills alone | 810 to 921 cr {model} |
 | A week with every box left open | 852 to 971 cr {model} |
-| A week following a pin, against a week always taking the best-paid offer | 92 in 100 of the credits {model} |
+| Three weeks following a pin, against three always taking the best-paid offer | 91 to 102 in 100 of the credits {model} |
 | A claim's fee | 300 cr, about seven postings |
 | A room for a house | 110 to 330 cr and three or four holds of two or three goods |
 | A course of the monument | 320 cr and four holds, or 960 cr with no crates |
 | A charter, on which the town founds an office | 2,400 to 4,800 cr, no more than a third from one resident |
 | A bet at the Tote | Up to 100 cr a fight and 300 cr a week |
 
-What a resident holds falls into three columns, and nothing moves between the first two.
-
-| | This era's | Yours | The town's |
-|---|---|---|---|
-| What | Credits and crates | Brass, punch tape, and the tickets, kit and articles they become | The wall, foundings, the monument, the Register |
-| Comes from | A posting | A visit in person, below or in the Offices | Credits and crates residents give up |
-| At the Audit | Cancelled | Kept | Kept |
+Credits and crates come from postings and are cancelled at the Audit. Brass and punch tape come from a visit in person, below or in the Offices, and are kept with the tickets, kit and articles they become. Nothing moves between those two. What residents give to the town, the wall, the offices it founds and the monument, is kept as well ([Progression](#progress)).
 
 ## Goals and rewards
 
@@ -135,7 +130,7 @@ The docket, the game's first screen, shows the next goal at each span of time, a
 
 ## Fairness
 
-Only a 60-point machine and its rule tree go into a hearing. What a resident accumulates elsewhere (gear, tickets, standing orders, town buildings) works in the Deep, the Offices and the town, and has no effect on a hearing floor.
+Only a 60-point machine and its rule tree go into a hearing. What a resident accumulates elsewhere (kit, tickets, standing orders, town buildings) works in the Deep, the Offices and the town, and has no effect on a hearing floor.
 
 Brass and punch tape, which are earned by hours in person, buy nothing against a neighbour. A second machine bought with brass works below and takes postings, and cannot file a claim or stand for a line. Punch tape buys a report on whether a Company gang will file, which is knowledge about the Company. What the two buy for another resident is a brass plate cast for a deed of theirs, a pattern of your machine that they can fight at the bench and never field, and the fee for their practical ([Progression](#progress)).
 

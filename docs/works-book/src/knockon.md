@@ -8,7 +8,7 @@ A resident cares because this is where a neighbour's evening below changes the r
 
 ## What a knock-on is
 
-Four rules hold for everything in this part.
+A knock-on is a change in one place caused by a deed in another. Four rules hold for every one.
 
 - A deed pays the resident who did it at once, whatever the rest of the town does.
 - A change that reaches other residents is posted on the State of the Works with its cause and a name.
@@ -141,17 +141,7 @@ The file cannot reach its third mark in an era in which the shutters have stayed
 
 ## Hatches
 
-Seven old hands still work below, each with a job to offer ([The Deep](#deep)). A resident who does the job is paid in brass, and the hand's hatch opens in town for a week with that resident's name over it. All but the Register's desk serve every resident.
-
-| Hatch | Level of the job | While it is open |
-|---|---|---|
-| The paint shop | 1 | A resident who was first somewhere names it |
-| The lamp room | 2 | Every lamp sees one spot farther, below and in the Offices |
-| The Register's desk | 4 | The resident's best tally is entered on a page of their own |
-| The weigh office | 5 | Salvage is weighed a tenth more at the pit top |
-| The tide office | 6 | Low water comes one shift more in three on Levels 4 to 6 |
-| The pit-top canteen | 8 | A winder's check costs 3 charge less |
-| The survey office | 10 | What a descent charts in the Old Workings stays charted |
+Seven old hands still work below, each with a job to offer ([The Deep](#deep)). A resident who does the job is paid in brass, and the hand's hatch opens in town for a week with that resident's name over it. The hatches are the paint shop, the lamp room, the Register's desk, the weigh office, the tide office, the pit-top canteen and the survey office. All but the Register's desk serve every resident, and what each does while it is open is listed with its old hand in [The Deep](#deep). The canteen's, for one, makes the ride down cost 3 charge less for a week.
 
 ## The era card
 

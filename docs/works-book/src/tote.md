@@ -11,7 +11,7 @@ Nothing else in the Works needs a bet, and the limits keep the Tote from being a
 The Tote takes money on three kinds of fight.
 
 - **A hearing.** A claim on a line is heard in the yard as a fight between the claimant's machine and the holder's ([Lines](#lines)). Each claim is its own fight, so three claims on one line are three fights.
-- **A claim at the Audit.** In the era's last fortnight the Company's units come for the lines, and each of those claims is a fight ([Atlas](#atlas)).
+- **A claim at the Audit.** In the era's last fortnight the Company's units come for the lines, and each of those claims is a fight ([Lines](#lines)).
 - **A bout on the town ground.** The town ground has a card of exhibition bouts: one at 14.00 and one at 22.00 every day, and on Saturday two at 14.00 and the open challenge at 22.00. No line rides on any of them.
 
 The card is posted for today and the three days after. A neighbour's machine is drawn for a bout only if its owner looked in at the whistle the card was drawn, and the Company fills the other places with units of its own. A machine fights once a day on the town ground. The open challenge is posted empty: a resident enters their own machine by their own press, entries close two whistles before the bell, and the Company sends the unit of Classes C to F that is the closest match.
@@ -109,7 +109,7 @@ Hearing, Line 12-C
 - A resident may back a machine of their own crew and may never bet against one.
 - A bet on a crew's own machine is a bet on the machine the public has seen. The Tote refuses it if the machine has been refitted since it last fought, and returns the stake if it is refitted before the bell.
 - A fight not fought, or drawn, returns every stake on it, and a returned stake does not count against the week. The Tote writes nothing off.
-- A bet is not a deed. Winning one is not something a neighbour can cast a brass plate for, and it earns nothing but the credits.
+- A bet is not a deed. A win takes no stamp and no brass plate, and it earns nothing but the credits.
 
 Over time the early price keeps a few credits in every 100 staked at random. A resident's first bet signs off a row of the Induction card, which pays 40 cr once.
 

@@ -158,25 +158,7 @@ What a resident brings up from below may be spent on the town or on a neighbour,
 
 A deed is something done: a line taken, a face won, a ticket struck. A claim filed, a machine entered, a gift, a stamp of thanks and a bet are not deeds, and no plate is cast for them.
 
-All three are kept through the Audit. More on what neighbours do for each other is in [Neighbours](#neighbours).
-
-## The peg board
-
-The peg board is on the docket, with the neighbours. It is how residents who are not there together agree an hour: each hangs one peg against one of the next six whistles, under one of four headings, and anyone can see who means to come when.
-
-```
-PEG BOARD
-At the pit head. One peg each, against one of the next six whistles, so
-that others can come at the same hour. A peg binds nobody.
-
-              Monday 14.00  Monday 22.00  Tuesday 06.00  Tuesday 14.00  Tuesday 22.00  Wednesday 06.00
-GOING BELOW        .             .             .              .              .               .
-THE OFFICES        .             .             .              .              .               .
-THE MAINS          .             .             .              .              .               .
-THE TRAIN          .             .             .              .              .               .
-
-[ HANG YOUR PEG ]
-```
+All three are kept through the Audit. More on what neighbours do for each other, and the peg board on which they agree an hour to go below together, is in [Neighbours](#neighbours).
 
 ## The ticket office
 

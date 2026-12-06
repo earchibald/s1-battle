@@ -1,7 +1,7 @@
 # Lines
 
 :::lede
-A line is a production line inside the Works. A crew that holds one has its crates, and the only way to take one is to win a fight for it, machine against machine, at an hour posted in advance. This part covers the twelve lines, how a claim is filed and heard, how a line is kept, what the Company does to take lines back, and the bench where a machine is built. The fights are what the rest of the game is arranged around, and a resident can win one without being awake for it.
+A line is a production line inside the Works. A crew, which is the residents of one street, has the crates of any line it holds, and the only way to take one is to win a fight for it, machine against machine, at an hour posted in advance. This part covers the twelve lines, how a claim is filed and heard, how a line is kept, what the Company does to take lines back, and the bench where a machine is built. The fights are what the rest of the game is arranged around, and a resident can win one without being awake for it.
 :::
 
 ## Twelve lines and their gangs
@@ -69,7 +69,7 @@ This is how a crew's best machine against a particular gang gets into the fight 
 
 A hearing is a duel on the line's floor between the holder's machine and one claimant's, with nobody at the controls. Each machine runs on the rule card its owner wrote. A bout lasts at most three minutes and ends on a knockout, on a machine put into the pit, or on the judges at the bell.
 
-Where several crews have claimed one line, each claimant fights the holder in its own duel at the same whistle, and the line goes to the claimant that won fastest. If no claimant wins, the holder keeps it. Putting all the claimants on one floor was rejected because a bystander too often decides who wins.
+Where several crews have claimed one line, each claimant fights the holder in its own duel at the same whistle, and the line goes to the claimant that won fastest. If no claimant wins, the holder keeps it. The claimants are never put on one floor together, because a bystander would too often decide who wins.
 
 Both entries are sealed a day ahead because a challenger who could enter after seeing the keeper would pick its counter. With both sealed, each side has to guess the other's entry from its public record and test the guess at the bench.
 
@@ -97,7 +97,7 @@ A line changes hands at most once a week, eight times an era. No crew can sweep 
 
 ### Fire and strays
 
-A hearing fought with a flame lance leaves the line alight three times in ten. A line alight makes half its output for two shifts, and after one shift the fire catches the next line along the district, once. If the town has built the Fire Station the fire is out by the next whistle and does not spread.
+A hearing in which a torch fights leaves the line alight three times in ten. A line alight makes half its output for two shifts, and after one shift the fire catches the next line along the district, once. If the town has built the Fire Station the fire is out by the next whistle and does not spread.
 
 A stray is a machine woken in the Deep that has come up and denned beside a held line, where it takes half of each shift's output (see [Knock-on](#knockon)). It is fought from the yard for 9 charge. A win pays its posted bounty and everything it has taken from the line, and a loss leaves it where it is.
 
@@ -128,7 +128,7 @@ LINE  MAKES  THE COMPANY'S SINCE             NEXT HEARING     STANDS FOR IT
                                                                            [ TAKE IT BACK ]
 ```
 
-A town of 24 goes into the Audit holding 7 to 12 of its lines {model}. Over ten towns, each played with ten draws of the Audit's fights, the town held 2 to 6 lines at the gates in 92 of the 100, and a resident who followed the docket's Audit card kept as many lines as the town did alone or more in 93, 2.1 more on average {model}. The crews lose most of what they took, and the question at the gates is how much was kept and by whom.
+A town of 24 goes into the Audit holding 8 to 12 of its lines {model}. Over ten towns, each played with ten draws of the Audit's fights, the town held 2 to 6 lines at the gates in 90 of the 100, and a resident who followed the docket's Audit card kept as many lines as the town did alone or more in 92, 1.8 more on average {model}. The crews lose most of what they took, and the question at the gates is how much was kept and by whom.
 
 ## The bench
 
@@ -141,7 +141,7 @@ The bench is on the yard, and it is where most of an evening's work on a machine
 - **Trials** are fought by the build on the sheet whether or not it has been fitted, so a change can be tried before charge is spent on it. Fifty unwatched trials cost nothing and give a win figure and a table of which rules were in force when the machine took and lost condition. One watched trial costs 3 charge.
 - A trial is against a Company unit of any class and kind, against any neighbour's machine, or against a **pattern** a neighbour has given. A pattern is a copy of their machine and card as they stood when it was cut. It can be read and fought on the bench and is never fielded.
 - **Fitting** a changed sheet costs 6 charge and starts the machine's certificate again, so that a refit is a decision. The fitted build fights at every hearing whose docket is still open, on every line it keeps and at a face in the Deep. An entry already sealed fights as it was sealed.
-- A watched win by the fitted build over a Company class **certifies** the machine to that class, and so does a hearing won.
+- A watched win by the fitted build over a Company class **certifies** the machine to that class, and so does a hearing won or a stray beaten at a line.
 
 The form guide on the bench is a table of the fitted machine's form against each class and kind of Company unit. It is made from the same trial fights as the fifty, so the bench and the lines board cannot disagree about a machine. The yard also keeps a record of every bout each machine fights, forty to a machine, and a neighbour's card shows that public form.
 

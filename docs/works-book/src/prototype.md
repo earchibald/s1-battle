@@ -72,13 +72,13 @@ At a face and inside the Offices the digits and letters give orders instead, and
 
 The `nouns` check needs the page running, Chrome, and the `playwright-core` package. The paths to the last two are given in `WORKS_CHROME` and `WORKS_PLAYWRIGHT`. The other checks run with no browser.
 
-What the checks report on the code as it stands {model}:
+What the checks report {model}:
 
 | | Figure |
 |---|---|
 | Named things met in a first hour | 88, under the limit of 90 |
 | Lines the town holds at the gates | 2 to 6 of 12 in 90 draws of 100 |
-| A resident who follows the pinned row | Earns 92 in 100 of one who takes the best-paid offer |
+| A resident who follows the pinned row | Earns 91 to 102 in 100 of one who takes the best-paid offer |
 | A resident who visits once a day | Earns 91 to 101 in 100 of one who visits at every whistle |
 
 ## In place of people: understudies
@@ -163,16 +163,12 @@ Because the record is the resident's to copy, a resident can copy it, sound the 
 | A second signature in the Offices | Alone. A signature slip answered hangs the two pegs and does no more. |
 | The Tote's pool made by people at the rail | Understudies stake by rule |
 | A ticket holder standing by for a neighbour, or sitting beside a neighbour's practical | Only understudies do either |
-| A bar of open bets along the foot of the docket and the yard | Not shown, though the help sheet describes it |
 | A free word between friends, on the crew's own Discord server | Nothing outside the page |
 
 Everything that bars the way in the Deep is a Company unit.
 
 ## Faults known in the page
 
-- The bar of open bets never appears. A bet struck is found only in the Grandstand under YOUR BETS.
-- On a telephone the bench's form guide runs off the right of the screen. [Screens](#screens) lists what else is small at that width.
+- On a telephone, buttons are small for a thumb and the lettering on the three drawings is too small to read ([Screens](#screens)).
 - An understudy's stamp falls on a routine carry as readily as on a line held, so a COMMENDED from one says nothing.
-- Three lines on screens disagree with the rule beneath them. The caption under the gate's table on the whole board says the gate sells every good, and it sells grit and coolant only. The hall says that a tied by-law vote with no Mayor adopts the first draft drawn, and nothing is adopted. One line of the hall's agenda gives the Treasurer's chair to crates on the wall, and it goes by crates loaded on full trains.
-- A brass plate can be cast for a win at the Tote, though a bet is not a deed.
 - The development server reloads the page whenever a file in the project changes, and a town opened with `?fresh=1` is lost when it does.

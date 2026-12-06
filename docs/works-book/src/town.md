@@ -76,13 +76,13 @@ From Friday 06.00 any resident may give one share more.
 
 A scheme not finished by Sunday is carried over and cut again on Monday among the hands it then has. What is placed stays, and the open places keep the goods they asked for.
 
-In a town of 24 played through by rule, three schemes stood after four weeks {model}. At that pace the wall takes about four eras.
+A town of 24 worked by rule tops out five or six schemes in an era {model}. At that pace the wall of 19 takes three or four eras.
 
 ## The schemes
 
 | Scheme | Bays | Takings a week | What it does once it stands |
 |---|---|---|---|
-| Tram Shed | 6 | 30 cr | A charted hall in the home district costs a fifth less charge |
+| Tram Shed | 6 | 30 cr | Takings only. Its cut in fares has nothing to act on, since a posting costs no charge |
 | Market Hall | 6 | 36 cr | Takings only |
 | Terrace of four houses | 4 | 24 cr | Takings only |
 | Railway Halt | 4 | 12 cr | A second export order leaves on Tuesdays |
@@ -93,7 +93,7 @@ In a town of 24 played through by rule, three schemes stood after four weeks {mo
 | Memorial | 2 | none | Once the memorial is founded, every machine wrecked in a hearing is cut into the stone |
 | Clock Tower | 3 | none | A charter's fee is a tenth lower |
 | Reading Room | 3 | 6 cr | Next week's rates are posted on Sunday |
-| Weighbridge | 3 | 8 cr | A full train pays 1.35 times the best bin on the schedule, where it paid 1.25 |
+| Weighbridge | 3 | 8 cr | A full train pays 1.35 times the best bin on the schedule, in place of 1.25 |
 | Rope Walk | 5 | 10 cr | The cage starts two levels lower |
 | Winding House | 4 | none | Opens the first floor of the Offices |
 | Pump House | 4 | none | Takes a notch off every tide in the Wet Levels |
@@ -144,7 +144,8 @@ The chest is the town's own money. No resident can draw on it except through a c
 | A quarter of every scheme's takings | The Treasurer's commissions and town works |
 | Credits lent on bonds | The Marshal's bounties |
 | What a charter raises over its fee | The Mayor's benefit and weekly order |
-| | The relief |
+| Tolls at junctions ([Trade](#trade)) | The relief |
+| A third of the Tote's rake ([The Tote](#tote)) | |
 
 A bond is a loan from a resident to the chest against the scheme under scaffold. The Treasurer opens an issue of 4,000 cr each Monday, and residents lend in lots of 500 cr. A bond is repaid at 10 in the hundred, 550 cr for every 500, from the chest when that scheme stands and not before.
 
@@ -180,7 +181,7 @@ The town meets at 14.00 on the last Sunday of each fortnight, which is in weeks 
 | Chair | Does | Goes to |
 |---|---|---|
 | Clerk of Works | Names the next scheme from the three drawn | The largest holder in the scheme just topped out, the sitting Clerk excepted. It passes when a scheme tops out. |
-| Treasurer | Opens Monday's bond issue. Commissions crates for the wall from the chest, up to 12 a week and never more than one hand's share. Buys town works. | Whoever loaded most crates onto full trains in the fortnight, at the meeting |
+| Treasurer | Opens Monday's bond issue. Commissions crates for the wall from the chest, up to 12 a week and never more than one hand's share. Buys town works. | Whoever loaded most crates onto full trains in the fortnight, at the meeting. If no train left full, whoever placed most crates on the wall. |
 | Marshal | Posts a bounty of 40 cr from the chest each Monday on a stray at the lines | Whoever won most hearings in the fortnight, at the meeting |
 | Mayor | Picks one benefit for the term and gives a weekly order | The candidate who carries most streets, for four weeks |
 
@@ -197,7 +198,7 @@ On election three benefits are drawn from a list of six, and the Mayor picks one
 | Wall money | The chest pays 2 cr for every crate placed on the wall |
 | Full-train bonus | The chest adds 3 cr a crate to every loader when the train leaves full |
 | Lamps trimmed | Every lamp below and in the Offices sees one spot farther |
-| Fares cut | A charted hall in the home district costs a tenth less charge |
+| Fares cut | Nothing, for the same reason as the Tram Shed's |
 | Dear money | Bonds issued in the term pay 12 in the hundred |
 | Dividend day | The chest adds a tenth to every dividend |
 
@@ -209,7 +210,7 @@ In the first week of an era the town adopts one by-law from three drawn out of s
 
 | By-law | Does |
 |---|---|
-| Quarter down | A quarter of the last scheme's builders strike the Clerk's choice, where a third did |
+| Quarter down | A quarter of the last scheme's builders strike the Clerk's choice, in place of a third |
 | The sidings tithe | A twentieth of a full train's pay goes to the chest |
 | Terraces in rotation | The Clerk may not name a scheme on the terrace just built on while the draw holds one on another |
 | Working holders | A dividend is paid only to holders who placed a crate in the last two weeks |
@@ -249,9 +250,9 @@ At most one of a room's goods is grit or coolant, the two the gate always sells 
 
 A room can be pinned, and the day sheet then lays out the ways to its crates.
 
-A resident who followed a pinned room from one to the next fitted all five in about two weeks in a town of 24, with 8 to 10 of the holds carried by neighbours {model}.
+A resident who pinned one room after another fitted all five and laid a course inside three weeks in a town of 24, with 8 to 10 of the holds carried by neighbours {model}.
 
-Unsettled: the bills are cheap against a week's pay of about 850 cr. Unsettled: the attic is the one room that changes a rule, and it may be made a room for show like the others.
+Unsettled: the bills are cheap against a week's pay of about 850 cr. The attic is the one room that changes a rule, and it may be made a room for show like the others.
 
 ## The monument
 
@@ -285,4 +286,4 @@ Every job in this part is cut to the hands a town has, and the chairs open with 
 | 12 | The mayoralty may be raised |
 | 18 | With 17 hands a scheme of 60 on the plan is cut to 43 crates, 3 a share. The Marshal's charter costs 2,400 cr at 134 cr a share. |
 
-Unsettled: a town of three has too few hands to fill most trains, and topped out between one and five schemes an era across runs {model}.
+Unsettled: a town of three has too few hands to fill most trains, and tops out three to five schemes an era across runs {model}.

@@ -113,7 +113,7 @@ correspondence, not cast-iron desk lamps. The blockage in Pipe 3 has been cleare
 noted against your name.
 ```
 
-Lines printed by the page as it stands:
+Lines the page prints:
 
 ```
 TIN OPENER carried 2 cells off the Company's 17-A dock to the gate. 40 cr paid out (the
@@ -194,5 +194,4 @@ These words have more than one meaning in the game. Each is kept apart by a rule
 - **Bond** has two meanings and no rule to part them: a crate placed beside another street's crate makes a bond, and the Treasurer's loan is a bond issue. One of them needs another word.
 - **Docket** names the first screen, the yard's list of claims and the paper kept with an article, and the yard heads its list DOCKET with nothing to tell it from the screen.
 - **Trade** is carrying for pay, one of the five callings a ticket belongs to, and the line on a resident's card that says where they spend their time.
-- **Want** is held in this part to the paper posted with the Company, and the page prints "what you pinned" for a pin. [A visit](#visit) calls the pinned thing a want as well. The two parts have to agree.
-- Whether a credit should be printed as scrip, whether an era should be numbered as a Run, and the game's title are for the commissioner. The page prints `cr`, "Era 1" and THE WORKS.
+- Whether a credit should be printed as scrip, whether an era should be numbered as a Run, and the game's title are not settled. The page prints `cr`, "Era 1" and THE WORKS.
