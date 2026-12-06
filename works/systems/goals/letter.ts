@@ -35,14 +35,14 @@ export function letter(st: WorldState): Sheet[] {
         "The Works sounds three whistles a day: 06.00, 14.00 and 22.00. Nothing moves between whistles. Every posting in the town is settled at its whistle.",
         "Your day sheet has a box for each of the next three whistles. Put a posting in a box and the machine does that job at that whistle. A posting costs no charge. Visit three times a day and fill one box at a time, or once and fill three.",
         `Charge is what you spend in person: below, in the Offices, at the bench, and 12 on a claim. Each whistle issues ${st.player.chargePerShift} and the bank holds ${st.player.chargeMax}.`,
-        "Nothing is paid for turning up, and a missed day costs that day's work and no more.",
+        "Nothing is paid for turning up. While your lamp is lit, a week from your last press, a box you leave open is worked all the same.",
       ],
     },
     {
       head: "WHERE TO LOOK",
       body: [
-        "The docket opens on the day sheet. Under the open box are three offers of work, one from the Company, one from the town and one from your crew or a neighbour. They are not sorted by pay.",
-        "After each whistle the Shift Report says what your posting did, and what came of an offer you passed over when anything did. Pin one thing you are working toward and the sheet offers a posting for it above the three.",
+        "The docket opens on the day sheet. A box you leave open is worked on the Company's waybill and paid at the whistle. Under it are offers of other work, from the town and from your crew or a neighbour. They are not sorted by pay.",
+        "After each whistle the Shift Report says what your posting did, and what came of an offer you passed over when anything did. Pin one thing you are working toward and the sheet offers a posting for it above the others.",
         "Neighbours write to each other on printed slips. Press any name to open that resident's card.",
         "Your Induction card lists eight first jobs, one or two in each place. Each pays 40 cr once, and your first claim's fee is refunded. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
         "By Order.",

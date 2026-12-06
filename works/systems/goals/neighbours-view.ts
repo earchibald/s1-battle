@@ -123,18 +123,25 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
         ctx.redraw();
       }, { tone: "go" })
       : row.ready && row.want.go ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
-  // R8: the other ways to the same crates, each one press: a want posted, or a slip to the neighbour who holds them.
-  const more = !row.ready && (row.slip || row.wantGood) ? h("div.n-yours-change",
-    row.wantGood ? h("button.g-name", { type: "button", onclick: () => { const f = postHomeWant(ctx, "you", row!.wantGood!); toast(f ?? "Want posted. No box taken.", f ? "bad" : "good"); ctx.redraw(); } }, "post the want instead") : null,
-    row.slip && row.wantGood ? " | " : null,
-    row.slip ? h("button.g-name", { type: "button", onclick: () => { const f = askForCrates(ctx, row!.slip!, row!.want.title.toLowerCase()); toast(f ?? `Slip sent to ${row!.slip!.name}.`, f ? "bad" : "good"); ctx.redraw(); } }, `ask ${row.slip.name}`) : null) : null;
+  // R8: the other ways to the same crates, each one press: a carry in the open box, a want posted, or a slip to the
+  // neighbour who holds them.
+  const take = (w: NonNullable<typeof row.ways>[number]) => () => {
+    let f: string | null = null;
+    if (w.want) f = postHomeWant(ctx, "you", w.want);
+    else if (w.slip) f = askForCrates(ctx, w.slip, row!.want.title.toLowerCase());
+    else if (at !== null && (w.trade || w.post)) { const r = w.trade ? postOffer(ctx, "you", at, w.trade) : ctx.post("you", at, w.post!); f = r.ok ? null : r.why ?? "The box is taken."; }
+    toast(f ?? (w.want ? "Want posted. No box taken." : w.slip ? `Slip sent to ${w.slip.name}.` : `Posted for ${boxHead(ctx, at!)}.`), f ? "bad" : "good");
+    ctx.redraw();
+  };
+  const ways = (row.ways ?? []).filter((w) => w.want || w.slip || ((w.trade || w.post) && at !== null));
+  const more = !row.ready && ways.length ? h("div.n-yours-change", "Or: ",
+    ways.map((w, i) => [i ? " | " : null, h("button.g-name", { type: "button", onclick: take(w) }, w.short)])) : null;
   return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
     h("div.n-offer-body",
       h("div.n-yours-head", ...nm(`${row.head}.`)),
       h("div", ...nm(`${row.text}.`)),
       // A want's own posting may state what it brings rather than what it pays ("2 of 2 plate in store").
       row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
-      row.alts ? h("div.g-meta", ...nm(`${row.alts}.`)) : null,
       more,
       h("div.n-yours-change", h("button.g-name", { type: "button", onclick: () => { pickOpen = !pickOpen; ctx.redraw(); } }, pickOpen ? "keep it" : "pin another"), " | ",
         h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "unpin")),

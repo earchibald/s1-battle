@@ -157,6 +157,8 @@ export interface YoursRow {
   postWant?: Good;
   /** R8: the other ways to the same crates, with what each costs: "2 lenses: ...; or ask tab, who holds 4; or ...". */
   alts?: string;
+  /** R8: the other ways, each with what one press takes it. */
+  ways?: { short: string; trade?: TradeOffer; post?: Posting; want?: Good; slip?: YoursRow["slip"] }[];
   /** R8: a neighbour who holds the crates, to ask on a slip. */
   slip?: { to: string; name: string; good: Good; n: number; holds: number };
   /** R8: a want for a hold home is one of the other ways (the lead is a posting). */
@@ -246,18 +248,21 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
   const head = `${w.title}${progressText(w) ? `: ${progressText(w)}` : ""}`;
   const ready = inHand(w);
   const where = w.go?.place ? placeWords(w.go.place) : null;
-  if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip." : `Everything it needs is in hand.${where ? ` It is done at ${where}.` : ""}` };
+  if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip" : `Everything it needs is in hand${where ? `. It is done at ${where}` : ""}` };
   // Crates already on their way home from boxes filled earlier count as in hand: the second and third box are not
   // offered the first box's carry again (keeper three). What those boxes lay out comes off the want's credits (fix5,
   // play5: "the door has all it needs" while the carry already posted, 36 cr out, put it 17 cr short again). A want
   // posted for a hold home is on its way too (keeper four, R8).
   const box = at ?? -1;
-  const pend = (g: Good) => safe(() => pendingHome(ctx, who, box, g), 0) + safe(() => wantedHome(ctx, who, g), 0);
+  // Crates asked of a neighbour on a slip still open count as on their way too: the row moves on to the next good, and
+  // the slip says when it is answered or lapses.
+  const asked = (g: Good) => safe(() => nb(ctx).slips.filter((sl) => sl.status === "open" && sl.from === who && sl.kind === "crates" && (sl.ref ?? "").startsWith(`crates:${g}:`)).reduce((a, sl) => a + Number((sl.ref ?? "").split(":")[2] ?? 0), 0), 0);
+  const pend = (g: Good) => safe(() => pendingHome(ctx, who, box, g), 0) + safe(() => wantedHome(ctx, who, g), 0) + asked(g);
   const purse = safe(() => ctx.purse(who), 0);
   const spare = purse - safe(() => pendingOutlay(ctx, who, box), 0);
   const credits = (x: Want, out: number) => ({ ...x, needs: x.needs.map((n) => (n.of === "cr" ? { ...n, have: Math.max(0, Math.min(n.need, spare - out)) } : n)) });
   const ahead: Want = credits({ ...w, needs: w.needs.map((n) => (n.of === "crates" && n.good ? { ...n, have: n.have + pend(n.good) } : n)) }, 0);
-  if (inHand(ahead)) return { want: w, head, ready, text: "What it needs is in hand or on its way home. The next box is free for other work." };
+  if (inHand(ahead)) return { want: w, head, ready, text: "What it needs is in hand or on its way home. The next box is free for other work" };
   const crCut = (x: Want) => x.needs.find((n) => n.of === "cr");
   /** "After it: 2 of 2 grit in store, 303 of 320 cr": what the posting brings, less what it lays out. */
   const after = (good: Good | undefined, out: number): string | undefined => {
@@ -280,7 +285,7 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
     const alts = others.length ? `${HOLD} ${GOOD_LABEL[g]}: ${[lead ? lead.short : null, ...others.map((x) => x.short)].filter(Boolean).join("; or ")}` : undefined;
     const slip = ways.find((x) => x.slip)?.slip;
     const homeWant = ways.find((x) => x.want)?.want;
-    const extra = { ...(alts ? { alts } : {}), ...(slip ? { slip } : {}), ...(homeWant && lead?.want === undefined ? { wantGood: homeWant } : {}) };
+    const extra = { ...(alts ? { alts, ways: others.map((x) => ({ short: x.short, ...(x.trade ? { trade: x.trade } : {}), ...(x.post ? { post: x.post } : {}), ...(x.want ? { want: x.want } : {}), ...(x.slip ? { slip: x.slip } : {}) })) } : {}), ...(slip ? { slip } : {}), ...(homeWant && lead?.want === undefined ? { wantGood: homeWant } : {}) };
     if (lead?.trade) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), trade: lead.trade, ...extra };
     if (lead?.post) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), post: lead.post, ...extra };
     if (lead?.want) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), postWant: lead.want, ...extra };

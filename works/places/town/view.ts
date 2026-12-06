@@ -738,7 +738,11 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
       para(nc ? "A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. Pin a room and the day sheet lays out the ways to its crates."
         : "A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. No room adds charge, a machine or a fight. The gate sells grit and coolant. Every other crate comes off a dock, on a want you post, or from a neighbour: pin the room and the day sheet lays out the ways."),
       // A newcomer sees the first room open and the rest folded: five bills name every good in the works (keeper four).
-      ...((cards: HTMLElement[]) => nc ? [h("div.tw-cards", cards[0]!), ...foldIf(true, "The other rooms", [h("div.tw-cards", cards.slice(1))])] : [h("div.tw-cards", cards)])(ROOMS.map((r) => {
+      // The room pinned stays open beside it.
+      ...((cards: HTMLElement[]) => {
+        const shown = (i: number) => i === 0 || ctx.pinOf("you") === WANT.room(ROOMS[i]!.key);
+        return nc ? [h("div.tw-cards", cards.filter((_, i) => shown(i))), ...foldIf(true, "The other rooms", [h("div.tw-cards", cards.filter((_, i) => !shown(i)))])] : [h("div.tw-cards", cards)];
+      })(ROOMS.map((r) => {
         if (s.house.rooms.includes(r.key)) return h("div.tw-card", h("b", r.name), " ", tag("fitted", "good"), para(r.gives));
         // What the room takes against what is in hand, and the hold that would bring the shortest good home.
         const takes = [...Object.entries(r.goods).map(([g, n]) => `${Math.min(st[g as Good] ?? 0, n ?? 0)} of ${n} ${goodName(g as Good)}`), `${Math.min(p.credits, r.credits)} of ${r.credits} cr`].join(", ");
