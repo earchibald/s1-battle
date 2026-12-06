@@ -4,16 +4,24 @@
  */
 import type { MainId } from "../../core/keys";
 import type { Ctx } from "../../core/types";
-import { button, facts, grid, h, note, para, screen, table, tag, toast } from "../../ui/kit";
-import { auditPanel, picturePanel } from "../audit/view";
+import { button, fold, h, note, para, screen, table, tag, toast } from "../../ui/kit";
+// The Audit's panels and the town's picture are the audit system's (yard5 is moving the picture to a sheet of its own at
+// the gates). Read through the module so that a panel renamed or gone there leaves this screen standing.
+import * as AV from "../audit/view";
 import {
   COLUMN_LABEL, FIRSTS, FIRST_IN_TOWN_CREDITS, MAINS, MAIN_IDS, MARK_AT, MARK_NAMES, MARK_WHAT, MARK_WIN, ON_THE_CARD, PLACE_LABEL, lower,
   type Column, type PlaceId, type SettingDef,
 } from "./model";
 import {
-  S, available, canTurn, countRows, crewLabel, digest, effective, firstsTaken, giveTurn, inductionEra, leadingCrew, liveRows, mainStanding,
+  S, available, canTurn, countRows, crewLabel, digest, effective, firstsTaken, giveTurn, hatchRows, inductionEra, leadingCrew, liveRows, mainStanding,
   markText, setupDemo, shares, strayRows, tally, waiting,
 } from "./rules";
+
+const AUDIT = AV as unknown as {
+  auditPanel?: (ctx: Ctx) => HTMLElement | null;
+  picturePanel?: (ctx: Ctx) => HTMLElement | null;
+  mountPicture?: (el: HTMLElement, ctx: Ctx, sub?: string) => unknown;
+};
 
 const CSS = `
 .ko-lede { color: var(--dim); max-width: 92ch; margin-bottom: 12px; }
@@ -47,6 +55,7 @@ const CSS = `
 .ko-mark p { margin: 0 0 3px; font-size: 13.5px; }
 .ko-fresh { color: var(--amber); font: 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; margin-left: 6px; }
 .ko-link { white-space: nowrap; }
+.ko-say { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 #ko-strays .panel-body, #ko-effects .panel-body { overflow-x: auto; }
 #ko-strays td { font-size: 13px; }
 .ko-card li { margin-bottom: 6px; }
@@ -54,9 +63,6 @@ const CSS = `
 details.ko-more summary { cursor: pointer; font: 12px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; margin: 4px 0; }
 @media (max-width: 760px) { .ko-count { grid-template-columns: 1fr; } .ko-settings { display: block; overflow-x: auto; } }
 `;
-
-/** Which setting the player is about to give a turn to (a two-step, since a turn cannot be taken back). */
-let pending: { main: MainId; setting: string } | null = null;
 
 function css(): void {
   if (document.getElementById("ko-css")) return;
@@ -84,7 +90,9 @@ function mainBlock(ctx: Ctx, id: MainId): HTMLElement {
   const t = tally(s, id), total = Object.values(t).reduce((a, b) => a + b, 0), mine = s.turns.you;
   const cols: Column[] = ["floors", "town", "offices", "deep"];
   const head = ["Setting", ...cols.map((c) => COLUMN_LABEL[c])];
-  if (m.unlocked) head.push("Turns for Monday", "Your turn");
+  if (m.unlocked) head.push("The count for Monday");
+  // The say buttons sit under the table, not in a column of it, so that on a phone they are not scrolled off to the side.
+  const sayRow: (HTMLElement | string)[] = [];
   const rows = available(s, id).map((set) => {
     const on = set.id === cur;
     const name = h("div", set.label, h("br"),
@@ -95,48 +103,49 @@ function mainBlock(ctx: Ctx, id: MainId): HTMLElement {
     const row: (HTMLElement | string | null)[] = [name, ...cols.map((c) => cellsFor(set, c))];
     if (m.unlocked) {
       const n = t[set.id] ?? 0;
-      row.push(h("div", meter(n, Math.max(total, 1), [], `${n} ${n === 1 ? "turn" : "turns"}`), m.double && !set.company ? h("span.ko-fresh", "counts double") : null));
-      if (mine) row.push(mine.main === id && mine.setting === set.id ? tag("your turn, given", "good") : "");
-      else if (!can.ok) row.push(h("span.ko-none", can.why));
-      else row.push(button(`Give my turn: ${set.short}`, () => { pending = { main: id, setting: set.id }; ctx.redraw(); }, { tone: pending?.main === id && pending.setting === set.id ? "go" : "plain", title: "One turn a week, on any one main. It costs no charge." }));
+      row.push(h("div", meter(n, Math.max(total, 1), [], `${n} ${n === 1 ? "resident" : "residents"}`), m.double && !set.company ? h("span.ko-fresh", "counts double") : null));
+      if (mine) { if (mine.main === id && mine.setting === set.id) sayRow.push(tag(`your say, counted: ${set.label}`, "good")); }
+      else if (!can.ok) { if (!sayRow.length) sayRow.push(h("span.ko-none", can.why)); }
+      // One press gives the say and it is counted at once (the verdict's fault: a second press on a second button was
+      // needed, nothing said so, and the say given on Thursday had not counted).
+      else sayRow.push(button(`Give my say: ${set.label}`, () => {
+        const ok = giveTurn(ctx, "you", id, set.id);
+        toast(ok ? `Your say is given and counted: ${lower(def.name)} ${set.label}.` : "Your say was not taken.", ok ? "good" : "bad");
+        ctx.redraw();
+      }, { tone: "go", title: "One press gives it, and it is counted at once. One say a week, on any one main; it cannot be taken back, and it costs no charge." }));
     }
     return { row, on };
   });
   const tbl = table(head, rows.map((r) => r.row), { class: "ko-settings" });
   tbl.querySelectorAll("tbody tr").forEach((tr, i) => { if (rows[i]?.on) tr.classList.add("ko-on"); tr.firstElementChild?.classList.add("ko-set"); });
 
-  const confirm = pending && pending.main === id ? (() => {
-    const set = def.settings.find((x) => x.id === pending!.setting)!;
-    return h("div.ko-turn",
-      para(`Your one turn this week goes on ${lower(def.name)}, ${set.label}. It cannot be taken back, and it costs no charge. If this setting wins the count, it is in force for the whole town from Monday 06.00.`),
-      h("div.row",
-        button("Give my turn", () => {
-          const ok = giveTurn(ctx, "you", id, set.id);
-          pending = null;
-          toast(ok ? `Turn given: ${def.short.toLowerCase()} ${set.label}.` : "The turn was not taken.", ok ? "good" : "bad");
-          ctx.redraw();
-        }, { tone: "go" }),
-        button("Not yet", () => { pending = null; ctx.redraw(); })));
-  })() : null;
-
-  const body = m.unlocked || m.thrown || m.order ? tbl : h("details.ko-more", h("summary", "What each setting does, once the main is open"), tbl);
+  const body = m.unlocked || m.thrown || m.order ? tbl : fold("What each setting does, once the main is open", tbl);
   return h("div.ko-main", { id: `ko-main-${id}` },
     h("div.ko-main-head", h("h4", def.name), h("span.ko-where", `Level ${def.level}, ${def.horizon}`), tag(st.setting, m.unlocked || m.thrown || m.order ? "note" : "dim")),
     h("p.ko-how", st.how, m.thrown || m.order ? ` Voted setting: ${st.voted}.` : ""),
     note(def.divides),
-    body, confirm);
+    m.unlocked && sayRow.length ? h("div.row.ko-say", sayRow) : null,
+    body);
 }
 
 function mainsPanel(ctx: Ctx): HTMLElement {
   const s = S(ctx), can = canTurn(ctx), mine = s.turns.you, open = MAIN_IDS.filter((id) => s.mains[id].unlocked), wait = waiting(ctx);
-  const turn = mine && mine.main ? `Your turn this week is given: ${lower(MAINS[mine.main as MainId].name)}, ${MAINS[mine.main as MainId].settings.find((x) => x.id === mine.setting)?.label ?? mine.setting}.`
-    : can.ok ? "Your turn this week is unspent." : can.why;
+  const say = mine && mine.main ? `Your say this week is given and counted: ${lower(MAINS[mine.main as MainId].name)}, ${MAINS[mine.main as MainId].settings.find((x) => x.id === mine.setting)?.label ?? mine.setting}.`
+    : can.ok ? "Your say this week is not given. One press below gives it, and it counts at once." : can.why;
   return h("section.panel", { id: "ko-mains" }, h("h3.panel-title", "The mains"), h("div.panel-body",
-    para("Four mains in the Deep still feed the works above. Once a main is open, every resident has one turn a week on any one main, given here at the pit top. The count closes Sunday 22.00, and each main takes the winning setting at Monday 06.00. A tie leaves it where it was. A resident who reaches a main in person can throw it by hand for three shifts."),
+    para("Four mains in the Deep still feed the works above. Once a main is open, every resident has one say a week on any one main, given here at the pit top. The count closes Sunday 22.00, and each main takes the winning setting at Monday 06.00. A tie leaves it where it was. A resident who reaches a main in person can throw it by hand for three shifts."),
     wait
-      ? h("div.ko-turn", para(h("strong", turn), ` ${wait.opens}`), wait.above.length ? para(`Insets thrown above it: ${wait.aboveText}`) : null, para("You have no turn to give until then. Any resident's throw opens it, yours included."))
-      : h("div.ko-turn", para(h("strong", turn), ` ${open.length} of 4 mains open. Turns given in ${s.ambition.weeks} of 6 weeks this era, ${s.ambition.won} of 3 on the winning side.`)),
-    MAIN_IDS.map((id) => mainBlock(ctx, id))));
+      ? h("div.ko-turn", para(h("strong", say), ` ${wait.opens}`), para("You have no say to give until then. Any resident's throw opens it, yours included."))
+      : h("div.ko-turn", para(h("strong", say), ` ${open.length} of 4 mains open. Your say given in ${s.ambition.weeks} of 6 weeks this era, ${s.ambition.won} of 3 on the winning side.`)),
+    mainsBlocks(ctx)));
+}
+/** Each main; for a newcomer, the mains still with the Company (nothing to give a say on) are behind one closed row. */
+function mainsBlocks(ctx: Ctx): HTMLElement[] {
+  const s = S(ctx), live = (id: MainId) => s.mains[id].unlocked || !!s.mains[id].thrown || !!s.mains[id].order;
+  if (!ctx.newcomer()) return MAIN_IDS.map((id) => mainBlock(ctx, id));
+  const shut = MAIN_IDS.filter((id) => !live(id));
+  return [...MAIN_IDS.filter(live).map((id) => mainBlock(ctx, id)),
+    ...(shut.length ? [fold(shut.length === MAIN_IDS.length ? "The four mains, all with the Company" : `The ${shut.length === 1 ? "main" : "mains"} still with the Company`, shut.map((id) => mainBlock(ctx, id)))] : [])];
 }
 
 /**
@@ -146,22 +155,20 @@ function mainsPanel(ctx: Ctx): HTMLElement {
 function earlyPanel(ctx: Ctx): HTMLElement | null {
   const wait = waiting(ctx);
   if (!wait) return null;
-  const s = S(ctx), thrown = wait.above.filter((a) => a.n > 0);
   return h("section.panel", { id: "ko-early" }, h("h3.panel-title", "Nothing to do here yet"), h("div.panel-body",
-    para("This board is for reading until the first main opens. It fills as residents go below, and this is what each part will show."),
-    facts([
-      ["The mains", `${wait.opens} From then every resident has one turn a week on it, given here.`],
-      ["Insets so far", thrown.length ? `${thrown.map((a) => `Level ${a.level} by ${a.names}`).join("; ")}. The cage starts a resident at the deepest inset they have thrown themselves.` : "None thrown yet, on any level."],
-      ["In force now", "A line is entered when a count is crossed, an old hand is brought up or a main moves. Each names who caused it."],
-      ["Town counts", "A line is entered the first time any resident does a deed: an inset thrown, a pit official beaten, a strongroom opened. The four insets that open a main are listed from the start."],
-      ["Abroad", "Empty until somebody meets a named stray in the Deep and leaves it standing."],
-      ["Head Office", `The file stands at ${s.head.file}. Nothing is answered before it reaches ${MARK_AT[0]}.`],
-      ["Yours to do", h("span", "Go below and throw an inset. Your first throw on each level pays 1 brass, and it is counted here under your name. ", link(ctx, "deep"))],
-    ])));
+    para(`${wait.opens} Go below and throw an inset yourself: your first throw on each level pays 1 brass. `, link(ctx, "deep"))));
+}
+
+/** The old hands' hatches open in town: off the board's face, behind a closed row (the hooter said each when it opened). */
+function hatchPanel(ctx: Ctx): HTMLElement | null {
+  const rows = hatchRows(ctx);
+  if (!rows.length) return null;
+  return h("section.panel", { id: "ko-hatches" }, h("h3.panel-title", "Hatches open in town"), h("div.panel-body",
+    table(["Hatch", "What it does", "Open to", "Brought up by"], rows.map((x) => [x.name, x.what.split(":").slice(1).join(":").trim() || x.what, x.until, x.by]))));
 }
 
 function effectsPanel(ctx: Ctx): HTMLElement {
-  const rows = liveRows(ctx), passing = rows.filter((r) => !r.era), standing = rows.filter((r) => r.era);
+  const rows = liveRows(ctx).filter((r) => !r.group.startsWith("hatch:")), passing = rows.filter((r) => !r.era), standing = rows.filter((r) => r.era);
   const what = (r: (typeof rows)[number]) => h("span", r.what, r.fresh ? h("span.ko-fresh", "new") : null);
   return h("section.panel", { id: "ko-effects" }, h("h3.panel-title", `In force now (${rows.length})`), h("div.panel-body",
     note("Each line names the resident or order that caused it. Press the place to go there."),
@@ -234,20 +241,76 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   // The demo hands your crew a line: only on an unsaved ?fresh visit (screenshots), never in a saved game.
   if (sub === "demo" && /[?&]fresh/.test(location.search)) setupDemo(ctx);
   const st = ctx.state;
-  el.append(
-    h("h2", "State of the Works"),
+  if (sub === "audit" || sub === "picture") return auditView(el, ctx, sub);
+  const audit = AUDIT.auditPanel?.(ctx) ?? null;
+  const strays = strayRows(ctx).length ? straysPanel(ctx) : null;
+  const hatches = hatchPanel(ctx);
+  const opened = (id: string) => ({ open: sub === id });
+  // A newcomer sees what they can act on; the rest of the board is behind one closed row each (keeper three, R6).
+  const newcomer = ctx.newcomer();
+  const reading: HTMLElement[] = newcomer
+    ? [fold("What is in force, and who caused it", effectsPanel(ctx), opened("effects")), ...(strays ? [fold("Strays abroad", strays, opened("strays"))] : []), fold("The era card, and your own firsts", cardPanel(ctx), opened("card"))]
+    : [effectsPanel(ctx), ...(strays ? [strays] : []), cardPanel(ctx)];
+  // The counts, the hatches and Head Office's file are never on the board's face: the hooter tells each when it happens.
+  const folded: HTMLElement[] = [
+    fold("Town counts", countsPanel(ctx), opened("counts")),
+    ...(hatches ? [fold("Hatches open in town", hatches, opened("hatches"))] : []),
+    fold("Head Office's file", headPanel(ctx), opened("head")),
+  ];
+  const board: HTMLElement[] = [
     h("p.ko-lede", "The pit-top board. Whatever one resident does that changes another place is posted here, with their name."),
     screen(digest(ctx), { title: `State of the Works  |  Era ${st.clock.era}, Week ${ctx.week()}` }),
-    auditPanel(ctx) ?? "",
-    earlyPanel(ctx) ?? "",
-    picturePanel(ctx) ?? "",
+    ...(audit ? [audit] : []),
+    ...[earlyPanel(ctx), pictureLine(ctx)].filter((x): x is HTMLElement => !!x),
     mainsPanel(ctx),
-    effectsPanel(ctx),
-    grid(countsPanel(ctx), h("div", straysPanel(ctx), headPanel(ctx))),
-    cardPanel(ctx),
-  );
+    ...reading,
+    ...folded,
+  ];
+  // The first week of the first era: one line, and the board behind one closed row, unless a say can be given.
+  if (st.clock.era === 1 && ctx.week() < 2 && !canTurn(ctx).ok && !sub && !audit) {
+    const given = !!S(ctx).turns.you?.main;
+    el.append(h("h2", "State of the Works"),
+      h("p.ko-lede", given ? "Your say on the mains this week is given and counted. Nothing else here is yours to do this week."
+        : "Nothing here is yours to do yet. The mains stay with the Company until a resident throws the Level 3 inset; then you have one say a week on them, given here."),
+      fold("The whole board", board));
+    return;
+  }
+  el.append(h("h2", "State of the Works"), ...board);
   const target = sub && sub !== "demo" ? el.querySelector(`#ko-${sub}`) : null;
   if (!target) return;
   const timer = setTimeout(() => target.scrollIntoView({ block: "start" }), 0);
   return () => clearTimeout(timer);
+}
+
+const pictures = (ctx: Ctx): { era: number }[] => {
+  const p = (ctx.state.places.audit as { pictures?: unknown } | undefined)?.pictures;
+  return Array.isArray(p) ? (p as { era: number }[]) : [];
+};
+/** The town's picture hangs at the gates now: one line here pointing to it. */
+function pictureLine(ctx: Ctx): HTMLElement | null {
+  const last = pictures(ctx).at(-1);
+  if (!last) return null;
+  return h("p.ko-turn", `The town's picture of Era ${last.era} hangs at the gates. `, button("The town's picture", () => ctx.go("knockon", "picture")));
+}
+/**
+ * #knockon/audit and #knockon/picture: the Audit's panel and the town's picture, as the audit system draws them. Where it
+ * has a sheet of its own for the picture (`mountPicture`) that is drawn; else its panel; else a line saying none is taken.
+ */
+function auditView(el: HTMLElement, ctx: Ctx, sub: string): void | (() => void) {
+  el.append(h("h2", "State of the Works"), h("p.ko-lede", button("The pit-top board", () => ctx.go("knockon"))));
+  const audit = AUDIT.auditPanel?.(ctx) ?? null;
+  if (audit && sub === "audit") el.append(audit);
+  const host = h("div", { id: "ko-picture-sheet" });
+  let done: unknown = null;
+  if (typeof AUDIT.mountPicture === "function") {
+    done = AUDIT.mountPicture(host, ctx, sub);
+    if (done instanceof Node) host.append(done);
+  } else {
+    const panel = AUDIT.picturePanel?.(ctx) ?? null;
+    if (panel) host.append(panel);
+  }
+  if (!host.childNodes.length) host.append(h("p.ko-lede", "No picture has been taken yet. The town's picture is taken at the gates when the Audit closes an era."));
+  el.append(host);
+  if (audit && sub === "picture") el.append(audit);
+  return typeof done === "function" ? (done as () => void) : undefined;
 }

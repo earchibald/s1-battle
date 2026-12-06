@@ -131,7 +131,7 @@ export function unlockMain(ctx: Ctx, s: KnockonState, id: MainId, who: string, h
   m.votedHow = "the Company's setting, no count taken yet";
   s.head.file += FILE_POINTS.mainOpened;
   applyMain(ctx, s, id);
-  hooter(ctx, `${MAINS[id].name} ${verb(id)} open to the town. ${how} Every resident has one turn a week on the mains, given at the pit top. The count closes Sunday 22.00 and the main takes the winning setting at Monday 06.00.`, whoOf(ctx, who));
+  hooter(ctx, `${MAINS[id].name} ${verb(id)} open to the town. ${how} Every resident has one say a week on the mains, given at the pit top. The count closes Sunday 22.00 and the main takes the winning setting at Monday 06.00.`, whoOf(ctx, who));
   return true;
 }
 
@@ -161,11 +161,11 @@ export function tallyText(s: KnockonState, id: MainId): string {
 export function canTurn(ctx: Ctx, who = "you"): { ok: boolean; why: string } {
   const s = S(ctx);
   if (!MAIN_IDS.some((id) => s.mains[id].unlocked)) return { ok: false, why: "No main is open to the town yet." };
-  if (s.turns[who]) return { ok: false, why: "Your turn this week is given." };
+  if (s.turns[who]) return { ok: false, why: isYou(ctx, who) ? "Your say this week is given." : "Their say this week is given." };
   if (now(ctx) % SHIFTS_PER_WEEK === SHIFTS_PER_WEEK - 1) return { ok: false, why: "The count closed at Sunday 22.00." };
   return { ok: true, why: "" };
 }
-/** One turn a week for each resident, on any one main. */
+/** One say a week for each resident, on any one main (a resident's vote on a main is a "say"; a "turn" is the Offices'). One press gives it. */
 export function giveTurn(ctx: Ctx, who: string, main: MainId, setting: string): boolean {
   const s = S(ctx);
   if (!canTurn(ctx, who).ok || !s.mains[main]?.unlocked || !available(s, main).some((x) => x.id === setting)) return false;
@@ -174,7 +174,7 @@ export function giveTurn(ctx: Ctx, who: string, main: MainId, setting: string): 
     // A turn given is a press that changes state: it lights the lamp (the core ignores this while a whistle is settled).
     ctx.seen("you");
     ctx.emit(EV_TURN, { who: "you", main, setting });
-    ctx.notice(`Your turn on the mains is given: ${lower(MAINS[main].name)} ${settingDef(main, setting)!.label}. The count closes Sunday 22.00.`, { cause: ctx.state.player.name, place: ID });
+    ctx.notice(`Your say on the mains is given and counted: ${lower(MAINS[main].name)} ${settingDef(main, setting)!.label}. The count closes Sunday 22.00.`, { cause: ctx.state.player.name, place: ID });
   }
   return true;
 }
@@ -214,7 +214,7 @@ export function simulateTurns(ctx: Ctx, s: KnockonState): void {
   }
   open.forEach((id, i) => {
     const lead = ahead(s, id);
-    if (lead && lead !== before[i]) ctx.notice(`The count on ${lower(MAINS[id].name)}: ${settingDef(id, lead)!.label} now leads, ${tallyText(s, id)}.`, { cause: "The town's turns at the pit top", place: ID, kind: "board" });
+    if (lead && lead !== before[i]) ctx.notice(`The count on ${lower(MAINS[id].name)}: ${settingDef(id, lead)!.label} now leads, ${tallyText(s, id)}.`, { cause: "The town's say at the pit top", place: ID, kind: "board" });
   });
 }
 
@@ -232,12 +232,12 @@ export function resolveMonday(ctx: Ctx, s: KnockonState): void {
     }
     const moved = winner !== m.voted, set = settingDef(id, winner)!;
     const counts = sorted(raw), got = raw[winner] ?? 0, rest = counts.filter(([k]) => k !== winner).map(([, n]) => n);
-    if (total > 0) m.votedHow = `the town's vote on Monday, ${got} ${got === 1 ? "turn" : "turns"} to ${rest.join(" and ")}${m.double ? " (turns against the Company's setting counted double)" : ""}`;
+    if (total > 0) m.votedHow = `the town's vote on Monday, ${got} to ${rest.join(" and ")}${m.double ? " (a say against the Company's setting counted double)" : ""}`;
     m.voted = winner;
     if (!set.company) m.weeksAway += 1;
     s.lastVote[id] = { week, setting: winner, tally: raw, moved };
-    const line = total === 0 ? `No turns were given on ${lower(MAINS[id].name)}; ${verb(id) === "is" ? "it stays" : "they stay"} ${set.label}.`
-      : `${MAINS[id].name} ${verb(id)} ${moved ? "set" : "left"} ${set.label}, ${got} ${got === 1 ? "turn" : "turns"} to ${rest.join(" and ")}.`;
+    const line = total === 0 ? `Nobody gave a say on ${lower(MAINS[id].name)}; ${verb(id) === "is" ? "it stays" : "they stay"} ${set.label}.`
+      : `${MAINS[id].name} ${verb(id)} ${moved ? "set" : "left"} ${set.label}, ${got} to ${rest.join(" and ")}.`;
     said.push(m.thrown || m.order ? `${line} ${m.thrown ? "A hand throw" : "A mains order"} holds ${verb(id) === "is" ? "it" : "them"} ${settingDef(id, effective(m))?.label ?? ""} for now.` : line);
     // The Monday hooter below carries every main's line; a board notice per main only repeated it.
     applyMain(ctx, s, id);
@@ -249,7 +249,7 @@ export function resolveMonday(ctx: Ctx, s: KnockonState): void {
     if (won) s.ambition.won += 1;
     ctx.state.flags["knockon.turnWeeks"] = s.ambition.weeks;
     ctx.state.flags["knockon.turnWins"] = s.ambition.won;
-    ctx.notice(`Your turn last week was on the ${won ? "winning" : "losing"} side. Turns given in ${s.ambition.weeks} of 6 weeks, ${s.ambition.won} of 3 on the winning side.`, { cause: ctx.state.player.name, place: ID });
+    ctx.notice(`Your say last week was on the ${won ? "winning" : "losing"} side. Your say given in ${s.ambition.weeks} of 6 weeks, ${s.ambition.won} of 3 on the winning side.`, { cause: ctx.state.player.name, place: ID });
   }
   if (said.length) hooter(ctx, `Monday's count. ${said.join(" ")}`, "The town's vote");
   s.turns = {};
@@ -308,7 +308,7 @@ export function orderRefused(ctx: Ctx, who: string, main: string): string {
   if (!m) return "The form names no main.";
   if (!m.unlocked) return `${MAINS[main as MainId].name} ${verb(main as MainId)} not open to the town. An order holds only a main the town has opened, by the inset on Level ${MAINS[main as MainId].level}.`;
   const can = canTurn(ctx, who);
-  if (!can.ok) return isYou(ctx, who) ? `${can.why} The order counts as your turn: post it from Monday.` : can.why;
+  if (!can.ok) return isYou(ctx, who) ? `${can.why} The order counts as your say: post it from Monday.` : can.why;
   return "";
 }
 /**
@@ -328,7 +328,7 @@ export function mainsOrder(ctx: Ctx, p: { who?: string; target?: unknown; main?:
   giveTurn(ctx, who, t.main, setting);
   m.order = { setting, by: who, at: shift, until: shift + THREE_SHIFTS };
   applyMain(ctx, s, t.main);
-  hooter(ctx, `Mains order, form M-7. ${MAINS[t.main].name} ${verb(t.main)} held ${settingDef(t.main, setting)!.label} until ${whenShort(ctx, shift + THREE_SHIFTS)}, stamped by ${whoOf(ctx, who)} from the boiler house. The form counts as ${isYou(ctx, who) ? "your" : `${whoOf(ctx, who)}'s`} turn in this week's count, and Monday's count decides as usual.`, whoOf(ctx, who), "offices");
+  hooter(ctx, `Mains order, form M-7. ${MAINS[t.main].name} ${verb(t.main)} held ${settingDef(t.main, setting)!.label} until ${whenShort(ctx, shift + THREE_SHIFTS)}, stamped by ${whoOf(ctx, who)} from the boiler house. The form counts as ${isYou(ctx, who) ? "your" : `${whoOf(ctx, who)}'s`} say in this week's count, and Monday's count decides as usual.`, whoOf(ctx, who), "offices");
   return true;
 }
 
@@ -385,7 +385,7 @@ export function deedBrings(deed: string, share: "first" | "tenth" | "half"): str
   if (kind === "boss") {
     const main = mainOfHorizon(Number(arg));
     return share === "first" ? `the horizon is quiet for three shifts${main ? `, and ${lower(MAINS[main].name)} ${verb(main)} opened to the town's vote` : ""}`
-      : share === "tenth" ? "the town's turns on that main count double against the Company's setting" : "the post stands empty for the rest of the era";
+      : share === "tenth" ? "a say on that main against the Company's setting counts double" : "the post stands empty for the rest of the era";
   }
   if (kind === "strongroom") return share === "first" ? "the department's files go on the open shelves for a week" : share === "tenth" ? "the files stay on the open shelves for the era" : "the Audit clerk moves in, and a time card there is issued short from then on";
   return "";
@@ -400,7 +400,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
   if (s.effects.some((e) => e.group === group)) return;
   const first = nameOf(ctx, ctx.state.counts[deed]?.[0] ?? who);
   const label = deedLabel(s, deed);
-  const nth = share === "first" ? "the first in the town" : `the ${ordinal(n)} resident, which makes ${share === "tenth" ? "a tenth of the town" : "half the town"} (${first} ${first === "you" ? "were" : "was"} first)`;
+  const nth = share === "first" ? "the first in the town" : `the ${ordinal(n)} resident, which makes ${share === "tenth" ? `${n} of the ${Math.max(1, ctx.lampsLit().length)} lamps lit` : "half the town"} (${first} ${first === "you" ? "were" : "was"} first)`;
   const cause = `${label} by ${whoTxt}, ${nth}`;
   const eraLong = (what: string, place: PlaceId, mods: [string, number][]) => addEffect(ctx, s, { what, place, cause, by: who, until: -1, mods, group });
   const atOnce = (what: string, place: PlaceId, mods: [string, number][], shifts = THREE_SHIFTS) => addEffect(ctx, s, { what, place, cause, by: who, until: shift + shifts, mods, group });
@@ -421,7 +421,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
     if (share === "first") said = atOnce(`${cap(where)} is quiet: its inhabitants do not return, and its caches stand open to whoever goes down.`, "deep", [[`deep.quiet.H${h}`, 1]]).what + " This lasts three shifts.";
     else if (share === "tenth" && main) {
       s.mains[main].double = true;
-      said = eraLong(`The town's turns on ${lower(MAINS[main].name)} count double against the Company's setting.`, ID, []).what;
+      said = eraLong(`A say on ${lower(MAINS[main].name)} against the Company's setting counts double.`, ID, []).what;
     } else if (share === "half") said = eraLong(`The post in ${where} stands empty for the rest of the era.`, "deep", [[`deep.noBoss.H${h}`, 1]]).what;
   } else if (kind === "strongroom") {
     if (share === "first") {
@@ -1111,7 +1111,7 @@ export function digest(ctx: Ctx): string[] {
   for (const id of MAIN_IDS) {
     const m = s.mains[id], short = MAINS[id].short, st = mainStanding(ctx, id);
     if (!m.unlocked && !m.thrown && !m.order) { company.push(short.toLowerCase()); continue; }
-    const vote = m.unlocked ? `Vote for Monday: ${Object.values(tally(s, id)).some((n) => n > 0) ? tallyText(s, id) : "no turns given yet"}.` : "";
+    const vote = m.unlocked ? `Vote for Monday: ${Object.values(tally(s, id)).some((n) => n > 0) ? tallyText(s, id) : "nobody has given a say yet"}.` : "";
     if (m.thrown) {
       out.push(`${pad(label)}${short}: thrown ${st.setting} by ${nameOf(ctx, m.thrown.by)} at ${whenShort(ctx, m.thrown.at)}, until ${whenShort(ctx, m.thrown.until)}.`);
       out.push(`${pad("")}${" ".repeat(short.length + 2)}Voted setting: ${st.voted}. ${vote}`);
@@ -1124,19 +1124,28 @@ export function digest(ctx: Ctx): string[] {
   if (company.length) out.push(`${pad(label)}${cap(company.length > 1 ? `${company.slice(0, -1).join(", ")} and ${company[company.length - 1]}` : company[0]!)}: with the Company.`);
   const wait = waiting(ctx);
   if (wait) out.push(`${pad("")}${wait.opens}`);
-  const counts = countRows(ctx).filter((c) => c.n > 0).map((c) => c.next ? `${c.label}: ${c.n} of ${c.next.need} for ${c.next.share === "tenth" ? "a tenth" : "half"} of the town.` : `${c.label}: closed at ${c.n}.`);
-  counts.slice(0, 6).forEach((c, i) => out.push(`${pad(i ? "" : "COUNTS")}${c}`));
-  if (!counts.length) out.push(`${pad("COUNTS")}Nothing counted yet this era. The count begins with the first inset thrown below.`);
-  const hatches = s.effects.filter((e) => e.group.startsWith("hatch:")).map((e) => `${e.what.split(":")[0]!.replace(/ is open$/, "")}, open to ${whenShort(ctx, e.until)} (brought up by ${nameOf(ctx, e.by)})`);
-  if (hatches.length) out.push(`${pad("HATCHES")}${hatches.join(". ")}.`);
+  // The counts, the hatches and Head Office's file are not on the board's face (keeper three, R6: the hooter tells each
+  // when it happens). They are on the screen behind closed rows, and `digestFolded` keeps their lines for a check.
   const abroad = strayRows(ctx).filter((y) => !y.party);
   abroad.forEach((y, i) => out.push(`${pad(i ? "" : "ABROAD")}${y.name}, Class ${y.grade} stray. ${y.woke}. ${y.where.split(". ")[0]!.replace(/\.$/, "")}.`));
-  if (!abroad.length) out.push(`${pad("ABROAD")}No stray is abroad.`);
+  return out.flatMap((line) => wrap(line, 116, 13));
+}
+/** The lines the board's face no longer carries: the counts, the hatches open, Head Office's file, the era card. */
+export function digestFolded(ctx: Ctx): string[] {
+  const s = S(ctx), out: string[] = [], pad = (k: string) => k.padEnd(13);
+  const counts = countRows(ctx).filter((c) => c.n > 0).map((c) => c.next ? `${c.label}: ${c.n} of ${c.next.need} for ${c.next.share === "tenth" ? "a tenth" : "half"} of the town.` : `${c.label}: closed at ${c.n}.`);
+  counts.slice(0, 6).forEach((c, i) => out.push(`${pad(i ? "" : "COUNTS")}${c}`));
+  const hatches = hatchRows(ctx).map((x) => `${x.name}, open to ${x.until} (brought up by ${x.by})`);
+  if (hatches.length) out.push(`${pad("HATCHES")}${hatches.join(". ")}.`);
   const live = s.head.marks.findIndex((m) => m.state === "announced" || m.state === "live");
   const done = s.head.marks.filter((m) => m.state === "done").length;
   out.push(`${pad("HEAD OFFICE")}${live >= 0 ? `${["First", "Second", "Third"][live]} mark. ${markText(ctx, live)}` : `File at ${s.head.file}. ${done} of 3 marks answered; the next is at ${MARK_AT[Math.min(2, done)]}.`}`);
   s.card.forEach((c, i) => out.push(`${pad(i ? "" : "ERA CARD")}${c.text}`));
   return out.flatMap((line) => wrap(line, 116, 13));
+}
+/** The old hands' hatches open in town, from the ledger. */
+export function hatchRows(ctx: Ctx): { name: string; until: string; by: string; what: string }[] {
+  return S(ctx).effects.filter((e) => e.group.startsWith("hatch:")).map((e) => ({ name: e.what.split(":")[0]!.replace(/ is open$/, ""), until: whenShort(ctx, e.until), by: nameOf(ctx, e.by), what: e.what }));
 }
 /** Break a line of the digest at a word, with the continuation under the text and not under the label. */
 function wrap(line: string, width: number, indent: number): string[] {
@@ -1171,12 +1180,12 @@ export function docket(ctx: Ctx): DocketLine[] {
     // The closest count is the one a single turn is most likely to settle.
     const margin = (id: MainId) => { const t = sorted(tally(s, id)); return (t[0]?.[1] ?? 0) - (t[1]?.[1] ?? 0); };
     const id = [...open].sort((a, b) => margin(a) - margin(b))[0]!;
-    const t = sorted(tally(s, id)).map(([k, n]) => `${n} ${n === 1 ? "turn" : "turns"} for ${settingDef(id, k)!.short}`).join(", ");
+    const t = sorted(tally(s, id)).map(([k, n]) => `${n} for ${settingDef(id, k)!.label}`).join(", ");
     const day = ctx.day();
     out.push({
       span: "week", mark: day >= 5 || margin(id) <= 1,
-      text: `${MAINS[id].short}: ${t}. Your turn on the mains is unspent${open.length > 1 ? ` (${open.length} mains open)` : ""}. The count closes Sunday 22.00.`,
-      pay: `A say in Monday's setting for the whole town. Turns given in ${s.ambition.weeks} of 6 weeks, ${s.ambition.won} of 3 on the winning side.`,
+      text: `${MAINS[id].short}: ${t}. Give your say on ${lower(MAINS[id].name)}${open.length > 1 ? ` or another of the ${open.length} mains open` : ""}: it is not given yet this week. The count closes Sunday 22.00.`,
+      pay: `A say in Monday's setting for the whole town. Your say given in ${s.ambition.weeks} of 6 weeks, ${s.ambition.won} of 3 on the winning side.`,
       go: { place: ID, sub: "mains" },
     });
   }
@@ -1196,7 +1205,7 @@ export function badge(ctx: Ctx): string | undefined {
   const s = S(ctx), st = ctx.state;
   const stray = st.strays.some((y) => y.level === 0 && st.lines.find((l) => l.id === y.lineId)?.holder === st.player.crewId);
   if (stray) return "stray";
-  if (MAIN_IDS.some((id) => s.mains[id].unlocked) && canTurn(ctx).ok) return "turn";
+  if (MAIN_IDS.some((id) => s.mains[id].unlocked) && canTurn(ctx).ok) return "say";
   return undefined;
 }
 

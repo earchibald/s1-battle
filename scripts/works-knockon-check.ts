@@ -15,7 +15,7 @@ import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type WorldState } from "../w
 import { SYSTEMS } from "../works/systems";
 import { FIRST_PAY, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
 import {
-  EV_TURN, canTurn, countRows, digest, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
+  EV_TURN, canTurn, countRows, digest, digestFolded, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
 } from "../works/systems/knockon/rules";
 
 import { MARCH_FROM, VOTE_FROM, giveVote, leading, postAt, tally as resolutionTally, turnsGiven, type AuditState } from "../works/systems/audit/rules";
@@ -96,8 +96,10 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   ok(s.mains.conveyor.unlocked, "the Level 3 inset opens the conveyor to the town");
   ok(lastHooter(st, /open to the town/)?.cause?.includes(A.name), "a hooter notice names whoever opened it");
   ok(canTurn(ctx).ok, "the player has a turn once a main is open");
-  const turnLine = docket(ctx).find((l) => /turn on the mains is unspent/.test(l.text));
-  ok(turnLine?.pay && turnLine.go?.place === "knockon", "the docket carries the unspent turn, with what it pays");
+  // Keeper three: a resident's vote on a main is a "say" (company.md); "turn" is kept for the Offices' turn of three beats.
+  const turnLine = docket(ctx).find((l) => /Give your say on .* it is not given yet this week/.test(l.text));
+  ok(turnLine?.pay && turnLine.go?.place === "knockon", "the docket carries the say not yet given, with what it pays");
+  ok(!/\bturns?\b/i.test(turnLine?.text ?? "turn"), "the docket says say, not turn");
   ok(liveRows(ctx).some((r) => r.place === "deep" && /no charge/.test(r.what) && r.cause.includes(A.name)), "the screen has the free ride as a row with its cause");
 
   // --- the player's own firsts
@@ -139,9 +141,14 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   mainsInvariant(ctx, "after three shifts");
 
   // --- the weekly vote: one turn each, the town sends the conveyor to the gate
-  ok(giveTurn(ctx, "you", "conveyor", "gate"), "the player gives a turn");
-  ok(!giveTurn(ctx, "you", "conveyor", "lines"), "one turn a week");
-  eq(turns.length, 1, "the turn is announced on knockon.turn");
+  const gateBefore = tally(s, "conveyor").gate ?? 0;
+  ok(giveTurn(ctx, "you", "conveyor", "gate"), "the player gives a say");
+  // The verdict: a say given needed a second press on a second button and had not counted. One call is the press.
+  eq(tally(s, "conveyor").gate, gateBefore + 1, "one press counts: the say is in the tally at once");
+  ok(st.notices.some((n) => /Your say on the mains is given and counted/.test(n.text)), "the Shift Report says it is given and counted");
+  ok(!giveTurn(ctx, "you", "conveyor", "lines"), "one say a week");
+  eq(canTurn(ctx).why, "Your say this week is given.", "and the screen says why no second");
+  eq(turns.length, 1, "the say is announced on knockon.turn");
   for (const r of others) giveTurn(ctx, r.id, "conveyor", "gate");
   while (st.clock.shift % SHIFTS_PER_WEEK !== SHIFTS_PER_WEEK - 1) world.soundWhistle();
   ok(!canTurn(ctx).ok, "the count is closed after Sunday 22.00");
@@ -268,6 +275,13 @@ function mainsInvariant(ctx: Ctx, at: string): void {
     if (n % SHIFTS_PER_WEEK === 0) eq(JSON.stringify(JSON.parse(JSON.stringify(slice(st)))), JSON.stringify(slice(st)), "the slice survives JSON");
   }
   const s2 = slice(st);
+  // Keeper three: nothing knock-on printed this era calls a vote on a main a turn, and the board's face carries the mains
+  // and strays only (R6: the counts, the hatches and Head Office's file are folded; their lines are in digestFolded).
+  const turnSaid = st.notices.filter((n) => (n.place === "knockon" || /^(Monday's count|The count on|Your say)/.test(n.text)) && /\bturns?\b/i.test(n.text));
+  ok(!turnSaid.length, `no knock-on notice calls a say a turn${turnSaid.length ? `: "${turnSaid[0]!.text.slice(0, 80)}"` : ""}`);
+  const face = digest(ctx).join("\n"), back = digestFolded(ctx).join("\n");
+  ok(!/^(COUNTS|HATCHES|HEAD OFFICE)/m.test(face) && /^HEAD OFFICE/m.test(back), "the board's face has no counts, hatches or Head Office lines; the folded rows have them");
+  ok(/^MAINS/m.test(face), "the mains stay on the face");
   console.log(`  turns on the mains at ${people} people: ${given} given by understudies who looked in, about ${weeksCounted ? (weeksTurned / weeksCounted).toFixed(1) : "0"} of ${others.length} a week once a main was open`);
   ok(strangers === 0, `no turn, stray's waker or effect carries an id outside the town's residents (${strangers})`);
   ok(absent === 0, `an understudy gives a turn only at a whistle it looks in (${absent} by one who was away)`);
@@ -621,7 +635,8 @@ if (!only) {
   const target = claims.find((f) => canStand(cs, f, "bench").ok);
   if (!target) {
     const why = claims.map((f) => canStand(cs, f, "bench").why);
-    ok(why.every((w) => /stands better/.test(w)), `where no stand is open, it is because the neighbour's keeper stands better (${why.join("; ")})`);
+    // The yard now says "stands no worse" where the forms tie (its fix of "32% to your 32%").
+    ok(why.every((w) => /stands (better|no worse)/.test(w)), `where no stand is open, it is because the neighbour's keeper stands better (${why.join("; ")})`);
     console.log(`  | no claim to stand for: ${why.length} neighbours' keepers stand better than the bench machine`);
   }
   if (target) {

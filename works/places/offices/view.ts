@@ -3,8 +3,9 @@
  * timetable of three beats, the time card, what you carry, the turn's actions), and a debrief after.
  * Touches the DOM; the rules are in model.ts and night.ts.
  */
+import { EV } from "../../core/keys";
 import { SHIFT_WAGE, type Ctx } from "../../core/types";
-import { button, h, note, panel, table, tag, toast } from "../../ui/kit";
+import { button, fold, h, note, panel, table, tag, toast } from "../../ui/kit";
 import * as E from "./model";
 import type { Act, Art, BotAct, Box, Machine, Person, Room, Visit } from "./model";
 import * as N from "./night";
@@ -17,8 +18,6 @@ let sel: number | "bot" = 0;
 let draftKey = "";
 let briefDept: string | null = null;
 let memoOpen = -1;
-/** A first visit folds the briefing under "The full sheet": whether the caller has it open, kept across redraws. */
-let fullOpen = false;
 
 const NS = "http://www.w3.org/2000/svg";
 type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -92,8 +91,16 @@ const CSS = `
 @media (max-width: 700px) { .ofc-group { grid-template-columns: 1fr; } .ofc-group .ofc-lab { margin: 4px 0 0; } }
 .ofc-sheet .ofc-three td:first-child { font-weight: 700; white-space: nowrap; text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.08em; color: #7a2f1c; }
 .ofc-sheet .ofc-three td { font-size: 13.5px; padding: 5px 12px 5px 0; }
-.ofc-sheet details.ofc-full { margin-top: 14px; border-top: 2px solid var(--paper-ink); }
-.ofc-sheet details.ofc-full > summary { cursor: pointer; font: 700 12.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; padding: 8px 0 2px; color: #7a2f1c; }
+.ofc-folded { padding: 2px 18px; }
+.ofc-folded details.ofc-fold + details.ofc-fold { border-top: 1px dotted #9a927a; }
+.ofc-folded details.ofc-fold > summary { cursor: pointer; font: 700 12.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; padding: 9px 0; color: #7a2f1c; }
+.ofc-folded details.ofc-fold[open] > summary { border-bottom: 2px solid var(--paper-ink); margin-bottom: 6px; }
+.ofc-folded details.ofc-fold > .fold-body { padding-bottom: 10px; }
+.ofc-folded.ofc-dark { background: var(--bg2); border: 1px solid var(--line); border-radius: 4px; margin-bottom: 14px; padding: 2px 12px; }
+.ofc-folded.ofc-dark details.ofc-fold > summary { color: var(--amber); } .ofc-folded.ofc-dark details.ofc-fold[open] > summary { border-bottom-color: var(--line); }
+.ofc-folded.ofc-dark details.ofc-fold + details.ofc-fold { border-top-color: var(--line); }
+.ofc-sigs div { padding: 2px 0; border-bottom: 1px dotted #9a927a; }
+@media (max-width: 700px) { .ofc-sheet .ofc-three td { display: block; padding: 1px 0; border-bottom: none; } .ofc-sheet .ofc-three td:first-child { padding-top: 7px; } .ofc-sheet .ofc-three tr { display: block; border-bottom: 1px dotted #9a927a; } }
 .ofc-keys { font: 11px var(--mono); color: var(--dim); margin-top: 6px; } .ofc-keys b { color: var(--amber); font-weight: 600; }
 .ofc-scroll { overflow-x: auto; max-width: 100%; } .ofc-scroll .btn { white-space: nowrap; }
 @media (max-width: 700px) { .ofc-sheet { padding: 12px 10px; } .ofc-sheet td, .ofc-sheet th { padding-right: 6px; } }
@@ -164,7 +171,10 @@ function deptPlan(s: Visit, p: Person | null): SVGElement {
       svg.append(txt(rx + 6, ry + rh - 20, j === 0 && !s.roundFrom ? "tube, shelf, cubby" : "tube, shelf", "ofc-s"), txt(rx + 6, ry + rh - 8, j === 3 ? `CLOCK +${E.clockAddsOf(s)} boxes` : "", "ofc-s"));
     } else {
       const bxs = E.boxesOf(r), sealed = bxs.filter((b) => !b.open), left = bxs.reduce((a, b) => a + (b.open ? b.layers.length - b.searched : 0), 0);
-      svg.append(txt(rx + 6, ry + rh - 8, seen && p ? `${left} drawers left${sealed.length ? `, ${sealed.length} sealed` : ""}` : `about ${r.listed} cr${sealed.length ? `, ${sealed.length} sealed` : ""}`, "ofc-s"));
+      svg.append(txt(rx + 6, ry + rh - 8, seen && p ? `${left} drawers left${sealed.length ? `, ${sealed.length} sealed` : ""}` : `about ${E.cr(r.listed)}${sealed.length ? `, ${sealed.length} sealed` : ""}`, "ofc-s"));
+      // A seal for two callers with a neighbour's name on it already: the second signature, shown where it waits.
+      const pairBox = bxs.find((b) => b.pair && !b.open && b.sigs.length);
+      if (pairBox) svg.append(fit(rx + 6, ry + rh - 22, `${pairBox.sigs.join(" and ")} signed the ${pairBox.name}`, Math.floor(rw / 6.7), "ofc-good"));
       E.liveMachines(r).forEach((m, i) => {
         const k = s.known[`${j}:${m.name}:c0`], mx = rx + ((k ?? (i + 1)) + 0.5) * u * (j === 7 ? Wd[7]! / (3 * u) : 1);
         svg.append(machineToken(m.name, Math.min(mx, rx + rw - 12), ry + (j === 7 ? 20 : 40), 8, k === undefined));
@@ -324,7 +334,7 @@ function personOptions(s: Visit, p: Person): Opt[] {
 function roughLines(s: Visit, p: Person): string[] {
   const room = s.rooms[p.room]!, lamp = E.lampIn(s, p.room), out: string[] = [];
   if (lamp < E.LAMP_ROUGH) {
-    if (E.liveMachines(room).length) out.push(`The ${p.tender.name}'s lamp (${lamp}) does not show which machine is running rough tonight; that takes lamp ${E.LAMP_ROUGH}. Any machine here may be one spot off its posted round on one beat of the turn, so a spot next to a machine is a risk.`);
+    if (E.liveMachines(room).length) out.push(`The ${p.tender.name}'s lamp (${lamp}) does not show which machine is running rough on this visit; that takes lamp ${E.LAMP_ROUGH}. Any machine here may be one spot off its posted round on one beat of the turn, so a spot next to a machine is a risk.`);
     return out;
   }
   if (room.rough && E.liveMachines(room).some((m) => m.name === room.rough)) {
@@ -415,7 +425,7 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
           const need = E.missing(s, idx, t).map((m) => (m.startsWith("this room") ? "clock" : m.startsWith("two") ? `signatures ${t.sigs.length}/2` : "stamp"));
           for (const l of wrap(`SEALED: needs ${need.join(", ")}`)) lines.push([l, "ofc-amb"]);
           const alt = [t.brute.cut !== undefined ? `saw ${t.cuts}/${t.brute.cut}` : "", t.brute.force !== undefined ? `force ${t.brute.force}` : ""].filter(Boolean).join(", ");
-          for (const l of wrap(`${t.wage ? `wage packet ${t.wage}; ` : ""}${t.pair ? "two callers only" : alt ? `or ${alt}` : "no tool opens it"}`)) lines.push([l, "ofc-s"]);
+          for (const l of wrap(`${t.wage ? `wage packet ${E.cr(t.wage)}; ` : ""}${t.pair ? (t.sigs.length ? `${t.sigs[0] === p.name ? "you have" : `${t.sigs[0]} has`} signed: one more name opens it` : "two callers only") : alt ? `or ${alt}` : "no tool opens it"}`)) lines.push([l, "ofc-s"]);
         } else lines.push([left > 0 ? `${E.num(left, "drawer")} to search` : "empty", left > 0 ? "ofc-good" : "ofc-s"]);
         const act: Act = !t.open && t.wants.includes("two") && !t.sigs.includes(p.name) ? ["sign", t.name] : ["search", t.name];
         item(lines, () => pick(act), ic, `${act[0]} the ${t.name}`);
@@ -521,7 +531,7 @@ function carryPanel(ctx: Ctx, s: Visit, p: Person, doFree: (what: N.FreeAct, id?
     slots("Hands", p.hands, E.HANDS, "hand"), slots("Pockets", p.pockets, E.POCKETS, "pocket"), slots(`Tender (${t.name})`, t.load, t.frame, "tender"),
     h("div.ofc-lab", "Tender"), h("div", `force ${t.motors}, lamp ${t.lamp}, tread ${t.silent}, plating ${t.plating - t.took} of ${t.plating}`), h("div", tool),
     h("div.ofc-lab", "Ring"), h("div", s.ring.length ? s.ring.map((k) => `far door of room ${k.door}`).join(", ") : "no keys", s.passkeys ? `; ${E.num(s.passkeys, "pass key")}` : ""),
-    h("div.ofc-lab", "Safe whatever happens"), h("div", `${N.homeText(N.takeHome(p, false))}: ${safe} cr valued up the tube (${p.sent.length} sent), ${p.wages} cr in wage packets. The hatch pays a tenth of a valuation.`),
+    h("div.ofc-lab", "Safe whatever happens"), h("div", `${N.homeText(N.takeHome(p, false))}: ${E.num(p.sent.length, "thing")} up the tube, ${p.drawn} cr drawn on wage packets.`),
     h("div.ofc-lab", "If you walk out now"), h("div", `${N.homeText(N.takeHome(p, true))}, for ${p.charge} charge`));
 }
 function logPanel(lines: string[]): HTMLElement {
@@ -557,7 +567,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     h("div.ofc-sub", h("b", "WATCHMAN  "), wmHere ? h("span.bad", "HERE, in this room") : `${E.wmWhere(s)}, ${E.num(d, "room")} from you`, `, ${E.watchText(s)}. A tick is any turn played or room walked.`),
     h("div.ofc-sub", h("b", `${N.KNOWN[dept.id]?.label ?? "FILED HERE"}  `), N.KNOWN[dept.id]?.text ?? dept.filed,
       dept.floor === "Ground floor" ? null : [h("br"), h("b", `${dept.floor.toUpperCase()}: ${N.FLOOR[dept.floor]!.ask.label}  `), N.FLOOR[dept.floor]!.ask.text]));
-  if (S.night!.partner) el.append(h("div.ofc-sub", h("b", "TWO SIGNATURES  "), `${S.night!.partner.name} signed the gatehouse docket. Their name stands second on every seal that asks for two tonight, and they share its wage packet. The ${N.SAFE} in room 6 opens to the two of you.`));
+  if (S.night!.partner) el.append(h("div.ofc-sub", h("b", "TWO SIGNATURES  "), `${S.night!.partner.name} signed the gatehouse docket. Their name stands second on every seal that asks for two on this visit, and they share its wage packet. The ${N.SAFE} in room 6 opens to the two of you: sign it and it opens.`));
   if (p.over) el.append(h("div.ofc-banner.bad", `CARD FULL: ON OVERTIME. You can walk and do free things, but not play a turn. The watchman needs ${E.num(d, "tick")} to reach you; the nearest lift is ${E.num(E.walksOut(s, p.room), "walk")} away. Reach it first and you keep everything.`));
   else if (wmHere) el.append(h("div.ofc-banner.bad", "THE NIGHT WATCHMAN IS IN THE ROOM. Nobody walks out until a turn has been played here. Anyone on the spot his torch falls on, and not in cover, is shown out. A turn of only hiding or standing costs no charge, and fills a box."));
   else if (hunt === null && E.projectWatch(s, 1)[0] === p.room && p.room !== 0) el.append(h("div.ofc-banner", "The watchman walks into this room on the next tick. If you are still here he will stand over the turn after this one."));
@@ -601,7 +611,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
   const makeRoom = finds.length && (space === 0 || bothHands)
     ? h("span", bothHands ? `The prize takes both hands, and ${E.held(p) > 0 ? "yours are not empty" : "this turn finds something before it"}: search the strongroom with nothing in hand, or the prize goes on the floor.`
       : "Hands and tender are full: what a search finds goes on the floor.",
-      cheapest ? button(`Leave the ${cheapest.name} (${cheapest.value} cr) here`, () => { const d = N.free(ctx, "drop", `#${cheapest.id}`); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { title: "Put it down on this spot. It stays in the room, and anyone may pick it up." }) : null)
+      cheapest ? button(`Leave the ${cheapest.name} (${E.cr(cheapest.value)}) here`, () => { const d = N.free(ctx, "drop", `#${cheapest.id}`); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { title: "Put it down on this spot. It stays in the room, and anyone may pick it up." }) : null)
     : null;
   const carefulLine = careful === null ? null
     : !showCareful ? h("div.ofc-careful", h("b", "A careful caller"), "would not spend a box on this room now: nothing in reach is worth one. Walk on, or back to a lift.")
@@ -664,7 +674,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     h("div", panel("Between turns: free", freeBody), panel("What you carry", carryPanel(ctx, s, p, doFree)))));
   el.append(panel("The night book", logPanel(S.log)));
   el.append(panel("Directory and pending file", table(["Room", "", "Holds, and what is left"], dirRows),
-    note(sr.open ? "The strongroom is open." : `The strongroom's seal needs: ${E.missing(s, 6, sr).join(", ")}. It holds a wage packet of ${sr.wage} cr. ${sr.brute.cut === undefined ? "It is sealed with the Company press and no saw will open it." : `Otherwise saw it, ${E.num(sr.brute.cut - sr.cuts, "cut")}, and the packet pays nobody.`}`, prize ? ` The prize in it, the ${prize.name}, is valued at ${prize.value} cr: it takes both hands and has to be walked out.` : " The prize has been taken out of it."),
+    note(sr.open ? "The strongroom is open." : `The strongroom's seal needs: ${E.missing(s, 6, sr).join(", ")}. It holds a wage packet of ${E.cr(sr.wage)}. ${sr.brute.cut === undefined ? "It is sealed with the Company press and no saw will open it." : `Otherwise saw it, ${E.num(sr.brute.cut - sr.cuts, "cut")}, and the packet pays nobody.`}`, prize ? ` The prize in it, the ${prize.name}, goes on your mantelpiece at ${E.cr(prize.value)}: it takes both hands and has to be walked out.` : " The prize has been taken out of it."),
     E.pending(s).length ? h("div.paper", E.pending(s).join("\n")) : null));
 
   const onKey = (e: KeyboardEvent) => {
@@ -701,82 +711,115 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
 
 // ---- before: the briefing sheet
 
+/** Closed rows (works/ui/kit.ts `fold`) that stay as the resident left them across redraws: the briefing redraws on every press. */
+const foldsOpen = new Set<string>();
+function keptFold(title: string, kids: (HTMLElement | null)[]): HTMLElement {
+  const f = fold(title, kids, { open: foldsOpen.has(title), class: "ofc-fold" });
+  f.addEventListener("toggle", () => { if ((f as HTMLDetailsElement).open) foldsOpen.add(title); else foldsOpen.delete(title); });
+  return f;
+}
+/**
+ * What the person's signature slips did, their side, newest first (keeper three, ruling R2): an answer is seen here as well as
+ * in the Shift Report, so a resident who comes to the Offices the morning after finds what changed.
+ */
+function signatures(ctx: Ctx, live: boolean): HTMLElement | null {
+  // While the banner above says what stands this shift, the list keeps to what came before.
+  const log = (N.sl(ctx).sigLog ?? []).filter((x) => !live || x.at < ctx.now());
+  if (!log.length) return null;
+  return h("div.ofc-sheet.ofc-sigs", h("h4", { style: { marginTop: "0" } }, "Second signatures"),
+    log.slice(-4).reverse().map((x) => h("div", `${N.nightName(ctx, x.at)}. ${x.text}`)));
+}
 function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   const S = N.sl(ctx), open = N.openTonight(ctx), pl = ctx.state.player;
   if (sub && open.some((d) => d.id === sub)) briefDept = sub;
   const dept = open.find((d) => d.id === briefDept) ?? open[0]!;
   const s = N.preview(ctx, dept), sr = E.strongroomOf(s), prize = E.prizeIn(s);
-  el.append(h("h2", "The Offices"), note("The administration block, behind the gatehouse. Its machines are still at work and the night watchman still walks the floor. You go in with a tender to bring out what the Company filed. There is no fighting in the Offices. Your time card says how long you may stay."));
+  // A resident's first days, or a first visit: one screen to clock in from, and the rest behind closed rows (ruling R6).
+  const firstVisit = S.history.length === 0, short = firstVisit || ctx.newcomer();
+  const at = ctx.boxes()[0], hour = at === undefined ? "" : N.hourOf(at);
+  el.append(h("h2", "The Offices"));
+  if (!short) el.append(note("The administration block, behind the gatehouse. Its machines are still at work and the night watchman still walks the floor. You go in with a tender to bring out what the Company filed. There is no fighting in the Offices. Your time card says how long you may stay."));
   // At the door: every floor, open or shut, why, and who caused it.
-  el.append(h("div.ofc-sheet", { style: { marginBottom: "10px" } }, h("h4", { style: { marginTop: "0" } }, "At the door"),
+  const doors = h("div.ofc-sheet", { style: { marginBottom: "10px" } }, h("h4", { style: { marginTop: "0" } }, "At the door"),
     h("div.ofc-scroll", h("table", h("tbody", N.floors(ctx).map((f) => h("tr",
       h("td", f.open ? button(`${f.floor}: ${f.dept.name}`, () => { briefDept = f.dept.id; ctx.redraw(); }, { tone: f.dept.id === dept.id ? "go" : "plain" }) : `${f.floor}: ${f.dept.name}`),
       h("td", f.open ? tag("open", "good") : tag("shut", "bad")),
       h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` ${f.dept.name}'s articles are valued at ${N.valuedAt(f.dept)} for each 100 on the ground floor.`)),
-      h("td", f.cause))))))));
-  // Two signatures: a neighbour booked by slip to sign with you, tonight or later.
+      h("td", f.cause)))))));
+  if (!short) el.append(doors);
+  // Two signatures: a neighbour booked by slip to sign with you, now or later, and what their name does in the rooms.
   const ahead = N.pairsAhead(ctx)[0];
   if (ahead) {
-    const tonight = ahead.at === ctx.now(), mate = N.partnerOf(ctx, "you", ahead.at), came = tonight && !!mate && N.signedIn(ctx, mate);
-    el.append(h(`div.ofc-banner${tonight && !came ? ".bad" : ""}`, h("b", "TWO SIGNATURES. "), tonight
-      ? (came ? `${ahead.with} signed the gatehouse docket at the whistle and waits on yours. Clock in tonight and it is one visit with two signatures: ${ahead.with}'s name stands second on every seal that asks for two, the ${N.SAFE} in the back office opens to the two of you, and ${ahead.with} shares the wage packets on those seals.`
-        : `${ahead.with} was booked to sign with you tonight and has not come in. The docket will have your name alone.`)
-      : `${ahead.with} is booked to sign with you on ${N.nightName(ctx, ahead.at)}. If they come in, that night is one visit with two signatures.`));
+    const now = ahead.at === ctx.now(), mate = N.partnerOf(ctx, "you", ahead.at), came = now && !!mate && N.signedIn(ctx, mate);
+    if (came && s !== S.night?.visit) E.cosign(s, ahead.with);
+    el.append(h(`div.ofc-banner${now && !came ? ".bad" : ""}`, h("b", "TWO SIGNATURES. "), now
+      ? (came ? `${ahead.with} signed the gatehouse docket at the ${N.hourOf(ahead.at)} whistle and waits on yours until the next. Clock in and it is one visit with two signatures: ${ahead.with}'s name stands second on every seal that asks for two, the ${N.SAFE} in room 6 opens to the two of you, and ${ahead.with} shares the wage packets on those seals. The visit takes ${N.visitBox(ctx)}.`
+        : `${ahead.with} was booked to sign with you at the ${N.hourOf(ahead.at)} whistle and did not come in. The docket has your name alone.`)
+      : `${ahead.with} is booked to sign with you after the ${N.nightName(ctx, ahead.at)} whistle. If they come in, that visit has two signatures and takes your ${N.hourOf(ahead.at + 1)} box.`));
   }
+  const sigs = signatures(ctx, !!ahead && ahead.at === ctx.now());
+  if (sigs) el.append(sigs);
   const sheet = h("div.ofc-sheet");
   const known = N.KNOWN[dept.id];
-  sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", "TONIGHT")),
-    h("div", h("b", `${known?.label ?? dept.name}. `), known?.text ?? dept.filed));
-  if (dept.floor !== "Ground floor") sheet.append(h("div", h("b", `${dept.floor.toUpperCase()}: ${N.FLOOR[dept.floor]!.ask.label}. `), N.FLOOR[dept.floor]!.ask.text));
-  sheet.append(h("div", `${dept.floor}, card of ${N.cardOf(dept)} boxes. Department head: ${dept.head}. ${ctx.when()}. One department a floor each week; the next takes its turn on Monday.`));
-  if (dept.id === "secretary") sheet.append(h("div", h("b", "THE RESOLUTION. "), N.resolutionLine(ctx)));
-  el.append(sheet);
-  const out9 = E.walksOut(s, 6) + 6, short = !!s.roundFrom;
-  // A caller who has never been in gets the three things that matter and the plan, with the rest folded under "The full sheet".
-  const firstVisit = S.history.length === 0;
+  sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", hour ? `${hour} BOX` : "NEXT BOX")));
+  const out9 = E.walksOut(s, 6) + 6, relief = !!s.roundFrom;
   const short2 = pl.charge < E.CH_IN, box = N.nextBoxFree(ctx, "you");
-  const clockRow = () => h("div.row", { style: { marginTop: "12px" } }, button(`Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 || !box.ok }),
-    h("span", !box.ok ? box.why : short2 ? `You have ${pl.charge} charge.` : `You have ${pl.charge} charge. With the ${S.tender}${firstVisit ? ", the pattern issued to you: the others are on the full sheet" : ""}. `
-      + (box.displaces ? `The visit takes the next box on your day sheet, and strikes off what is posted there: ${box.displaces}.` : "The visit takes the next box on your day sheet.")));
+  const clockRow = () => h("div.row", { style: { marginTop: "10px" } }, button(`Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 || !box.ok }),
+    h("span", !box.ok ? box.why : short2 ? `You have ${pl.charge} charge.` : `You have ${pl.charge} charge. With the ${S.tender}. `
+      + (box.displaces ? `The visit takes ${N.visitBox(ctx)}, and strikes off what is posted there: ${box.displaces}.` : `The visit takes ${N.visitBox(ctx)}.`)));
   const plan = () => { const d = h("div"); d.append(deptPlan(s, null)); return d; };
-  let full: HTMLElement = sheet;
-  if (firstVisit) {
+  // The strongroom, as a want a resident may pin (ruling R1b): what it is and the one press.
+  const wantId = N.strongroomWant(dept), pinned = ctx.pinOf("you") === wantId, mineOpen = S.opened.includes(dept.id);
+  const pinRow = dept.id === N.rotaDept(ctx).id && !mineOpen ? h("div.row", { style: { marginTop: "6px" } },
+    h("span", `The strongroom in ${dept.name}: not yet opened by you this era. It pays 2 punch tape, its wage packet and the prize.`),
+    button(pinned ? "Unpin" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: pinned ? "" : wantId }); ctx.redraw(); }, { title: pinned ? "Take it off your day sheet." : "Keep it on your day sheet as the one thing you are working toward." })) : null;
+  // The full sheet: the department's one thing, its floor, the directory, the rounds, the costs, the tenders.
+  const full: (HTMLElement | null)[] = [];
+  const knownRow = h("div", h("b", `${known?.label ?? dept.name}. `), known?.text ?? dept.filed);
+  const floorRow = dept.floor !== "Ground floor" ? h("div", h("b", `${dept.floor.toUpperCase()}: ${N.FLOOR[dept.floor]!.ask.label}. `), N.FLOOR[dept.floor]!.ask.text) : null;
+  const deptRow = h("div", `${dept.floor}, card of ${N.cardOf(dept)} boxes. Department head: ${dept.head}. ${ctx.when()}. One department a floor each week; the next takes its place on Monday.`);
+  const resRow = dept.id === "secretary" ? h("div", h("b", "THE RESOLUTION. "), N.resolutionLine(ctx)) : null;
+  if (short) {
     const listed = s.rooms.reduce((n, r) => n + r.listed, 0), rich = [...s.rooms.keys()].filter((j) => s.rooms[j]!.kind !== "landing").sort((a, b) => s.rooms[b]!.listed - s.rooms[a]!.listed)[0]!;
-    const w = s.watch, away = E.path(w, 0).length - 1;
-    full = h("details.ofc-full", { open: fullOpen || undefined, ontoggle: (e: Event) => { fullOpen = (e.currentTarget as HTMLDetailsElement).open; } }, h("summary", "The full sheet"));
-    sheet.append(h("h4", "Three things for a first visit"),
-      h("table.ofc-three", h("tbody",
-        h("tr", h("td", "What you are after"), h("td", `${dept.filed} The directory values the rooms at about ${listed} cr, the most of it (about ${s.rooms[rich]!.listed}) in room ${rich}, the ${s.rooms[rich]!.name}. The hatch pays a tenth of a valuation for paper and small things; punch tape is kept, and furniture and the prize go on your mantelpiece. You keep what you walk out with by a lift or send up a tube, and a first visit brings out little of the whole.`)),
-        h("tr", h("td", "Your time card"), h("td", `${N.cardOf(dept)} boxes, and ${E.clockAddsOf(s)} more from the clock on the second landing, once. A turn played fills one and so does each room walked into. Keep enough to walk back to a lift: on a full card the watchman comes for you, and shown out you keep nothing you carry.`)),
-        h("tr", h("td", "The watchman"), h("td", `He starts ${w === 0 ? "in his cubby by the lift" : `in room ${w}, the ${s.rooms[w]!.name}`}${w === 0 ? "" : `, ${E.num(away, "room")} from the lift landing where you come in`}, and walks his round a room a tick${short ? ", turning at the second landing" : ""}. Under each room the plan below says, in blue, in how many ticks he is due there.`)))),
-      plan(), clockRow(), full);
-    full.append(h("h4", "Filed here"), h("div", dept.filed));
-  } else sheet.append(h("h4", "Filed here"), h("div", dept.filed));
-  full.append(h("div", dept.gen.forms.map((k) => `${E.FORMS[k]}: stamped at the head's desk in the back office (a beat and a stamp) and brought out, it is a memo. ${N.MEMO[k].title}: ${N.MEMO[k].does}`).join(" ")));
-  if (!firstVisit) full.append(h("h4", "The department"), plan());
-  full.append(h("h4", "Directory"), h("table", h("tbody", E.directory(s).map((r) => h("tr", h("td", `Room ${r.room}`), h("td", r.name), h("td", r.note))))),
-    h("div", sr.open ? "The strongroom is open already." : `Strongroom, room 6. Its seal needs the room's time clock punched, a stamp, and two signatures; alone, a second stamp stands for the second signature. Wage packet ${sr.wage} cr to the names on the finished seal. ${sr.brute.cut === undefined ? "It is sealed with the Company press and no saw will open it." : `Otherwise saw it, ${E.num(sr.brute.cut - sr.cuts, "cut")}, and the packet pays nobody.`}`,
-      prize ? ` The prize, the ${prize.name}, is valued at ${prize.value} cr: both hands, and it has to be walked out.` : ""),
-    h("div", `The ${N.SAFE}, room 6, by the window. Its seal wants two callers' signatures on tonight's docket: no stamp stands for one and no tool opens it, so a caller alone cannot open it. It holds two reels of punch tape and a wage packet for the two names. A neighbour's signature is asked for by slip, from their card: "A second signature wanted at the Offices tonight."`));
+    sheet.append(h("table.ofc-three", h("tbody",
+      h("tr", h("td", "What you are after"), h("td", `About ${E.cr(listed)} at the hatch in all, the most in room ${rich}, the ${s.rooms[rich]!.name}. Furniture and the prize go on your mantelpiece.`)),
+      h("tr", h("td", "Your time card"), h("td", `${N.cardOf(dept)} boxes. A turn fills one, and so does each room you walk into. Keep enough to walk back to the lift.`)),
+      h("tr", h("td", "The watchman"), h("td", `He walks his round a room a tick. Under each room the plan says, in blue, when he is due there.`)))),
+      plan(), clockRow());
+    if (pinRow) sheet.append(pinRow);
+    full.push(knownRow, floorRow, deptRow, resRow);
+  } else {
+    sheet.append(knownRow);
+    if (floorRow) sheet.append(floorRow);
+    sheet.append(deptRow);
+    if (resRow) sheet.append(resRow);
+  }
+  full.push(h("h4", "Filed here"), h("div", dept.filed), h("div", dept.gen.forms.map((k) => `${E.FORMS[k]}: stamped at the head's desk in the back office (a beat and a stamp) and brought out, it is a memo. ${N.MEMO[k].title}: ${N.MEMO[k].does}`).join(" ")));
+  if (!short) full.push(h("h4", "The department"), plan());
+  full.push(h("h4", "Directory"), h("table", h("tbody", E.directory(s).map((r) => h("tr", h("td", `Room ${r.room}`), h("td", r.name), h("td", r.note))))),
+    h("div", sr.open ? "The strongroom is open already." : `Strongroom, room 6. Its seal needs the room's time clock punched, a stamp, and two signatures; alone, a second stamp stands for the second signature. Wage packet ${E.cr(sr.wage)} to the names on the finished seal. ${sr.brute.cut === undefined ? "It is sealed with the Company press and no saw will open it." : `Otherwise saw it, ${E.num(sr.brute.cut - sr.cuts, "cut")}, and the packet pays nobody.`}`,
+      prize ? ` The prize, the ${prize.name}, goes on your mantelpiece at ${E.cr(prize.value)}: both hands, and it has to be walked out.` : ""),
+    h("div", `The ${N.SAFE}, room 6, by the window. Its seal wants two callers' signatures on the gatehouse docket: no stamp stands for one and no tool opens it, so a caller alone cannot open it. It holds two reels of punch tape and a wage packet for the two names. A neighbour's signature is asked for by slip, from their card.`));
   const rounds: HTMLElement[] = [];
   s.rooms.forEach((r, j) => { for (const m of E.liveMachines(r)) rounds.push(h("tr", h("td", `Room ${j}`), h("td", m.name), h("td", M_DOES[m.kind]), h("td", E.knownRound(s, j, m).map((k, c) => `${c + 1} ${k === null ? "?" : r.spots[k]}`).join(", ")))); });
   const posted = rounds.length > 0 && s.rooms.some((r, j) => E.liveMachines(r).some((m) => E.knownRound(s, j, m).some((k) => k !== null)));
-  full.append(h("h4", posted ? "The rounds, as posted tonight" : "The rounds: none posted on this floor"),
-    h("div", `${short ? "The night watchman walks from the back office out to the second landing and back, a room a tick, and does not sit down." : `The night watchman walks from the back office out to his cubby by the lift and back, a room a tick. ${s.noRest ? "He is doubling his round and does not sit down." : "He sits two ticks in the cubby."}`} A tick is any turn you play or room you walk into. A loud noise brings him to listen for ${E.num(s.listen ?? 1, "tick")}. In a room with you his torch falls on one spot a beat. His round is written in the book by the lift.`),
+  full.push(h("h4", posted ? "The rounds, as posted for this shift" : "The rounds: none posted on this floor"),
+    h("div", `${relief ? "The night watchman walks from the back office out to the second landing and back, a room a tick, and does not sit down." : `The night watchman walks from the back office out to his cubby by the lift and back, a room a tick. ${s.noRest ? "He is doubling his round and does not sit down." : "He sits two ticks in the cubby."}`} A tick is any turn you play or room you walk into. A loud noise brings him to listen for ${E.num(s.listen ?? 1, "tick")}. In a room with you his torch falls on one spot a beat. His round is written in the book by the lift.`),
     h("table", h("thead", h("tr", h("th", "Room"), h("th", "Machine"), h("th", "At your spot it"), h("th", "Spot on beat 1, 2, 3"))), h("tbody", rounds)),
     h("div", "A loud noise holds every machine in the room back a beat, and what was posted for that room is then out of date until its record is read again."));
-  full.append(h("h4", "Tonight"), ...N.conditions(ctx, dept).map((c) => h("div", `${c.on ? "[x]" : "[ ]"} ${c.label}: ${c.text}`)));
-  full.append(h("h4", "Your time card"), h("div", `${N.cardOf(dept)} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.clockAddsOf(s)}, once. Straight to the back office and out by the ${out9 === 9 ? "second landing" : "one lift"} is ${out9} walks, which leaves ${N.cardOf(dept) + E.clockAddsOf(s) - out9} turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
-  full.append(h("h4", "What it costs, and what it pays"),
+  full.push(h("h4", "This shift"), ...N.conditions(ctx, dept).map((c) => h("div", `${c.on ? "[x]" : "[ ]"} ${c.label}: ${c.text}`)));
+  full.push(h("h4", "Your time card"), h("div", `${N.cardOf(dept)} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.clockAddsOf(s)}, once. Straight to the back office and out by the ${out9 === 9 ? "second landing" : "one lift"} is ${out9} walks, which leaves ${N.cardOf(dept) + E.clockAddsOf(s) - out9} turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
+  full.push(h("h4", "What it costs, and what it pays"),
     h("div", `${E.CH_IN} charge to clock in, ${E.CH_ROOM} for each room you have not been in, ${E.CH_AGAIN} for each turn after the first in a room: about ${N.TYPICAL.charge} charge for a visit to the back office. Walking and hiding from the watchman cost no charge.`),
-    h("div", `The visit takes your machine with you, and with it the next box on your day sheet: an evening here is a shift's posting not made, about ${SHIFT_WAGE} cr. What it pays is mostly what you keep. Each reel of punch tape brought out is 1 punch tape, and a strongroom opened is 2 more and your name in the Register, once a department an era. Furniture and the prize go on your mantelpiece; the hatch does not buy them. Paper and small things are bought at the hatch for a tenth of the directory's valuation, and a wage packet is drawn at a tenth of the figure on it. A careful visit alone is credited ${N.TYPICAL.credits[0]} to ${N.TYPICAL.credits[1]} cr${firstVisit ? ", and a first visit less" : ""}.`));
+    h("div", `The visit takes your machine with you, and with it ${N.visitBox(ctx)}: a posting not made, about ${SHIFT_WAGE} cr. What it pays is mostly what you keep. Each reel of punch tape brought out is 1 punch tape, and a strongroom opened is 2 more and your name in the Register, once a department an era. Furniture and the prize go on your mantelpiece; the hatch does not buy them. Paper and small things are bought at the hatch, and every figure on this sheet and in the rooms is what the hatch pays. A careful visit alone is credited ${N.TYPICAL.credits[0]} to ${N.TYPICAL.credits[1]} cr${firstVisit ? ", and a first visit less" : ""}.`));
   const tRows = Object.entries(E.TENDERS).map(([name, t]) => {
     const on = S.tender === name;
     return h("tr", h("td", button(on ? `${name}: yours` : name, () => { S.tender = name; ctx.redraw(); }, { tone: on ? "go" : "plain" })), h("td", String(t.frame)), h("td", String(t.plating)), h("td", String(t.motors)), h("td", String(t.lamp)), h("td", String(t.tread)), h("td", t.tool ? `${t.tool}, ${t.fitting}` : "none"), h("td", N.TENDER_NOTE[name] ?? ""));
   });
-  full.append(h("h4", "Your tender: one act a turn"), h("div.ofc-scroll", h("table", h("thead", h("tr", ["Pattern", "Carries", "Plating", "Force", "Lamp", "Tread", "Tool", ""].map((x) => h("th", x)))), h("tbody", tRows))),
+  full.push(h("h4", "Your tender: one act a turn"), h("div.ofc-scroll", h("table", h("thead", h("tr", ["Pattern", "Carries", "Plating", "Force", "Lamp", "Tread", "Tool", ""].map((x) => h("th", x)))), h("tbody", tRows))),
     h("div", "Lamp 2 shows which machine is running rough, 3 and over shows rounds again after a noise. Tread is that many loud acts made silent. Force above a machine's push holds it still."));
-  if (!firstVisit) sheet.append(clockRow());
+  if (short) el.append(sheet, h("div.ofc-sheet.ofc-folded", keptFold("The full sheet", full), keptFold("Other floors", [doors])));
+  else { sheet.append(...full.filter((x): x is HTMLElement => !!x), clockRow()); if (pinRow) sheet.append(pinRow); el.append(sheet); }
 
   const side: HTMLElement[] = [];
   if (S.outTray.length || S.posted.length) {
@@ -786,23 +829,29 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
         : note("No main is open to the town yet, so there is nothing for the order to hold. It keeps in the out-tray until a resident throws the inset on Level 3.")) : null)) : note("Empty. A form stamped at a department head's desk and brought out lands here."),
     S.posted.length ? [h("div.ofc-lab", "Posted"), S.posted.slice(-4).map((m) => h("div", { style: { font: "12.5px var(--mono)" } }, `${N.MEMO[m.kind].title}: ${m.target} (${ctx.when(m.shift)})`))] : null));
   }
-  side.push(panel("Pending files", note("Unfinished business of clerks no longer with the Company. A record is any paper brought out of the department named; a seal finished there with your name on it serves as its stamp. A closed file puts up a plaque in town and releases one article for the mantelpiece."),
+  const papers: HTMLElement[] = [];
+  papers.push(panel("Pending files", note("Unfinished business of clerks no longer with the Company. A record is any paper brought out of the department named; a seal finished there with your name on it serves as its stamp. A closed file puts up a plaque in town and releases one article for the mantelpiece."),
     N.fileStatus(ctx).map((f) => h("div", { style: { marginBottom: "8px" } },
       h("div", h("b", `${f.file.ref}. ${f.file.title}. `), f.closed ? tag("closed", "good") : tag("pending")),
       h("div", { style: { font: "12.5px var(--mono)" } }, f.file.body),
-      f.needs.map((n) => h("div", { style: { font: "12.5px var(--mono)" } }, `${n.have ? "[x]" : "[ ]"} ${n.text}${n.have ? (n.by ? `: ${n.by === pl.name ? "yours" : n.by}` : "") : n.tonight ? ": open tonight" : ": not open this week"}`)),
+      f.needs.map((n) => h("div", { style: { font: "12.5px var(--mono)" } }, `${n.have ? "[x]" : "[ ]"} ${n.text}${n.have ? (n.by ? `: ${n.by === pl.name ? "yours" : n.by}` : "") : n.tonight ? ": open this week" : ": not open this week"}`)),
       f.closed ? h("div", { style: { font: "12.5px var(--mono)" } }, `Plaque: ${f.file.plaque}`) : null))));
   const mn = N.minutes(ctx), bf = N.floors(ctx)[4]!;
-  side.push(panel("The Minutes", note(`The Minutes of the last Board were left a folio to a department: room 5 of each, in the desks. Brought out by the tube or the lift, a folio is the town's. With all ${N.MINUTES.length} in, the Board floor opens without waiting for the Audit.`),
+  papers.push(panel("The Minutes", note(`The Minutes of the last Board were left a folio to a department: room 5 of each, in the desks. Brought out by the tube or the lift, a folio is the town's. With all ${N.MINUTES.length} in, the Board floor opens without waiting for the Audit.`),
     N.MINUTES.map((id) => { const got = mn.have.find((x) => x.dept.id === id), d = N.deptById(id);
-      return h("div", { style: { font: "12.5px var(--mono)" } }, `${got ? "[x]" : "[ ]"} ${d.name}, ${d.floor.toLowerCase()}${got ? `: ${got.who === pl.name ? "yours" : got.who}` : open.some((o) => o.id === id) ? ": open tonight" : ""}`); }),
+      return h("div", { style: { font: "12.5px var(--mono)" } }, `${got ? "[x]" : "[ ]"} ${d.name}, ${d.floor.toLowerCase()}${got ? `: ${got.who === pl.name ? "yours" : got.who}` : open.some((o) => o.id === id) ? ": open this week" : ""}`); }),
     h("div", { style: { font: "12.5px var(--mono)", marginTop: "6px" } }, bf.open ? `The Board floor is open. ${N.resolutionLine(ctx)}` : `${mn.have.length} of ${N.MINUTES.length} in. The Board floor is shut.`)));
+  const yours: HTMLElement[] = [];
   const mine = pl.articles.filter((a) => a.id.startsWith("ofc-"));
-  if (mine.length) side.push(panel("On the mantelpiece, from the Offices", note("Articles are kept, through the Audit as well. The hatch buys paper, not articles."),
+  if (mine.length) yours.push(panel("On the mantelpiece, from the Offices", note("Articles are kept, through the Audit as well. The hatch buys paper, not articles."),
     mine.slice(-8).map((a) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "3px" } }, a.docket))));
-  side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. A neighbour who looks in at night may call, a clerk most times, and each visit is listed here.")));
-  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Credited", "Tape", "Kept", "Charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.credits ?? 0} cr`, String(v.tape ?? 0), String(v.kept ?? 0), String(v.charge), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
-  el.append(h("div.grid", side));
+  const callers = panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. A neighbour who looks in at night may call, a clerk most times, and each visit is listed here."));
+  if (S.history.length) yours.push(panel("Your visits", table(["When", "Department", "Credited", "Tape", "Kept", "Charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.credits ?? 0} cr`, String(v.tape ?? 0), String(v.kept ?? 0), String(v.charge), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
+  if (short) {
+    // What a newcomer can act on stays open (the out-tray); the town's papers and the other callers are one closed row each.
+    if (side.length) el.append(h("div.grid", side));
+    el.append(h("div.ofc-folded.ofc-dark", keptFold("The town's papers", [h("div.grid", papers)]), keptFold("Other callers", [h("div.grid", callers, ...yours)])));
+  } else el.append(h("div.grid", [...side, ...papers, ...yours, callers]));
 }
 
 // ---- after: the debrief
@@ -813,17 +862,19 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   // The Offices open on this until it is signed: say what it is, and give the one way on.
   const when = d.shift === ctx.state.clock.shift ? "the visit you have just made" : `your visit of ${ctx.when(d.shift).split(", ").slice(1).join(", ")}`;
   el.append(h("div.ofc-banner", { style: { display: "flex", flexWrap: "wrap", gap: "8px 14px", alignItems: "center" } },
-    h("span", `This is the gatehouse docket for ${when}. Tonight's briefing sheet is issued when it is signed.`),
-    button("Sign the docket and go to tonight's briefing", () => { S.debrief = null; ctx.redraw(); }, { tone: "go" })));
+    h("span", `This is the gatehouse docket for ${when}. The next briefing sheet is issued when it is signed.`),
+    button("Sign the docket and go to the briefing sheet", () => { S.debrief = null; ctx.redraw(); }, { tone: "go" })));
   const sheet = h("div.ofc-sheet");
   sheet.append(h("h3", `Gatehouse docket: ${dept.name}`, h("span.stamp", d.shownOut ? "SHOWN OUT" : "PASSED OUT")),
     h("div", `${ctx.when(d.shift)}. You ${d.shownOut ? "were " : ""}${d.how}. ${d.shownOut ? "Wage packets and what went up the tube are yours. What you carried stayed in the building." : "Everything you carried is yours."}`));
   const rows = d.items.map((it) => h("tr", h("td", it.name), h("td", it.via === "tube" ? "up the tube" : "walked out"), h("td", it.fate === "sold" ? "bought in at the hatch" : it.fate === "kept" ? "to your mantelpiece" : "to your out-tray"), h("td.num", it.fate === "sold" ? String(it.value) : "")));
   if (d.wages) rows.push(h("tr", h("td", "wage packets"), h("td", "paid on the seal"), h("td", "credited"), h("td.num", String(d.wages))));
   sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Credited"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.credits} cr`)))) : h("div", "Nothing."));
+  // The second signature first: what the neighbour's name did, the safe or the seal it opened (ruling R2).
+  if (d.two) sheet.append(h("h4", "Two signatures"), h("div", d.two));
   if (d.advice?.length) sheet.append(h("h4", "Another time"), ...d.advice.map((a, i) => h("div", `${i + 1}. ${a}`)));
   if (d.files?.length) sheet.append(h("h4", "The town's papers: pending files, the Minutes, the resolution"), ...d.files.map((a) => h("div", a)));
-  if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${a.value})`).join(", ") + `: ${d.fell.reduce((n, a) => n + a.value, 0)} cr that stayed behind.`));
+  if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${E.cr(a.value)})`).join(", ") + `: ${E.cr(d.fell.reduce((n, a) => n + a.value, 0))} that stayed behind.`));
   sheet.append(h("h4", "What it paid"),
     h("div", `${N.homeText({ credits: d.credits, tape: d.tape, kept })}.` + (d.memos.length ? ` ${E.num(d.memos.length, "stamped form")} in the out-tray.` : "")),
     ...d.register.map((r) => h("div", `Entered in the Register: ${r}.`)),
@@ -840,6 +891,7 @@ export function mountOffices(el: HTMLElement, ctx: Ctx, sub?: string): void | ((
   // The demo states pay out, so they are set up only on an unsaved ?fresh visit (screenshots), never in a saved game.
   const demoOk = /[?&]fresh/.test(location.search);
   if (sub === "demo-out" && demoOk) N.demoOut(ctx);
+  if (sub === "demo-two" && demoOk) N.demoTwo(ctx);
   if (sub === "demo" && demoOk && !S.inside) {
     N.demo(ctx);
     const p0 = N.me(ctx);

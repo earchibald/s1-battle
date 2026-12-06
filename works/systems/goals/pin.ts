@@ -1,0 +1,286 @@
+/**
+ * The pin (keeper three, ruling R1b). A resident pins ONE want at a time: a room, a step of their ambition, a ticket's
+ * practical, a share at the wall or the train, a course of the monument, a mate's open slip. Every day sheet carries a
+ * fourth offer above the other three, YOURS: the want, how far along it is, and the one posting that advances it most.
+ * Goals keeps each resident's pin in `state.flags["pin.<who>"]` (the core's `ctx.pinOf` reads it), counts a want met
+ * while pinned, and clears a pin whose want is met or gone. Understudies pin by temperament. DOM-free.
+ *
+ * Wants come from every system through `ctx.wants(who)`, and several are being written while this is: a want that is
+ * missing, malformed or throws is left out and never breaks the sheet.
+ */
+import { EV } from "../../core/keys";
+import { GOOD_LABEL, SHIFTS_PER_WEEK, type Ctx, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
+import { bestPaidOffer, homeOffers, neighbourOffers, townOffer, type Offer as TradeOffer } from "../../places/trade/rules";
+import { nameOf, nb, nowAbs, openTo } from "./neighbours";
+import { ambProgress, slice } from "./rules";
+
+// ---------------------------------------------------------------------------------------------------------------
+// State, in the goals slice
+
+export interface PinState {
+  /** Wants completed while pinned, by resident id. scripts/works-pin-check.ts reads it. */
+  met: Record<string, number>;
+  /** The last wants met under a pin, newest last (40 kept). */
+  log: { who: string; id: string; title: string; abs: number }[];
+  /** The pinned want's title, so that a want that has gone can still be named. */
+  titles: Record<string, string>;
+  /** Slips each understudy sent, by absolute week: about one a week, by temperament. */
+  sent: Record<string, { week: number; n: number }>;
+}
+/** What waits for the person's next Shift Report: lines under YOURS, and PASSED consequences. */
+export interface Inbox {
+  /** Under YOURS: what a slip did, that one lapsed or was declined, a pinned want met or gone. `id` lets a slip's own sentence replace a stand-in. */
+  yours: { text: string; id?: string; stand?: boolean }[];
+  /** Under PASSED: something that happened because of an offer passed. */
+  passed: string[];
+  /** Town offers for a train passed since the last train left: the absolute whistle of each box. */
+  train: number[];
+}
+export function pins(ctx: Ctx): PinState {
+  const s = slice(ctx) as ReturnType<typeof slice> & { pin?: PinState };
+  const p = (s.pin ??= { met: {}, log: [], titles: {}, sent: {} });
+  p.met ??= {}; p.log ??= []; p.titles ??= {}; p.sent ??= {};
+  return p;
+}
+export function inbox(ctx: Ctx): Inbox {
+  const s = slice(ctx) as ReturnType<typeof slice> & { inbox?: Inbox };
+  const b = (s.inbox ??= { yours: [], passed: [], train: [] });
+  b.yours ??= []; b.passed ??= []; b.train ??= [];
+  if (b.yours.length > 20) b.yours.splice(0, b.yours.length - 20);
+  if (b.passed.length > 12) b.passed.splice(0, b.passed.length - 12);
+  return b;
+}
+/** Put a line under YOURS in the person's next report. */
+export function tellYou(ctx: Ctx, text: string, id?: string, stand?: boolean): void { inbox(ctx).yours.push({ text, ...(id ? { id } : {}), ...(stand ? { stand } : {}) }); }
+/** Put a PASSED line in the person's next report: something that happened because of an offer passed. */
+export function tellPassed(ctx: Ctx, text: string): void { const b = inbox(ctx); if (!b.passed.includes(text)) b.passed.push(text); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Reading wants defensively
+
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : NaN);
+function cleanNeed(n: unknown): WantNeed | null {
+  const x = n as Partial<WantNeed> | null;
+  if (!x || typeof x !== "object" || !["crates", "cr", "brass", "tape", "count"].includes(String(x.of))) return null;
+  const have = num(x.have), need = num(x.need);
+  if (Number.isNaN(have) || Number.isNaN(need) || need <= 0) return null;
+  if (x.of === "crates" && !(x.good && x.good in GOOD_LABEL)) return null;
+  return { of: x.of!, have: Math.max(0, Math.floor(have)), need: Math.ceil(need), ...(x.good ? { good: x.good } : {}), ...(typeof x.label === "string" ? { label: x.label } : {}) };
+}
+/** Every want open to `who`, from every system, each checked: a malformed one is left out. */
+export function wantsOf(ctx: Ctx, who: string): Want[] {
+  let raw: unknown[] = [];
+  try { raw = (ctx.wants?.(who) ?? []) as unknown[]; } catch { raw = []; }
+  const out: Want[] = [], seen = new Set<string>();
+  for (const w of Array.isArray(raw) ? raw : []) {
+    const x = w as Partial<Want> | null;
+    if (!x || typeof x !== "object" || typeof x.id !== "string" || !x.id || typeof x.title !== "string" || seen.has(x.id)) continue;
+    seen.add(x.id);
+    const needs = (Array.isArray(x.needs) ? x.needs : []).map(cleanNeed).filter((n): n is WantNeed => !!n);
+    out.push({ ...(x as Want), needs });
+  }
+  return out;
+}
+export const pinOf = (ctx: Ctx, who: string): string | null => { try { return ctx.pinOf(who); } catch { const p = ctx.state.flags[`pin.${who}`]; return typeof p === "string" && p ? p : null; } };
+export function pinnedWant(ctx: Ctx, who: string, list = wantsOf(ctx, who)): Want | null {
+  const id = pinOf(ctx, who);
+  return id ? list.find((w) => w.id === id) ?? null : null;
+}
+/** Pin a want (or unpin, with null or ""). Its title is kept so that the sheet can name it if it goes. */
+export function setPin(ctx: Ctx, who: string, id: string | null, title?: string): void {
+  const p = pins(ctx);
+  if (id) { ctx.state.flags[`pin.${who}`] = id; if (title) p.titles[who] = title; }
+  else { delete ctx.state.flags[`pin.${who}`]; delete p.titles[who]; }
+}
+/** The person pins from the docket's list: a press that changes state. */
+export function pinYours(ctx: Ctx, w: Want): void { setPin(ctx, "you", w.id, w.title); ctx.seen("you"); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// How far along a want is, in print
+
+const needWords = (n: WantNeed) => {
+  const have = Math.min(n.have, n.need);
+  if (n.of === "crates") return `${have} of ${n.need} ${GOOD_LABEL[n.good as Good]}`;
+  if (n.of === "cr") return `${have} of ${n.need} cr`;
+  if (n.of === "brass") return `${have} of ${n.need} brass`;
+  if (n.of === "tape") return `${have} of ${n.need} punch tape`;
+  return `${have} of ${n.need} ${n.label ?? "done"}`;
+};
+/** "7 of 12 plate, 2 of 6 windings in store, 340 of 700 cr". Empty when the want names no needs. */
+export function progressText(w: Want): string {
+  const crates = w.needs.filter((n) => n.of === "crates").map(needWords);
+  const rest = w.needs.filter((n) => n.of !== "crates").map(needWords);
+  return [crates.length ? `${crates.join(", ")} in store` : "", ...rest].filter(Boolean).join(", ");
+}
+export const inHand = (w: Want) => w.needs.every((n) => n.have >= n.need);
+/** How near done, 0 to 1: the mean of each need's share in hand. */
+export const nearness = (w: Want) => (w.needs.length ? w.needs.reduce((a, n) => a + Math.min(1, n.have / n.need), 0) / w.needs.length : 1);
+/** The good a want is most short of, in crates, or undefined. */
+export function mostShort(w: Want): Good | undefined {
+  const short = w.needs.filter((n) => n.of === "crates" && n.have < n.need).sort((a, b) => (b.need - b.have) - (a.need - a.have));
+  return short[0]?.good;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The YOURS row: the pinned want and the one posting that advances it most
+
+export interface YoursRow {
+  want: Want;
+  /** "The attic: 7 of 12 plate in store, 340 of 700 cr". */
+  head: string;
+  /** What the posting is, or what to do instead. */
+  text: string;
+  pay?: string;
+  /** The posting: trade's offer (posted with postOffer) or a plain posting. Absent when no posting advances it. */
+  trade?: TradeOffer;
+  post?: Posting;
+  /** Everything is in hand: it is bought or done at `want.go`. */
+  ready: boolean;
+}
+const money = (n: number) => (n > 0 ? `${n} cr` : n < 0 ? `${-n} cr out` : undefined);
+const safe = <T>(f: () => T, or: T): T => { try { return f(); } catch { return or; } };
+/** Goals' own wants say which posting helps them: the town's for the wall, any paid posting for holds, a neighbour's want. */
+function goalsPosting(ctx: Ctx, w: Want, at: number): TradeOffer | null {
+  const m = w.id.match(/^goals\.ambition\.(\w+)\./);
+  if (!m) return null;
+  if (m[1] === "crates60" || m[1] === "topout") return safe(() => townOffer(ctx) ?? null, null);
+  if (m[1] === "road30") return safe(() => bestPaidOffer(ctx, "you", at), null);
+  if (m[1] === "wants5") return safe(() => neighbourOffers(ctx, "you").find((o) => o.posting.kind === "want") ?? null, null);
+  return null;
+}
+export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | null {
+  const w = pinnedWant(ctx, who);
+  if (!w) return null;
+  const head = `${w.title}${progressText(w) ? `: ${progressText(w)}` : ""}`;
+  const ready = inHand(w);
+  const where = w.go?.place ? placeWords(w.go.place) : null;
+  if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip." : `Everything it needs is in hand.${where ? ` It is done at ${where}.` : ""}` };
+  if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle." };
+  if (w.posting?.p) return { want: w, head, ready, text: w.posting.text.replace(/\.$/, ""), ...(w.posting.pays ? { pay: w.posting.pays } : {}), post: w.posting.p };
+  const own = goalsPosting(ctx, w, at);
+  if (own) return { want: w, head, ready, text: own.text.replace(/\.$/, ""), ...(money(own.pay) ? { pay: money(own.pay) } : {}), trade: own };
+  const g = mostShort(w);
+  if (g) {
+    const home = safe(() => homeOffers(ctx, who, at, g), [] as TradeOffer[])[0];
+    if (home) return { want: w, head, ready, text: home.text.replace(/\.$/, ""), ...(money(home.pay) ? { pay: money(home.pay) } : {}), trade: home };
+  }
+  if (w.needs.some((n) => n.of === "cr" && n.have < n.need)) {
+    const paid = safe(() => bestPaidOffer(ctx, who, at), null);
+    if (paid) return { want: w, head, ready, text: paid.text.replace(/\.$/, ""), ...(money(paid.pay) ? { pay: money(paid.pay) } : {}), trade: paid };
+  }
+  if (g) return { want: w, head, ready, text: `No posting brings ${GOOD_LABEL[g]} home this shift` };
+  return { want: w, head, ready, text: `No posting does it. It is done in person${where ? ` at ${where}` : ""}` };
+}
+const PLACE_WORDS: Record<string, string> = { lines: "the yard", trade: "the gate", town: "the town", deep: "the Deep", offices: "the Offices", tote: "the Tote", knockon: "the State of the Works", goals: "the docket", progress: "the ticket office", audit: "the Audit" };
+export const placeWords = (id: string) => PLACE_WORDS[id] ?? id;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Goals' own wants: a step of the person's ambition, and a neighbour's open slip to the resident
+
+export function goalWants(ctx: Ctx, who: string): Want[] {
+  const st = ctx.state, out: Want[] = [];
+  if (who === "you") {
+    const s = slice(ctx), a = s.amb;
+    const p = a.era === st.clock.era ? ambProgress(st, a) : null;
+    if (p && p.done < p.total) {
+      const step = p.done, label = p.steps[step] ?? p.next;
+      const n = (k: string) => a.n[k] ?? 0;
+      const need: WantNeed = p.def.id === "crates60" ? { of: "count", have: n("crates"), need: 5 * (step + 1), label: "crates on the wall" }
+        : p.def.id === "road30" ? { of: "count", have: n("holds"), need: 10 * (step + 1), label: "holds carried" }
+          : p.def.id === "wants5" ? { of: "count", have: (a.sets.wantCrews ?? []).length, need: step + 1, label: "crews' wants filled" }
+            : { of: "count", have: step, need: step + 1, label: "steps" };
+      out.push({ id: `goals.ambition.${p.def.id}.${step + 1}`, title: `Your ambition, step ${step + 1} of ${p.total}: ${label}`, needs: [need], go: p.def.go });
+    }
+  }
+  for (const sl of openTo(nb(ctx), who)) {
+    const what = sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "");
+    const m = sl.kind === "crates" ? (sl.ref ?? "").match(/^crates:(\w+):(\d+)/) : null;
+    const needs: WantNeed[] = m && m[1]! in GOOD_LABEL ? [{ of: "crates", good: m[1] as Good, have: safe(() => ctx.held(who, m[1] as Good), 0), need: Number(m[2]) }] : [];
+    out.push({ id: `goals.slip.${sl.id}`, title: `${nameOf(st, sl.from)}'s slip: ${what}`, needs, go: { place: "goals" } });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Keeping the pins: met, gone, and the understudies' choice
+
+/** A want met. Counted when it was the resident's pin, and the pin is cleared for the next. */
+export function wantMet(ctx: Ctx, who: string, id: string, title?: string): boolean {
+  if (!who || !id || pinOf(ctx, who) !== id) return false;
+  const p = pins(ctx);
+  const name = title ?? p.titles[who] ?? id;
+  p.met[who] = (p.met[who] ?? 0) + 1;
+  p.log.push({ who, id, title: name, abs: nowAbs(ctx.state) });
+  if (p.log.length > 40) p.log.splice(0, p.log.length - 40);
+  setPin(ctx, who, null);
+  if (who === "you") tellYou(ctx, `Done: ${name}. Nothing is pinned now; pick the next from the day sheet.`);
+  return true;
+}
+const TEMPER_SEND: Record<string, number> = { keen: 0.07, steady: 0.2, weekly: 0.5 };
+/** Which want an understudy pins, by temperament: the keen go for what is nearest done, the steady for their own trade, the weekly for the smallest. */
+export function chooseFor(ctx: Ctx, r: Resident, list: Want[], rnd: () => number): Want | undefined {
+  if (!list.length) return undefined;
+  const short = (w: Want) => w.needs.reduce((a, n) => a + Math.max(0, n.need - n.have) / (n.of === "cr" ? 50 : 1), 0);
+  const HABIT_SYS: Record<string, string> = { hauler: "trade", keeper: "lines", builder: "town", delver: "deep", clerk: "offices", punter: "tote" };
+  const best = (key: (w: Want) => number) => {
+    const scored = list.map((w) => ({ w, k: key(w) })).sort((a, b) => b.k - a.k);
+    const top = scored.filter((x) => x.k === scored[0]!.k);
+    return top[Math.floor(rnd() * top.length)]!.w;
+  };
+  if (r.temper === "keen") return best(nearness);
+  if (r.temper === "weekly") return best((w) => -short(w));
+  const own = list.filter((w) => w.id.startsWith(`${HABIT_SYS[r.habit] ?? ""}.`) || w.id.startsWith("goals.slip."));
+  return own.length ? best((w) => (own.includes(w) ? 1 : 0) + nearness(w) / 2) : best(nearness);
+}
+/**
+ * At each whistle, after the places: every pin whose want is met is counted and cleared, every pin whose want is gone is
+ * cleared, and each understudy who looked in and has no pin chooses one by temperament.
+ */
+export function sweepPins(ctx: Ctx): void {
+  const st = ctx.state, p = pins(ctx);
+  for (const r of st.residents) {
+    const id = pinOf(ctx, r.id);
+    const present = r.id !== "you" && !r.isPlayer && ctx.present(r.id);
+    if (!id && !present) continue;
+    const list = wantsOf(ctx, r.id);
+    if (id) {
+      const w = list.find((x) => x.id === id);
+      if (w?.met) wantMet(ctx, r.id, id, w.title);
+      else if (!w) {
+        const name = p.titles[r.id] ?? "The pinned want";
+        setPin(ctx, r.id, null);
+        if (r.id === "you") tellYou(ctx, `${name} is no longer open. Nothing is pinned now.`);
+      } else if (w.title !== p.titles[r.id]) p.titles[r.id] = w.title;
+    }
+    if (present && !pinOf(ctx, r.id)) {
+      const pick = chooseFor(ctx, r, list.filter((w) => !w.met), ctx.rng(`goals.pin.${r.id}`));
+      if (pick) setPin(ctx, r.id, pick.id, pick.title);
+    }
+  }
+}
+/** May this understudy send a slip at this whistle: about one a week, by temperament. Counts it when it says yes. */
+export function sendsSlip(ctx: Ctx, r: Resident, rnd: () => number): boolean {
+  const p = pins(ctx), wk = Math.floor(nowAbs(ctx.state) / SHIFTS_PER_WEEK);
+  const sent = p.sent[r.id];
+  if (sent?.week === wk && sent.n >= 1) return false;
+  if (rnd() >= (TEMPER_SEND[r.temper ?? "steady"] ?? 0.2)) return false;
+  p.sent[r.id] = { week: wk, n: (sent?.week === wk ? sent.n : 0) + 1 };
+  return true;
+}
+/** What an understudy's pinned want is most short of, in crates, for a crates slip. */
+export function pinnedShort(ctx: Ctx, who: string): Good | undefined {
+  const w = pinnedWant(ctx, who);
+  return w ? mostShort(w) : undefined;
+}
+/** Listen for the pin presses and wants met that any place reports. */
+export function subscribePins(ctx: Ctx): void {
+  ctx.on(EV.pin, (x) => {
+    const who = String(x?.who ?? ""), id = String(x?.id ?? "");
+    if (!who || !ctx.state.residents.some((r) => r.id === who)) return;
+    if (!id) { setPin(ctx, who, null); return; }
+    const w = wantsOf(ctx, who).find((y) => y.id === id);
+    setPin(ctx, who, id, w?.title ?? (typeof x?.title === "string" ? x.title : undefined));
+    if (who === "you") ctx.seen("you");
+  });
+  ctx.on(EV.wantMet, (x) => { wantMet(ctx, String(x?.who ?? ""), String(x?.id ?? ""), typeof x?.title === "string" ? x.title : undefined); });
+}

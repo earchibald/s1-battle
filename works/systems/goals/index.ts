@@ -4,6 +4,7 @@
  */
 import type { System } from "../../core/types";
 import { markedCount, ownLines, slice, startOfWhistle, subscribe } from "./rules";
+import { goalWants } from "./pin";
 import { mount } from "./view";
 
 export const goals: System = {
@@ -30,5 +31,9 @@ export const goals: System = {
   badge(ctx) {
     const n = markedCount(ctx);
     return n ? String(n) : undefined;
+  },
+  // What may be pinned here: the next step of the person's ambition, and a neighbour's open slip (pin.ts).
+  wants(ctx, who) {
+    return goalWants(ctx, who);
   },
 };

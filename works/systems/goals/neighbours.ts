@@ -8,6 +8,7 @@
 import { EV } from "../../core/keys";
 import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type WorldState } from "../../core/types";
 import type { Kind } from "../../engine/api";
+import { pinnedShort, sendsSlip, tellPassed, tellYou } from "./pin";
 import { slice, type GoalsSlice } from "./rules";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -35,8 +36,7 @@ const DONE_TEXT = 140;
 /** How an understudy answers a slip at a whistle it looks in: the chance it does the thing, and the chance it leaves it. */
 const ANSWER_CHANCE: Record<AskKind, number> = { stand: 0.7, crates: 0.3, signature: 0.5, cage: 0.5, card: 0.4, bout: 0.6 };
 const LEAVE_CHANCE = 0.15;
-/** At a whistle it looks in: the chance an understudy sends a slip, hangs a peg, offers on the clock, takes an offered clock. */
-const SEND_CHANCE = 0.05;
+/** At a whistle it looks in: the chance an understudy hangs a peg, offers on the clock, takes an offered clock. How often it sends a slip is in pin.ts (sendsSlip), about one a week by temperament. */
 const PEG_CHANCE = 0.08;
 const CLOCK_HAND_ON = 0.3;
 const CLOCK_HOLD_MIN = 6;
@@ -269,14 +269,42 @@ function pruneSlips(n: NeighbourState): void {
   const drop = new Set(closed.slice(0, closed.length - KEEP.slips));
   n.slips = n.slips.filter((s) => !drop.has(s));
 }
+/** The head of a slip's print: its first sentence, without the stop. */
+const slipHead = (sl: Slip) => sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "");
+/**
+ * What came of an ask to the person that they let lapse or left (keeper three, R4): a crew-mate's claim goes in with the
+ * filer's own machine, at its own form; a slip for crates lapses unfilled. Nothing for the other kinds, where nothing
+ * happened because of it.
+ */
+export function slipConsequence(st: WorldState, sl: Slip): string | null {
+  const who = nameOf(st, sl.from);
+  if (sl.kind === "stand") {
+    const m = sl.text.match(/claim on Line ([\w-]+).*?Filed with (.+?), form (\d+)%\.\s*Yours stands at (\d+)%/s);
+    if (m) return `${who}'s claim on Line ${m[1]} goes in with ${m[2]} at ${m[3]}%, where your machine stood at ${m[4]}%.`;
+    return `${who}'s claim goes in with ${who}'s own machine.`;
+  }
+  if (sl.kind === "crates") {
+    const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
+    return `${who}'s slip for ${m ? `${m[2]} ${GOOD_LABEL[m[1] as Good] ?? m[1]}` : "crates"} lapsed unfilled.`;
+  }
+  return null;
+}
 function close(ctx: Ctx, sl: Slip, answer: "done" | "left" | "lapsed"): void {
   const st = ctx.state, n = nb(ctx);
   sl.status = answer; sl.closed = abs(st);
-  // The asker is told that it lapsed and nothing more: a slip left reads, to them, as one that lapsed.
+  // The asker is told what came of it (R2). A lapse says only that it lapsed; a slip left reads as declined, never as a
+  // lapse. An answer says what was done once the place that did it says so (EV.slipDone); until then, that it was answered.
   if (sl.from === "you") {
-    const what = sl.text.split("\n")[0]!.replace(/\.$/, "");
-    n.news.push({ abs: abs(st), to: sl.to, text: answer === "done" ? `${nameOf(st, sl.to)} answered your slip: ${what}.` : `Your slip to ${nameOf(st, sl.to)} lapsed: ${what}.` });
+    const what = slipHead(sl), to = nameOf(st, sl.to);
+    const text = answer === "done" ? `${to} answered your slip: ${what}.` : answer === "left" ? `${to} declined your slip: ${what}.` : `Your slip to ${to} lapsed.`;
+    n.news.push({ abs: abs(st), to: sl.to, text });
     prune(n.news, KEEP.news);
+    tellYou(ctx, text, sl.id, answer === "done");
+  }
+  if (sl.to === "you" && answer === "done") tellYou(ctx, `You answered ${nameOf(st, sl.from)}'s slip: ${slipHead(sl)}.`, sl.id, true);
+  if (sl.to === "you" && answer !== "done") {
+    const c = slipConsequence(st, sl);
+    if (c) tellPassed(ctx, c);
   }
   ctx.emit(EV.answered, { id: sl.id, from: sl.from, to: sl.to, kind: sl.kind, ref: sl.ref ?? null, answer });
 }
@@ -313,7 +341,8 @@ export function answerSlip(ctx: Ctx, id: string, who: string): string | null {
   if (why || !sl) return why ?? "That slip is closed.";
   if (who === "you") ctx.seen("you");
   const now = abs(st);
-  if (sl.kind === "bout") runBout(ctx, sl);
+  let did: { asker: string; answerer: string } | null = null;
+  if (sl.kind === "bout") did = boutWords(st, runBout(ctx, sl));
   if (sl.kind === "cage" || sl.kind === "signature") {
     const at = Number((sl.ref ?? "").split(":")[1]);
     const when = Number.isFinite(at) && at > now ? at : now + 1;
@@ -324,11 +353,32 @@ export function answerSlip(ctx: Ctx, id: string, who: string): string | null {
     const m = machineFor(ctx, who);
     n.patterns.push({ from: who, to: sl.from, name: m.name, kind: m.kind, ...(m.build !== undefined ? { build: m.build } : {}), abs: now });
     prune(n.patterns, KEEP.patterns);
+    did = {
+      asker: `${nameOf(st, who)} cut you a pattern of ${m.name}. You can read it and fight it on your bench.`,
+      answerer: `You cut ${nameOf(st, sl.from)} a pattern of ${m.name}${who === "you" ? `, for ${PATTERN_TAPE} punch tape` : ""}. They can read it and fight it on their bench, never field it.`,
+    };
   }
   ctx.emit(EV.answer, { id: sl.id, who, kind: sl.kind, ref: sl.ref ?? null, from: sl.from });
   recordDone(ctx, { key: `slip.${sl.id}`, by: who, for: sl.from, text: `${nameOf(st, who)} answered ${sl.from === "you" ? "your" : `${nameOf(st, sl.from)}'s`} slip: ${sl.text.split("\n")[0]}`, abs: now });
   close(ctx, sl, "done");
+  // A neighbour's open slip may have been pinned: answering it meets that want.
+  ctx.emit(EV.wantMet, { who, id: `goals.slip.${sl.id}` });
+  // The bout and the card are done here, so goals says what they did (R2); the places that do the others say it themselves.
+  if (did) ctx.emit(EV.slipDone, { id: sl.id, kind: sl.kind, from: sl.from, to: sl.to, ...did });
   return null;
+}
+/** A bout's result in print, once from the asker's side and once from the answerer's. */
+function boutWords(st: WorldState, b: Bout): { asker: string; answerer: string } {
+  const say = (viewer: string) => {
+    const mine = (id: string, m: string) => (id === viewer ? `your ${m}` : `${nameOf(st, id)}'s ${m}`);
+    const a = mine(b.a, b.am), bb = mine(b.b, b.bm);
+    const res = b.winner === null ? `${a} and ${bb} drew` : b.winner === "a" ? `${a} beat ${bb}` : `${bb} beat ${a}`;
+    return `${res}${b.winner !== null && b.seconds ? ` in ${b.seconds} s` : ""}`;
+  };
+  return {
+    asker: `${nameOf(st, b.b)} took up your bout on the town ground: ${say(b.a)}. Nothing rode on it.`,
+    answerer: `You fought ${nameOf(st, b.a)}'s bout on the town ground: ${say(b.b)}. Nothing rode on it.`,
+  };
 }
 /** Leave a slip: it closes, and the asker reads it as lapsed. */
 export function leaveSlip(ctx: Ctx, id: string, who: string): boolean {
@@ -573,15 +623,25 @@ export function understudiesAct(ctx: Ctx, yourDeeds: { key: string; t: string }[
       const join = near.length && rnd() < 0.5 ? near[Math.floor(rnd() * near.length)]! : null;
       hang(n, r.id, join ? join.at : now + 1 + Math.floor(rnd() * PEG_WHISTLES), join ? join.under : PEG_BY_HABIT[r.habit]);
     }
-    // A slip to a neighbour, under the limits a person sends under.
-    if (rnd() < SEND_CHANCE) {
+    // A slip to a neighbour, about one a week by temperament, under the limits a person sends under, of the kind the
+    // week calls for: crates when their pinned want is short of a good, a place in the cage or a second signature when
+    // they are going below or to the Offices, otherwise what their habit asks. (A stand is sent by the yard when they
+    // file a claim.)
+    if (sendsSlip(ctx, r, rnd)) {
+      const want = pinnedShort(ctx, r.id);
+      const trip = ctx.boxes().map((at) => ({ at, p: ctx.posting(r.id, at) })).find((x) => x.p?.kind === "below" || x.p?.kind === "offices");
       const kinds = ASK_BY_HABIT[r.habit];
-      const kind = kinds[Math.floor(rnd() * kinds.length)]!;
-      const to = pick(rnd, others(st, r.id).filter((x) => ctx.lampLit(x.id) && !cannotSend(ctx, r.id, x.id, kind)), (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
+      const kind: AskKind = want ? "crates" : trip ? (trip.p!.kind === "below" ? "cage" : "signature") : kinds[Math.floor(rnd() * kinds.length)]!;
+      const good = want ?? GOODS[Math.floor(rnd() * GOODS.length)]!;
+      // Crates are asked of a neighbour who holds them; the rest of anyone whose lamp is lit.
+      const can = others(st, r.id).filter((x) => ctx.lampLit(x.id) && !cannotSend(ctx, r.id, x.id, kind));
+      const holding = kind === "crates" ? can.filter((x) => ctx.held(x.id, good) >= CRATES_ASKED) : [];
+      const to = pick(rnd, holding.length ? holding : can, (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
       if (to) {
-        const good = GOODS[Math.floor(rnd() * GOODS.length)]!;
-        const made = askText(ctx, kind, { good, terms: rnd() < 0.5 ? "favour" : "nothing", at: now + 1 + Math.floor(rnd() * PEG_WHISTLES) });
-        sendAsk(ctx, { from: r.id, to: to.id, kind, text: made.text, ref: made.ref, by: "goals" });
+        const made = askText(ctx, kind, { good, terms: rnd() < 0.5 ? "favour" : "nothing", at: trip?.at ?? now + 1 + Math.floor(rnd() * PEG_WHISTLES) });
+        const ref = kind === "signature" && trip ? `sig:${trip.at}` : made.ref;
+        const text = kind === "signature" && trip ? `A second signature wanted at the Offices, ${dayHour(st, trip.at)}.` : made.text;
+        sendAsk(ctx, { from: r.id, to: to.id, kind, text, ref, by: "goals" });
       }
     }
     // OBLIGED on a deed the person did for them or their crew; COMMENDED, three a week, on one of the person's deeds.

@@ -42,6 +42,12 @@ export const CALL_SECONDS = 1.5;
 export const AUTO_AFTER = 2;
 export const WELD_FRAC = 0.08;
 export const FUSEE_REACH = 12;
+/**
+ * A face won by the pit pays no salvage and no plate, and the unit turns up a level lower. On levels up to this one it
+ * pays the face's brass all the same. The verdict found every ordinary Level 1 face against a plated unit end on the
+ * pit's timer and pay nothing, five of five; in a 120-fight table about half of Level 1's wins go down the pit.
+ */
+export const PIT_BRASS_TO_LEVEL = 1;
 
 export type RefugeKey = "A" | "B";
 export type PlantKey = "burners" | "cutw" | "cute" | "pit" | "kick" | "plates";
@@ -324,6 +330,8 @@ export class Face {
   /** Times each item has been worked. */
   used: Partial<Record<PlantKey, number>> = {};
   floor: FloorKey = "aisle";
+  /** The level the face is on (1 for a fight made with none). */
+  level = 1;
   horizon: Horizon = horizonFor(1);
   /** Each machine's condition as a multiple of its build's: 1 for the player's. */
   edges: number[] = [];
@@ -366,6 +374,7 @@ export class Face {
   tally = { ownToUnit: 0, unitToOwn: 0, plantToUnit: 0, plantToOwn: 0, cycleToUnit: 0, cycleToOwn: 0 };
 
   constructor(setup: FaceSetup) {
+    this.level = setup.level ?? 1;
     const seed = Math.abs(Math.floor(setup.seed)) % 2147483647;
     const cast = [setup.player, ...setup.units.slice(0, 2)];
     const net = setup.net === undefined ? theNet() : setup.net;

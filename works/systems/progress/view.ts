@@ -2,8 +2,9 @@
  * The ticket office's screen: your book, the examiner's list, the tape readers and the town's book.
  * Transient state (which tab) lives in module variables; everything else is in the slice (rules.ts).
  */
+import { EV } from "../../core/keys";
 import type { Ctx } from "../../core/types";
-import { button, facts, grid, h, note, panel, screen, table, tag, toast } from "../../ui/kit";
+import { button, facts, fold, grid, h, note, panel, table, tag, toast } from "../../ui/kit";
 import * as R from "./rules";
 import type { TicketDef, TradeDef } from "./rules";
 
@@ -69,11 +70,24 @@ function status(ctx: Ctx, t: TicketDef): "held" | "entered" | "open" | "locked" 
   const prev = R.before(t);
   return prev && !R.holds(st, prev.id) ? "locked" : "open";
 }
-function conditions(t: TicketDef, best: R.Attempt | null): HTMLElement {
+function conditions(ctx: Ctx, t: TicketDef, best: R.Attempt | null): HTMLElement {
+  const nr = R.nearness(ctx, t);
+  let k = 0;
   return h("ul.pg-conds", t.practical.conds.map((c, i) => {
     const met = best?.ok[i], got = best?.got[i];
-    return h("li", best ? tag(met ? "met" : "not met", met ? "good" : "bad") : tag("to do", "dim"), h("span", c.say, got ? h("span.pg-dim", `  (${got})`) : null));
+    // A condition that is a number says how near you have come, entered or not: "Ten chambers entered: 7 of 10".
+    const n = c.count ? nr.counts[k++] : undefined;
+    const near = n && nr.entered ? h("b.pg-near", `  ${n.have} of ${n.need}`) : null;
+    return h("li", best ? tag(met ? "met" : "not met", met ? "good" : "bad") : tag("to do", "dim"), h("span", c.say, near, got ? h("span.pg-dim", `  (${got})`) : null));
   }));
+}
+/** [ PIN ]: one want at a time, kept by goals, whose row then heads every day sheet. */
+function pinButton(ctx: Ctx, t: TicketDef): HTMLElement {
+  const id = R.wantId(t.id);
+  if (ctx.pinOf("you") === id) {
+    return h("span.pg-pin", tag("pinned", "good"), " ", button("Unpin", () => { ctx.emit(EV.pin, { who: "you", id: "" }); ctx.redraw(); }, { title: "Take the pin out. The day sheet's YOURS row goes with it." }));
+  }
+  return button("Pin", () => { ctx.emit(EV.pin, { who: "you", id }); ctx.redraw(); }, { title: "Pin this practical. One thing is pinned at a time, and every day sheet carries its row with how far along it is." });
 }
 function neighbourButton(ctx: Ctx, t: TicketDef): HTMLElement | null {
   const can = R.canAsk(ctx, t.id);
@@ -97,8 +111,10 @@ function practicalBlock(ctx: Ctx, t: TicketDef): HTMLElement[] {
     out.push(h("p.pg-dim", e.best
       ? `Nearest attempt so far, ${when(ctx, e.best.era, e.best.shift)}${e.best.eased ? ", with a holder beside" : ""}: ${e.best.ok.filter(Boolean).length} of ${t.practical.conds.length} conditions met. ${e.tries} ${e.tries === 1 ? "attempt" : "attempts"} judged.`
       : `Entered ${when(ctx, e.era, e.shift)}. No attempt judged yet.`));
+    const nr = R.nearness(ctx, t);
+    if (nr.now?.length) out.push(h("p.go-text", `The descent standing now: ${R.nearText(nr.now)}.`));
   }
-  out.push(conditions(t, e?.best ?? null));
+  out.push(conditions(ctx, t, e?.best ?? null));
   const by = R.standing(ctx);
   if (by && by.ticket === t.id) out.push(h("p.go-text", `${nameOf(ctx, by.who)} stands by you as ${R.short(t)} until the whistle${R.easedFor(ctx, t) ? ", and sits beside the practical" : ""}.`));
   const btns: (HTMLElement | null)[] = [];
@@ -110,6 +126,7 @@ function practicalBlock(ctx: Ctx, t: TicketDef): HTMLElement[] {
     else if (can.warn) btns.push(h("span.warn-text", can.warn));
   }
   btns.push(neighbourButton(ctx, t));
+  btns.push(pinButton(ctx, t));
   out.push(h("div.pg-btns", btns));
   return out;
 }
@@ -125,7 +142,8 @@ function ticketBlock(ctx: Ctx, t: TicketDef): HTMLElement {
   if (stat === "entered") {
     const e = s.slots[R.entered(s, t.id)]!;
     const met = e.best ? `${e.best.ok.filter(Boolean).length} of ${t.practical.conds.length} conditions met at best` : "no attempt judged yet";
-    return h("div.pg-t", head, h("p", t.opens), h("p.pg-dim", `On the examiner's list, above: ${t.practical.task} ${cap(met)}.`));
+    const nr = R.nearness(ctx, t);
+    return h("div.pg-t", head, h("p", t.opens), h("p.pg-dim", `On the examiner's list, above: ${t.practical.task} ${cap(met)}${nr.counts.length ? `; ${R.nearText(nr.counts)}` : ""}.`));
   }
   const body: HTMLElement[] = [h("p", t.opens)];
   if (stat === "held") {
@@ -300,15 +318,16 @@ function giftForms(ctx: Ctx, to: string): HTMLElement[] {
   const st = ctx.state, p = st.player, name = nameOf(ctx, to);
   const out: HTMLElement[] = [];
   // A plate.
-  const plateWhy = R.canPlate(ctx, "you", to);
-  const ds = R.deeds(ctx, { who: to, limit: 6 });
+  // The deeds to cast for, only while a plate can be cast: once one is cast the list goes and the form says so.
+  const pc = R.plateChoices(ctx, "you", to);
   const plateBody: (HTMLElement | null)[] = [
     note(`${R.PLATE_BRASS} brass, one a week. Cast for a deed of ${name}'s in this era's log and fixed on ${name}'s mantelpiece with both names and the deed. A crew-mate has one from you once an era at most. It pays nothing and buys nothing.`),
   ];
-  if (!ds.length) plateBody.push(h("p.pg-dim", `Nothing of ${name}'s is in this era's log yet.`));
-  else plateBody.push(h("ul.pg-deeds", ds.map((d) => h("li", h("span.pg-dim", `${when(ctx, st.clock.era, d.shift)}.  `), d.text, " ",
-    button("Cast a plate for this", () => act(ctx, () => R.castPlate(ctx, "you", to, d.key), `A brass plate is cast for ${name}.`), { disabled: !!plateWhy, title: plateWhy ?? `${R.PLATE_BRASS} brass` })))));
-  if (plateWhy && ds.length) plateBody.push(h("p.pg-dim", plateWhy));
+  if (pc.cast) plateBody.push(h("p.go-text", `Cast ${when(ctx, pc.cast.era, pc.cast.shift)} for ${nameOf(ctx, pc.cast.to)}, for the deed: ${pc.cast.deed}`));
+  if (pc.why) plateBody.push(h("p.pg-dim", pc.why));
+  else if (!pc.deeds.length) plateBody.push(h("p.pg-dim", `Nothing of ${name}'s is in this era's log yet.`));
+  else plateBody.push(h("ul.pg-deeds", pc.deeds.map((d) => h("li", h("span.pg-dim", `${when(ctx, st.clock.era, d.shift)}.  `), d.text, " ",
+    button("Cast a plate for this", () => act(ctx, () => R.castPlate(ctx, "you", to, d.key), `A brass plate is cast for ${name}.`), { title: `${R.PLATE_BRASS} brass` })))));
   out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A brass plate"), tag(`${R.PLATE_BRASS} brass`, "note")), ...plateBody));
   // A pattern.
   const patWhy = R.canPattern(ctx, "you", to);
@@ -395,13 +414,20 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     if (tab === id) b.classList.add("on");
     return b;
   };
-  el.append(
-    h("h2", "The ticket office"),
+  const office = [
     h("p.pg-lede", "Tickets are certificates of competency, kept through the Audit. Each is struck when you pass its practical in the place itself. Standing orders run from the tape readers in your yard."),
     h("div.pg-tabs", tabBtn("book", "Your book"), tabBtn("orders", `Tape readers (${R.readersUsed(ctx)} of ${R.READERS})`), tabBtn("town", "The town's book"),
       tabBtn("given", `Brass plates, patterns, entries${R.slice(ctx).news.length ? ` (${R.slice(ctx).news.length} new)` : ""}`)),
     ...(tab === "book" ? bookTab(ctx) : tab === "orders" ? readersTab(ctx) : tab === "town" ? townTab(ctx) : givenTab(ctx)),
-  );
+  ];
+  // Until the resident has something here (their first brass or tape), the office is one line and one closed row.
+  if (!R.anythingHere(ctx) && !sub) {
+    el.append(h("h2", "The ticket office"),
+      h("p.pg-lede", "A ticket is entered for with brass, and you hold none yet. Brass comes up from the Deep."),
+      fold("The tickets, and what each practical asks", office));
+    return;
+  }
+  el.append(h("h2", "The ticket office"), ...office);
   const target = arrived && tab === "book" && sub && (R.OPERATOR as string[]).concat("foreman").includes(sub) ? el.querySelector(`#pg-${sub}`) : null;
   if (!target) return;
   const timer = setTimeout(() => target.scrollIntoView({ block: "start" }), 0);

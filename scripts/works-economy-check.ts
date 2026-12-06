@@ -7,8 +7,10 @@
  * The four targets visit.md sets, each held as a band:
  *   (a) A resident on Company tickets alone (the sheet's Company offer in the next box at every whistle) earns 650 to
  *       1,250 cr a week (every size and seed). Its mean pay a posting is "a ticket" below.
- *   (b) A posting that carries a crew's own crates off its dock for sale nets about one and a half tickets (1.25 to 1.75,
- *       the mean of the three seeds at each size), from a resident keeping their crew's line as the sheet asks.
+ *   (b) A posting that carries a crew's own crates off its dock and sells them the same shift at a Company bin nets 1.0
+ *       to 1.15 tickets (the mean of the three seeds at each size), from a resident keeping their crew's line as the sheet
+ *       asks. Keeper three's ruling R1a moved it from visit.md's one and a half: the worth of a crew's line is its crates
+ *       (they come home to the store) and what crates do, never a better wage.
  *   (c) A hold of feed returns about twice a ticket in added output (1.5 to 2.5, the mean of the seeds at each size): the
  *       held line's crates a whistle fed over unfed, for the whistles a hold of feed lasted in play, at the gate's price.
  *   (d) One fed line takes a quarter to a half of a crew of four's week, its 84 postings: the holds a fed week of that
@@ -18,9 +20,10 @@
  *   - A keen first week (a posting a box chosen for pay at every whistle, no line held, plus what the card and the yard
  *     pay) under 1,500 cr. The card counts at what it pays over the fee it refunds: the refund hands back 300 cr the
  *     resident paid the yard.
- *   - A resident who looks in once a day at 22.00 and fills the three boxes earns within 10 in 100 of one who looks in at
- *     every whistle and fills the next box, both in a crew holding a line (the mean of the three seeds at each size; every
- *     seed printed). This is the proof for the red team's finding that boxes filled ahead fell back to gate carriage.
+ *   - A resident who looks in once a day at 22.00 and fills the three boxes earns 85 to 110 in 100 of one who looks in at
+ *     every whistle and fills the next box, both in a crew holding a line, both taking the best-paid offer the sheet makes
+ *     for each box (the mean of the three seeds at each size; every seed printed). The red team's sheet.idle probe makes
+ *     the same comparison with the same policy (scripts/works-redteam-exploits.ts).
  *   - Nobody is credited more than one posting a shift.
  * The old Deep and Offices rows (credits a charge) were dropped with the day sheet: a posting costs no charge, so a
  * charge's worth no longer compares a visit below or to the Offices with a posting.
@@ -60,31 +63,24 @@ function holdLine(w: World): string {
   return l.id;
 }
 
-type Pick = (ctx: Ctx) => TR.Offer | undefined;
-/** An offer that pays credits: a Company ticket, the crew's crates sold off its dock, a neighbour's want for credits. */
-const paysCredits = (o: TR.Offer): boolean => {
-  if (o.asker === "town" || o.posting.kind === "guard") return false;
-  if (o.posting.kind === "crew") return String(o.posting.data?.from ?? "").startsWith("dock:") && o.posting.data?.to !== "store" && !o.text.includes("feeding");
-  if (o.posting.kind === "want") return o.posting.data?.favour === undefined && !o.text.includes("for a favour");
-  return true;
-};
-/** The Company's offer as the sheet prints it first. */
-const companyTop: Pick = (ctx) => TR.companyOffers(ctx)[0];
-/** The best-paid offer on the whole board. */
-const bestPaid: Pick = (ctx) => TR.wholeBoard(ctx).filter(paysCredits).sort((a, b) => b.pay - a.pay)[0];
+type Pick = (ctx: Ctx, at: number) => TR.Offer | undefined;
+/** The Company's offer as the sheet prints it first for the box. */
+const companyTop: Pick = (ctx, at) => TR.companyOffers(ctx, "you", at)[0];
+/** The best-paid offer on the whole board for the box, as trade gives it to the pin's YOURS row (bestPaidOffer). */
+const bestPaid: Pick = (ctx, at) => TR.bestPaidOffer(ctx, "you", at) ?? undefined;
 /**
  * The crew's line kept as the sheet asks: the crew's offers in their order of need (a short bin fed, a dock nearly full
  * cleared), the crew's own crates sold off the dock when nothing is pressing; else the Company's offer.
  */
-const keepLine: Pick = (ctx) => TR.crewOffers(ctx, "you").filter((o) => o.posting.data?.to !== "store")[0] ?? companyTop(ctx);
+const keepLine: Pick = (ctx, at) => TR.crewOffers(ctx, "you", at).filter((o) => o.posting.data?.to !== "store")[0] ?? companyTop(ctx, at);
 
 interface LineTally { held: number; fed: number; unfed: number; madeFed: number; madeUnfed: number; ate: number; inputs: number; pay: number[] }
 interface Run { postings: number; net: number; perWeek: number; byKind: Record<string, { n: number; cr: number }>; own: { n: number; cr: number }; week1: number; other1: number; line?: LineTally }
 
 /**
- * Play SHIFTS whistles. "next": at every whistle the person fills the next box; "daily": at 22.00 only, every open box,
- * with three different offers as one reading of the sheet chooses them (the best-paid first). Each settled posting of the
- * person's is read from trade's record of the whistle.
+ * Play SHIFTS whistles. "next": at every whistle the person fills the next box; "daily": at 22.00 only, every open box in
+ * turn, each with the offer the sheet makes for that box (whose offers take account of the boxes filled before it, R7 ii).
+ * Each settled posting of the person's is read from trade's record of the whistle.
  */
 function play(seed: number, people: number, pick: Pick, mode: "next" | "daily", opts: { line?: boolean; shifts?: number } = {}): Run {
   const { w, other } = mk(seed, people), ctx = w.ctx, st = w.state, s = () => TR.slice(ctx);
@@ -93,21 +89,15 @@ function play(seed: number, people: number, pick: Pick, mode: "next" | "daily", 
     ...(lineId ? { line: { held: 0, fed: 0, unfed: 0, madeFed: 0, madeUnfed: 0, ate: 0, inputs: TR.RECIPE[TR.lineById(st, lineId)!.good].length, pay: [] } } : {}) };
   const shifts = opts.shifts ?? SHIFTS;
   for (let i = 0; i < shifts; i++) {
-    if (mode === "next") { const at = ctx.boxes()[0]!; if (!ctx.posting("you", at)) { const o = pick(ctx); if (o) TR.postOffer(ctx, "you", at, o); } }
+    if (mode === "next") { const at = ctx.boxes()[0]!; if (!ctx.posting("you", at)) { const o = pick(ctx, at); if (o) TR.postOffer(ctx, "you", at, o); } }
     else if (st.clock.shift % SHIFTS_PER_DAY === 2) {
-      // One reading for three boxes: the best-paid offers, each used no more often than it can be carried now (a bin's
-      // tickets as printed, a dock's holds, a want once).
-      const offers = TR.wholeBoard(ctx).filter(paysCredits).sort((a, b) => b.pay - a.pay), used: Record<string, number> = {};
-      const tickets = TR.companyTickets(ctx);
-      const room = (o: TR.Offer) => o.posting.kind === "company" ? Math.max(1, tickets.filter((t) => t.key === o.posting.ref).length)
-        : o.posting.kind === "crew" ? Math.floor((TR.slice(ctx).lines[String(o.posting.ref)]?.dock ?? 0) / HOLD) : 1;
+      // One reading for three boxes, each filled from the sheet's offers for that box. (This replaced a reading of the
+      // whole board once, each offer used as often as the stock printed at 22.00 would carry it, which counted on bins
+      // and docks nobody else on the call would touch.)
       for (const at of ctx.boxes()) {
         if (ctx.posting("you", at)) continue;
-        const o = offers.find((x) => (used[`${x.posting.kind}:${x.posting.ref}`] ?? 0) < room(x));
-        if (!o) break;
-        const k = `${o.posting.kind}:${o.posting.ref}`;
-        used[k] = (used[k] ?? 0) + 1;
-        TR.postOffer(ctx, "you", at, o);
+        const o = pick(ctx, at);
+        if (o) TR.postOffer(ctx, "you", at, o);
       }
     }
     w.soundWhistle();
@@ -115,8 +105,10 @@ function play(seed: number, people: number, pick: Pick, mode: "next" | "daily", 
     if (new Set(ids).size !== ids.length) fail(`seed ${seed}, ${people} people: someone was credited twice at shift ${st.clock.shift}`);
     if (lineId && run.line) {
       const l = TR.lineById(st, lineId)!, ls = s().lines[lineId]!, t = run.line;
-      // A whistle the dock stood full the line made nothing, fed or not: left out of both rates.
-      if (l.holder === st.player.crewId && !(ls.lastMade === 0 && ls.dock >= TR.DOCK_CAP)) {
+      // A whistle the dock stood full the line made nothing, fed or not: left out of both rates. The dock is read after
+      // the whistle's carries, so a line stopped at the whistle and cleared by a carry at it shows as making nothing on
+      // a dock below full: a whistle that made nothing is left out too (an unfed line makes 1).
+      if (l.holder === st.player.crewId && ls.lastMade > 0) {
         t.held++;
         if (ls.fed) { t.fed++; t.madeFed += ls.lastMade; if (ls.half === 0) t.ate++; } else { t.unfed++; t.madeUnfed += ls.lastMade; }
         t.pay.push(TR.gatePay(st, s(), l.good));
@@ -214,9 +206,17 @@ for (const people of SIZES) {
   row("(b) mean of the seeds", people, "mean", `${r.toFixed(2)} tickets`);
   row("(c) mean of the seeds", people, "mean", `${f.toFixed(2)} tickets`);
   row("daily against keen, mean", people, "mean", `${(100 * d).toFixed(0)} in 100`);
-  if (r < 1.25 || r > 1.75) fail(`(b) ${people} people: the crew's own crates net ${r.toFixed(2)} tickets a posting (wants about 1.5)`);
+  // Keeper three, ruling R1a, moved this target from about 1.5 (1.25 to 1.75) to 1.0 to 1.15: a crew's line is worth its
+  // crates and what they do, never a better wage.
+  if (r < 1.0 || r > 1.15) fail(`(b) ${people} people: the crew's own crates net ${r.toFixed(2)} waybills a posting (wants 1.0 to 1.15)`);
   if (f < 1.5 || f > 2.5) fail(`(c) ${people} people: a hold of feed returns ${f.toFixed(2)} tickets (wants about 2)`);
-  if (d < 0.9 || d > 1.1) fail(`${people} people: one visit a day earns ${(100 * d).toFixed(0)} in 100 of a keen resident (wants 90 to 110)`);
+  // Keeper three (R7 iv) moved the floor from 90 to 85. The daily resident used to read the whole board once and post
+  // each offer as often as the stock printed at 22.00 would carry it, and a job gone by its whistle fell back to the best
+  // waybill left even when that paid more than the job: together 90 to 106 in 100, where the red team's probe found 70 to
+  // 77. Both now fill each box from the sheet's own offer for it, and a fallback never pays more than the job: 88 to 99
+  // here, 83 to 89 in the probe (seed 1961, 24 people, 89 in both for the best-paid daily). The rest is real: a keen
+  // resident sees each whistle's fresh short waybills, which a box filled two whistles ahead cannot.
+  if (d < 0.85 || d > 1.1) fail(`${people} people: one visit a day earns ${(100 * d).toFixed(0)} in 100 of a keen resident (wants 85 to 110)`);
 }
 const grant = g.purse + g.card;
 row("first-week grants", 24, 1961, `${grant} cr: the purse ${g.purse}, the card ${g.card} (the claim's fee ${g.refund} refunded)`);

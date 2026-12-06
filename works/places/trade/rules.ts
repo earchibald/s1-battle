@@ -86,10 +86,11 @@ export const CREW_SHARE = 0.25;
 /** Nothing a line makes comes home by itself. */
 export const SHARE_TO_STORE = 0;
 /**
- * Premiums a crate a Company bin pays for a resident's own crates (a ticket's hold earns the premium in full). Half a
- * premium puts a hold of a crew's own crates at about one and a half Company tickets (visit.md's target).
+ * What a Company bin pays a crate of a resident's own crates, over the gate's price (keeper three, ruling R1a). A crew's
+ * crates sold the same shift at a Company bin net about a waybill (1.0 to 1.15), so the worth of a crew's line is its
+ * crates and what they do, never a better wage. The bin's rate and half a premium, as before, made it 1.57 to 1.64.
  */
-export const OWN_PREMIUMS = 0.5;
+export const OWN_OVER = 8;
 /** Crates a hold of feed adds to a line: the shifts it keeps the line fed, times what feeding adds a shift. */
 export const FEED_ADDS = (EAT_EVERY * HOLD / FEED) * (OUT_FED - OUT_UNFED);
 export const STORE_PER_MEMBER = 12;
@@ -207,6 +208,13 @@ export interface TradeSlice {
   stocktakes?: Stocktake[];
   /** Same run is gone (the day sheet does that work); never set, kept for older readers. */
   standing?: { sent: number; missed?: number } | null;
+  /** How each want ended, and at which absolute whistle, for PASSED (the last 40). */
+  wantLog?: WantEnd[];
+}
+export interface WantEnd { id: string; by: string; who?: string; lineId: string; good: Good; qty: number; end: "filled" | "lapsed" | "carters"; filler?: string; at: number }
+function logWant(ctx: Ctx, w: Want, end: WantEnd["end"], filler?: string): void {
+  const s = slice(ctx);
+  s.wantLog = [...(s.wantLog ?? []), { id: w.id, by: w.by, ...(w.who ? { who: w.who } : {}), lineId: w.lineId, good: w.good, qty: w.qty, end, ...(filler ? { filler } : {}), at: nowAbs(ctx.state) }].slice(-40);
 }
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
@@ -489,7 +497,9 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { favour?: 
   const q: Quote = { ok: false, crates: 0, charge: 0, buy: 0, toll: 0, pay: 0, net: 0, perCharge: 0, label: specLabel(ctx, spec), tollTo: [], sched: 0, risk: "" };
   let srcPos = posOf(st, homeDistrict(st, crewId)), avail = 0, unitCost = 0;
   if (spec.from === "store") avail = ctx.held(who, g);
-  else if (spec.from === "gate") { srcPos = 0; avail = s.gate[g] ?? 0; unitCost = gateBuy(st, s, g); }
+  // A hold home from the gate is never short: the Company's works stand behind the gate for every good (keeper three,
+  // ruling R1c). A hold from the gate to a bin takes only what the gate has.
+  else if (spec.from === "gate") { srcPos = 0; avail = spec.to === "store" ? Math.max(HOLD, s.gate[g] ?? 0) : s.gate[g] ?? 0; unitCost = gateBuy(st, s, g); }
   else if (spec.from === "wells") {
     if (g !== "coolant") { q.why = "The wells make coolant only"; return q; }
     srcPos = posOf(st, wellsDistrict(st)); avail = s.wells; unitCost = rate(s, wellsDistrict(st), "coolant");
@@ -518,9 +528,9 @@ export function quoteRun(ctx: Ctx, spec: RunSpec, who = "you", opts: { favour?: 
     const ls = s.lines[l.id]!;
     room = BIN_CAP - (ls.bin[g] ?? 0);
     if (l.holder === null) {
-      // The Company buys a resident's own crates at its bin for the rate and OWN_PREMIUMS premiums a crate, whatever the
-      // bin holds: what does not go in goes on to the gate as the Company's.
-      unitPay = rate(s, l.district, g) + Math.round(OWN_PREMIUMS * s.premium);
+      // The Company buys a resident's own crates at its bin for the gate's price and OWN_OVER a crate, whatever the bin
+      // holds: what does not go in goes on to the gate as the Company's.
+      unitPay = gatePay(st, s, g) + OWN_OVER;
       if (unitCost === 0) room = HOLD;
     } else if (l.holder === crewId) q.feeds = true;
     else if (opts.favour) { /* a favour paid: a hold into the holder's bin, for nothing */ }
@@ -566,11 +576,48 @@ function ticketPosting(t: Ticket): Box {
   const label = t.key === "gate" ? "Company, gate carriage" : `Company, ${line}${kind === "dock" ? " dock" : ""}`;
   return { kind: "company", by: "trade", label, ref: t.key, data: { pay: t.pay, short: t.short, good: t.good } };
 }
-/** Every Company ticket worth a box, best first per key, with gate carriage last. */
-export function companyOffers(ctx: Ctx): Offer[] {
+/**
+ * What `who`'s crew has already posted in the boxes other than `at` (keeper three, R7 ii): so that the offers for a box
+ * take account of the boxes filled before it. `mine` is every posting of `who`'s own, keyed as `postKey` keys it; the
+ * crew's carries off each dock and feeds into each bin count against the dock and the bin; `home` counts the crates
+ * `who` has posted home, by good.
+ */
+interface Pending { mine: Set<string>; dockOut: Record<string, number>; binIn: Record<string, number>; home: Partial<Record<Good, number>>; homeAll: number; storeOut: Partial<Record<Good, number>> }
+/** A posting's identity for "already posted": its kind and ref, and for a crew posting where its hold goes from and to. */
+export function postKey(p: Box): string {
+  return p.kind === "crew" ? `crew:${String(p.data?.from ?? "")}>${String(p.data?.to ?? "")}:${String(p.data?.good ?? "")}` : `${p.kind}:${p.ref ?? ""}`;
+}
+function pendingFor(ctx: Ctx, who: string, at?: number): Pending {
+  const out: Pending = { mine: new Set(), dockOut: {}, binIn: {}, home: {}, homeAll: 0, storeOut: {} };
+  const crew = ctx.crew(crewOf(ctx, who))?.members ?? [];
+  const ids = crew.includes(who) ? crew : [who, ...crew];
+  for (const b of ctx.boxes()) for (const m of ids) {
+    if (m === who && b === at) continue;
+    const p = ctx.posting(m, b);
+    if (!p) continue;
+    if (m === who) out.mine.add(postKey(p));
+    const from = String(p.data?.from ?? ""), to = String(p.data?.to ?? ""), g = String(p.data?.good ?? "") as Good;
+    if (p.kind === "crew" && p.by === "trade") {
+      if (from.startsWith("dock:")) out.dockOut[from.slice(5)] = (out.dockOut[from.slice(5)] ?? 0) + HOLD;
+      if (to.startsWith("bin:")) out.binIn[`${to.slice(4)}:${g}`] = (out.binIn[`${to.slice(4)}:${g}`] ?? 0) + HOLD;
+    }
+    if (m === who && GOODS.includes(g) && ((p.kind === "crew" && to === "store") || p.kind === "town")) { out.home[g] = (out.home[g] ?? 0) + HOLD; out.homeAll += HOLD; }
+    if (m === who && GOODS.includes(g) && from === "store") out.storeOut[g] = (out.storeOut[g] ?? 0) + HOLD;
+  }
+  return out;
+}
+/** The box the offers are for when none is named: `who`'s first open box. */
+function boxFor(ctx: Ctx, who: string, at?: number): number | undefined { return at ?? firstOpenBox(ctx, who) ?? undefined; }
+
+/**
+ * Every Company ticket worth a box for `who`'s box at `at` (their first open box when not named), best first per key,
+ * with gate carriage last. A waybill `who` has already posted in another box is not offered again.
+ */
+export function companyOffers(ctx: Ctx, who = "you", at?: number): Offer[] {
+  const pend = pendingFor(ctx, who, boxFor(ctx, who, at));
   const firsts = new Map<string, Ticket>();
   const all = companyTickets(ctx);
-  for (const t of all) if (!firsts.has(t.key)) firsts.set(t.key, t);
+  for (const t of all) if (!firsts.has(t.key) && !pend.mine.has(`company:${t.key}`)) firsts.set(t.key, t);
   const out = [...firsts.values()].map((t) => {
     const next = all.find((x) => x.key === t.key && x.rank === t.rank + 1);
     const text = `${t.label}. ${t.short ? "Short waybill" : "Waybill"} ${t.pay} cr${next ? `; the next pays ${next.pay} cr` : ""}.`;
@@ -579,56 +626,90 @@ export function companyOffers(ctx: Ctx): Offer[] {
   out.push({ asker: "company", posting: ticketPosting(GATE_TICKET), text: `Carriage at the gate, ${GATE_CARRIAGE} cr a hold. Always open.`, pay: GATE_CARRIAGE });
   return out;
 }
-/** The cheapest place `who` can get a hold of `g` for a bin, and what it costs: their store, their crew's dock, the gate, a Company dock. */
-function supplyFor(ctx: Ctx, who: string, g: Good, to: string, favour = false): { spec: RunSpec; q: Quote } | null {
-  const st = ctx.state, crewId = crewOf(ctx, who);
+/**
+ * The cheapest place `who` can get a hold of `g` for a bin, and what it costs: their store, their crew's dock, the gate, a
+ * Company dock. With `pend`, what `who`'s crew has posted in other boxes counts against the store and the docks, and a
+ * posting `who` has made already is passed over for the next source.
+ */
+function supplyFor(ctx: Ctx, who: string, g: Good, to: string, favour = false, pend?: Pending): { spec: RunSpec; q: Quote } | null {
+  const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who);
   const froms = ["store", ...st.lines.filter((l) => l.good === g && (l.holder === crewId || l.holder === null)).map((l) => `dock:${l.id}`)];
   if (RAW.includes(g)) froms.push("gate");
   if (g === "coolant") froms.push("wells");
   let best: { spec: RunSpec; q: Quote } | null = null;
   for (const from of froms) {
     const spec: RunSpec = { from, good: g, crates: HOLD, to };
+    if (pend) {
+      if (pend.mine.has(postKey(crewPosting(ctx, spec, "")))) continue;
+      if (from === "store" && ctx.held(who, g) - (pend.storeOut[g] ?? 0) < HOLD) continue;
+      if (from.startsWith("dock:") && (s.lines[from.slice(5)]?.dock ?? 0) - (pend.dockOut[from.slice(5)] ?? 0) < HOLD) continue;
+    }
     const q = quoteRun(ctx, spec, who, { favour });
     if (q.ok && q.crates >= HOLD && (!best || q.net > best.q.net)) best = { spec, q };
   }
   return best;
 }
-/** A crew posting: feed a line, or carry off its dock. */
+/**
+ * A crew posting: feed a line (ref: the line fed), carry off a crew's dock to a sale (ref: `dock:<line>`), or carry a hold
+ * home (ref: `home:<line>` or `home:gate:<good>`), so that the three are never taken for one another.
+ */
 function crewPosting(ctx: Ctx, spec: RunSpec, label: string): Box {
-  return { kind: "crew", by: "trade", label, ref: spec.to.startsWith("bin:") ? spec.to.slice(4) : spec.from.slice(5), data: { from: spec.from, to: spec.to, good: spec.good } };
+  const toLine = spec.to.startsWith("bin:") ? lineById(ctx.state, spec.to.slice(4)) : undefined;
+  const sale = spec.from.startsWith("dock:") && (spec.to === "gate" || (toLine && toLine.holder === null));
+  const ref = spec.to === "store" ? `home:${spec.from === "gate" ? `gate:${spec.good}` : spec.from.slice(5)}` : sale || !toLine ? spec.from : toLine.id;
+  return { kind: "crew", by: "trade", label, ref, data: { from: spec.from, to: spec.to, good: spec.good } };
 }
 /**
- * The crew's offers for `who`: feed a line of the crew that is short, carry off a dock that is filling, in that order of
- * need, each with what it costs or pays.
+ * The crew's offers for `who`'s box at `at` (their first open box when not named): feed a line of the crew that is
+ * short, carry off a dock that is filling, in that order of need, each with what it costs or pays. What the crew has
+ * posted in the other boxes counts against each dock and bin (keeper three, R7 ii), a posting `who` has made already is
+ * not offered again, and a line whose dock is full and stopped is not offered feed (R7 i): it makes nothing until the
+ * dock is cleared.
  */
-export function crewOffers(ctx: Ctx, who: string): Offer[] {
+export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
   const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who);
+  const pend = pendingFor(ctx, who, boxFor(ctx, who, at));
   const out: (Offer & { need: number })[] = [];
   for (const l of st.lines.filter((x) => x.holder === crewId)) {
     const ls = s.lines[l.id]!;
+    const out0 = pend.dockOut[l.id] ?? 0, dockNow = ls.dock - out0;
     for (const g of RECIPE[l.good]) {
-      const have = ls.bin[g] ?? 0;
+      if (dockNow >= DOCK_CAP) break;
+      const have = (ls.bin[g] ?? 0) + (pend.binIn[`${l.id}:${g}`] ?? 0);
       if (have + HOLD > BIN_CAP) continue;
-      const sup = supplyFor(ctx, who, g, `bin:${l.id}`);
+      const sup = supplyFor(ctx, who, g, `bin:${l.id}`, false, pend);
       if (!sup) continue;
+      const posting = crewPosting(ctx, sup.spec, `feed ${l.id}, ${GOOD_LABEL[g]}`);
+      if (pend.mine.has(postKey(posting))) continue;
       const added = feedWorth(ctx, l);
-      out.push({ asker: "crew", need: have < HOLD ? 6 : 2, pay: added - sup.q.buy - sup.q.toll, posting: crewPosting(ctx, sup.spec, `feed ${l.id}, ${GOOD_LABEL[g]}`),
+      out.push({ asker: "crew", need: have < HOLD ? 6 : 2, pay: added - sup.q.buy - sup.q.toll, posting,
         text: `Feed ${l.id}: its ${GOOD_LABEL[g]} bin holds ${have} of ${BIN_CAP}. ${HOLD} from ${srcLabel(ctx, sup.spec.from)}${sup.q.buy ? `, ${sup.q.buy} cr out` : ""}. Fed, the line makes ${FEED_ADDS} crates more, about ${added} cr.` });
     }
-    if (mayCarry(ctx, l, who) && ls.dock >= HOLD) {
+    if (mayCarry(ctx, l, who) && dockNow >= HOLD) {
       const tos = ["gate", "store", ...st.lines.filter((x) => RECIPE[x.good].includes(l.good) && (x.holder === null || x.holder === crewId)).map((x) => `bin:${x.id}`)];
-      let best: { spec: RunSpec; q: Quote } | null = null;
+      const worthOf = (spec: RunSpec, q: Quote) => q.feeds ? feedWorth(ctx, lineById(st, spec.to.slice(4))!) : spec.to === "store" ? HOME_WORTH * HOLD * gatePay(st, s, l.good) : q.net;
+      let best: { spec: RunSpec; q: Quote; w: number } | null = null;
       for (const to of tos) {
         const spec: RunSpec = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to };
+        if (pend.mine.has(postKey(crewPosting(ctx, spec, "")))) continue;
+        if (to.startsWith("bin:") && (s.lines[to.slice(4)]?.bin[l.good] ?? 0) + (pend.binIn[`${to.slice(4)}:${l.good}`] ?? 0) + HOLD > BIN_CAP && lineById(st, to.slice(4))?.holder === crewId) continue;
         const q = quoteRun(ctx, spec, who);
         if (!q.ok) continue;
-        const worth = q.feeds ? feedWorth(ctx, lineById(st, to.slice(4))!) : to === "store" ? HOME_WORTH * HOLD * gatePay(st, s, l.good) : q.net;
-        if (!best || worth > (best.q.feeds ? feedWorth(ctx, lineById(st, best.spec.to.slice(4))!) : best.spec.to === "store" ? HOME_WORTH * HOLD * gatePay(st, s, l.good) : best.q.net)) best = { spec, q };
+        const w = worthOf(spec, q);
+        if (!best || w > best.w) best = { spec, q, w };
       }
       if (best) {
-        const full = ls.dock >= DOCK_CAP - HOLD;
-        out.push({ asker: "crew", need: full ? 6 : 2, pay: best.q.net, posting: crewPosting(ctx, best.spec, `${l.id} dock to ${best.spec.to === "store" ? "home" : best.spec.to === "gate" ? "the gate" : best.spec.to.slice(4)}`),
-          text: `The ${l.id} dock holds ${ls.dock} of ${DOCK_CAP}${ls.dock >= DOCK_CAP ? ", full: the line has stopped" : full ? ", nearly full: a full dock stops the line" : ""}. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}${best.q.pay ? `, ${best.q.pay} cr` : best.q.feeds ? ", feeding it" : ""}.` });
+        const full = dockNow >= DOCK_CAP - HOLD;
+        out.push({ asker: "crew", need: full ? 6 : 2, pay: best.q.net,
+          posting: crewPosting(ctx, best.spec, `${l.id} dock to ${best.spec.to === "store" ? "home" : best.spec.to === "gate" ? "the gate" : best.spec.to.slice(4)}`),
+          text: `The ${l.id} dock holds ${ls.dock} of ${DOCK_CAP}${out0 ? `, ${out0} already posted` : ""}${ls.dock >= DOCK_CAP ? ", full: the line has stopped" : full ? ", nearly full: a full dock stops the line" : ""}. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}${best.q.pay ? `, ${best.q.pay} cr` : best.q.feeds ? ", feeding it" : ""}.` });
+      }
+      // The crew's crates are the resident's to carry home as well as to sell (R1a): on the board beside the sale.
+      const homeSpec: RunSpec = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to: "store" };
+      const hq = best?.spec.to === "store" ? null : quoteRun(ctx, homeSpec, who);
+      if (hq?.ok && !pend.mine.has(postKey(crewPosting(ctx, homeSpec, "")))) {
+        out.push({ asker: "crew", need: 1, pay: hq.net, posting: crewPosting(ctx, homeSpec, `${l.id} dock to home`),
+          text: `Carry ${HOLD} ${GOOD_LABEL[l.good]} home off the ${l.id} dock${hq.toll ? `, ${hq.toll} cr in tolls` : ""}.` });
       }
     }
   }
@@ -640,18 +721,19 @@ export function feedWorth(ctx: Ctx, l: WorksLine): number {
   return Math.round(FEED_ADDS * gatePay(st, s, l.good) * (RECIPE[l.good].length > 1 ? 0.5 : 1));
 }
 /** Wants and called favours, for `who`: a favour they owe first, then wants from a crew they owe, then any other want. */
-export function neighbourOffers(ctx: Ctx, who: string): Offer[] {
+export function neighbourOffers(ctx: Ctx, who: string, at?: number): Offer[] {
   const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who), shift = st.clock.shift;
+  const pend = pendingFor(ctx, who, boxFor(ctx, who, at));
   const out: (Offer & { need: number })[] = [];
   for (const f of s.favours) {
-    if (!open(f) || !f.call || f.frozen !== undefined) continue;
+    if (!open(f) || !f.call || f.frozen !== undefined || pend.mine.has(`want:${f.id}`)) continue;
     if (f.owedBy !== who && !mates(ctx, who, f.owedBy)) continue;
     if (f.heldBy === who) continue;
     const gift = f.owedBy !== who;
     const p: Box = { kind: "want", by: "trade", label: `favour to ${nameOf(ctx, f.heldBy)}`, ref: f.id, data: { favour: f.id } };
     let cost = 0;
     if (f.call.service === "haul" && f.call.lineId && f.call.good) {
-      const sup = supplyFor(ctx, who, f.call.good, `bin:${f.call.lineId}`, true);
+      const sup = supplyFor(ctx, who, f.call.good, `bin:${f.call.lineId}`, true, pend);
       if (!sup) continue;
       cost = sup.q.buy + sup.q.toll;
     }
@@ -660,9 +742,9 @@ export function neighbourOffers(ctx: Ctx, who: string): Offer[] {
   }
   const owe = new Set(s.favours.filter((f) => open(f) && f.owedBy === who).map((f) => crewOf(ctx, f.heldBy)));
   for (const w of s.wants) {
-    if (w.by === crewId || w.got >= w.qty || w.until <= shift) continue;
+    if (w.by === crewId || w.got >= w.qty || w.until <= shift || pend.mine.has(`want:${w.id}`)) continue;
     if (w.favour && heldBy(s, who) >= FAVOURS_HELD_MAX) continue;
-    const sup = supplyFor(ctx, who, w.good, `bin:${w.lineId}`);
+    const sup = supplyFor(ctx, who, w.good, `bin:${w.lineId}`, false, pend);
     if (!sup) continue;
     const asker = w.who ? nameOf(ctx, w.who) : crewName(ctx, w.by);
     out.push({ asker: "neighbour", need: owe.has(w.by) || (stocktakeOn(s, w.lineId, shift) ? 1 : 0) ? 3 : 1, pay: sup.q.net + (w.favour ? FAVOUR_WORTH : 0), who: w.who,
@@ -694,9 +776,10 @@ export function guardOffers(ctx: Ctx, who: string): Offer[] {
  * within reach; the crew's or a neighbour's (a line of your crew short of feed or with its dock nearly full, a debt you
  * owe, a want from a crew you owe, any other want); the town's (its offer, or a guard where a stray is near).
  */
-export function threeOffers(ctx: Ctx, who = "you"): { company?: Offer; crew?: Offer; town?: Offer } {
-  const company = companyOffers(ctx)[0];
-  const crew = crewNeighbour(ctx, who)[0];
+export function threeOffers(ctx: Ctx, who = "you", at?: number): { company?: Offer; crew?: Offer; town?: Offer } {
+  const box = boxFor(ctx, who, at);
+  const company = companyOffers(ctx, who, box)[0];
+  const crew = crewNeighbour(ctx, who, box)[0];
   const town = townOffer(ctx) ?? guardOffers(ctx, who)[0];
   return { company, crew, town };
 }
@@ -705,21 +788,109 @@ export function threeOffers(ctx: Ctx, who = "you"): { company?: Offer; crew?: Of
  * a favour you owe, a crew-mate's debt you may pay for them, a want from a crew you owe (or one a stocktake has posted),
  * the crew's other work, any other want.
  */
-export function crewNeighbour(ctx: Ctx, who = "you"): Offer[] {
-  return [...crewOffers(ctx, who), ...neighbourOffers(ctx, who)].sort((a, b) => (b.need ?? 0) - (a.need ?? 0) || b.pay - a.pay);
+export function crewNeighbour(ctx: Ctx, who = "you", at?: number): Offer[] {
+  return [...crewOffers(ctx, who, at), ...neighbourOffers(ctx, who, at)].sort((a, b) => (b.need ?? 0) - (a.need ?? 0) || b.pay - a.pay);
 }
-/** Every offer open to `who`, grouped by asker: the whole board. */
-export function wholeBoard(ctx: Ctx, who = "you"): Offer[] {
-  const t = townOffer(ctx);
-  return [...companyOffers(ctx), ...crewOffers(ctx, who), ...neighbourOffers(ctx, who), ...(t ? [t] : []), ...guardOffers(ctx, who)];
+/** Every offer open to `who` for the box at `at` (their first open box when not named), grouped by asker: the whole board. */
+export function wholeBoard(ctx: Ctx, who = "you", at?: number): Offer[] {
+  const t = townOffer(ctx), box = boxFor(ctx, who, at);
+  return [...companyOffers(ctx, who, box), ...crewOffers(ctx, who, box), ...neighbourOffers(ctx, who, box), ...(t ? [t] : []), ...guardOffers(ctx, who)];
 }
-/** Put an offer in `who`'s box at `at`. A box holds one posting: a second post for the same whistle is refused. */
+/** An offer that pays credits for the posting: a Company waybill, a crew's crates carried off its dock to a sale, a neighbour's want for credits. */
+export function paysCredits(o: Offer): boolean {
+  if (o.asker === "town" || o.posting.kind === "guard") return false;
+  if (o.posting.kind === "crew") return String(o.posting.data?.from ?? "").startsWith("dock:") && o.posting.data?.to !== "store" && !o.text.includes("feeding");
+  if (o.posting.kind === "want") return o.posting.data?.favour === undefined && !o.text.includes("for a favour");
+  return true;
+}
+/**
+ * Keeper three, ruling R1b (the pin): every posting open to `who` for their box at `at` that brings crates of `good` into
+ * their store at that whistle, the most crates for the least laid out first: a hold off their crew's dock (nothing laid
+ * out but tolls), then a hold from the gate at its price (R1c: the gate sells every good for a hold home, dearer goods
+ * dearer). `pay` is negative for what is laid out. What `who` has posted in the other boxes counts against the dock and
+ * the store. goals' YOURS row reads it, and an understudy whose pin wants crates takes one.
+ */
+export function homeOffers(ctx: Ctx, who: string, at: number, good: Good): Offer[] {
+  const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who), pend = pendingFor(ctx, who, at);
+  if (!GOODS.includes(good) || storeCap(st, who) - storeOf(ctx, who) - pend.homeAll < HOLD) return [];
+  const out: (Offer & { crates: number })[] = [];
+  for (const l of st.lines.filter((x) => x.good === good && x.holder === crewId)) {
+    const ls = s.lines[l.id]!;
+    if (ls.dock - (pend.dockOut[l.id] ?? 0) < HOLD) continue;
+    const spec: RunSpec = { from: `dock:${l.id}`, good, crates: HOLD, to: "store" };
+    const q = quoteRun(ctx, spec, who);
+    if (!q.ok) continue;
+    out.push({ asker: "crew", crates: q.crates, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
+      text: `Carry ${HOLD} ${GOOD_LABEL[good]} home off the ${l.id} dock${q.toll ? `, ${q.toll} cr in tolls` : ", nothing laid out"}.` });
+  }
+  const spec: RunSpec = { from: "gate", good, crates: HOLD, to: "store" };
+  const q = quoteRun(ctx, spec, who);
+  if (q.ok) out.push({ asker: "company", crates: q.crates, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
+    text: `${HOLD} ${GOOD_LABEL[good]} home from the gate, ${q.buy + q.toll} cr out.` });
+  return out.sort((a, b) => b.crates - a.crates || b.pay - a.pay).map(({ crates: _c, ...o }) => o);
+}
+/** Keeper three, ruling R1b: the best-paid posting open to `who` for their box at `at`, or null. It takes account of the boxes `who` has filled. */
+export function bestPaidOffer(ctx: Ctx, who: string, at: number): Offer | null {
+  return wholeBoard(ctx, who, at).filter(paysCredits).sort((a, b) => b.pay - a.pay)[0] ?? null;
+}
+/**
+ * Keeper three, ruling R4 (PASSED prints consequences only): what came of a trade offer `who` passed for the box at `at`
+ * (`kind` and `ref` as the posting had them), in one sentence, or null when nothing happened because of it. Called by
+ * goals after the whistle at `at` settled; only what that whistle did is said: a line of the crew's left unfed, or
+ * stopped by a full dock; a want filled by another resident, by the Company's carters, or left to lapse; a stray that
+ * ate an unguarded line's output. A Company waybill passed is never a consequence: somebody else carries it, or it stands.
+ */
+export function passedConsequence(ctx: Ctx, who: string, at: number, kind: string, ref: string): string | null {
+  const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who);
+  if (kind === "crew") {
+    if (ref.startsWith("home:gate:")) return null;
+    const offDock = ref.startsWith("home:") || ref.startsWith("dock:");
+    const lineId = offDock ? ref.slice(5) : ref;
+    const l = lineById(st, lineId), ls = s.lines[lineId];
+    if (!l || !ls || l.holder !== crewId) return null;
+    if (ls.dock >= DOCK_CAP && ls.lastMade === 0) return `Line ${l.id} stopped: its dock is full, ${ls.dock} of ${DOCK_CAP}.`;
+    if (offDock) return null;
+    const short = RECIPE[l.good].filter((g) => (ls.bin[g] ?? 0) < FEED);
+    if (short.length) return `Nobody fed ${l.id}: its ${short.map((g) => GOOD_LABEL[g]).join(" and ")} bin is empty, and it makes ${OUT_UNFED} crate a shift, not ${OUT_FED}.`;
+    return null;
+  }
+  if (kind === "want") {
+    const e = (s.wantLog ?? []).find((x) => x.id === ref && x.at === at);
+    if (!e) return null;
+    const whose = e.who === who ? "your" : e.who ? `${nameOf(ctx, e.who)}'s` : `${crewName(ctx, e.by)}'s`;
+    const what = `${whose} want for ${e.qty} ${GOOD_LABEL[e.good]} at the ${e.lineId} bin`;
+    if (e.end === "lapsed") return `${what.charAt(0).toUpperCase()}${what.slice(1)} lapsed unfilled.`;
+    if (e.end === "carters") return `The Company's carters filled ${what}, untaken two whistles.`;
+    if (e.filler && e.filler !== who) return `${NameOf(ctx, e.filler)} carried on ${what}.`;
+    return null;
+  }
+  if (kind === "guard") {
+    const l = lineById(st, ref), ls = s.lines[ref];
+    const y = (st.strays ?? []).find((x) => x.lineId === ref && x.level === 0);
+    if (!l || !ls || !y || l.holder !== crewId || (ls.guardUntil ?? -1) > relShift(at) || ls.lastMade < 2) return null;
+    return `${y.name} took ${Math.floor(ls.lastMade / 2)} of the ${ls.lastMade} ${GOOD_LABEL[l.good]} ${l.id} made, unguarded.`;
+  }
+  return null;
+}
+/** What a posting printed it would come to, for the fallback's cap; the gate's day rate when it printed nothing. */
+function printedWorth(p: Box): number {
+  const v = Number(p.data?.pay);
+  return Number.isFinite(v) ? v : GATE_CARRIAGE;
+}
+/**
+ * Put an offer in `who`'s box at `at`. A box holds one posting: a second post for the same whistle is refused. A trade
+ * posting keeps what its offer printed it would come to (a hold home, the crates at the gate's price), so that a job
+ * gone by its whistle never falls back to work that pays more (keeper three, R7 iii).
+ */
 export function postOffer(ctx: Ctx, who: string, at: number, o: Offer): { ok: boolean; why?: string } {
   if (o.posting.kind === "want" && o.posting.data?.favour === undefined) {
     const w = slice(ctx).wants.find((x) => x.id === o.posting.ref);
     if (!w || w.got >= w.qty) return { ok: false, why: "That want is filled" };
   }
-  return ctx.post(who, at, o.posting);
+  if (o.posting.by !== "trade" || o.posting.data?.pay !== undefined) return ctx.post(who, at, o.posting);
+  const home = o.posting.kind === "crew" && o.posting.data?.to === "store" && GOODS.includes(o.posting.data?.good as Good);
+  const pay = home ? HOLD * gatePay(ctx.state, slice(ctx), o.posting.data!.good as Good) + o.pay : o.pay;
+  return ctx.post(who, at, { ...o.posting, data: { ...(o.posting.data ?? {}), pay } });
 }
 /** The first of `who`'s boxes still open, or null. */
 export function firstOpenBox(ctx: Ctx, who = "you"): number | null {
@@ -754,8 +925,12 @@ function carry(ctx: Ctx, spec: RunSpec, who: string, favour = false): Quote {
   // What is bought is paid for first, from the carrier's purse; a carrier who cannot pay does not carry.
   if (!credit(ctx, who, -(q.buy + q.toll), "goods bought for a posting")) return { ...q, ok: false, why: `Needs ${q.buy + q.toll} cr` };
   if (spec.from === "store") { if (!ctx.unstock(who, g, n)) { credit(ctx, who, q.buy + q.toll, "goods bought for a posting, returned"); return { ...q, ok: false, why: "The crates are not in the store" }; } }
-  else if (spec.from === "gate") s.gate[g] -= n;
-  else if (spec.from === "wells") s.wells -= n;
+  else if (spec.from === "gate") {
+    // What the gate lacks for a hold home comes in from the Company's works, booked in.
+    const short = Math.max(0, n - (s.gate[g] ?? 0));
+    if (short) { s.gate[g] = (s.gate[g] ?? 0) + short; s.ledger.in += short; }
+    s.gate[g] -= n;
+  } else if (spec.from === "wells") s.wells -= n;
   else s.lines[spec.from.slice(5)]!.dock -= n;
   if (spec.to === "store") ctx.stock(who, g, n);
   else if (spec.to === "gate") s.gate[g] = (s.gate[g] ?? 0) + n;
@@ -775,8 +950,8 @@ function carry(ctx: Ctx, spec: RunSpec, who: string, favour = false): Quote {
  * Settle every posting trade owns at this whistle, in the order of call. A contested Company ticket goes to the earlier
  * name, and the other is paid the bin's next ticket. A posting whose ticket or job is gone by its turn on the call (a box
  * filled two whistles ahead whose bin was filled meanwhile, a dock a crew-mate cleared, a want filled earlier on the
- * call) takes the best Company ticket left at that whistle, and only when none is left the gate's day rate. Nobody is
- * credited more than one posting a shift.
+ * call) takes the best Company ticket left at that whistle that pays no more than the job it replaces printed, and only
+ * when none is left the gate's day rate. Nobody is credited more than one posting a shift.
  */
 export function settle(ctx: Ctx): Done[] {
   const st = ctx.state, s = slice(ctx), at = nowAbs(st), shift = st.clock.shift;
@@ -789,13 +964,14 @@ export function settle(ctx: Ctx): Done[] {
   const firstShort = new Map<string, { who: string; place: number }>();
   /**
    * The ticket a posting takes at its turn on the call: the ticket it asked for while one on that key still pays what was
-   * printed; when that is gone, the better of the bin's next ticket and the best ticket left anywhere. Its goods are
-   * moved; undefined if none will go.
+   * printed; when that is gone, the best ticket left that pays no more than the job it replaces (`cap`: what the job
+   * printed, and never under the gate's day rate), the bin's next ticket among them (keeper three, R7 iii: before, the
+   * best ticket left anywhere, which could pay more than the job posted). Its goods are moved; undefined if none will go.
    */
-  const ticketLeft = (key?: string, printed?: number): Ticket | undefined => {
+  const ticketLeft = (key: string | undefined, printed: number | undefined, cap: number): Ticket | undefined => {
     const open = tickets.filter((x) => !taken.has(x.id));
     const asked = key ? open.find((x) => x.key === key) : undefined;
-    const best = open.sort((a, b) => b.pay - a.pay || Number(b.key === key) - Number(a.key === key) || a.rank - b.rank);
+    const best = open.filter((x) => x.pay <= Math.max(cap, GATE_CARRIAGE)).sort((a, b) => b.pay - a.pay || Number(b.key === key) - Number(a.key === key) || a.rank - b.rank);
     const ordered = asked && printed !== undefined && asked.pay >= printed ? [asked, ...best.filter((x) => x !== asked)] : best;
     for (const t of ordered) {
       // The Company's goods move from its source to its bin; if its source ran dry this whistle, the next source.
@@ -819,9 +995,9 @@ export function settle(ctx: Ctx): Done[] {
       rec("company", `carried ${t.label}`, t.pay, note);
       heard(t.good, HOLD, t.pay, t.from, t.to);
     };
-    /** The job posted could not go: the best ticket left, or a hold of carriage at the gate. */
+    /** The job posted could not go: the best ticket left that pays no more than the job did, or a hold of carriage at the gate. */
     const instead = (why: string) => {
-      const t = ticketLeft();
+      const t = ticketLeft(undefined, undefined, printedWorth(p));
       if (t) { payTicket(t, `${why}; the best waybill left`); return; }
       credit(ctx, who, GATE_CARRIAGE, "gate carriage");
       rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, why);
@@ -829,7 +1005,7 @@ export function settle(ctx: Ctx): Done[] {
     if (p.kind === "company") {
       if (p.ref === "gate") { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE); continue; }
       const printed = Number(p.data?.pay);
-      const t = ticketLeft(String(p.ref), Number.isFinite(printed) ? printed : 0);
+      const t = ticketLeft(String(p.ref), Number.isFinite(printed) ? printed : 0, Number.isFinite(printed) ? printed : GATE_CARRIAGE);
       if (t && t.key === p.ref) payTicket(t, t.rank > 0 ? "the next waybill" : t.short ? "the short waybill" : "the first waybill");
       else if (t) payTicket(t, `the ${String(p.ref).split(":")[1] ?? ""} waybills were gone; the best waybill left`);
       else { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, "every waybill was gone"); }
@@ -903,6 +1079,7 @@ function fillWant(ctx: Ctx, w: Want, who: string, n: number): void {
   if (w.got < w.qty) return;
   // What the asker put up has paid the carrier.
   if (w.escrow) w.escrow = 0;
+  logWant(ctx, w, "filled", who);
   ctx.emit(EV.wantFilled, { who, wantId: w.id, crewId: w.by });
   if (w.favour) {
     const asker = w.who ?? (ctx.crew(w.by)?.members ?? [])[0] ?? w.by;
@@ -1083,6 +1260,7 @@ export function postWants(ctx: Ctx): void {
     ctx.credit(w.who, w.escrow, "a want lapsed: the credits put up come back");
     w.escrow = 0;
   }
+  for (const w of s.wants) if (w.got < w.qty && !(w.until > shift && lineById(st, w.lineId)?.holder === w.by)) logWant(ctx, w, "lapsed");
   s.wants = s.wants.filter((w) => w.got < w.qty && w.until > shift && lineById(st, w.lineId)?.holder === w.by);
   const rnd = ctx.rng("trade.wants");
   for (const l of st.lines) {
@@ -1143,6 +1321,7 @@ function carters(ctx: Ctx): void {
     w.got = w.qty;
     // What the asker put up pays the Company's carters.
     w.escrow = 0;
+    logWant(ctx, w, "carters");
     if (w.who === "you") ctx.notice(`The Company's carters brought ${HOLD} ${GOOD_LABEL[w.good]} to the ${l.id} bin on your want: it had stood ${shift - w.posted} whistles untaken.`, { place: "trade", cause: "The Company" });
     s.carts = [...s.carts, { want: w.id, lineId: l.id, crew: w.by, good: w.good, n: HOLD, posted: w.posted, at: shift }].slice(-40);
     holds--;
@@ -1402,12 +1581,33 @@ export function townNeeds(ctx: Ctx, who: string): { good: Good; for: "wall" | "t
   return out.filter((n) => { const cost = HOLD * gateBuy(st, s, n.good); if (purse < cost) return false; purse -= cost; return true; });
 }
 /**
+ * Chance a box of an understudy's goes on a hold home for its pin, by temperament. A keen understudy fills a box most
+ * whistles and a steady one three boxes most days, so either takes about one a day; a weekly one, three boxes twice a
+ * week, about one a fortnight.
+ */
+export const PIN_HOME: Record<string, number> = { keen: 0.3, steady: 0.3, weekly: 0.08 };
+/** The good `who`'s pinned want is most short of in crates, and how many short less what is posted home for it, or null. */
+export function pinShort(ctx: Ctx, who: string): { good: Good; short: number } | null {
+  let id: string | null = null, list: unknown[] = [];
+  try { id = ctx.pinOf(who); } catch { id = null; }
+  if (!id) return null;
+  try { list = ctx.wants(who) ?? []; } catch { list = []; }
+  const w = (Array.isArray(list) ? list : []).find((x) => (x as { id?: unknown })?.id === id) as { needs?: { of?: string; good?: Good; have?: number; need?: number }[] } | undefined;
+  const short = (w?.needs ?? []).filter((n) => n && n.of === "crates" && n.good && GOODS.includes(n.good) && Number(n.need) > Number(n.have))
+    .sort((a, b) => (Number(b.need) - Number(b.have)) - (Number(a.need) - Number(a.have)))[0];
+  if (!short) return null;
+  const posted = pendingFor(ctx, who).home[short.good!] ?? 0;
+  const left = Number(short.need) - Number(short.have) - posted;
+  return left > 0 ? { good: short.good!, short: left } : null;
+}
+/**
  * An understudy who looks in fills its open boxes, under exactly the person's rules: one posting a box, chosen among the
- * same offers the person is shown. A hauler takes the best pay; the others see to their crew's lines and debts first.
- * Some leave a box for a visit below or to the Offices, which those places post themselves.
+ * same offers the person is shown, each box's offers taking account of the boxes filled before it. A hauler takes the
+ * best pay; the others see to their crew's lines and debts first. Some leave a box for a visit below or to the Offices,
+ * which those places post themselves. One whose pin wants crates carries a hold home for it now and then.
  */
 export function simPost(ctx: Ctx): void {
-  const st = ctx.state, rnd = ctx.rng("trade.sheets");
+  const st = ctx.state, rnd = ctx.rng("trade.sheets"), prnd = ctx.rng("trade.pin");
   for (const r of st.residents) {
     if (r.isPlayer || !ctx.present(r.id)) continue;
     // A hand's share at the wall and the train is held for them: an understudy who is in carries for it first.
@@ -1419,10 +1619,20 @@ export function simPost(ctx: Ctx): void {
       const n = needs.shift()!;
       ctx.post(r.id, at, { kind: "town", by: "town", label: `the ${n.for}, ${GOOD_LABEL[n.good]}`, ref: n.for, data: { good: n.good, for: n.for } });
     }
+    // A pin that wants crates (goals sets each understudy's): a hold home for it, about as often as the temperament has
+    // it, the keen most days and the weekly seldom. Otherwise the box is filled as below.
+    const pin = pinShort(ctx, r.id);
+    if (pin) for (const at of ctx.boxes()) {
+      if (pin.short <= 0) break;
+      if (ctx.posting(r.id, at) || prnd() >= (PIN_HOME[r.temper ?? "steady"] ?? PIN_HOME.steady!)) continue;
+      const h = homeOffers(ctx, r.id, at, pin.good)[0];
+      if (h && postOffer(ctx, r.id, at, h).ok) pin.short -= HOLD;
+    }
     for (const at of ctx.boxes()) {
       if (ctx.posting(r.id, at)) continue;
       if ((r.habit === "delver" || r.habit === "clerk") && rnd() < 0.25) continue;
-      const crew = crewOffers(ctx, r.id), nb = neighbourOffers(ctx, r.id), co = companyOffers(ctx), town = townOffer(ctx);
+      // A hold home is taken for a pin, above; here the crew's offers are its feeds and sales.
+      const crew = crewOffers(ctx, r.id, at).filter((o) => o.posting.data?.to !== "store"), nb = neighbourOffers(ctx, r.id, at), co = companyOffers(ctx, r.id, at), town = townOffer(ctx);
       const opts: { o: Offer; w: number }[] = [];
       for (const o of crew.slice(0, 2)) opts.push({ o, w: o.pay + (/nearly full|full: the line has stopped/.test(o.text) ? 40 : 0) + (r.habit === "hauler" ? 0 : 15) });
       // A debt of their own is an obligation: it comes before pay. A crew-mate's, now and then, as a gift.

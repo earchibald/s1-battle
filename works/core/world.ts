@@ -6,8 +6,8 @@ import { engine } from "../engine/index";
 import { CLASSES, KINDS } from "../engine/api";
 import { EV } from "./keys";
 import {
-  GOODS, HOUSES_PER_STREET, LAMP_WHISTLES, PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, STARTING_PURSE,
-  type Crew, type Ctx, type DocketLine, type Good, type Handler, type House, type Posting, type Resident, type System, type Temper, type WorksLine, type WorldState,
+  GOODS, HOUSES_PER_STREET, LAMP_WHISTLES, NEWCOMER_WHISTLES, PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, STARTING_PURSE,
+  type Crew, type Ctx, type DocketLine, type Good, type Handler, type House, type Posting, type Resident, type System, type Temper, type Want, type WorksLine, type WorldState,
 } from "./types";
 
 /** An absolute whistle count across eras, for the lamp. */
@@ -277,7 +277,18 @@ export class World {
         // A lamp is lit by an act in person: nothing done for the person while a whistle is settled lights theirs.
         if (who === "you" && self.settling) return;
         if (!self.state.residents.some((r) => r.id === who)) return;
-        (self.state.lamps ??= {})[who] = absShift(self.state.clock.era, self.state.clock.shift);
+        const at = absShift(self.state.clock.era, self.state.clock.shift);
+        (self.state.lamps ??= {})[who] = at;
+        // The person's first act in person starts their first days (ctx.newcomer).
+        if (who === "you" && typeof self.state.flags["you.arrived"] !== "number") self.state.flags["you.arrived"] = at;
+      },
+      newcomer() {
+        const a = self.state.flags["you.arrived"];
+        return typeof a !== "number" || absShift(self.state.clock.era, self.state.clock.shift) - a < NEWCOMER_WHISTLES;
+      },
+      pinOf(who) {
+        const p = self.state.flags[`pin.${who}`];
+        return typeof p === "string" && p ? p : null;
       },
       lampLit(who) {
         const at = self.state.lamps?.[who];
@@ -317,6 +328,7 @@ export class World {
       when(s = self.state.clock.shift) { return `Era ${self.state.clock.era}, Week ${week(s)}, ${DAYS[day(s)]} ${WHISTLES[whistle(s)]}`; },
       week, day, whistle,
       docket() { return self.docket(); },
+      wants(who) { return self.wants(who); },
       systems() { return self.systems.map((x) => ({ id: x.id, title: x.title, blurb: x.blurb, nav: x.nav })); },
       // Going to a place is not a press that changes anything: it does not light the lamp.
       go(place, sub) { hooks.go?.(place, sub); },
@@ -383,6 +395,19 @@ export class World {
         try { for (const l of s.docket?.(this.ctx) ?? []) out.push({ ...l, from: l.from ?? s.id }); } catch (e) { console.error(`docket of ${s.id} failed`, e); }
       }
     } finally { this.inDocket = false; }
+    return out;
+  }
+
+  private inWants = false;
+  wants(who: string): Want[] {
+    if (this.inWants) return [];
+    this.inWants = true;
+    const out: Want[] = [];
+    try {
+      for (const s of this.systems) {
+        try { for (const w of s.wants?.(this.ctx, who) ?? []) out.push(w); } catch (e) { console.error(`wants of ${s.id} failed`, e); }
+      }
+    } finally { this.inWants = false; }
     return out;
   }
 }

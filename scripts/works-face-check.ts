@@ -7,7 +7,7 @@
  */
 import type { Fighter } from "../works/engine/api";
 import { engine } from "../works/engine/index";
-import { advise, adviser, pickLesson } from "../works/places/deep/face/lesson";
+import { advise, adviser, pickLesson, taughtLine } from "../works/places/deep/face/lesson";
 import { theNet } from "../works/places/deep/face/machines";
 import { LEVEL_CLASS } from "../works/places/deep/data";
 import { fightLesson, playOut, practised, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
@@ -154,15 +154,25 @@ if (!ONLY) {
   const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
   const ganger = engine.company("ram", "A", { id: "u1-0", name: "THE STORES GANGER" });
   const tries = 10;
-  let found = 0, silentCond = 0, toldCond = 0;
+  let found = 0, silentCond = 0, toldCond = 0, r7old = 0;
   for (let i = 0; i < tries; i++) {
     const setup: FaceSetup = { seed: 1000 + i * 7717, player, units: [ganger], tools: { weld: 2, fusee: 2 }, refuge: "A" };
     const pick = pickLesson(setup);
     check(pickLesson(setup).seed === pick.seed, "the first face is not the same fight when it is picked twice");
     const silent = new Face({ ...setup, seed: pick.seed }), told = new Face({ ...setup, seed: pick.seed });
     const first = advise(new Face({ ...setup, seed: pick.seed }));
-    playOut(silent, sayNothing); playOut(told, adviser);
+    // Each beat kept as the screen keeps it, for the end card.
+    const keep = (f: Face, op: Operator): SavedBeat[] => { const out: SavedBeat[] = []; let last = null; while (!f.outcome) { const o = op.pick(f, last); out.push({ before: f.clone(), order: o }); last = f.runBeat(o); } return out; };
+    const silentBeats = keep(silent, sayNothing), toldBeats = keep(told, adviser);
     check(!!silent.outcome?.win, `first face ${i}: saying nothing all through loses it`);
+    // R7 (the verdict's fault): the strip and the end card agree. Doing as the strip says, the card marks no beat; the
+    // general after-fight line used to mark a "say nothing" beat for a fusee the strip leaves out.
+    const toldLine = taughtLine(toldBeats);
+    check(toldLine.beat === 0 && toldLine.followed === toldBeats.length && !/fusee|weld/.test(toldLine.line), `first face ${i}: the end card marks a beat the strip was followed on ("${toldLine.line}")`);
+    if (fightLesson(toldBeats).startsWith("The report marks beat")) r7old++;
+    const silentLine = taughtLine(silentBeats);
+    if (pick.found) check(silentLine.beat > 0 && /The card said to (call|work)/.test(silentLine.line), `first face ${i}: saying nothing through a set piece, the end card marks no beat the strip named an order on ("${silentLine.line}")`);
+    if (i === 0) console.log(`\nfirst face end card, doing as the strip says: ${toldLine.line}\nfirst face end card, saying nothing: ${silentLine.line}`);
     if (!pick.found) continue;
     found++; silentCond += silent.own.hpFrac; toldCond += told.own.hpFrac;
     check(["press", "tome", "hold"].includes(first.act), `first face ${i}: the first order advised is not a call (${first.act})`);
@@ -170,6 +180,7 @@ if (!ONLY) {
     check(!!told.outcome?.win && told.own.hpFrac > silent.own.hpFrac, `first face ${i}: doing as the strip says is no better than saying nothing`);
   }
   console.log(`\nfirst face: a set piece in ${found} of ${tries}; left on the floor saying nothing ${pct(silentCond, found).trim()}, doing as the strip says ${pct(toldCond, found).trim()}`);
+  console.log(`first face, doing as the strip says: the general after-fight line would mark a beat in ${r7old} of ${tries}; the first face's own card marks none`);
   check(found >= tries * 0.7, `the first face is a set piece in only ${found} of ${tries} descents`);
 }
 // 6. Floors: charges, and the same fight twice on each floor.

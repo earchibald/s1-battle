@@ -3,7 +3,7 @@
  * pays, memos, and what the other residents brought out. DOM-free: the view calls these and redraws.
  */
 import { DEED, EV, MOD } from "../../core/keys";
-import type { Article, Ctx, DocketLine } from "../../core/types";
+import type { Article, Ctx, DocketLine, Want } from "../../core/types";
 import * as E from "./model";
 import type { DeptGen, Done, MemoKind, Person, Plan, Visit } from "./model";
 
@@ -29,8 +29,8 @@ export const CASH_X = 4;
  * the directory and the night book keep their valuations; the hatch pays a tenth of what is carried out to it, and a wage
  * packet is drawn at a tenth of the figure on its envelope. An article kept is entered at what the hatch would pay.
  */
-export const HATCH = 0.1;
-export const paidOf = (valuation: number): number => Math.round(valuation * HATCH);
+export const HATCH = E.HATCH;
+export const paidOf = E.paid;
 /**
  * Is this resident's next box free for a visit? A machine does one job a shift: a hearing at the next whistle keeps it in
  * the yard, a visit below has it in the cage, and a visit already made this shift has spent the box. Any other posting
@@ -40,7 +40,7 @@ export function nextBoxFree(ctx: Ctx, who: string): { ok: boolean; why: string; 
   const at = ctx.boxes()[0];
   const p = at === undefined ? null : ctx.posting(who, at);
   const yours = who === "you";
-  if (p?.kind === "hearing") return { ok: false, why: `${yours ? "Your" : "Their"} machine is entered at a hearing at the next whistle (${p.label}). It cannot come into the Offices tonight.` };
+  if (p?.kind === "hearing") return { ok: false, why: `${yours ? "Your" : "Their"} machine is entered at a hearing at the next whistle (${p.label}). It cannot come into the Offices on that box.` };
   if (p?.kind === "below") return { ok: false, why: `${yours ? "Your" : "Their"} machine is below this shift (${p.label}). A machine does one job a shift.` };
   if (p?.kind === "offices") return { ok: false, why: `${yours ? "Your" : "Their"} machine has been in the Offices this shift: the box is spent. One visit a box; the next is after the whistle.` };
   return p ? { ok: true, why: "", displaces: p.label } : { ok: true, why: "" };
@@ -49,6 +49,17 @@ export function nextBoxFree(ctx: Ctx, who: string): { ok: boolean; why: string; 
 function takeBox(ctx: Ctx, who: string, dept: Dept, label = `THE OFFICES, ${dept.name}`): void {
   const at = ctx.boxes()[0];
   if (at !== undefined) ctx.post(who, at, { kind: "offices", by: "offices", label, ref: dept.id }, { force: true });
+}
+const HOURS = ["06.00", "14.00", "22.00"];
+/** The hour of an absolute whistle: "06.00". */
+export const hourOf = (at: number): string => HOURS[((at % 3) + 3) % 3]!;
+/**
+ * The box a visit made now takes, by its hour: "the 06.00 box on your day sheet". The Offices are at night in the book, but a
+ * visit takes whichever box is next, which may be the 06.00 or the 14.00 (company.md: say the box, not "tonight").
+ */
+export function visitBox(ctx: Ctx, whose = "your"): string {
+  const at = ctx.boxes()[0];
+  return at === undefined ? `the next box on ${whose} day sheet` : `the ${hourOf(at)} box on ${whose} day sheet`;
 }
 /** The head's safe in every back office: it opens to two callers' signatures and to nothing else. */
 export const SAFE = "head's safe";
@@ -61,18 +72,33 @@ const PAIR_AHEAD = 21;
  * A signature slip answered: the two residents are booked for one night (an absolute whistle, the 22.00 the slip named).
  * At that whistle each understudy among them who looks in signs the gatehouse docket, which takes their box, and the
  * night is one visit with two signatures. Nothing else is done for anyone: the person still clocks in by their own press.
+ *
+ * An answer is never booked into a night already gone. Understudies answer after the places have had their whistle, so a
+ * slip answered at the whistle of the booked night, or after it, would otherwise book nothing and show nothing (the
+ * verdict's "I went to the Offices next morning and found nothing changed"). Such an answer takes this night if this is a
+ * 22.00 whistle, signed at once, or the next 22.00.
  */
 export function onSignature(ctx: Ctx, p: { id?: unknown; who?: unknown; kind?: unknown; ref?: unknown; from?: unknown } | undefined): Pair | null {
   if (!p || p.kind !== "signature") return null;
-  const a = String(p.from ?? ""), b = String(p.who ?? ""), at = Number(String(p.ref ?? "").split(":")[1]), now = ctx.now();
+  const a = String(p.from ?? ""), b = String(p.who ?? ""), named = Number(String(p.ref ?? "").split(":")[1]), now = ctx.now();
   if (!a || !b || a === b || !ctx.resident(a) || !ctx.resident(b)) return null;
-  if (!Number.isInteger(at) || at < now || at > now + PAIR_AHEAD) return null;
-  const S = sl(ctx), id = String(p.id ?? `${a}:${b}:${at}`);
+  const S = sl(ctx);
+  const ran = S.ran === now;
+  const next22 = (t: number) => { while (hourOf(t) !== "22.00") t++; return t; };
+  const at = Number.isInteger(named) && named >= now ? named : next22(now);
+  if (at > now + PAIR_AHEAD) return null;
+  const id = String(p.id ?? `${a}:${b}:${at}`);
   S.pairs = (S.pairs ?? []).filter((x) => x.id !== id && x.at >= now);
   const pair: Pair = { id, at, a, b };
   S.pairs.push(pair);
   if (S.pairs.length > 24) S.pairs.splice(0, S.pairs.length - 24);
+  // This whistle has been settled here already: the night is now, so it is kept now.
+  if (at === now && ran) keepNight(ctx, pair, ctx.rng(`offices.pairs.late.${id}`), 1, new Set(), true);
   return pair;
+}
+/** The pair booked for `who` on the night of whistle `at`, if any. */
+export function pairOf(ctx: Ctx, who: string, at = ctx.now()): Pair | undefined {
+  return (sl(ctx).pairs ?? []).find((q) => q.at === at && (q.a === who || q.b === who));
 }
 /** The resident booked to sign with `who` on the night of whistle `at` (now, by default), or null. */
 export function partnerOf(ctx: Ctx, who: string, at = ctx.now()): string | null {
@@ -92,6 +118,88 @@ export function nightName(ctx: Ctx, at: number): string {
   const shift = at - (ctx.now() - ctx.state.clock.shift);
   return ctx.when(shift).split(", ").slice(2).join(", ");
 }
+const nameOf = (ctx: Ctx, id: string): string => (id === "you" ? ctx.state.player.name : ctx.resident(id)?.name ?? id);
+/** "in Enquiries", "in the Post Room". */
+const inDept = (d: Dept): string => `in ${d.name.replace(/^The /, "the ")}`;
+/**
+ * What a signature slip did, one sentence for each side (keeper three, ruling R2), at the whistle or the press it took
+ * effect: EV.slipDone for the Shift Report, and the person's side kept for the Offices' own screen. `stage` says which
+ * moment it is: "absent" (a signer did not come), "signed" (the docket is signed and waits on the person), "done" (the
+ * visit on two signatures is over, and what came of it), "unused" (the docket was signed and the person did not come in).
+ */
+function slipDone(ctx: Ctx, pr: Pair, stage: "absent" | "signed" | "done" | "unused", asker: string, answerer: string): void {
+  ctx.emit(EV.slipDone, { id: pr.id, kind: "signature", from: pr.a, to: pr.b, asker, answerer, stage });
+  if (pr.a !== "you" && pr.b !== "you") return;
+  const S = sl(ctx), log = S.sigLog ?? (S.sigLog = []);
+  log.push({ at: ctx.now(), text: pr.a === "you" ? asker : answerer });
+  if (log.length > 8) log.splice(0, log.length - 8);
+}
+/** `x` was booked and did not come to the gatehouse at the night's whistle (away, or their machine had another job). */
+function noShow(ctx: Ctx, pr: Pair, x: string, busy: boolean): void {
+  const y = x === pr.a ? pr.b : pr.a, X = nameOf(ctx, x), Y = nameOf(ctx, y), hr = hourOf(pr.at);
+  const theirs = `You did not come to the gatehouse for ${Y} at the ${hr} whistle.`;
+  const other = `${X} did not come to the gatehouse at the ${hr} whistle${busy ? `: ${X}'s machine had another job` : ""}.${y === "you" ? " The docket has your name alone." : ""}`;
+  slipDone(ctx, pr, "absent", x === pr.a ? theirs : other, x === pr.a ? other : theirs);
+}
+/**
+ * One booked night at its whistle: each understudy in the pair who looks in, and whose machine is free, signs the gatehouse
+ * docket, which takes their box. With the person, the understudy waits on the person's own press; two understudies who
+ * both came go in as one visit; one who came alone calls alone. Returns how many visits were made, for the board.
+ */
+function keepNight(ctx: Ctx, pr: Pair, rnd: () => number, went: number, done: Set<string>, late = false): number {
+  const S = sl(ctx), st = ctx.state, now = ctx.now(), open = openTonight(ctx);
+  S.signed = S.signed ?? [];
+  const busy = (id: string) => done.has(id) || !nextBoxFree(ctx, id).ok;
+  const came = [pr.a, pr.b].filter((id) => id !== "you" && ctx.present(id) && !busy(id));
+  for (const id of came) { done.add(id); S.signed.push({ at: now, who: id }); }
+  const absent = [pr.a, pr.b].filter((id) => id !== "you" && !came.includes(id));
+  if (pr.a === "you" || pr.b === "you") {
+    const x = pr.a === "you" ? pr.b : pr.a;
+    if (!came.includes(x)) { noShow(ctx, pr, x, ctx.present(x)); return 0; }
+    signFor(ctx, pr, x, late);
+    return 0;
+  }
+  if (!came.length) { noShow(ctx, pr, pr.b, ctx.present(pr.b)); return 0; }
+  if (absent.length) noShow(ctx, pr, absent[0]!, ctx.present(absent[0]!));
+  call(ctx, S, came, rnd, went + 1, came.length === 2 ? "pair" : "alone", came.length === 2 ? pr : undefined);
+  return 1;
+}
+/** An understudy `x` has signed the gatehouse docket for the person's night: their box, the notice, and both sides told. */
+function signFor(ctx: Ctx, pr: Pair, x: string, late = false): void {
+  const S = sl(ctx), st = ctx.state, now = ctx.now(), X = nameOf(ctx, x), you = st.player.name;
+  takeBox(ctx, x, openTonight(ctx)[0]!, "THE OFFICES, two signatures");
+  pr.signed = true;
+  ctx.notice(`${X} has signed the gatehouse docket and waits on your signature: one visit, two signatures, until the next whistle. Their machine is in for the shift.`, { place: "offices", cause: X });
+  S.callers.push({ shift: st.clock.shift, who: X, text: `${X} signed the gatehouse docket${late ? " on the answer" : ""}, to go in with you on two signatures.` });
+  const open2 = `Until the next whistle ${X}'s name stands second on every seal in the Offices that wants two, and the ${SAFE} in the back office opens to the two of you. Clock in and sign it: the visit takes ${visitBox(ctx)}.`;
+  if (pr.a === "you") slipDone(ctx, pr, "signed", `${X} signed second at the gatehouse at the ${hourOf(now)} whistle. ${open2}`, `You signed second for ${you} at the gatehouse.`);
+  else slipDone(ctx, pr, "signed", `You signed the gatehouse docket and wait on ${you}.`, `${X} signed the gatehouse docket at the ${hourOf(now)} whistle on your answer, and waits on you. ${open2}`);
+}
+/** `#offices/demo-two`: a neighbour has answered your signature slip and signed the gatehouse docket for this shift. Fresh games only. */
+export function demoTwo(ctx: Ctx): void {
+  const S = sl(ctx);
+  if (S.inside || pairOf(ctx, "you")) return;
+  const r = ctx.state.residents.find((x) => !x.isPlayer && nextBoxFree(ctx, x.id).ok);
+  if (!r) return;
+  const pr: Pair = { id: "demo-two", at: ctx.now(), a: "you", b: r.id };
+  (S.pairs ??= []).push(pr);
+  (S.signed ??= []).push({ at: ctx.now(), who: r.id });
+  signFor(ctx, pr, r.id);
+}
+/** What a visit on two signatures came to, for the person's side and the neighbour's. */
+function twoSigned(s: Visit, p: Person, mate: string, share: number): { you: string; them: string } {
+  const safe = E.boxesOf(s.rooms[6]!).find((b) => b.name === SAFE), out = E.broughtOut(p);
+  const reels = safe?.open ? safe.layers.flat().filter((a) => a.name === "punch tape" && out.includes(a)).length : 0;
+  const both = s.rooms.flatMap((r, j) => E.boxesOf(r).filter((b) => b.open && b.name !== SAFE && b.wants.includes("two") && E.namesOn(s, j, b).includes(mate)));
+  const packets = share ? ` The packets on seals with both names paid ${share} cr to each of you.` : "";
+  if (safe?.open) return {
+    you: `The ${SAFE} opened on the two names${reels ? `: ${E.num(reels, "reel")} of punch tape came out of it with you` : ", and nothing was taken out of it"}.${packets}`,
+    them: `The ${SAFE} opened on the two names.${share ? ` ${share} cr to you from the packets.` : ""}` };
+  if (both.length) return {
+    you: `The ${both.map((b) => b.name).join(" and the ")} took both names and opened. The ${SAFE} stayed shut.${packets}`,
+    them: `The ${both.map((b) => b.name).join(" and the ")} took your name and opened.${share ? ` ${share} cr to you from the packets.` : ""}` };
+  return { you: `No seal that wanted two names was finished, and the ${SAFE} stayed shut.`, them: "No seal with your name on it was finished." };
+}
 /** The one thing each department has that no other has: the first line of its briefing sheet. */
 export const KNOWN: Record<string, { label: string; text: string }> = {
   enquiries: { label: "LOST PROPERTY", text: "Lost Property is kept here: a stamp waits on the shelf by the lift every night, whatever the mains are doing. The place to learn a seal." },
@@ -101,8 +209,8 @@ export const KNOWN: Record<string, { label: string; text: string }> = {
   personnel: { label: "THE DICTAPHONE", text: "A dictaphone records every noise on this floor: the watchman listens two ticks where a noise was made, not one." },
   drawing: { label: "PLAN CHESTS", text: "A plan chest stands in room 2 and in room 5, a blueprint in each and no seal on either. The best-paid paper in the building, and all of it fits a tube." },
   registry: { label: "THE SEAL PRESS", text: "The strongroom is sealed with the Company press: no saw will open it. It wants the clock, a stamp and two signatures, or it stays shut." },
-  secretary: { label: "THE RESOLUTIONS IN DRAFT", text: "The strongroom holds the town's resolutions in draft. Whoever opens it has read them, and their turn on the resolution counts double. A copy of every form the Company prints is filed here besides." },
-  boiler: { label: "THE MAINS' FILES", text: "Form M-7 is filed here and nowhere else: stamped at the Chief Engineer's desk and brought out, it holds one main the town has opened at a setting for three shifts, and counts as your turn in that week's count." },
+  secretary: { label: "THE RESOLUTIONS IN DRAFT", text: "The strongroom holds the town's resolutions in draft. Whoever opens it has read them, and their say on the resolution counts double. A copy of every form the Company prints is filed here besides." },
+  boiler: { label: "THE MAINS' FILES", text: "Form M-7 is filed here and nowhere else: stamped at the Chief Engineer's desk and brought out, it holds one main the town has opened at a setting for three shifts, and counts as your say in that week's count." },
 };
 /**
  * A department, its papers, forms and prizes, and what its articles are valued at against the ground floor. The floor's
@@ -145,7 +253,7 @@ export const MEMO: Record<MemoKind, { title: string; does: string }> = {
   stocktake: { title: "Stocktake", does: "What is on one line's dock and in its bin is posted to every board for three shifts." },
   survey: { title: "Survey", does: "Three uncharted halls beside a hall you choose go on your crew's chart." },
   worksOrder: { title: "Works order", does: "A sealed door stands open for six shifts, for every crew." },
-  mainsOrder: { title: "Mains order", does: "One main open to the town holds a setting for three shifts, and the form is your turn in the week's count." },
+  mainsOrder: { title: "Mains order", does: "One main open to the town holds a setting for three shifts, and the form is your say in the week's count." },
 };
 /** Where each memo lands, for the docket. */
 export const MEMO_WHERE: Record<MemoKind, string> = {
@@ -172,6 +280,8 @@ export interface Debrief {
   files: string[];
   /** The neighbour who signed with you, and their share of the wage packets. */
   partner?: { name: string; share: number };
+  /** What the second signature did tonight, in one sentence from your side. */
+  two?: string;
 }
 export interface FileNeed { dept: string; what: "record" | "stamp" }
 export interface PendingFile { id: string; ref: string; title: string; body: string; needs: FileNeed[]; plaque: string; article: string; worth: number }
@@ -236,7 +346,7 @@ function fileIn(ctx: Ctx, deptId: string, got: { record: boolean; stamp: boolean
       const key = `${n.dept}:${n.what}`;
       if (n.dept !== deptId || have.includes(key)) continue;
       if (got[n.what]) { have.push(key); S.fileBy[`${f.id}/${key}`] = who.name; touched = true; out.push(`${f.ref}, ${f.title}: ${needText(n)} is on the file${who.you ? "" : `, from ${who.name}`}.`); }
-      else if (tellMissing) out.push(`${f.ref}, ${f.title}: still wants ${needText(n)}. Tonight's visit did not supply it.`);
+      else if (tellMissing) out.push(`${f.ref}, ${f.title}: still wants ${needText(n)}. This visit did not supply it.`);
     }
     if (!touched || !f.needs.every((n) => have.includes(`${n.dept}:${n.what}`))) continue;
     S.filesClosed.push(f.id);
@@ -253,11 +363,11 @@ function fileIn(ctx: Ctx, deptId: string, got: { record: boolean; stamp: boolean
   return out;
 }
 /** Two residents booked to sign for one night: `a` asked, `b` pressed SIGN; `at` is the whistle of that night. */
-export interface Pair { id: string; at: number; a: string; b: string }
+export interface Pair { id: string; at: number; a: string; b: string; signed?: boolean; done?: boolean }
 export interface Slice {
   tender: string;
   /** Tonight's visit. Cleared at the whistle. `partner`: the neighbour whose signature stands with yours tonight. */
-  night: { shift: number; dept: string; visit: Visit; card: string; opened: boolean; partner?: { id: string; name: string } } | null;
+  night: { shift: number; dept: string; visit: Visit; card: string; opened: boolean; partner?: { id: string; name: string; pair?: string } } | null;
   inside: boolean;
   log: string[];
   debrief: Debrief | null;
@@ -269,6 +379,10 @@ export interface Slice {
   /** Signature nights booked by answered slips, and the understudies who signed the gatehouse docket at a whistle. */
   pairs?: Pair[];
   signed?: { at: number; who: string }[];
+  /** The last whistle the Offices settled: an answer that comes after it is kept at once, not booked into the past. */
+  ran?: number;
+  /** What the person's signature slips did, their side, newest last: shown on the Offices' screen. */
+  sigLog?: { at: number; text: string }[];
   callers: { shift: number; who: string; text: string }[];
   best: number;
   era: number;
@@ -346,9 +460,10 @@ export function resolution(ctx: Ctx): { open: boolean; tally: { id: string; name
 /** One line on the resolution for the Board floor's door and the Secretary's sheet. */
 export function resolutionLine(ctx: Ctx): string {
   const r = resolution(ctx);
-  const stands = r.given ? `The resolution stands at ${r.tally.map((x) => `${x.name}, ${x.turns}`).join("; ")}.` : r.open ? "No turn has been given on the resolution yet." : `The town's turns on the resolution are given from Monday of week ${AUDIT_WEEK}.`;
-  const you = r.doubled ? (r.yours ? ` Your turn is given, for ${r.yours}, and counts double.` : " You have read the drafts: your turn will count double. Give it at the State of the Works.")
-    : r.yours ? ` Your turn is given, for ${r.yours}, and counts once.` : " Open the Secretary's strongroom and your turn counts double.";
+  // A resident's vote on the resolution is a say (company.md); "turn" is kept for the Offices' turn of three beats.
+  const stands = r.given ? `The resolution stands at ${r.tally.map((x) => `${x.name}, ${E.num(x.turns, "say")}`).join("; ")}.` : r.open ? "No say has been given on the resolution yet." : `The town's says on the resolution are given from Monday of week ${AUDIT_WEEK}.`;
+  const you = r.doubled ? (r.yours ? ` Your say is given, for ${r.yours}, and counts double.` : " You have read the drafts: your say will count double. Give it at the State of the Works.")
+    : r.yours ? ` Your say is given, for ${r.yours}, and counts once.` : " Open the Secretary's strongroom and your say counts double.";
   return `${stands}${you}${r.drafts ? ` ${E.num(r.drafts, "resident")} ${r.drafts === 1 ? "has" : "have"} read the drafts.` : ""}`;
 }
 /** Every floor at the door: open or shut, the reason, who caused it, and the one thing the floor asks. One department a floor a week. */
@@ -356,7 +471,7 @@ export function floors(ctx: Ctx): FloorState[] {
   const S = sl(ctx), w = ctx.week(), ff = !!ctx.state.flags["offices.firstFloor"], dry = ctx.mod(MOD.basementDry, 0) > 0;
   const charter = ctx.state.notices.find((n) => /winding house/i.test(n.text))?.cause ?? "the town's subscribers";
   const mn = minutes(ctx), open = (floor: string) => floor === "Ground floor" || (floor === "First floor" ? ff : floor === "Second floor" ? w >= SECOND_FROM : basementOpen(ctx));
-  const wanting = mn.want.map((d) => `${d.name}${!open(d.floor) ? " (floor shut)" : d.floor === "Basement" || [rotaDept(ctx).id, turnOf("Second floor", Math.max(0, w - SECOND_FROM)).id].includes(d.id) ? " (open tonight)" : ""}`);
+  const wanting = mn.want.map((d) => `${d.name}${!open(d.floor) ? " (floor shut)" : d.floor === "Basement" || [rotaDept(ctx).id, turnOf("Second floor", Math.max(0, w - SECOND_FROM)).id].includes(d.id) ? " (open this week)" : ""}`);
   const count = `Minutes: ${mn.have.length} of ${MINUTES.length} folios in${mn.want.length ? `; wanting ${listOf(wanting)}` : ""}.`;
   const byMinutes = mn.done && S.minutesAt >= 0 && ctx.week(S.minutesAt) < AUDIT_WEEK;
   const boardOpen = mn.done || w >= AUDIT_WEEK;
@@ -400,9 +515,9 @@ export function conditions(ctx: Ctx, dept?: Dept): Condition[] {
   const lamp = ctx.mod(MOD.lamp, 0), rough = ctx.mod(MOD.machinesRough, 1), dry = ctx.mod(MOD.basementDry, 0) > 0, lost = ctx.mod(MOD.lostProperty, 0) > 0;
   return [
     ...(dept && KNOWN[dept.id] ? [{ on: true, label: KNOWN[dept.id]!.label, text: KNOWN[dept.id]!.text }] : []),
-    ...(dept && FLOOR[dept.floor] ? [{ on: dept.floor !== "Ground floor", label: `${dept.floor.toUpperCase()}, ${FLOOR[dept.floor]!.ask.label}`, text: FLOOR[dept.floor]!.ask.text + (dept.basement && dry ? " The basement is dry tonight: no water stands in rooms 4 and 5." : "") }] : []),
+    ...(dept && FLOOR[dept.floor] ? [{ on: dept.floor !== "Ground floor", label: `${dept.floor.toUpperCase()}, ${FLOOR[dept.floor]!.ask.label}`, text: FLOOR[dept.floor]!.ask.text + (dept.basement && dry ? " The basement is dry: no water stands in rooms 4 and 5." : "") }] : []),
     ...(dept ? knockOns(ctx, dept).map((x) => ({ on: true, label: x.label, text: `${x.text} (${x.cause})` })) : []),
-    { on: lamp > 0, label: "LIGHTS", text: lamp > 0 ? `The lights are on: your tender's lamp counts ${lamp} higher tonight.` : "The lights are off: you see by the tender's lamp alone." },
+    { on: lamp > 0, label: "LIGHTS", text: lamp > 0 ? `The lights are on: your tender's lamp counts ${lamp} higher.` : "The lights are off: you see by the tender's lamp alone." },
     { on: rough * fr > 1, label: "MACHINES", text: rough > 1 ? `The shutters are open: a machine runs rough in ${Math.round(Math.min(0.9, E.ROUGH * rough * fr) * 100)} turns in 100 on this floor, not ${Math.round(Math.min(0.9, E.ROUGH * fr) * 100)}.`
       : fr > 1 ? `The machines on this floor are not looked after: one runs rough in ${Math.round(Math.min(0.9, E.ROUGH * fr) * 100)} turns in 100, not 33.` : "Machines keep their rounds: one runs rough in a third of turns." },
     { on: basementOpen(ctx), label: "BASEMENT", text: floors(ctx)[3]!.why + (dry ? ` (${causeOf(ctx, MOD.basementDry)})` : "") },
@@ -495,10 +610,11 @@ function say(ctx: Ctx, lines: string[]): void {
 export function clockIn(ctx: Ctx, deptId: string): Done {
   const S = sl(ctx), dept = deptById(deptId);
   if (S.inside) return { ok: false, text: ["You are clocked in already."] };
-  if (!openTonight(ctx).some((d) => d.id === dept.id)) return { ok: false, text: [`${dept.name} is not open tonight.`] };
+  if (!openTonight(ctx).some((d) => d.id === dept.id)) return { ok: false, text: [`${dept.name} is not open this week.`] };
   const free = nextBoxFree(ctx, "you");
   if (!free.ok) return { ok: false, text: [free.why] };
   if (!ctx.spendCharge(E.CH_IN, "Offices: clocking in")) return { ok: false, text: [`Clocking in takes ${E.CH_IN} charge.`] };
+  const box = visitBox(ctx);
   takeBox(ctx, "you", dept);
   const opts = nightOpts(ctx, dept), you = E.newPerson("you", S.tender, true, opts.lampBonus);
   const audit = knockOns(ctx, dept).some((x) => x.id === "auditClerk");
@@ -506,19 +622,19 @@ export function clockIn(ctx: Ctx, deptId: string): Done {
   if (audit) you.boxes = Math.max(4, you.boxes - AUDIT_BOXES);
   // One visit a box: every visit is a fresh night in the rooms, and the box it took is spent.
   S.night = { shift: ctx.state.clock.shift, dept: dept.id, visit: newNight(ctx, dept, [you]), card: "", opened: false };
-  // Two signatures: the neighbour booked with you tonight, if they came and signed the gatehouse docket.
+  // Two signatures: the neighbour booked with you for this whistle's night, if they came and signed the gatehouse docket.
   const mate = partnerOf(ctx, "you"), mateName = mate ? ctx.resident(mate)?.name ?? mate : "";
   const signedTonight = !!mate && signedIn(ctx, mate);
   if (mate && signedTonight) {
     E.cosign(S.night.visit, mateName);
-    S.night.partner = { id: mate, name: mateName };
+    S.night.partner = { id: mate, name: mateName, pair: pairOf(ctx, "you")?.id };
   }
   S.inside = true; S.debrief = null;
-  S.log = [`${ctx.when()}. Clocked in at ${dept.name}, ${dept.floor.toLowerCase()}, with the ${S.tender}. Card of ${you.boxes} boxes issued${audit ? ", by the Audit clerk" : ""}.`,
-    ...(free.displaces ? [`Your posting for the next whistle (${free.displaces}) is struck off the day sheet: the machine comes in with you.`] : []),
-    ...(signedTonight ? [`${mateName} signed the gatehouse docket at the whistle. Tonight is one visit with two signatures: ${mateName}'s stands as the second on every seal that asks for two, the ${SAFE} in the back office opens to the two of you, and the wage packets on those seals are shared with ${mateName}.`]
-      : mate ? [`${mateName} was booked to sign with you tonight and has not come in. The docket has your name alone.`] : []),
-    opts.publicRounds ? "The watchman's book hangs by the lift, and tonight's rounds are on the briefing sheet." : "The watchman's book hangs by the lift. No machine's round is posted on this floor: read its record in the room.",
+  S.log = [`${ctx.when()}. Clocked in at ${dept.name}, ${dept.floor.toLowerCase()}, with the ${S.tender}, on ${box}. Card of ${you.boxes} boxes issued${audit ? ", by the Audit clerk" : ""}.`,
+    ...(free.displaces ? [`Your posting for that box (${free.displaces}) is struck off the day sheet: the machine comes in with you.`] : []),
+    ...(signedTonight ? [`${mateName} signed the gatehouse docket at the whistle. This is one visit with two signatures: ${mateName}'s stands as the second on every seal that asks for two, the ${SAFE} in the back office opens to the two of you, and the wage packets on those seals are shared with ${mateName}.`]
+      : mate ? [`${mateName} was booked to sign with you at the ${hourOf(ctx.now())} whistle and did not come in. The docket has your name alone.`] : []),
+    opts.publicRounds ? "The watchman's book hangs by the lift, and this shift's rounds are on the briefing sheet." : "The watchman's book hangs by the lift. No machine's round is posted on this floor: read its record in the room.",
     `${dept.floor}, ${FLOOR[dept.floor]!.ask.label}. ${FLOOR[dept.floor]!.ask.text}`];
   return { ok: true, text: S.log };
 }
@@ -530,6 +646,7 @@ function watchStrongroom(ctx: Ctx): void {
   const dept = deptById(n.dept);
   ctx.emit(EV.strongroom, { who: "you", dept: dept.id });
   ctx.count(DEED.strongroom(dept.id), "you");
+  ctx.emit(EV.wantMet, { who: "you", id: strongroomWant(dept) });
   // A seal that bore a neighbour's signature was opened by the two of them, and the Register says so.
   const mate = n.partner && E.namesOn(n.visit, 6, E.strongroomOf(n.visit)).includes(n.partner.name) ? n.partner.name : null;
   ctx.enter(`Opened the strongroom in ${dept.name}`, mate ? `${ctx.state.player.name} and ${mate}` : ctx.state.player.name, { place: "offices" });
@@ -604,15 +721,15 @@ export function advise3(s: Visit, p: Person, dept: Dept): string[] {
   const out: string[] = [], shown = p.out === "shown out";
   const lost = p.fell.reduce((n, a) => n + a.value, 0) + (shown ? [...p.pockets, ...p.tender.load].reduce((n, a) => n + a.value, 0) : 0);
   const tubed = Object.values(p.tubed).reduce((n, x) => n + x, 0);
-  if (shown && lost > 0) out.push(`You were shown out with ${lost} cr in hand and on the tender, and ${tubed ? `only ${E.num(tubed, "article")} had` : "nothing had"} gone up a tube. A tube takes ${E.tubeOf(s)} from each landing, and what goes up is yours whatever happens after.`);
+  if (shown && lost > 0) out.push(`You were shown out with ${E.cr(lost)} in hand and on the tender, and ${tubed ? `only ${E.num(tubed, "article")} had` : "nothing had"} gone up a tube. A tube takes ${E.tubeOf(s)} from each landing, and what goes up is yours whatever happens after.`);
   if (p.over && !shown) out.push(`Your card filled ${p.overWalks ? "before you reached a lift" : "as you reached the lift"}, and you got out ahead of the watchman. Count the walks to a lift before the last turn: the time card shows them.`);
   if (!p.entered.includes(6)) out.push(`You did not reach the back office, room 6, where about half of what ${dept.name} holds is kept. Straight in and out is ${E.walksOut(s, 6) + 6} walks.`);
   if (p.entered.includes(3) && !p.clocked.length) out.push(`You passed the second landing and did not punch its clock: ${E.clockAddsOf(s)} boxes not drawn. It costs no turn.`);
   // The head's safe is not a mistake of a lone visit: it waits for two signatures, and the briefing says so.
   for (const j of p.entered) for (const b of E.boxesOf(s.rooms[j]!).filter((x) => !x.pair)) {
     const m = E.missing(s, j, b), mate = b.sigs.find((n) => n !== p.name && n !== "a counter-stamp" && s.people.some((q) => q.name === n && !q.you));
-    if (!b.open && m.length === 1 && mate && !b.sigs.includes(p.name) && /signatures/.test(m[0]!)) { out.push(`The ${b.name} in room ${j} had ${mate}'s signature and wanted only yours, which costs nothing but a beat.` + (b.wage ? ` Its wage packet of ${b.wage} cr, shared with ${mate}, stayed inside.` : "")); continue; }
-    if (!b.open && m.length === 1 && (b.by.length || b.stamped || j === 6)) out.push(`The seal on the ${b.name} in room ${j} was left one short: it still wanted ${m[0]}.` + (b.wage ? ` Its wage packet of ${b.wage} cr stayed inside.` : "") + " The store off room 2 keeps stamps.");
+    if (!b.open && m.length === 1 && mate && !b.sigs.includes(p.name) && /signatures/.test(m[0]!)) { out.push(`The ${b.name} in room ${j} had ${mate}'s signature and wanted only yours, which costs nothing but a beat.` + (b.wage ? ` Its wage packet of ${E.cr(b.wage)}, shared with ${mate}, stayed inside.` : "")); continue; }
+    if (!b.open && m.length === 1 && (b.by.length || b.stamped || j === 6)) out.push(`The seal on the ${b.name} in room ${j} was left one short: it still wanted ${m[0]}.` + (b.wage ? ` Its wage packet of ${E.cr(b.wage)} stayed inside.` : "") + " The store off room 2 keeps stamps.");
   }
   if (s.stats.knocks > 0) out.push(`A machine knocked you flat ${s.stats.knocks === 1 ? "once" : `${s.stats.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. ` +
     (dept.floor === "First floor" ? "Nothing is posted on this floor: read a machine's record in the room before working near it, which takes a beat, or bring a tender with a lamp of 3." : "The rounds are posted: keep off the marked spot, or have the tender hold the machine."));
@@ -620,7 +737,7 @@ export function advise3(s: Visit, p: Person, dept: Dept): string[] {
     const left = E.pending(s).filter((l) => !l.endsWith("nothing left"))[0];
     out.push(`You left with ${p.boxes} boxes unused, each one a turn.` + (left ? ` Still there: ${left}.` : ""));
   }
-  if (!shown && !tubed && E.carried(p).some((a) => a.tube && a.hands === 1)) out.push("The tube was not used. Nothing was lost by it tonight, because you walked out; paper sent up from the second landing would also have left your hands free for the back office.");
+  if (!shown && !tubed && E.carried(p).some((a) => a.tube && a.hands === 1)) out.push("The tube was not used. Nothing was lost by it this time, because you walked out; paper sent up from the second landing would also have left your hands free for the back office.");
   const sr = E.strongroomOf(s);
   if (p.entered.includes(6) && sr.open && E.prizeIn(s)) out.push("The strongroom stood open and the prize stayed in it. It takes both hands: empty them onto the tender or up the tube before the last turn.");
   // Then what stayed sealed in rooms walked through, the back office first.
@@ -628,7 +745,7 @@ export function advise3(s: Visit, p: Person, dept: Dept): string[] {
     const m = E.missing(s, j, b);
     if (b.open || (m.length === 1 && (b.by.length || b.stamped || j === 6))) continue;
     const prize = j === 6 ? E.prizeIn(s) : null;
-    out.push(`The ${b.name} in room ${j} stayed sealed, wanting ${m.join(", ")}.` + (b.wage ? ` Its wage packet is ${b.wage} cr.` : "") + (prize ? ` The prize behind it is valued at ${prize.value} cr.` : ""));
+    out.push(`The ${b.name} in room ${j} stayed sealed, wanting ${m.join(", ")}.` + (b.wage ? ` Its wage packet is ${E.cr(b.wage)}.` : "") + (prize ? ` The prize behind it, the ${prize.name}, would have gone on your mantelpiece at ${E.cr(prize.value)}.` : ""));
   }
   if (!out.length) out.push("Nothing to mark against this visit.");
   return out.slice(0, 3);
@@ -641,8 +758,8 @@ export function settle(ctx: Ctx): void {
   const s = n.visit, p = s.people.find((q) => q.you)!, dept = deptById(n.dept), pl = ctx.state.player;
   const shownOut = p.out === "shown out";
   const items: DebriefItem[] = [], memos: MemoKind[] = [], register: string[] = [];
-  // The Company pays a tenth of the directory's valuation, item by item, and a tenth of each wage packet.
-  const wages = paidOf(p.wages);
+  // The Company pays a tenth of the directory's valuation, item by item, and each wage packet as it was drawn, at a tenth.
+  const wages = p.drawn;
   let credits = wages, tape = 0;
   const each = (a: E.Art, via: "tube" | "carried") => {
     if (a.name === "door key") return;
@@ -652,7 +769,7 @@ export function settle(ctx: Ctx): void {
     if (keeper(a)) {
       // Furniture and the prize are articles: they go on the mantelpiece, in the kept column, and the hatch does not buy them (visit.md, three columns).
       const art: Article = { id: `ofc-${ctx.state.clock.era}-${ctx.state.clock.shift}-${a.id}`, name: a.name, worth: value, from: `The Offices, ${dept.name}`, kept: ctx.state.clock.era,
-        docket: `${a.name}. Out of ${dept.name} by the lift, ${ctx.when()}. Valued at ${a.value} cr in the directory. For the mantelpiece.` };
+        docket: `${a.name}. Out of ${dept.name} by the lift, ${ctx.when()}. Entered at ${E.cr(a.value)}. For the mantelpiece.` };
       pl.articles.push(art);
       items.push({ name: a.name, value, via, fate: "kept" });
     } else { credits += value; items.push({ name: a.name, value, via, fate: "sold" }); }
@@ -670,7 +787,7 @@ export function settle(ctx: Ctx): void {
     ctx.notice(`The head's safe in ${dept.name} was opened on two signatures: ${both}.`, { place: "offices", cause: both, kind: "board" });
   }
   // The neighbour who signed is paid their share of every packet on a seal finished with their name on it, into their own purse.
-  const mateShare = mate ? paidOf(s.people.find((q) => !q.you && q.name === mate.name)?.wages ?? 0) : 0;
+  const mateShare = mate ? s.people.find((q) => !q.you && q.name === mate.name)?.drawn ?? 0 : 0;
   if (mate && mateShare > 0) ctx.credit(mate.id, mateShare, "Offices: a share of the wage packets");
   const pay = items.reduce((x, it) => x + it.value, 0) + wages;
   ctx.addCredits(credits, "Offices: a visit");
@@ -692,11 +809,20 @@ export function settle(ctx: Ctx): void {
   // The Secretary's strongroom: the Audit doubles the turn of whoever opened it. Say so on the docket.
   if (dept.id === "secretary" && n.opened) files.push(`You opened the Secretary's strongroom and read the resolutions in draft. ${resolutionLine(ctx)}`);
   const kept = items.filter((it) => it.fate === "kept").length;
-  if (mate) files.push(mateShare > 0 ? `${mate.name} signed with you tonight, and was paid ${mateShare} cr as a share of the wage packets on the seals that bore both names.`
-    : `${mate.name} signed with you tonight. No seal with both names on it was finished, so no packet was shared.`);
+  // The slip that booked the night: what came of it, in its own terms, for both sides' reports and the Offices' screen.
+  let two: string | undefined;
+  if (mate) {
+    const pr = (S.pairs ?? []).find((x) => x.id === mate.pair), r = twoSigned(s, p, mate.name, mateShare);
+    two = `${mate.name} signed second ${inDept(dept)}. ${r.you}`;
+    if (pr && !pr.done) {
+      pr.done = true;
+      if (pr.a === "you") slipDone(ctx, pr, "done", two, `You signed second for ${pl.name} ${inDept(dept)}. ${r.them}`);
+      else { two = `You signed second for ${mate.name} ${inDept(dept)}. ${r.you}`; slipDone(ctx, pr, "done", `${pl.name} signed second for you ${inDept(dept)}. ${r.them}`, two); }
+    }
+  }
   S.debrief = { shift: ctx.state.clock.shift, dept: dept.id, how: E.howLeft(p), shownOut, items, wages, pay, credits, charge: p.charge, turns: p.turns, walks: p.walks,
     boxesLeft: p.boxes, fell: p.fell.map((a) => ({ name: a.name, value: a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept), files,
-    ...(mate ? { partner: { name: mate.name, share: mateShare } } : {}) };
+    ...(mate ? { partner: { name: mate.name, share: mateShare } } : {}), ...(two ? { two } : {}) };
   S.history.push({ shift: ctx.state.clock.shift, dept: dept.id, pay, charge: p.charge, shownOut, credits, tape, kept });
   if (S.history.length > 20) S.history.splice(0, S.history.length - 20);
   S.inside = false;
@@ -715,9 +841,9 @@ function folioIn(ctx: Ctx, dept: Dept, who: string, you: boolean): string[] {
   if (mn.done) {
     S.minutesAt = ctx.state.clock.shift;
     const by = listOf([...new Set(mn.have.map((x) => x.who))]);
-    ctx.notice(`THE MINUTES ARE COMPLETE. The last folio came out of ${dept.name} with ${who}. ${early ? "The Board floor is open from tonight, ahead of the Audit" : "The Board floor has its Minutes"}: the Secretary's Office holds the resolutions in draft.`, { place: "offices", cause: by, kind: "board" });
+    ctx.notice(`THE MINUTES ARE COMPLETE. The last folio came out of ${dept.name} with ${who}. ${early ? "The Board floor is open from now, ahead of the Audit" : "The Board floor has its Minutes"}: the Secretary's Office holds the resolutions in draft.`, { place: "offices", cause: by, kind: "board" });
     ctx.enter("Completed the town's Minutes", by, { place: "offices" });
-    lines.push(early ? "The Minutes are complete. The Board floor is open from tonight." : "The Minutes are complete.");
+    lines.push(early ? "The Minutes are complete. The Board floor is open from now." : "The Minutes are complete.");
   } else if (!you) ctx.notice(lines[0]!, { place: "offices", cause: who, kind: "board" });
   return lines;
 }
@@ -744,8 +870,8 @@ export function mainsOrderRefused(ctx: Ctx, who: string, targetId: string): stri
   const book = mainsBook(ctx), main = targetId.split(":")[0] ?? "";
   if (!book) return "";
   if (!book.open(main)) return `That main is not open to the town. An order holds only a main the town has opened.`;
-  if (book.turned(who)) return who === "you" ? "Your turn on the mains this week is given, and the order counts as your turn. Post it from Monday." : "Their turn on the mains this week is given.";
-  if (ctx.state.clock.shift % 21 === 20) return "The count closed at Sunday 22.00, and the order counts as a turn. Post it from Monday.";
+  if (book.turned(who)) return who === "you" ? "Your say on the mains this week is given, and the order counts as your say. Post it from Monday." : "Their say on the mains this week is given.";
+  if (ctx.state.clock.shift % 21 === 20) return "The count closed at Sunday 22.00, and the order counts as a say. Post it from Monday.";
   return "";
 }
 export function memoTargets(ctx: Ctx, kind: MemoKind): Target[] {
@@ -805,7 +931,7 @@ function frames(S: Slice): Record<string, number> { return (S.frames ??= {}); }
  * better of two dice (two hands for the same boxes, and every seal that wants two has them), splits what is credited, and
  * opens the head's safe whenever they reach the back office. Pay goes into each caller's own purse.
  */
-function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number, how: "alone" | "pair"): void {
+function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number, how: "alone" | "pair", pr?: Pair): void {
   const st = ctx.state, open = openTonight(ctx), rs = ids.map((id) => ctx.resident(id)!).filter(Boolean);
   if (!rs.length) return;
   const r = rs[0]!, names = listOf(rs.map((x) => x.name)), two = how === "pair" && rs.length === 2;
@@ -830,7 +956,7 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
     const prize = dept.gen.prizes[Math.floor(rnd() * dept.gen.prizes.length)]!;
     text = `${who} opened the strongroom in ${dept.name} and walked the ${prize} out by the lift for the mantelpiece: ${pay} cr credited besides.`;
     let first = false;
-    for (const x of rs) { if (ctx.count(DEED.strongroom(dept.id), x.id) === 1) first = true; ctx.emit(EV.strongroom, { who: x.id, dept: dept.id }); }
+    for (const x of rs) { if (ctx.count(DEED.strongroom(dept.id), x.id) === 1) first = true; ctx.emit(EV.strongroom, { who: x.id, dept: dept.id }); ctx.emit(EV.wantMet, { who: x.id, id: strongroomWant(dept) }); }
     ctx.enter(`Opened the strongroom in ${dept.name}`, two ? names : r.name, { place: "offices" });
     if (first) text += " The first this era.";
   }
@@ -840,6 +966,12 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
     safe = roll(rnd, [70, 98]);
     text += ` The head's safe opened to the two signatures: its packet of ${safe} cr was shared.`;
     ctx.enter(`Opened the head's safe in ${dept.name}, on two signatures`, names, { place: "offices" });
+  }
+  // The slip that booked them: what the second signature came to, for both sides.
+  if (pr && two) {
+    const where = inDept(dept), res = shownOut ? "The two of you were shown out by the night watchman." : safe ? `The ${SAFE} opened on the two names: ${Math.round(safe / 2)} cr to each from its packet.` : "No seal with both names on it was finished.";
+    pr.done = true;
+    slipDone(ctx, pr, "done", `${nameOf(ctx, pr.b)} signed second ${where}. ${res}`, `You signed second for ${nameOf(ctx, pr.a)} ${where}. ${res}`);
   }
   // A pair works one visit: what is credited is split between the two purses.
   const each = two ? Math.round(pay / 2) + Math.round(safe / 2) : pay;
@@ -886,27 +1018,23 @@ export function whistle(ctx: Ctx): void {
     S.inside = false;
   }
   S.night = null;
-  const now = ctx.now(), open = openTonight(ctx);
+  const now = ctx.now();
+  S.ran = now;
+  // A docket a neighbour signed on the person's slip, and the person never came in: say so, both sides, and let it go.
+  for (const pr of (S.pairs ?? []).filter((x) => x.at < now && x.signed && !x.done && (x.a === "you" || x.b === "you"))) {
+    const x = pr.a === "you" ? pr.b : pr.a, X = nameOf(ctx, x), you = st.player.name, when = nightName(ctx, pr.at);
+    const yours = `${X} signed the gatehouse docket at ${when}${pr.a === "you" ? " on your slip" : " on your answer"} and waited, with their machine in for the shift. You did not clock in, and the night went by.`;
+    const theirs = `${you} did not come in to sign. Your machine waited at the gatehouse for the shift.`;
+    pr.done = true;
+    slipDone(ctx, pr, "unused", pr.a === "you" ? yours : theirs, pr.a === "you" ? theirs : yours);
+  }
   S.pairs = (S.pairs ?? []).filter((x) => x.at >= now);
   S.signed = (S.signed ?? []).filter((x) => x.at >= now);
-  // Signature nights: each understudy booked for tonight who looks in, and whose machine is free, signs the gatehouse docket.
+  // Signature nights: each understudy booked for this night who looks in, and whose machine is free, signs the gatehouse docket.
   // That is their visit and it takes their box. Two understudies who both came go in as one visit; one who came alone calls alone.
   const prnd = ctx.rng("offices.pairs"), done = new Set<string>();
   let went = 0;
-  for (const pr of S.pairs.filter((x) => x.at === now)) {
-    const came = [pr.a, pr.b].filter((id) => id !== "you" && !done.has(id) && ctx.present(id) && nextBoxFree(ctx, id).ok);
-    for (const id of came) { done.add(id); S.signed.push({ at: now, who: id }); }
-    if (pr.a === "you" || pr.b === "you") {
-      for (const id of came) {
-        const name = ctx.resident(id)?.name ?? id;
-        takeBox(ctx, id, open[0]!, "THE OFFICES, two signatures");
-        ctx.notice(`${name} has signed the gatehouse docket for tonight and waits on your signature: one visit, two signatures. Their machine is in for the night.`, { place: "offices", cause: name });
-        S.callers.push({ shift: st.clock.shift, who: name, text: `${name} signed the gatehouse docket for tonight, to go in with you on two signatures.` });
-      }
-      continue;
-    }
-    if (came.length) { went += 1; call(ctx, S, came, prnd, went, came.length === 2 ? "pair" : "alone"); }
-  }
+  for (const pr of S.pairs.filter((x) => x.at === now)) went += keepNight(ctx, pr, prnd, went, done);
   // The other callers: the neighbours who look in at this whistle and choose the Offices. The die says how it went.
   const rnd = ctx.rng("offices.callers");
   for (const r of st.residents) {
@@ -939,7 +1067,7 @@ const STRONGROOM_VALUED = { wage: 140 };
  * things and wage packets; punch tape; articles for the mantelpiece, which the hatch does not buy. Stamped forms go to the out-tray.
  */
 export function takeHome(p: Person, out = p.out === "walked out"): { credits: number; tape: number; kept: number } {
-  let credits = paidOf(p.wages), tape = 0, kept = 0;
+  let credits = p.drawn, tape = 0, kept = 0;
   for (const a of [...p.sent, ...(out ? E.carried(p) : [])]) {
     if (a.name === "door key" || (a.memo && a.stamped)) continue;
     if (a.name === "punch tape") tape += 1;
@@ -958,23 +1086,25 @@ export function docket(ctx: Ctx): DocketLine[] {
     const w = E.walksOut(S.night.visit, p.room);
     out.push({ span: "tonight", text: `You are clocked in at ${deptById(S.night.dept).name}: ${E.num(p.boxes, "box")} left, ${E.num(w, "walk")} to a lift.`, pay: `${homeText(takeHome(p, false))} safe so far`, mark: p.boxes <= w + 1, go: { place: "offices" } });
   } else {
-    // What a visit is: an evening of the machine's box, which pays mostly in tape and articles and less than a posting in credits.
+    // What a visit is: the machine's next box, which pays mostly in tape and articles and less than a posting in credits.
     const last = S.history[S.history.length - 1], spent = !nextBoxFree(ctx, "you").ok;
     out.push({
       span: "tonight", go: { place: "offices" },
-      text: `The Offices: ${dept.name} is open tonight. ${E.CH_IN} charge to clock in and ${E.CH_ROOM} for each room you have not been in: about ${TYPICAL.charge} charge to reach the back office and come out. The visit takes your machine and the next box on the day sheet.${spent ? " That box is not free tonight." : ""}`,
+      text: `The Offices: ${dept.name} is open this week. ${E.CH_IN} charge to clock in and ${E.CH_ROOM} for each room you have not been in: about ${TYPICAL.charge} charge to reach the back office and come out. The visit takes your machine and ${visitBox(ctx)}.${spent ? " That box is not free." : ""}`,
       pay: `A careful visit alone comes out with ${TYPICAL.credits[0]} to ${TYPICAL.credits[1]} cr, about a posting or less, and pays mostly in what you keep: the prize and furniture for the mantelpiece, any reels of punch tape, and 2 more for a strongroom new to you this era. ${last ? `Your last: ${homeText({ credits: last.credits ?? 0, tape: last.tape ?? 0, kept: last.kept ?? 0 })}.` : "A first visit brings out less."}`,
     });
   }
   // A signature night booked by slip: when, and with whom.
   const ahead = pairsAhead(ctx)[0];
   if (ahead && !p) {
-    const tonight = ahead.at === ctx.now(), mate = partnerOf(ctx, "you", ahead.at), came = tonight && !!mate && signedIn(ctx, mate);
+    const now = ahead.at === ctx.now(), mate = partnerOf(ctx, "you", ahead.at), came = now && !!mate && signedIn(ctx, mate);
     out.push({ span: ahead.at - ctx.now() < 3 ? "tonight" : "week", mark: came, go: { place: "offices" },
-      text: tonight ? (came ? `${ahead.with} has signed the gatehouse docket and waits on your signature at the Offices tonight.` : `${ahead.with} was booked to sign with you tonight and has not come in.`)
-        : `Two signatures at the Offices with ${ahead.with}, ${nightName(ctx, ahead.at)}, if they come in.`,
+      text: now ? (came ? `${ahead.with} has signed the gatehouse docket and waits on your signature at the Offices until the next whistle. The visit takes ${visitBox(ctx)}.` : `${ahead.with} was booked to sign with you at the ${hourOf(ahead.at)} whistle and did not come in.`)
+        : `Two signatures at the Offices with ${ahead.with}, after the ${nightName(ctx, ahead.at)} whistle, if they come in. Signed, the visit takes your ${hourOf(ahead.at + 1)} box.`,
       pay: `every seal that asks for two takes ${ahead.with}'s name as the second; the ${SAFE} opens (2 punch tape); wage packets shared` });
   }
+  // A resident's first days: the docket carries only what they can act on now (keeper three, ruling R6).
+  if (ctx.newcomer()) return [...out, ...S.outTray.slice(0, 2).map((f): DocketLine => ({ span: "yours", text: `A stamped ${E.FORMS[f.kind]} is in your out-tray.`, pay: MEMO[f.kind].does, mark: true, go: { place: "offices", sub: "out-tray" } }))];
   if (!S.opened.includes(dept.id)) {
     const first = (ctx.state.counts[DEED.strongroom(dept.id)] ?? []).length === 0;
     out.push({ span: "week", text: `Open the strongroom in ${dept.name} before Monday` + (first ? ": nobody has yet." : "."), pay: `its wage packet (about ${paidOf(STRONGROOM_VALUED.wage)} cr), the prize for your mantelpiece, 2 punch tape, the Register`, go: { place: "offices" } });
@@ -982,8 +1112,8 @@ export function docket(ctx: Ctx): DocketLine[] {
   if (basementOpen(ctx) && !p) out.push({ span: "tonight", text: "The basement is open: the Boiler House holds the mains' files.", pay: `articles valued at ${valuedAt(BASEMENT)} for each 100 on the ground floor, by one lift only; form M-7 (mains order)`, go: { place: "offices", sub: "boiler" } });
   if (!p) {
     const mn = minutes(ctx), fl = floors(ctx), openIds = fl.filter((f) => f.open).map((f) => f.dept.id), w = mn.want.find((d) => openIds.includes(d.id));
-    if (!fl[4]!.open && w) out.push({ span: "week", text: `The Minutes want the folio in ${w.name}, open tonight. The town has ${mn.have.length} of ${MINUTES.length}.`, pay: "With all six in, the Board floor opens ahead of the Audit", go: { place: "offices", sub: w.id } });
-    if (fl[4]!.open && !resolution(ctx).doubled) out.push({ span: "week", mark: true, text: "The Board floor is open. The Secretary's strongroom holds the resolutions in draft.", pay: `Your turn on the resolution counts double; articles valued at ${valuedAt(deptById("secretary"))} for each 100 on the ground floor`, go: { place: "offices", sub: "secretary" } });
+    if (!fl[4]!.open && w) out.push({ span: "week", text: `The Minutes want the folio in ${w.name}, open this week. The town has ${mn.have.length} of ${MINUTES.length}.`, pay: "With all six in, the Board floor opens ahead of the Audit", go: { place: "offices", sub: w.id } });
+    if (fl[4]!.open && !resolution(ctx).doubled) out.push({ span: "week", mark: true, text: "The Board floor is open. The Secretary's strongroom holds the resolutions in draft.", pay: `Your say on the resolution counts double; articles valued at ${valuedAt(deptById("secretary"))} for each 100 on the ground floor`, go: { place: "offices", sub: "secretary" } });
   }
   if (!p) {
     const next = fileStatus(ctx).find((f) => !f.closed && f.needs.some((n) => !n.have && n.tonight));
@@ -991,6 +1121,17 @@ export function docket(ctx: Ctx): DocketLine[] {
   }
   for (const f of S.outTray.slice(0, 2)) out.push({ span: "yours", text: `A stamped ${E.FORMS[f.kind]} is in your out-tray.`, pay: MEMO[f.kind].does, mark: true, go: { place: "offices", sub: "out-tray" } });
   return out;
+}
+/**
+ * What a resident could pin here (keeper three, ruling R1b): the strongroom of this week's ground-floor department, until they
+ * have opened it this era. Met when it opens (EV.wantMet). Read only and cheap: called for every understudy at a whistle.
+ */
+export function strongroomWant(dept: Dept): string { return `offices.strongroom.${dept.id}`; }
+export function wants(ctx: Ctx, who: string): Want[] {
+  const dept = rotaDept(ctx);
+  if ((ctx.state.counts[DEED.strongroom(dept.id)] ?? []).includes(who)) return [];
+  return [{ id: strongroomWant(dept), title: `The strongroom in ${dept.name}`, needs: [{ of: "count", have: 0, need: 1, label: "strongroom opened" }],
+    go: { place: "offices", sub: dept.id } }];
 }
 export function badge(ctx: Ctx): string | undefined {
   const S = sl(ctx), p = me(ctx);

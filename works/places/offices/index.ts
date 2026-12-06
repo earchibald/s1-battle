@@ -20,4 +20,5 @@ export const offices: System = {
   onWhistle(ctx) { N.whistle(ctx); },
   docket(ctx) { return N.docket(ctx); },
   badge(ctx) { return N.badge(ctx); },
+  wants(ctx, who) { return N.wants(ctx, who); },
 };

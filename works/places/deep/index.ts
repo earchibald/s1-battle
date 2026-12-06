@@ -23,4 +23,5 @@ export const deep: System = {
   onWhistle(ctx) { R.whistle(ctx); },
   docket(ctx) { return R.docket(ctx); },
   badge(ctx) { return R.badge(ctx); },
+  wants(ctx, who) { return R.wants(ctx, who); },
 };

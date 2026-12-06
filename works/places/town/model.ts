@@ -71,7 +71,15 @@ export interface Monument {
   /** Credits given on the monument's list, by giver: each crateWorth is a crate's worth of height under their name. */
   listed?: Record<string, number>;
   eras: { era: number; crates: number; hands: number; top?: string }[];
+  /** Who has given to the course now rising, by resident id, in crates or a crate's worth on the list. Cleared when it closes. */
+  rising?: Record<string, number>;
+  /**
+   * Every course closed, newest last (the last 60): its number, when, who closed it, and every giver by id and by name
+   * with the crates' worth they gave to it. The town's picture at the gates reads the courses and their givers here.
+   */
+  courses?: MonumentCourse[];
 }
+export interface MonumentCourse { n: number; era: number; shift: number; closedBy: string; closedByName: string; givers: { who: string; name: string; n: number }[] }
 export interface Lot { g: Good; need: number }
 export interface TrainOrder {
   id: string;
@@ -85,7 +93,7 @@ export interface TrainOrder {
   /** The order's cut: crates in all at plan, hands counted, and the share a hand may load. */
   plan?: number; hands?: number; share?: number;
 }
-export interface TrainRecord { shift: number; label: string; full: boolean; loaded: number; need: number; paid: number; top?: string }
+export interface TrainRecord { shift: number; label: string; full: boolean; loaded: number; need: number; paid: number; top?: string; era?: number; id?: string }
 
 export type CharterKey = "clerk" | "treasurer" | "marshal" | "mayoralty" | "school" | "relief" | "memorial";
 export interface Charter {
@@ -110,7 +118,7 @@ export interface Election { candidates: string[]; votes: Record<string, string>;
 export interface Bond { id: number; who: string; amount: number; repay: number; due: number; scheme?: string }
 export interface BondIssue { rate: number; due: number; left: number; by: string; scheme?: string }
 /** The town's offer for a resident's day sheet: what a hold carried home would do. Read by whoever draws the sheet. */
-export interface TownOffer { good: Good; for: "train" | "wall" | "footings"; ref: string; label: string; text: string; cost: number }
+export interface TownOffer { good: Good; for: "train" | "wall" | "footings" | "room"; ref: string; label: string; text: string; cost: number }
 
 export interface TownSlice {
   v: 1;
@@ -133,6 +141,12 @@ export interface TownSlice {
   /** The by-law in force this era, and the vote that adopts it in the era's first week. */
   bylaw?: Bylaw | null;
   bylawVote?: BylawVote | null;
+  /** Crates each understudy carried home for the wall and has not yet placed, by good, keyed "<id>:wall": kept from the train while the wall wants them. */
+  meant?: Record<string, Partial<Record<Good, number>>>;
+  /** The draw (its keys joined) the person was told, as Clerk, to name from: told once a draw. */
+  clerkAsked?: string;
+  /** The era whose by-law vote has closed, adopted or tied: a tie leaves things as they were (neighbours.md). */
+  bylawEra?: number;
   /** The Mayor's order this week. */
   mayorOrder?: MayorOrder | null;
   /** Town works the chest has bought, by key, with the shift and who commissioned them. */
@@ -172,16 +186,19 @@ export interface TownSlice {
   placedWeek: number;
   /** Week the Marshal last posted a bounty. */
   bountyWeek: number;
+  /** The person's house. */
   house: { rooms: string[] };
+  /** Every understudy's fitted rooms, by resident id (the person's are `house.rooms`). */
+  homes?: Record<string, string[]>;
   memorial: { name: string; fight: string; shift: number }[];
-  minutes: { shift: number; text: string }[];
-  dividends: { shift: number; scheme: string; total: number; yours: number }[];
+  minutes: { shift: number; text: string; era?: number }[];
+  dividends: { shift: number; scheme: string; total: number; yours: number; era?: number }[];
   demoDone?: boolean;
   /** The monument: open once the wall is finished. Any crate adds to it; a course is T.course crates. */
   /** The shift each article on the mantelpiece was first seen at home, by article id. */
   arrived?: Record<string, number>;
   /** The last meeting as the Clerk's book has it: one line an item. */
-  lastMeeting?: { shift: number; lines: string[] };
+  lastMeeting?: { shift: number; lines: string[]; era?: number };
   monument?: Monument;
   /** Footings laid for the next scheme while none stands under scaffold. */
   footings?: Footings | null;
@@ -295,11 +312,21 @@ export const PRIZES: PrizeDef[] = [
 export const PRIZE_BY_KEY = Object.fromEntries(PRIZES.map((p) => [p.key, p])) as Record<string, PrizeDef>;
 
 export interface RoomDef { key: string; name: string; goods: Partial<Record<Good, number>>; credits: number; gives: string }
+/**
+ * What a house may be fitted with, each once, with crates and credits, kept through the Audit. Every crate a room takes
+ * is carried home from the gate on a posting (the town's own, for the house), so nothing here waits on a good nobody
+ * supplies. A room is mostly credits, and its crates are a hold or two (keeper three: carrying many holds home cost a
+ * pinned resident too many wageless boxes). The front door and the glasshouse are town5's: a first thing to want in a
+ * first week, and a use for lenses.
+ */
 export const ROOMS: RoomDef[] = [
-  { key: "kitchen", name: "Back kitchen", goods: { coolant: 6, plate: 4 }, credits: 600, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
-  { key: "attic", name: "Attic", goods: { plate: 8, windings: 6 }, credits: 800, gives: "Boarded and shelved. Your store holds twenty more crates." },
-  { key: "shed", name: "Shed", goods: { toolsteel: 4, plate: 4 }, credits: 600, gives: "Your machine stands at the shed door where the street can see it." },
+  { key: "door", name: "Front door and step", goods: { grit: 2 }, credits: 320, gives: "Your door painted in your street's colour, a scrubbed step and a cast number. Anyone walking the street sees it." },
+  { key: "kitchen", name: "Back kitchen", goods: { coolant: 2, plate: 2 }, credits: 760, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
+  { key: "attic", name: "Attic", goods: { plate: 2, windings: 2 }, credits: 1000, gives: "Boarded and shelved. Your store holds twenty more crates." },
+  { key: "shed", name: "Shed", goods: { toolsteel: 2, plate: 2 }, credits: 760, gives: "Your machine stands at the shed door where the street can see it." },
+  { key: "glasshouse", name: "Glasshouse", goods: { lenses: 2, windings: 2 }, credits: 880, gives: "A lean-to of glass against the back wall, with tomatoes in it by the summer. It shows from the street." },
 ];
+export const ROOM_BY_KEY = Object.fromEntries(ROOMS.map((r) => [r.key, r])) as Record<string, RoomDef>;
 
 /**
  * By-laws. One is adopted in the first week of each era, by a vote of the streets, from three the seed draws, and holds
@@ -309,7 +336,7 @@ export interface BylawDef { key: string; name: string; does: string; likes: Part
 export const BYLAWS: BylawDef[] = [
   { key: "quarterDown", name: "Quarter down", does: "A quarter of the last scheme's builders strike the Clerk's choice, where a third did.", likes: { builder: 1, keeper: 2, punter: 1 } },
   { key: "sidingsTithe", name: "The sidings tithe", does: "A twentieth of what a full train pays its loaders goes to the chest.", likes: { clerk: 2, builder: 1 } },
-  { key: "terraceTurn", name: "Terrace by turn", does: "The Clerk may not name a scheme on the terrace of the one just topped out while the draw holds one on another.", likes: { builder: 2, delver: 1 } },
+  { key: "terraceTurn", name: "Terraces in rotation", does: "The Clerk may not name a scheme on the terrace of the one just topped out while the draw holds one on another.", likes: { builder: 2, delver: 1 } },
   { key: "workingShares", name: "Working holders", does: "A dividend is paid only to holders who placed a crate on the wall in the last two weeks. The rest stays in the chest.", likes: { builder: 3, hauler: -1, clerk: -1 } },
   { key: "carefulChest", name: "A careful chest", does: "The Treasurer commissions no more than six crates a week, and buys no town works.", likes: { clerk: 2, hauler: 1 } },
   { key: "haulsPosted", name: "Hauls posted", does: "When a train leaves, what each street loaded on it is posted with it.", likes: { hauler: 2, punter: 1 } },
@@ -422,6 +449,8 @@ export const T = {
   orderBase: 26,
   orderSpread: 14,
   tuesdayNeed: 20,
+  /** An era's first export order is planned at this part of an ordinary one, of two common goods (town5's call). */
+  firstOrder: 0.6,
   bondUnit: 500,
   bondRate: 0.1,
   bondWeeks: 2,

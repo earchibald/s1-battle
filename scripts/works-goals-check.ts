@@ -23,7 +23,10 @@ import { STARTING_PURSE } from "../works/core/types";
 import {
   ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, awaySoFar, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
 } from "../works/systems/goals/neighbours";
-import { ASKERS, offers, openBox } from "../works/systems/goals/sheet";
+import { ASKERS, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
+import { pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
+import { viewReport } from "../works/systems/goals/rules";
+import type { System, Want } from "../works/core/types";
 import { threeOffers } from "../works/places/trade/rules";
 
 const args = process.argv.slice(2);
@@ -270,11 +273,13 @@ const w3 = new World(newWorld(seed));
 w3.use(SYSTEMS);
 const c3 = w3.ctx, st3 = w3.state, s3 = slice(c3);
 // Every report of the fortnight is read as it is made (only the last eight are kept).
-let dull = 0, lively = 0, lost = 0, longest = 0, passedLines = 0, dullWithPassed = 0;
+let dull = 0, lively = 0, lost = 0, longest = 0, passedLines = 0, dullWithPassed = 0, reprinted = 0, stale = 0;
 for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
   w3.soundWhistle();
   const rep = s3.reports[s3.reports.length - 1]!;
   passedLines += rep.passed?.length ?? 0;
+  reprinted += (rep.passed ?? []).filter((t) => /^(THE COMPANY|THE TOWN|YOUR CREW|A NEIGHBOUR): /.test(t) || /short waybill went to/.test(t)).length;
+  if (!weekStrip(c3).every((d) => d.gates || d.shift > st3.clock.shift)) stale++;
   if (rep.passed?.length && reportView(st3, rep).dull) dullWithPassed++;
   // A shift with offers passed over is news about you. Read every other report without them, to see the town's own news.
   if (i % 2 === 0) delete rep.passed;
@@ -286,8 +291,11 @@ for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
 }
 ok(lost === 0, "the report read by person loses no line, and a dull shift is said in one");
 ok(dull >= 3 && lively >= 5, `a fortnight has dull shifts and lively ones (${dull} dull, ${lively} lively)`);
-ok(passedLines >= 2 * SHIFTS_PER_WEEK && dullWithPassed === 0, `an idle fortnight passes over offers at every whistle, and that is never a quiet report (${passedLines} lines)`);
-ok(longest <= 4, `a lively report names three neighbours and one town line at most (${longest})`);
+// Keeper three, R4: PASSED prints consequences only. An offer passed with nothing coming of it prints nothing (was: a
+// reprint of every offer passed, at every whistle; the verdict found that noise).
+ok(reprinted === 0 && dullWithPassed === 0, `an idle fortnight reprints no offer under PASSED, and a report with a PASSED line is never quiet (${passedLines} consequence lines, ${reprinted} reprints)`);
+ok(stale === 0, `R7: THIS WEEK never lists a thing at or before the whistle just settled, such as a hearing already heard (${stale} whistles)`);
+ok(longest <= 4,`a lively report names three neighbours and one town line at most (${longest})`);
 const mon = s3.reports[s3.reports.length - 1]!;
 ok(mon.shift % SHIFTS_PER_WEEK === 0 && !!mon.week && mon.week.length >= 1 && mon.week.length <= 4, `Monday's report carries the week in the town, four lines at most (${mon.week?.length})`);
 ok(s3.reports.filter((r) => r.week).length === 1, "of the eight reports kept, only Monday 06.00's carries the week");
@@ -445,24 +453,34 @@ for (const people of [6, 24]) {
   const noted = (slice(c).offers ?? {})[String(box)]?.length ?? 0;
   w.soundWhistle();
   const rep = slice(c).reports[slice(c).reports.length - 1]!;
-  ok(box === c.now() && noted >= 1 && rep.passed?.length === noted && /did no work/.test(rep.yours ?? ""), `one PASSED line for each offer not taken (${rep.passed?.length} of ${noted}) ${tag}`);
+  ok(box === c.now() && noted >= 1 && !(rep.passed ?? []).some((t) => /^(THE COMPANY|THE TOWN|YOUR CREW|A NEIGHBOUR): /.test(t)) && /did no work/.test(rep.yours ?? ""), `R4: offers passed are not reprinted under PASSED (${rep.passed?.length ?? 0} lines for ${noted} offers) ${tag}`);
   ok(N.returned?.lines.some((d) => d.key === "check.fetched") === true, `the return report names who did what ${tag}`);
   ok(putStamp(c, { key: "check.fetched", who: mate.id }, "OBLIGED"), `OBLIGED goes beside its line ${tag}`);
   // A posting taken from an offer is no PASSED line.
   const box2 = openBox(c)!;
-  (slice(c).offers ??= {})[String(box2)] = [{ asker: "company", label: "THE COMPANY", text: "CHECK ticket", kind: "company", ref: "t1" }, { asker: "town", label: "THE TOWN", text: "CHECK train", kind: "town", ref: "tr" }];
+  (slice(c).offers ??= {})[String(box2)] = [{ asker: "company", label: "THE COMPANY", text: "CHECK ticket", kind: "company", ref: "t1" }, { asker: "town", label: "THE TOWN", text: "CHECK train", kind: "town", ref: "tr", for: "train" }];
   c.post("you", box2, { kind: "company", by: "check", label: "Company, CHECK", ref: "t1" });
   while (c.now() < box2) w.soundWhistle();
   const rep2 = slice(c).reports[slice(c).reports.length - 1]!;
-  ok(rep2.passed?.length === 1 && /CHECK train/.test(rep2.passed[0]!) && /Company, CHECK/.test(rep2.yours ?? ""), `the offer taken is YOURS and the other is PASSED ${tag}`);
+  ok(!(rep2.passed ?? []).some((t) => /CHECK/.test(t)) && /Company, CHECK/.test(rep2.yours ?? ""), `the offer taken is YOURS, and the train offer passed prints nothing while the train has not left ${tag}`);
+  // R4: when the train leaves short, the passed carry for it is a PASSED line, once; a full train says nothing.
+  c.emit(EV.train, { full: false, short: 4, need: 20, loaded: 16 });
+  w.soundWhistle();
+  const rep3 = slice(c).reports[slice(c).reports.length - 1]!;
+  ok((rep3.passed ?? []).some((t) => /^The train left 4 crates short\. You passed a hold for it at /.test(t)), `the train left short is said under PASSED (${rep3.passed?.join(" | ")}) ${tag}`);
+  c.emit(EV.train, { full: true, short: 0 });
+  w.soundWhistle();
+  ok(!(slice(c).reports[slice(c).reports.length - 1]!.passed ?? []).some((t) => /train left/.test(t)), `and a train that leaves full says nothing ${tag}`);
   // Run three weeks: every slip ends answered or lapsed, limits hold, understudies act only when present.
   let over = 0, pairs = 0, short = 0, dup = 0, three = 0;
+  const sentIds = new Set<string>(), startSent = c.now();
   for (let i = 0; i < 3 * SHIFTS_PER_WEEK; i++) {
     w.soundWhistle();
     const o = offers(c);
     if (o.length !== askersOpen()) short++;
     if (new Set(o.map((x) => x.asker)).size !== o.length) dup++;
     if (o.length === 3) three++;
+    for (const x of N.slips) if (x.from !== "you" && x.by === "goals" && x.sent > startSent) sentIds.add(x.id);
     for (const r of sw.residents) {
       const open = N.slips.filter((x) => x.status === "open" && x.from === r.id);
       if (open.length > ASKS_OPEN_MAX) over++;
@@ -473,13 +491,120 @@ for (const people of [6, 24]) {
   const now = c.now();
   ok(N.slips.every((x) => x.status !== "open" || x.until > now), `every slip past its time has lapsed ${tag}`);
   ok(N.slips.filter((x) => x.status !== "open").every((x) => (answered.get(x.id) ?? []).length === 1), `every closed slip was answered or lapsed exactly once ${tag}`);
-  ok(mine.every((x) => x.status !== "open") && N.news.every((x) => /answered your slip|lapsed/.test(x.text)), `what you are told of your slips is that they were answered or lapsed ${tag}`);
+  ok(mine.every((x) => x.status !== "open") && N.news.every((x) => /answered your slip|lapsed|declined your slip|took up your bout|cut you a pattern|\.$/.test(x.text)), `what you are told of your slips is that they were answered or lapsed ${tag}`);
   ok(over === 0 && pairs === 0, `nobody had more than ${ASKS_OPEN_MAX} open, or two open to one neighbour (${over}, ${pairs}) ${tag}`);
   ok(absent === 0, `an understudy answers only at a whistle it looks in (${absent}) ${tag}`);
   ok(N.slips.some((x) => x.from !== "you" && x.by === "goals"), `understudies send slips under the same limits (${N.slips.filter((x) => x.from !== "you").length}) ${tag}`);
+  // R2: about one slip a week each, by temperament (was about one a month for a steady one, none for a weekly one).
+  const perWeek = sentIds.size / ((sw.residents.length - 1) * 3);
+  ok(perWeek >= 0.35 && perWeek <= 1.1, `understudies send about one slip a week each (${perWeek.toFixed(2)} a week, ${sentIds.size} in three weeks) ${tag}`);
   ok(!(sw.places as any).goals.stampLog.some((e: any) => e.kind === "NOTED"), `no NOTED in stampLog ${tag}`);
   void ASK_WHISTLES;
 }
+// --- Keeper three: the pin (R1b), slips seen (R2), PASSED (R4), the faults (R7), the voice.
+{
+  // A system that offers wants, one of them malformed, and one that throws: the sheet carries on.
+  let meetIt = false, gone = false;
+  const offerer: System = {
+    id: "checkwants", title: "check",
+    wants: (_c, who) => [
+      ...(gone ? [] : [{ id: "checkwants.room", title: "The CHECK room", needs: [{ of: "crates", good: "plate", have: 3, need: 8 }, { of: "cr", have: 340, need: 700 }], met: meetIt, go: { place: "town" } } as Want]),
+      { id: "checkwants.bad", title: 7, needs: "none" } as unknown as Want,
+      ...(who === "you" ? [{ id: "checkwants.post", title: "The CHECK share", needs: [{ of: "crates", good: "grit", have: 0, need: 2 }], posting: { at: 0, p: { kind: "town", by: "town", label: "CHECK share", ref: "chk" }, text: "Carry 2 grit home for the CHECK share, 36 cr out.", pays: "a share" } } as Want] : []),
+    ],
+  };
+  const thrower: System = { id: "checkthrow", title: "throws", wants: () => { throw new Error("CHECK wants fault (expected)"); } };
+  const w = new World(newWorld(seed + 21, "you", 24));
+  const quiet = console.error; console.error = (...a: unknown[]) => { if (!/CHECK wants fault/.test(String(a[0]) + String(a[1]))) quiet(...a); };
+  w.use([...SYSTEMS, offerer, thrower]);
+  const c = w.ctx, sw = w.state;
+  const list = wantsOf(c, "you");
+  ok(list.some((x) => x.id === "checkwants.room") && !list.some((x) => x.id === "checkwants.bad"), "a malformed want is left out and one that throws does not break the list");
+  ok(yoursRow(c, openBox(c)) === null, "nothing pinned: no YOURS row (the sheet prints one line and a press to pin)");
+  c.emit(EV.pin, { who: "you", id: "checkwants.room" });
+  ok(c.pinOf("you") === "checkwants.room" && sw.flags["pin.you"] === "checkwants.room", "EV.pin keeps the pin in state.flags[pin.you], read by ctx.pinOf");
+  const row = yoursRow(c, openBox(c))!;
+  ok(!!row && row.head === "The CHECK room: 3 of 8 plate in store, 340 of 700 cr", `YOURS states the want and how far along it is (${row?.head})`);
+  ok(!!row && (!!row.trade || /No posting brings plate home/.test(row.text)), `and offers the carry home that advances it most, or says none does (${row?.text})`);
+  c.emit(EV.pin, { who: "you", id: "checkwants.post" });
+  const row2 = yoursRow(c, openBox(c))!;
+  ok(row2.post?.ref === "chk" && /CHECK share/.test(row2.text), "a want's own posting is the one YOURS offers");
+  c.emit(EV.pin, { who: "you", id: "checkwants.room" });
+  meetIt = true; w.soundWhistle();
+  ok(pins(c).met.you === 1 && c.pinOf("you") === null, "a pin whose want is met is counted and cleared at the whistle");
+  ok(slice(c).reports[slice(c).reports.length - 1]!.notes?.some((t) => /^Done: The CHECK room\./.test(t)) === true, "and the report says so under YOURS");
+  meetIt = false; c.emit(EV.pin, { who: "you", id: "checkwants.room" }); gone = true; w.soundWhistle();
+  ok(pins(c).met.you === 1 && c.pinOf("you") === null, "a pin whose want is gone is cleared and not counted");
+  gone = false; c.emit(EV.pin, { who: "you", id: "checkwants.room" });
+  c.emit(EV.wantMet, { who: "you", id: "checkwants.room" });
+  ok(pins(c).met.you === 2 && c.pinOf("you") === null, "EV.wantMet counts the pinned want at once");
+  c.emit(EV.wantMet, { who: "you", id: "checkwants.room" });
+  ok(pins(c).met.you === 2, "a want met that is not pinned is not counted");
+  // Goals' own wants: a step of the ambition, a neighbour's open slip.
+  const s5 = slice(c);
+  s5.amb.offered = [...new Set([...s5.amb.offered, "road30"])];
+  pickAmbition(c, "road30");
+  const step = wantsOf(c, "you").find((x) => x.id === "goals.ambition.road30.1");
+  ok(!!step && /^Your ambition, step 1 of 3: 10 holds$/.test(step.title) && step.needs[0]?.need === 10, `a step of the ambition may be pinned (${step?.title})`);
+  c.emit(EV.pin, { who: "you", id: "goals.ambition.road30.1" });
+  for (let i = 0; i < 10; i++) c.emit(EV.runSold, { who: "you", good: "plate", crates: 2, credits: 40, road: "the gate to the 7-C bin" });
+  ok(pins(c).met.you === 3 && c.pinOf("you") === null, "finishing the step meets the pinned want");
+  const far = sw.residents.find((r) => r.crewId !== sw.player.crewId)!;
+  const inSlip = sendAsk(c, { from: far.id, to: "you", kind: "bout" }) as Slip;
+  ok(wantsOf(c, "you").some((x) => x.id === `goals.slip.${inSlip.id}` && x.title.startsWith(`${far.name}'s slip: A bout`)), "a neighbour's open slip may be pinned");
+  c.emit(EV.pin, { who: "you", id: `goals.slip.${inSlip.id}` });
+  answerSlip(c, inSlip.id, "you");
+  ok(pins(c).met.you === 4, "answering it meets the want");
+  // R2: the bout is fought in goals, which says what it did; the answerer's report has it.
+  w.soundWhistle();
+  const notes = slice(c).reports[slice(c).reports.length - 1]!.notes ?? [];
+  ok(notes.some((t) => new RegExp(`^You fought ${far.name}'s bout on the town ground: .*(beat|drew)`).test(t)) && !notes.some((t) => /^You answered/.test(t)), `the bout's own sentence replaces the stand-in (${notes.join(" | ")})`);
+  // A place's slipDone for a slip of yours: its sentence goes under YOURS in your next report.
+  const mate = sw.residents.find((r) => r.crewId === sw.player.crewId && r.id !== "you")!;
+  const out = sendAsk(c, { from: "you", to: mate.id, kind: "signature" }) as Slip;
+  answerSlip(c, out.id, mate.id);
+  c.emit(EV.slipDone, { id: out.id, kind: "signature", from: "you", to: mate.id, asker: `${mate.name} signed second at the Registry. The safe opened: 3 tape.`, answerer: "You signed second." });
+  w.soundWhistle();
+  const n2 = slice(c).reports[slice(c).reports.length - 1]!.notes ?? [];
+  ok(n2.includes(`${mate.name} signed second at the Registry. The safe opened: 3 tape.`) && !n2.some((t) => /answered your slip/.test(t)), `the place's sentence is printed under YOURS, once (${n2.join(" | ")})`);
+  // A lapse says only that it lapsed; a refusal is not a lapse.
+  const l1 = sendAsk(c, { from: "you", to: far.id, kind: "card" }) as Slip;
+  const l2 = sendAsk(c, { from: "you", to: mate.id, kind: "bout" }) as Slip;
+  leaveSlip(c, l2.id, mate.id);
+  for (let i = 0; i < ASK_WHISTLES + 1 && nbOf(c).slips.find((x) => x.id === l1.id)!.status === "open"; i++) { if (i === 0) { nbOf(c).slips.find((x) => x.id === l1.id)!.until = c.now() + 1; } w.soundWhistle(); }
+  const n3 = slice(c).reports.slice(-3).flatMap((r) => r.notes ?? []);
+  ok(n3.includes(`Your slip to ${far.name} lapsed.`), `a lapse prints only that it lapsed (${n3.join(" | ")})`);
+  ok(n3.some((t) => t.startsWith(`${mate.name} declined your slip: `)) && !n3.some((t) => t.startsWith(`Your slip to ${mate.name} lapsed`)), "a refusal reads as declined, never as a lapse");
+  // R4: a crew-mate's stand slip to you let lapse: their claim went in at the lower form.
+  const standText = `Stand TIN OPENER for the claim on Line 7-C (plate), heard Saturday 22.00. Filed with BRADAWL, form 38%. Yours stands at 61%. The fee and the charge are paid. It costs you nothing. If you leave it, BRADAWL fights.`;
+  c.emit(EV.ask, { id: "check.stand.r4", from: mate.id, to: "you", kind: "stand", text: standText, until: c.now() + 1, ref: "fx" });
+  w.soundWhistle(); w.soundWhistle();
+  const p4 = slice(c).reports.slice(-2).flatMap((r) => r.passed ?? []);
+  ok(p4.includes(`${mate.name}'s claim on Line 7-C goes in with BRADAWL at 38%, where your machine stood at 61%.`), `a stand let lapse prints what came of it under PASSED (${p4.join(" | ")})`);
+  // Understudies pin by temperament and keep it; their pin is on their card.
+  for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
+  const pinned = sw.residents.filter((r) => r.id !== "you" && c.pinOf(r.id));
+  ok(pinned.length >= 10, `understudies pin a want by temperament (${pinned.length} of ${sw.residents.length - 1})`);
+  ok(pinned.every((r) => residentCard(c, r.id)!.pin !== null), "an understudy's pin shows on their resident card");
+  const before = Object.fromEntries(pinned.map((r) => [r.id, c.pinOf(r.id)]));
+  w.soundWhistle();
+  ok(pinned.every((r) => c.pinOf(r.id) === before[r.id] || !wantsOf(c, r.id).some((x) => x.id === before[r.id] && !x.met)), "an understudy keeps its pin while the want stands");
+  // R7: after EARLIER and a whistle, the screen opens on the newest report.
+  const nav = { back: 0, latest: "" };
+  viewReport(slice(c).reports, nav); nav.back = 1;
+  ok(viewReport(slice(c).reports, nav) === slice(c).reports[slice(c).reports.length - 2], "EARLIER shows the report before");
+  w.soundWhistle();
+  ok(viewReport(slice(c).reports, nav) === slice(c).reports[slice(c).reports.length - 1] && nav.back === 0, "R7: after a whistle the visit opens on the report just made, not two whistles old");
+  // R7: credits laid out on a posting say why.
+  const lost = sw.lines.find((l) => l.holder !== sw.player.crewId)!;
+  ok(/^Line \S+ was no longer your crew's, so its crates were bought off the dock$/.test(laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: `dock:${lost.id}` } })) && /^for crates bought at the gate$/.test(laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: "gate" } })), "R7: credits laid out on a posting give the reason");
+  // The voice: a vote on a main is a say.
+  // (The Offices keep "turn" for their turn of three beats.)
+  ok(!INDUCTION.filter((r) => r.id !== "offices").some((r) => /\bturns?\b/.test(`${r.title} ${r.about}`)) && !G.AMBITIONS.some((a) => /\bturns?\b/.test(`${a.title} ${a.about} ${a.article(sw)}`)) && !weekStrip(c).some((d) => /turns?\b/.test(d.what)), "a vote on a main is a say, never a turn");
+  ok(JSON.stringify(JSON.parse(JSON.stringify(sw))) === JSON.stringify(sw), "the pins survive JSON");
+  console.error = quiet;
+}
+
 // The clock over whole eras: never to the same resident twice in an era.
 for (const people of [3, 6, 12, 24]) {
   const w = new World(newWorld(seed + 11, "you", people));

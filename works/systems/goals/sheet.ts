@@ -9,10 +9,11 @@
  */
 import type { Ctx, Posting } from "../../core/types";
 import {
-  boxHead as tradeBoxHead, callPlace as tradeCallPlace, firstOpenBox, ordinal, postOffer, sheetRows as tradeRows, slice as tradeSlice, threeOffers,
+  boxHead as tradeBoxHead, callPlace as tradeCallPlace, firstOpenBox, ordinal, passedConsequence, postOffer, sheetRows as tradeRows, slice as tradeSlice, threeOffers,
   type Offer as TradeOffer,
 } from "../../places/trade/rules";
 import { nameOf, nb, openTo, type Slip } from "./neighbours";
+import { inbox } from "./pin";
 import { slice } from "./rules";
 
 export type Asker = "company" | "crew" | "town";
@@ -32,8 +33,8 @@ export interface Offer {
   /** An ask to you: answered on the slip itself. */
   slip?: Slip;
 }
-/** An offer as the goals slice keeps it until its whistle, for the report's PASSED lines. */
-export interface OfferNote { asker: Asker; label: string; text: string; kind?: string; ref?: string; slip?: string }
+/** An offer as the goals slice keeps it until its whistle, for the report's PASSED lines. `for` is the town's purpose ("train", "wall"). */
+export interface OfferNote { asker: Asker; label: string; text: string; kind?: string; ref?: string; slip?: string; for?: string }
 
 export const boxHead = (ctx: Ctx, at: number) => { try { return tradeBoxHead(ctx, at); } catch { return String(at); } };
 export { ordinal };
@@ -88,31 +89,51 @@ export function noteOffers(ctx: Ctx, list: Offer[]): void {
   const at = list[0]!.at;
   (s.offers ??= {})[String(at)] = list.map((o) => ({
     asker: o.asker, label: o.label, text: o.text, ...(o.post ? { kind: o.post.kind, ...(o.post.ref ? { ref: o.post.ref } : {}) } : {}), ...(o.slip ? { slip: o.slip.id } : {}),
+    ...(o.post?.data?.for !== undefined ? { for: String(o.post.data.for) } : o.asker === "town" && /\btrain\b/i.test(`${o.post?.label ?? ""} ${o.text}`) ? { for: "train" } : {}),
   }));
   const keys = Object.keys(s.offers).map(Number).sort((a, b) => a - b);
   for (const k of keys.slice(0, Math.max(0, keys.length - 6))) delete s.offers[String(k)];
 }
 /**
- * At a whistle: what the person's posting did, and one PASSED line for each offer noted for that box and not taken.
- * Trade's settling (its `mine` list) says what a trade posting did; for any other posting the box's label is said.
+ * Why credits were laid out on a posting, when trade's record gives no reason (R7: "8 cr laid out" with nothing said).
+ * Read off the box's own posting: a dock the crew no longer holds was bought from, the gate sells, tolls are paid.
+ */
+export function laidOutWhy(ctx: Ctx, p: Posting | null): string {
+  const from = String(p?.data?.from ?? "");
+  const line = from.startsWith("dock:") ? ctx.state.lines.find((l) => l.id === from.slice(5)) : undefined;
+  if (line && line.holder !== ctx.state.player.crewId) return `Line ${line.id} was no longer your crew's, so its crates were bought off the dock`;
+  if (from === "gate") return "for crates bought at the gate";
+  if (from.startsWith("dock:")) return "for tolls at the junctions on the way";
+  return "for crates bought and tolls on the way";
+}
+/**
+ * At a whistle: what the person's posting did (YOURS), and what happened because of the offers noted for that box and
+ * not taken (PASSED, keeper three R4). Trade says what came of its own offers (`passedConsequence`); a town offer for
+ * the train is remembered until the train leaves, and a line is printed only if it left short; an ask to you says its
+ * consequence when it lapses or is left (neighbours.ts). An offer passed with nothing coming of it prints nothing.
  * Call while the box still holds its posting (the core clears settled boxes after EV.whistle).
  */
 export function settleOffers(ctx: Ctx, at: number): { yours: string; passed: string[] } {
-  const st = ctx.state, s = slice(ctx), n = nb(ctx), bot = st.player.bot.name;
+  const st = ctx.state, s = slice(ctx), bot = st.player.bot.name;
   const p = ctx.posting("you", at);
   let mine: { label: string; net: number; note?: string } | undefined;
   try { mine = tradeSlice(ctx).mine?.find((d) => d.at === at); } catch { mine = undefined; }
+  const why = mine && mine.net < 0 && !mine.note ? laidOutWhy(ctx, p) : "";
+  const spent = mine && mine.net < 0 ? `${-mine.net} cr laid out${why ? (why.startsWith("for ") ? ` ${why}` : `. ${why}`) : ""}` : "";
   const yours = mine
-    ? `${bot} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : `${-mine.net} cr laid out`}` : ""}${mine.note ? ` (${mine.note})` : ""}.`
+    ? `${bot} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : spent}` : ""}${mine.note ? ` (${mine.note})` : ""}.`
     : p ? `${bot}: ${p.label}.` : `The box was open. ${bot} did no work this shift.`;
   const noted = s.offers?.[String(at)] ?? [];
   const passed: string[] = [];
   for (const o of noted) {
-    const slipped = o.slip ? n.slips.find((x) => x.id === o.slip) : undefined;
-    const taken = slipped ? slipped.status === "done" : !!p && !!o.kind && p.kind === o.kind && (p.ref ?? "") === (o.ref ?? "");
+    if (o.slip) continue;
+    const taken = !!p && !!o.kind && p.kind === o.kind && (p.ref ?? "") === (o.ref ?? "");
     if (taken) continue;
-    const after = slipped ? (slipped.status === "open" ? " It is still open." : slipped.status === "lapsed" ? " It lapsed." : " You left it.") : "";
-    passed.push(`${o.label}: ${o.text}.${after}`);
+    if (o.asker === "town") { if (o.for === "train") inbox(ctx).train.push(at); continue; }
+    if (!o.kind) continue;
+    let line: string | null = null;
+    try { line = passedConsequence(ctx, "you", at, o.kind, o.ref ?? ""); } catch { line = null; }
+    if (line) passed.push(line);
   }
   if (s.offers) delete s.offers[String(at)];
   return { yours, passed };

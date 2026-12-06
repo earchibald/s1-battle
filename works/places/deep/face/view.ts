@@ -6,7 +6,7 @@
 import type { Engine } from "../../../engine/api";
 import { button, h } from "../../../ui/kit";
 import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
-import { advise, type Advice } from "./lesson";
+import { advise, taughtLine, type Advice } from "./lesson";
 import { fightLesson, ruleOfThumb, type Operator, type SavedBeat } from "./operators";
 import { BEAT_SECONDS, CALL_SECONDS, FACE_TICKETS, FLOORS, Face, MAX_BEATS, PLANT_DOES, PLANT_KEYS, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, inArea, isCall, isPlant, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
 import { orderCode, orderOf, setupOf } from "./settle";
@@ -240,7 +240,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       if (phase === "over") {
         const r = resultWords(face);
         // The one beat where a different order would have changed most, worked out once from the saved beats.
-        if (lessonLine === null) lessonLine = face.outcome?.reason === "withdrew" || !saved.length ? "" : fightLesson(saved);
+        // On the first face the card judges by the strip's own orders (./lesson.ts, taughtLine), so the two agree.
+        if (lessonLine === null) lessonLine = face.outcome?.reason === "withdrew" || !saved.length ? "" : lesson ? taughtLine(saved).line : fightLesson(saved);
         if (lessonLine) r.lines.push(lessonLine);
         over.hidden = false;
         over.replaceChildren(h("div.face-card", h("h3", r.head), r.lines.map((l) => h("p", l)), h("div.face-row", button("Continue", finish, { tone: "go" }), h("span.face-key", "Enter"))));

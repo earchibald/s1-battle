@@ -1,6 +1,6 @@
 /** The docket screen, the Shift Report, the ambition and Induction cards, the Register, the notice board, the letter. */
 import type { Ctx, DocketLine } from "../../core/types";
-import { bar, button, h, note, toast } from "../../ui/kit";
+import { bar, button, fold as kitFold, h, note, toast } from "../../ui/kit";
 import { applyDemo } from "./demo";
 import { letter } from "./letter";
 import {
@@ -8,7 +8,7 @@ import {
   SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, notePress, pending, pickAmbition, putStamp,
   registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
   brief, machineWords, neighbours, reportView, residentCard, weekStrip,
-  weekWhen, whose, auditJob, auditOn, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
+  weekWhen, whose, auditJob, auditOn, viewReport, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
 } from "./rules";
 import { nb, openTo, watchLamp } from "./neighbours";
 import {
@@ -18,6 +18,8 @@ import {
 // Transient UI state (not world state).
 let lastSub: string | undefined = "\u0000";
 let reportBack = 0;
+/** Which report is shown: `back` before the newest, and the newest seen, so that a whistle brings the screen back to it. */
+const reportNav = { back: 0, latest: "" };
 let sheet = 0;
 let confirmGiveUp = false;
 /** What is written on the letter's dotted line so far (null: the pencilled name is still there). */
@@ -36,7 +38,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   ensureStyle();
   const st = ctx.state, s = slice(ctx);
   try { systemTitles = Object.fromEntries(ctx.systems().map((x) => [x.id, x.title])); } catch { systemTitles = {}; }
-  if (sub !== lastSub) { lastSub = sub; reportBack = 0; sheet = 0; confirmGiveUp = false; }
+  if (sub !== lastSub) { lastSub = sub; reportNav.back = 0; reportBack = 0; sheet = 0; confirmGiveUp = false; }
 
   if (sub === "demo" && !s.demo) {
     // Deferred: the shell sets window.works after its first draw, and the demo sounds the whistle through it.
@@ -87,7 +89,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   // The report leads only when it has news about you. Monday's, with the week in it, and one with a hooter come
   // straight after tonight's jobs. A dull shift's report is two lines at the foot.
   const lv = last ? reportView(st, last) : null;
-  const lead = !!lv && (lv.touches.length > 0 || !!last?.passed?.length);
+  const lead = !!lv && (lv.touches.length > 0 || !!last?.passed?.length || !!last?.notes?.length);
   const after = !lead && !!lv && !lv.dull;
   // The person back after their lamp went out: who did what for them, with OBLIGED beside each line.
   watchLamp(ctx);
@@ -112,8 +114,12 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const isAmb = (l: GLine) => l.src === "goals" && (l.text.startsWith("Ambition:") || /^Pick your (next )?ambition/.test(l.text));
   const yours = by.yours.filter((l) => !isAmb(l));
   const mw = machineWords(ctx, "you", p.bot);
+  // In the person's first days (R6) the docket shows what they can act on, the day sheet, the ambition and the Induction
+  // card, and a slip waiting for them; everything else is behind one closed row each.
+  const newcomer = (() => { try { return ctx.newcomer(); } catch { return false; } })();
   const rows = h("div.g-rows");
-  rows.append(fold("yours", [h("span.g-k", "YOURS"), h("span.g-row-sum",
+  const holding = newcomer ? h("div.g-rows") : rows;
+  holding.append(fold("yours", [h("span.g-k", "YOURS"), h("span.g-row-sum",
     `${p.credits} cr, ${crates} ${crates === 1 ? "crate" : "crates"}, ${p.brass} brass, ${p.punchTape} punch tape. ${held.length ? `Your crew holds ${held.map((l) => l.id).join(", ")}.` : "Your crew holds no line."} `,
     h("span.g-wide", `${mw.text}.`)),
     yours.some((l) => l.mark) ? h("span.g-new", `${yours.filter((l) => l.mark).length} new`) : null],
@@ -133,27 +139,30 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   // Neighbours: slips, the crew's lamps, the peg board at the pit head, the carriage clock.
   const nm = (t: string) => names(ctx, t);
   const N = nb(ctx), waiting = openTo(N, "you").length + (N.clock.offer?.to === "you" ? 1 : 0);
-  rows.append(fold("slips", [h("span.g-k", "SLIPS"), h("span.g-row-sum", slipsSummary(ctx)), waiting ? h("span.g-new", `${waiting} for you`) : null], () => slipsBody(ctx, nm), waiting > 0));
+  // A newcomer sees the slips row only when one waits for them; the rest of the neighbours' paper is folded.
+  const town = newcomer ? h("div.g-rows") : rows;
+  (newcomer && waiting ? rows : town).append(fold("slips", [h("span.g-k", "SLIPS"), h("span.g-row-sum", slipsSummary(ctx)), waiting ? h("span.g-new", `${waiting} for you`) : null], () => slipsBody(ctx, nm), waiting > 0));
   const lamps = crewLamps(ctx);
-  rows.append(fold("crew", [h("span.g-k", "YOUR CREW"), h("span.g-row-sum", lamps.summary)],
+  town.append(fold("crew", [h("span.g-k", "YOUR CREW"), h("span.g-row-sum", lamps.summary)],
     () => lamps.rows.length ? lamps.rows.map((r) => h("div.g-stand", nameBtn(ctx, r.id, r.name), `: ${r.text}.`)) : [h("div.g-empty", "Nobody else lives in your street.")]));
-  rows.append(fold("pegs", [h("span.g-k", "PEG BOARD"), h("span.g-row-sum", pegSummary(ctx))], () => [pegBoardEl(ctx, nm)]));
-  rows.append(fold("clock", [h("span.g-k", "THE CLOCK"), h("span.g-row-sum", clockSummary(ctx))], () => [clockEl(ctx, nm)]));
+  town.append(fold("pegs", [h("span.g-k", "PEG BOARD"), h("span.g-row-sum", pegSummary(ctx))], () => [pegBoardEl(ctx, nm)]));
+  town.append(fold("clock", [h("span.g-k", "THE CLOCK"), h("span.g-row-sum", clockSummary(ctx))], () => [clockEl(ctx, nm)]));
   el.append(rows);
 
   if (after) el.append(drawReport(ctx, s.reports, false));
 
   // THIS WEEK: the dated things, in time order. Once the Audit is posted, the count to the gates leads.
   const strip = weekStrip(ctx);
-  if (strip.length) el.append(h("section.g-week", h("div.g-k", "THIS WEEK"),
-    h("div.g-chips", strip.map((d) => h(`button.g-chip${d.gates ? ".gates" : ""}${d.yours ? ".yours" : ""}${d.shift === st.clock.shift ? ".now" : ""}`, { type: "button", disabled: !d.go, onclick: () => d.go && ctx.go(d.go.place, d.go.sub) },
-      h("b", d.when), h("span", names(ctx, d.what)))))));
+  const week = strip.length ? h("section.g-week", h("div.g-k", "THIS WEEK"),
+    h("div.g-chips", strip.map((d) => h(`button.g-chip${d.gates ? ".gates" : ""}${d.yours ? ".yours" : ""}`, { type: "button", disabled: !d.go, onclick: () => d.go && ctx.go(d.go.place, d.go.sub) },
+      h("b", d.when), h("span", names(ctx, d.what)))))) : null;
+  if (week && !newcomer) el.append(week);
 
   // Everything else that could be done, in its three bands, folded.
   const shown = new Set(cards.map((c) => c.line));
   const more = { tonight: by.tonight.filter((l) => !shown.has(l)), week: by.week.filter((l) => !shown.has(l)), era: by.era.filter((l) => !isAmb(l) && !shown.has(l)) };
   const fresh = [...more.tonight, ...more.week, ...more.era].filter((l) => l.mark).length;
-  el.append(h("div.g-rows", fold("more", [h("span.g-k", "MORE"), h("span.g-row-sum", `More you could do: ${more.tonight.length} this shift, ${more.week.length} this week, ${more.era.length} this era.`), fresh && visit.seen ? h("span.g-new", `${fresh} new`) : null],
+  const moreEl = h("div.g-rows", fold("more", [h("span.g-k", "MORE"), h("span.g-row-sum", `More you could do: ${more.tonight.length} this shift, ${more.week.length} this week, ${more.era.length} this era.`), fresh && visit.seen ? h("span.g-new", `${fresh} new`) : null],
     () => {
       const bands = h("div.g-bands");
       const band = (label: string, intro: string | null, lines: GLine[]) => bands.append(h("div.g-band", h("div.g-band-label", label),
@@ -162,10 +171,19 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
       band("THIS WEEK", null, more.week);
       band("THIS ERA", null, more.era);
       return [bands];
-    })));
+    }));
+  if (newcomer) {
+    // One closed row each, titled in a plain phrase; nothing inside is met until it is opened.
+    el.append(h("div.g-newfolds",
+      kitFold("Your holding", holding, { class: "g-nf" }),
+      kitFold("Your neighbours", town, { class: "g-nf" }),
+      week ? kitFold("The week ahead", week, { class: "g-nf" }) : null,
+      kitFold("More you could do", moreEl, { class: "g-nf" })));
+  } else el.append(moreEl);
 
-  if (!lead && !after) el.append(drawReport(ctx, s.reports, false));
-  el.append(h("div.g-foot", button("Read the letter of engagement again", () => ctx.go("goals", "letter"))));
+  // Before the first whistle a newcomer has no report to read, and the letter is one tab away.
+  if (!lead && !after && !(newcomer && !s.reports.length)) el.append(drawReport(ctx, s.reports, false));
+  if (!newcomer) el.append(h("div.g-foot", button("Read the letter of engagement again", () => ctx.go("goals", "letter"))));
 }
 
 /** Go to a sheet of the docket and read it from its head (the shell goes to the top only when the place changes). */
@@ -259,7 +277,8 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
         c.known ? h("div", h("span.g-k", "KNOWN FOR"), c.known) : null,
         h("div", h("span.g-k", "CREW"), `${c.crew}, ${c.r.street}`),
         h("div", h("span.g-k", "TRADE"), c.trade),
-        h("div", h("span.g-k", "ON THE DOOR"), c.plate ?? "Nothing fixed.")),
+        h("div", h("span.g-k", "ON THE DOOR"), c.plate ?? "Nothing fixed."),
+        h("div", h("span.g-k", "PINNED"), c.pin ? names(ctx, c.pin) : "Nothing pinned.")),
       c.standing.length ? sec("AMONG YOUR NEIGHBOURS", c.standing.map((t) => [...names(ctx, t)]), "") : null,
       sec("FIGHTS AND BETS", c.fights.map((t) => [...names(ctx, t)]), "No fight of theirs in the form book and no bet at the Tote this era."),
       sec(`THIS ERA`, era, "Nothing counted under this name yet."),
@@ -314,8 +333,9 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   if (!reports.length) {
     return h("section.g-report.g-quiet", h("div.g-report-head", h("b", "SHIFT REPORT"), h("span.g-report-sum", "No report yet. No whistle has sounded since you were engaged.")));
   }
-  reportBack = Math.max(0, Math.min(reportBack, reports.length - 1));
-  const rep = reports[reports.length - 1 - reportBack]!;
+  // A new report since the screen last looked: back to the newest (R7: after EARLIER and a whistle, the visit opened two whistles old).
+  const rep = viewReport(reports, reportNav)!;
+  reportBack = reportNav.back;
   const when = rep.era === st.clock.era ? weekWhen(rep.shift) : `Era ${rep.era}, ${weekWhen(rep.shift)}`;
   const v = reportView(st, rep);
   const posted = `${rep.items.length} ${rep.items.length === 1 ? "line" : "lines"} posted`;
@@ -323,8 +343,8 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
     h("b", `SHIFT REPORT | ${when}`),
     h("span.g-report-sum", `${rep.yours ? `your posting${rep.passed?.length ? `, ${rep.passed.length} passed over` : ""}, ` : ""}${v.touches.length ? `${v.touches.length} about you` : "nothing else about you"}, ${v.hooters.length ? `${v.hooters.length} on the hooter, ` : ""}${posted}`),
     h("span.g-report-nav.g-nav-small",
-      h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= reports.length - 1, onclick: () => { reportBack++; ctx.redraw(); } }, "Earlier"),
-      h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportBack--; ctx.redraw(); } }, "Later"),
+      h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= reports.length - 1, onclick: () => { reportNav.back++; ctx.redraw(); } }, "Earlier"),
+      h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportNav.back--; ctx.redraw(); } }, "Later"),
     ));
   // What changed in your own holding. Charge arrives at every whistle and is said only when the bank was full and it spilled.
   const delta: string[] = [];
@@ -335,7 +355,9 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   if (v.dull) return dullReport(ctx, rep, v, when, delta, spilled ? p.chargePerShift : 0, reports.length, lead);
   const body = h("div.g-report-body");
   // What the posting did leads; then one plain line on each offer passed over, without comment.
-  if (rep.yours) body.append(h("div.g-group.g-group-yours", h("div.g-pair", h("span.g-pair-k", "YOURS"), h("div.g-row-t", rep.yours))));
+  // Then what a slip did, that one lapsed or was declined, a pinned want met: each in its own words, under YOURS.
+  if (rep.yours || rep.notes?.length) body.append(h("div.g-group.g-group-yours", h("div.g-pair", h("span.g-pair-k", "YOURS"),
+    h("div", rep.yours ? h("div.g-row-t", rep.yours) : null, (rep.notes ?? []).map((t) => h("div.g-row-t", names(ctx, t)))))));
   if (rep.passed?.length) body.append(h("div.g-group.g-group-passed", h("div.g-pair", h("span.g-pair-k", "PASSED"), h("div", rep.passed.map((t) => h("div.g-row-t", names(ctx, t)))))));
   if (delta.length) body.append(h("div.g-delta", `Since the whistle before: ${delta.join(", ")}.`));
   if (spilled) body.append(h("div.g-delta.g-spill", `The bank was full at the whistle: ${p.chargePerShift} charge spilled.`));
@@ -377,8 +399,8 @@ function dullReport(ctx: Ctx, rep: Report, v: ReturnType<typeof reportView>, whe
   const key = `${rep.era}.${rep.shift}`, isOpen = !!dullOpen[key];
   const yours = [delta.length ? `${cap1(delta.join(", "))}.` : "", spilled ? `${spilled} charge spilled.` : ""].filter(Boolean).join(" ");
   const nav = h("span.g-report-nav.g-nav-small",
-    h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= count - 1, onclick: () => { reportBack++; ctx.redraw(); } }, "Earlier"),
-    h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportBack--; ctx.redraw(); } }, "Later"));
+    h("button.g-nav-btn", { type: "button", title: "The report before", disabled: reportBack >= count - 1, onclick: () => { reportNav.back++; ctx.redraw(); } }, "Earlier"),
+    h("button.g-nav-btn", { type: "button", title: "The report after", disabled: reportBack === 0, onclick: () => { reportNav.back--; ctx.redraw(); } }, "Later"));
   // On a telephone the first line is the hour and the word, and the Earlier and Later buttons wait until it is opened.
   const first = h("div.g-dull-1", h("b", h("span.g-wide", `SHIFT REPORT | ${when}`), h("span.g-narrow", `REPORT ${rep.era === ctx.state.clock.era ? shortWhen(rep.shift) : when}`)),
     h("span.g-report-sum", h("span.g-wide", " Quiet. Nothing about you, nothing on the hooter."), h("span.g-narrow", " Quiet."), yours ? ` ${yours}` : ""), nav);
@@ -653,6 +675,11 @@ function ensureStyle(): void {
 .g-ind-row.done .g-ind-pay { color: var(--good); }
 .g-big-stamp { margin-left: auto; font: 700 15px var(--mono); letter-spacing: 0.12em; color: var(--red); border: 3px double var(--red); padding: 1px 8px; transform: rotate(-5deg); }
 .g-foot { margin: 4px 0 20px; }
+.g-newfolds { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-bottom: 14px; }
+.g-newfolds > details.fold { margin: 0; padding: 5px 10px; }
+.g-newfolds > details.fold[open] { grid-column: 1 / -1; }
+.g-newfolds > details.fold > summary { cursor: pointer; font: 12.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.g-newfolds .fold-body { margin-top: 8px; }
 .g-reg-tbl td { font-size: 13px; }
 .g-open { color: var(--dim); font-style: italic; }
 .g-rank1 .g-reg-who { font: 600 15px var(--sans); }

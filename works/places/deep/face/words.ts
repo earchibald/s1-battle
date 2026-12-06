@@ -5,7 +5,7 @@
 import { ARENA, padFireCount, pitPhase, sawPhase, shockPulseCount, ventPhase } from "../../../../src/sim/arena";
 import { DT } from "../../../../src/sim/driver";
 import type { HitWeapon } from "../../../../src/sim/events";
-import { BEAT_TICKS, FACE_TICKETS, FLOORS, HEAVY_REACH, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, PLANT_PLURAL, isHazard, patchOf, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type PlantKey, type Side } from "./rules";
+import { BEAT_TICKS, FACE_TICKETS, FLOORS, HEAVY_REACH, PLANT_DOES, PLANT_FLOOR, PLANT_NAME, PLANT_PLURAL, PIT_BRASS_TO_LEVEL, isHazard, patchOf, standingOn, zoneWord, type ActKey, type BeatReport, type Face, type Hit, type PlantKey, type Side } from "./rules";
 
 /**
  * The Shot-firer's third ticket (Reading the roof): the lamp aimed at an item of plant says what it acts on, as it
@@ -261,7 +261,7 @@ export function resultWords(face: Face): { head: string; lines: string[] } {
   }
   for (let i = 1; i < face.ids.length; i++) {
     const b = face.bot(i);
-    if (b.eliminated === "pitted") lines.push(`${face.name(i)} went down the pit. A unit down the trapdoor leaves no salvage and no plate on the floor. It will turn up a level lower.`);
+    if (b.eliminated === "pitted") lines.push(`${face.name(i)} went down the pit. A unit down the trapdoor leaves no salvage and no plate on the floor. It will turn up a level lower.${o.win && face.level <= PIT_BRASS_TO_LEVEL ? ` On Level ${face.level} the face's brass is paid all the same.` : ""}`);
     else if (b.eliminated === "destroyed") lines.push(`${face.name(i)} was beaten on the floor. Its salvage is yours.`);
     else if (o.win && o.reason === "judges") lines.push(`${face.name(i)} stood down on the clock. Its salvage is yours.`);
   }

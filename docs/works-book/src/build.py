@@ -29,7 +29,7 @@ ROOT = os.path.dirname(HERE)
 PARTS = [("page", "Overview"), ("goals", "Goals"), ("knockon", "Knock-on"), ("lines", "Lines"), ("trade", "Trade"), ("deep", "The Deep"), ("offices", "The Offices"), ("town", "The town"),
          ("progress", "Progression"), ("tote", "The Tote"), ("opponents", "Opponents"), ("screens", "Screens"),
          ("company", "Voice and cast"), ("atlas", "Atlas"),
-         ("prototype", "The prototype"), ("playreport", "Play report"), ("redteam", "Red team"), ("critics", "Critics"), ("visit", "The visit"), ("neighbours", "Neighbours"), ("server", "Building it for real"),
+         ("prototype", "The prototype"), ("playreport", "Play report"), ("redteam", "Red team"), ("critics", "Critics"), ("visit", "The visit"), ("neighbours", "Neighbours"), ("verdict", "Verdict"), ("server", "Building it for real"),
          ("evidence", "Evidence")]
 
 MEDIA = {

@@ -22,8 +22,9 @@ import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
   agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument,
   charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
+  wants, fitRoom, roomsOf, gate, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, onRunSold, shelfLabel, drawLeft, trainRoom,
 } from "../works/places/town/rules";
-import { POSTING, SHARES, T } from "../works/places/town/model";
+import { POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
 
 const args = process.argv.slice(2);
 const seed0 = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -97,7 +98,10 @@ for (const people of [3, 6, 12, 24]) {
     check(r.away === 0, `${people} people: no understudy places while away (${r.away} crates)`);
   }
   if (people >= 6) check(means[people]! >= 3.5 && means[people]! <= 6, `${people} people: an idle era tops out about five schemes (mean ${means[people]!.toFixed(1)})`);
-  else check(means[people]! >= 1, `${people} people: a town of three still builds (mean ${means[people]!.toFixed(1)})`);
+  // A town of three left idle keeps a fair pace (town5 raised this from "still builds": the Monday recut no longer
+  // redraws open places or grows a carried-over scheme, and crates carried for the wall's last places go to the wall;
+  // 1961/7/42 went from 1, 3, 3 to 3, 3, 5).
+  else check(means[people]! >= 2.5, `${people} people: a town of three keeps a fair pace (mean ${means[people]!.toFixed(1)})`);
   check(people > 3 || runs.every((r) => !r.founded.includes("treasurer")), "3 people: no Treasurer while fewer than six lamps are lit");
 }
 
@@ -356,6 +360,167 @@ for (const people of [3, 12]) {
   check(boutsOnGround(ctx).length === 0, "the town ground's board stands empty without goals");
 }
 
+// ---------------------------------------------------------------- R1(c): what a purse can want at week 3, town of six
+
+{
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  while (ctx.week() < 3) { w.soundWhistle(); ctx.seen("you"); }
+  const d = 2000 - ctx.state.player.credits;
+  ctx.state.player.credits = 2000; s.ledger.src.check = (s.ledger.src.check ?? 0) + d;
+  // Every crate any room takes is sold at the gate and carried home by a town posting for that room.
+  for (const r of ROOMS) for (const g of Object.keys(r.goods) as Good[]) {
+    const at = ctx.boxes()[0]!;
+    const ok = gate(ctx, g) > 0 && postTown(ctx, "you", at, g, "room", r.key) === null && ctx.posting("you", at)?.data?.room === r.key;
+    ctx.unpost("you", at);
+    check(ok, `the ${r.name}'s ${g} is gettable by a posting: a hold carried home from the gate for it`);
+  }
+  // What is on sale: each want with its price, crates reckoned at the gate.
+  const priced = wants(ctx, "you").filter((x) => !x.met).map((x) => {
+    const cr = x.needs.reduce((a, n) => a + (n.of === "cr" ? n.need : n.of === "crates" && n.good ? (n.need - n.have) * gate(ctx, n.good) : 0), 0);
+    return { id: x.id, title: x.title, cr };
+  }).filter((x) => x.cr > 0);
+  console.log(`Week 3, a town of six, 2,000 cr in the purse. On sale, crates at the gate price:\n${priced.map((x) => `  ${x.title.padEnd(44)} ${x.cr} cr`).join("\n")}`);
+  const affordable = priced.filter((x) => x.cr <= 2000);
+  const total = affordable.reduce((a, x) => a + x.cr, 0);
+  check(new Set(affordable.map((x) => x.id)).size >= 3 && total > 2000, `at week 3 with 2,000 cr in a town of six, three or more things on sale that the purse cannot buy all of (${affordable.length}, ${total} cr in all)`);
+  // Every room is a want with a posting for its shortest good while a box is open.
+  check(ROOMS.every((r) => wants(ctx, "you").find((x) => x.id === WANT.room(r.key))?.posting?.p.data?.for === "room"), "each room not yet fitted is a want, with the town's posting for its shortest good");
+}
+
+// ---------------------------------------------------------------- R1(b): wants met, the pin, the train's payload
+
+{
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  const base = baseOf(w);
+  const met: string[] = [];
+  ctx.on(EV.wantMet, (p: { who: string; id: string }) => met.push(`${p.who}:${p.id}`));
+  const trains: { id?: string; full?: boolean; short?: number; need?: number; loaded?: number }[] = [];
+  ctx.on(EV.train, (p: typeof trains[number]) => trains.push(p));
+  // An understudy that has pinned a room buys it at a visit when it holds what it takes.
+  const sim = ctx.state.residents.find((r) => !r.isPlayer)!;
+  ctx.state.flags[`pin.${sim.id}`] = WANT.room("door");
+  const door = ROOM_BY_KEY.door!;
+  ctx.credit(sim.id, door.credits + 200, "check"); s.ledger.src.check = (s.ledger.src.check ?? 0) + door.credits + 200;
+  for (const [g, n] of Object.entries(door.goods)) { ctx.stock(sim.id, g as Good, n ?? 0); s.ledger.gSrc.check = (s.ledger.gSrc.check ?? 0) + (n ?? 0); }
+  let presentAtFit = false;
+  for (let i = 0; i < 3 * SHIFTS_PER_WEEK && !roomsOf(s, sim.id).includes("door"); i++) {
+    w.soundWhistle();
+    if (roomsOf(s, sim.id).includes("door")) presentAtFit = ctx.present(sim.id);
+  }
+  console.log(`Pinned room: ${sim.name} pinned the front door and ${roomsOf(s, sim.id).includes("door") ? "fitted it at a visit" : "has not fitted it"}`);
+  check(roomsOf(s, sim.id).includes("door") && presentAtFit && met.includes(`${sim.id}:${WANT.room("door")}`), "an understudy buys the room it pinned, at a visit, and the want is met");
+  check(!wants(ctx, sim.id).some((x) => x.id === WANT.room("door")), "a fitted room is no longer a want");
+  // The person fits a room: the want is met.
+  ctx.addGoods("plate", 2); ctx.addGoods("grit", 2); grant(w, door.credits);
+  check(fitRoom(ctx, "door") === null && met.includes(`you:${WANT.room("door")}`) && roomsOf(s, "you").includes("door"), "the person's room is fitted and its want met");
+  // The person's share of the wall, and of the train, met as they are given.
+  while (!current(s)) w.soundWhistle();
+  const sc = current(s)!;
+  for (const g of GOODS) ctx.addGoods(g, 6);
+  for (const g of GOODS) if (wallRoom(ctx, "you") > 0 && openSlots(sc, g).length) playerPlace(ctx, g, wallRoom(ctx, "you"));
+  check(met.includes(`you:${WANT.wall}`), "the person's share at the wall is a want met when it is placed");
+  const o = s.orders.find((x) => x.leaves > ctx.state.clock.shift);
+  if (o) {
+    for (const x of o.goods) ctx.addGoods(x.g, 6);
+    for (const x of o.goods) if (trainRoom(ctx, o, "you") > 0) playerLoad(ctx, o.id, x.g, trainRoom(ctx, o, "you"));
+    check(met.includes(`you:${WANT.train}`), "the person's share of the train is a want met when it is loaded");
+  }
+  // A course of the monument, on its list: every giver to a course has a want met when it closes, and the course keeps
+  // their names for the town's picture at the gates.
+  grant(w, POSTING.crateWorth * T.course);
+  const before = s.monument?.courses?.length ?? 0;
+  check(giveMonument(ctx, "you", POSTING.crateWorth * T.course) === null, "the person gives a course's worth to the monument's list");
+  const course = s.monument?.courses?.[s.monument.courses.length - 1];
+  check((s.monument?.courses?.length ?? 0) > before && !!course?.givers.some((g) => g.who === "you" && g.name === ctx.state.player.name) && met.includes(`you:${WANT.monument}`),
+    "a course closed keeps its givers by id and name in places.town.monument.courses, and each giver's want is met");
+  while (trains.length < 1) w.soundWhistle();
+  const t0 = trains[0]!;
+  console.log(`  EV.train: ${JSON.stringify(t0)}`);
+  check(typeof t0.id === "string" && typeof t0.short === "number" && t0.short === (t0.full ? 0 : (t0.need ?? 0) - (t0.loaded ?? 0)), "the train's event carries its id and how many crates it left short");
+  conserved(w, base, "after the wants");
+}
+
+// ---------------------------------------------------------------- R7: the faults met, each asserted
+
+{
+  // The Clerk founded after the lot drew the next scheme: the new Clerk names it, and its bill says so.
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  while (current(s) || !s.draw.length) { w.soundWhistle(); ctx.seen("you"); }
+  const now = ctx.state.clock.shift;
+  s.named = { key: drawLeft(s)[0]!, by: "lot", at: now, eligible: [], refusers: [], struck: [] }; delete s.struck;
+  s.founded.clerk = { shift: now, era: 1, raisedBy: "you", founders: [] };
+  s.chairs.clerk = { holder: "you", from: now, until: now + 2 * SHIFTS_PER_WEEK };
+  const pick = drawLeft(s).find((k) => k !== s.named!.key) ?? drawLeft(s)[0]!;
+  const could = clerkMayPick(ctx);
+  const first = clerkPick(ctx, pick), second = clerkPick(ctx, pick);
+  const after = clerkMayPick(ctx);
+  console.log(`Clerk: the lot drew ${town(ctx).named?.key === pick ? "another" : "?"}; the person named ${pick}: "${first ?? "ok"}", again: "${second}"`);
+  check(could && first === null && !after && !!second && !docket(ctx).some((l) => /pick the next scheme/.test(l.text)) && badge(ctx) !== "your pick",
+    "as Clerk, CHOOSE names the scheme once: the panel and the docket line go, and a second press is refused");
+  while (!current(s)) { w.soundWhistle(); ctx.seen("you"); }
+  check(current(s)!.key === pick && current(s)!.chosenBy === "you", `the scheme the person named goes up as theirs, not by lot (${current(s)!.chosenBy})`);
+}
+{
+  // A resident who takes up the chair while the lot's draw waits names the scheme at the first whistle they look in.
+  const w = new World(newWorld(seed0 + 1, "you", 6)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  while (current(s) || !s.draw.length) w.soundWhistle();
+  const sim = ctx.state.residents.find((r) => !r.isPlayer)!;
+  const now = ctx.state.clock.shift;
+  s.named = { key: drawLeft(s)[0]!, by: "lot", at: now, eligible: [], refusers: [], struck: [] }; delete s.struck;
+  s.founded.clerk = { shift: now, era: 1, raisedBy: sim.id, founders: [] };
+  s.chairs.clerk = { holder: sim.id, from: now, until: now + 2 * SHIFTS_PER_WEEK };
+  while (!current(s) && s.named?.by === "lot") w.soundWhistle();
+  check(s.named?.by === sim.id || current(s)?.chosenBy === sim.id, "a resident Clerk names the scheme over the lot's draw when next in");
+}
+{
+  // Era 2's page labels era 1's trains as era 1. Town of six with the Audit, past the gates.
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem, auditSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  for (let i = 0; i < SHIFTS_PER_ERA + SHIFTS_PER_WEEK + 2; i++) w.soundWhistle();
+  const old = s.trains.filter((t) => t.era === 1), cur = s.trains.filter((t) => t.era === 2);
+  console.log(`Trains gone in era ${ctx.state.clock.era}: ${old.length} of era 1, ${cur.length} of era 2. The oldest reads "${old[0] ? whenIn(ctx, old[0].shift, old[0].era) : "none"}"`);
+  check(ctx.state.clock.era === 2 && old.length > 0 && old.every((t) => whenIn(ctx, t.shift, t.era).startsWith("Era 1,")) && cur.every((t) => whenIn(ctx, t.shift, t.era).startsWith("Era 2,")), "a train gone keeps the era it left in");
+  check(s.minutes.every((m) => typeof m.era === "number"), "the Minutes keep each line's era");
+}
+{
+  // The mantelpiece: a waybill once, and labels that never cut a word.
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem]);
+  const ctx = w.ctx;
+  onRunSold(ctx, { who: "you", good: "plate", crates: 2, credits: 64, road: "the gate to the 7-A bin" });
+  const ids1 = ctx.state.player.articles.map((a) => a.id);
+  onRunSold(ctx, { who: "you", good: "plate", crates: 2, credits: 50, road: "the gate to the 7-A bin" });
+  const ids2 = ctx.state.player.articles.map((a) => a.id);
+  onRunSold(ctx, { who: "you", good: "plate", crates: 2, credits: 72, road: "the gate to the 7-B bin" });
+  const ids3 = ctx.state.player.articles.map((a) => a.id);
+  check(ids1.join() === "town-waybill-first" && ids2.join() === "town-waybill-first" && ids3.includes("town-waybill-best"), "the first hold's waybill is on the mantelpiece once, and the best paid is a later, better hold");
+  const names = ["Waybill, your first hold carried", "A brass plate, cast by mara for the hearing at 17-B", "Kill plate, GANGER 7A", "Founders' card: the Clerk of Works", "Desk lamp, green shade"];
+  const labels = names.map((n) => shelfLabel(n, 58));
+  console.log(`Shelf labels at ten to a shelf: ${labels.map((l) => l.join(" / ")).join(" | ")}`);
+  check(labels.every((l, i) => l.join(" ").split(" ").every((wd) => names[i]!.split(/[\s,:]+/).includes(wd)) && l.every((x) => !x.endsWith("."))), "a mantelpiece label is whole words of the thing's name, never cut to six letters");
+}
+{
+  // The hall in a town of six: two streets vote, and a one-to-one tie adopts nothing.
+  const w = new World(newWorld(seed0, "you", 6)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  const streets = bylawStreets(ctx);
+  check(streets.length === 2, `a town of six is two streets on the by-law (${streets.length})`);
+  const v = s.bylawVote!;
+  for (const r of ctx.state.residents) v.votes[r.id] = r.street === streets[0]!.street ? v.drafts[0]! : v.drafts[1]!;
+  while (s.bylawVote) w.soundWhistle();
+  console.log(`By-law vote at six, one street each way: ${s.bylaw ? `adopted ${s.bylaw.key}` : "nothing adopted"}`);
+  check(!s.bylaw && s.bylawEra === 1, "a one-to-one tie between streets adopts no by-law");
+  // A newcomer's first days carry no by-law vote on the docket or the badge.
+  const w2 = new World(newWorld(seed0, "you", 24)).use([townSystem]);
+  const nc = w2.ctx.newcomer(), dk = docket(w2.ctx).some((l) => /By-law/.test(l.text)), bg = badge(w2.ctx);
+  w2.state.flags["you.arrived"] = -100;
+  const later = docket(w2.ctx).some((l) => /By-law/.test(l.text));
+  check(nc && !dk && bg !== "vote" && later, "the by-law vote is kept from a newcomer's first days, and shown after");
+}
+
 // ---------------------------------------------------------------- the demo, and every system
 
 const dw = new World(newWorld(seed0)).use([townSystem]);
@@ -375,8 +540,13 @@ void playerLoad;
     const { SYSTEMS } = await import("../works/systems");
     for (const people of [3, 24]) {
       const ew = new World(newWorld(seed0, "you", people)).use(SYSTEMS);
-      for (let i = 0; i < SHIFTS_PER_ERA + SHIFTS_PER_WEEK; i++) { ew.soundWhistle(); ew.docket(); }
-      console.log(`Every system, ${people} people, an era and a week: ${town(ew.ctx).schemes.filter((x) => x.toppedOut !== undefined && (x.era ?? 1) === 1).length} schemes topped out in era 1, town state ${Math.round(JSON.stringify(ew.state.places.town).length / 1024)} KB`);
+      const firsts: { full?: boolean; loaded?: number; need?: number }[] = [];
+      ew.ctx.on(EV.train, (p: { full?: boolean; loaded?: number; need?: number }) => { if (ew.ctx.week() === 1) firsts.push(p); });
+      for (let i = 0; i < SHIFTS_PER_ERA + SHIFTS_PER_WEEK; i++) { ew.soundWhistle(); ew.docket(); for (const r of ew.state.residents) ew.ctx.wants(r.id); }
+      console.log(`Every system, ${people} people, an era and a week: ${town(ew.ctx).schemes.filter((x) => x.toppedOut !== undefined && (x.era ?? 1) === 1).length} schemes topped out in era 1, first trains ${firsts.map((t) => `${t.loaded}/${t.need}`).join(", ")}, town state ${Math.round(JSON.stringify(ew.state.places.town).length / 1024)} KB`);
+      // The first train of each era at 24 is cut so that the town's hands fill it (town5: cut for every lamp it left
+      // short on every seed, 26 to 43 of 74 to 90).
+      if (people === 24) check(firsts.length === 2 && firsts.every((t) => t.full), `at 24 the first train of each era leaves full (${firsts.map((t) => `${t.loaded}/${t.need}`).join(", ")})`);
     }
   } catch (e) { console.log(`  (every-system run skipped: another place does not load: ${String(e).slice(0, 160)})`); }
   if (others) console.log(`  (${others} errors from other systems ignored)`);

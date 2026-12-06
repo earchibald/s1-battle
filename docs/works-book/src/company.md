@@ -196,10 +196,11 @@ Terms settled when every printed line was read through in one sitting {new}. The
 | entry | A name entered: on the examiner's list, or a machine at a hearing. As a gift it is a neighbour's examiner's entry, paid for | |
 | notch | The size of a part at the bench: armour plate at notch 3. A level is a level of the Deep | "level" for a part |
 | early price | The Company's fixed price on a fight, before and after the fight | "public price" |
+| say | A resident's vote on a main at the weekly vote, or on the Audit's resolution: "give your say on the pumps". One a week each, counted on one press {changed} | "turn", which is the Offices' turn of three beats |
 | understudy | Nothing a resident reads. The ? sheet says the other names are worked by rule | The word itself, on any screen |
 | Keep a copy, Read a copy in | The two buttons that write the town to a file and read one back. A town has a number, not a seed | "save", "load", "export", "import", "seed" |
 
-Four collisions are left, because settling them means changing more than words. The bond that the earlier table left with two meanings still has them: a bond between crates and the Treasurer's bond issue are both in print. A turn is three beats in the Offices and is also what a resident gives on a main or on the Audit's resolution. A fight at a hearing is a bout at the bench, on the town ground and on the Tote's Saturday card. And the Offices spend a visit in "tonight" and "an evening" when the box it takes may be the 06.00 one.
+Four collisions were left, because settling them meant changing more than words. Two have since been settled {changed}. A vote on a main or on the Audit's resolution is now a say, and a turn is only the Offices' three beats. The Offices name the box a visit takes ("the 06.00 box on your day sheet") where they said "tonight". Two remain. The bond that the earlier table left with two meanings still has them: a bond between crates and the Treasurer's bond issue are both in print. A fight at a hearing is a bout at the bench, on the town ground and on the Tote's Saturday card.
 
 Unchanged because they work: charge, yard, street, docket, hearing, rota, keeper, waybill, chest, Clerk of Works, tin, marks, and from this book the wall, a bond, topped out, down tools, the tip, Company gang, class plate, the Tote, the cab, the refuge, the face, an inset, brass, tickets, trades, a practical, standing orders, the slip, the pool, the treble and the sweep.
 

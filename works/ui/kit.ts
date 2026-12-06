@@ -69,6 +69,15 @@ export function bar(value: number, max: number, label?: string): HTMLElement {
   const pct = Math.max(0, Math.min(100, max > 0 ? (100 * value) / max : 0));
   return h("div.bar", { title: label ?? `${value}/${max}` }, h("div.bar-fill", { style: { width: `${pct}%` } }), h("span.bar-label", label ?? `${value}/${max}`));
 }
+/**
+ * One closed row (keeper three, ruling R6): what a newcomer cannot act on yet, folded behind its title. Opens on a press.
+ * `open` to start it open. The summary reads as a row of the page, not as a button.
+ */
+export function fold(title: string, children: Child | Child[], opts: { open?: boolean; class?: string } = {}): HTMLElement {
+  const d = h(`details.fold${opts.class ? "." + opts.class : ""}`, h("summary.fold-head", title), h("div.fold-body", children as Child));
+  if (opts.open) (d as HTMLDetailsElement).open = true;
+  return d;
+}
 export function para(...children: Child[]): HTMLElement { return h("p", ...children); }
 export function note(...children: Child[]): HTMLElement { return h("p.note", ...children); }
 

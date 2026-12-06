@@ -19,7 +19,7 @@
  *  - a flag `ticket.<id>` in `state.flags`, for the privileges no place reads yet (see `wants` on each ticket).
  */
 import { EV, MOD, TICKET } from "../../core/keys";
-import { SHIFTS_PER_WEEK, type Ctx, type DocketLine, type Grade, type KitPiece, type Resident, type WorldState } from "../../core/types";
+import { SHIFTS_PER_WEEK, type Ctx, type DocketLine, type Grade, type KitPiece, type Resident, type Want, type WantNeed, type WorldState } from "../../core/types";
 
 export const ID = "progress";
 /** Operator trades carried on the book at one time. */
@@ -61,7 +61,11 @@ export function trade(id: string): TradeDef { return TRADES.find((t) => t.id ===
 
 export type FeatKind = "up" | "face" | "official" | "stray" | "main" | "visit" | "run" | "placed" | "train" | "hearing" | "taken" | "bet" | "slip" | "trial" | "loaded";
 export interface Feat { k: FeatKind; byHand?: boolean; [key: string]: number | string | boolean | undefined }
-export interface Cond { say: string; ok(f: Feat, eased: boolean): boolean; got?(f: Feat): string }
+/**
+ * `count`: a condition that is a number reached ("ten chambers entered"), so that how near a resident is can be shown where
+ * the practical is earned and on the want they pin: `have` of `need` `of`, as "7 of 10 chambers entered".
+ */
+export interface Cond { say: string; ok(f: Feat, eased: boolean): boolean; got?(f: Feat): string; count?: { of: string; need: number; eased?: number; have(f: Feat): number } }
 export interface Practical {
   /** Where it is sat. */
   where: string;
@@ -84,7 +88,10 @@ const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 const HOW: Record<string, string> = { rang: "the winder was signalled", wrecked: "the machine was wrecked", cable: "hauled up on the cable", whistle: "brought up at the whistle" };
 const rang: Cond = { say: "The winder signalled, and the cage rode up", ok: (f) => f.how === "rang", got: (f) => HOW[String(f.how)] ?? String(f.how) };
 const onLevels = (lo: number, hi: number, say: string): Cond => ({ say, ok: (f) => N(f, "start") >= lo && N(f, "deepest") <= hi, got: (f) => (N(f, "start") === N(f, "deepest") ? `Level ${N(f, "start")}` : `Level ${N(f, "start")} to Level ${N(f, "deepest")}`) });
-const facesWon = (n: number): Cond => ({ say: `${n === 1 ? "A face" : n === 2 ? "Two faces" : "Three faces"} won`, ok: (f) => N(f, "faces") >= n, got: (f) => `${N(f, "faces")} won` });
+const facesWon = (n: number): Cond => ({ say: `${n === 1 ? "A face" : n === 2 ? "Two faces" : "Three faces"} won`, ok: (f) => N(f, "faces") >= n, got: (f) => `${N(f, "faces")} won`,
+  count: { of: n === 1 ? "face won in the descent" : "faces won in the descent", need: n, have: (f) => N(f, "faces") } });
+/** A count kept since entering, as the examiner marks deeds done by hand (`mark.<kind>`). */
+const marked = (k: string, of: string, need: number, eased?: number): Cond["count"] => ({ of, need, ...(eased !== undefined ? { eased } : {}), have: (f) => N(f, `mark.${k}`) });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The tickets
@@ -134,14 +141,15 @@ export const TICKETS: TicketDef[] = [
     mods: [[MOD.lamp, 1]], fitted: "In force wherever the lamp is read: the plan, the face and the Offices.",
     practical: { where: "Level 1", task: "In one descent on Level 1, enter ten chambers, win a face and signal the winder.", on: ["up"], eased: "Eight chambers will do.",
       conds: [onLevels(1, 1, "The whole descent on Level 1"),
-        { say: "Ten chambers entered", ok: (f, e) => N(f, "seen") >= (e ? 8 : 10), got: (f) => `${N(f, "seen")} entered` }, facesWon(1), rang] },
+        { say: "Ten chambers entered", ok: (f, e) => N(f, "seen") >= (e ? 8 : 10), got: (f) => `${N(f, "seen")} entered`, count: { of: "chambers entered in the descent", need: 10, eased: 8, have: (f) => N(f, "seen") } }, facesWon(1), rang] },
     sim: { deeds: ["below"], level: 1 } },
   { id: "lampman.2", trade: "lampman", rung: 2, name: "Reading plates", kind: "a view", works: "The Deep", fee: F2,
     opens: "The lamp room issues you a report book. The class plate of every face on a level shows on the plan, charted or not. The book takes a pocket.",
     kit: { name: "Lampman's report book", place: "pocket", grade: "Works-modified", rule: "Shows the class plate of every face on a level, charted or not. Drawn on the Lampman's second ticket.", data: { plates: 1 } },
     fitted: "The book is in your locker at the pit top. Fit it in a pocket before you ride.",
     practical: { where: "The Offices", task: `In one visit to the Offices, bring out ${OFFICES_PRACTICAL} cr or more and clock out by the lift with a box of your card unspent.`, on: ["visit"], eased: `${OFFICES_PRACTICAL_EASED} cr will do.`,
-      conds: [{ say: `${OFFICES_PRACTICAL} cr or more brought out`, ok: (f, e) => N(f, "pay") >= (e ? OFFICES_PRACTICAL_EASED : OFFICES_PRACTICAL), got: (f) => `${N(f, "pay")} cr` },
+      conds: [{ say: `${OFFICES_PRACTICAL} cr or more brought out`, ok: (f, e) => N(f, "pay") >= (e ? OFFICES_PRACTICAL_EASED : OFFICES_PRACTICAL), got: (f) => `${N(f, "pay")} cr`,
+        count: { of: "cr brought out of one visit", need: OFFICES_PRACTICAL, eased: OFFICES_PRACTICAL_EASED, have: (f) => N(f, "pay") } },
         { say: "Out by the lift, not shown out", ok: (f) => !B(f, "shownOut"), got: (f) => (B(f, "shownOut") ? "shown out" : "by the lift") },
         { say: "A box of the card unspent", ok: (f) => N(f, "boxes") >= 1, got: (f) => `${N(f, "boxes")} unspent` }] },
     sim: { deeds: ["visit", "below"], level: 2 } },
@@ -149,7 +157,7 @@ export const TICKETS: TicketDef[] = [
     opens: "The Company holds no plan of the Old Workings, and a chart made there is lost when you ride up. Yours is kept between descents.",
     mods: [["deep.planKept", 1]], fitted: "In force on Levels 10 to 12: what you chart there stays charted.",
     practical: { where: "Levels 4 to 6", task: "In one descent on the Wet Levels, enter ten chambers of one level and signal the winder.", on: ["up"],
-      conds: [onLevels(4, 6, "The whole descent on Levels 4 to 6"), { say: "Ten chambers of one level entered", ok: (f) => N(f, "seen") >= 10, got: (f) => `${N(f, "seen")} entered` }, rang] },
+      conds: [onLevels(4, 6, "The whole descent on Levels 4 to 6"), { say: "Ten chambers of one level entered", ok: (f) => N(f, "seen") >= 10, got: (f) => `${N(f, "seen")} entered`, count: { of: "chambers entered on one level", need: 10, have: (f) => N(f, "seen") } }, rang] },
     sim: { deeds: ["below"], level: 4 } },
   { id: "lampman.4a", trade: "lampman", rung: 4, fork: true, branch: "Surveyor", name: "Surveyor", kind: "a view", works: "The Deep", fee: F4,
     opens: "The lamp room issues you a canary cage. On arriving at a level, its worst face is marked on the plan. The cage takes a pocket.",
@@ -202,7 +210,7 @@ export const TICKETS: TicketDef[] = [
     fitted: "The tin is in your locker at the pit top. Fit it in a pocket before you ride.",
     practical: { where: "Level 4 or below", task: "Signal the winder from Level 4 or below with 12 brass or more from the one descent.", on: ["up"],
       conds: [{ say: "Signalled from Level 4 or below", ok: (f) => N(f, "level") >= 4, got: (f) => `Level ${N(f, "level")}` },
-        { say: "12 brass or more brought up", ok: (f) => N(f, "brass") >= 12, got: (f) => `${N(f, "brass")} brass` }, rang] },
+        { say: "12 brass or more brought up", ok: (f) => N(f, "brass") >= 12, got: (f) => `${N(f, "brass")} brass`, count: { of: "brass brought up from one descent", need: 12, have: (f) => N(f, "brass") } }, rang] },
     sim: { deeds: ["below"], level: 5 } },
 
   // ---- Shot-firer
@@ -258,14 +266,14 @@ export const TICKETS: TicketDef[] = [
     opens: "The winder sets you down at the head of any open horizon, Levels 4, 7 and 10, whether or not you have thrown an inset there. The ride costs what it costs anyone.",
     mods: [["deep.express.L4", 1], ["deep.express.L7", 1], ["deep.express.L10", 1]], fitted: "In force at the cage: Levels 4, 7 and 10 are stops for you once their horizon is open.",
     practical: { where: "Levels 1 to 3", task: "In one descent go down two shafts, from Level 1 to Level 3, and signal the winder from Level 3.", on: ["up"], eased: "One shaft will do.",
-      conds: [{ say: "Two shafts gone down", ok: (f, e) => N(f, "shafts") >= (e ? 1 : 2), got: (f) => many(N(f, "shafts"), "shaft") },
+      conds: [{ say: "Two shafts gone down", ok: (f, e) => N(f, "shafts") >= (e ? 1 : 2), got: (f) => many(N(f, "shafts"), "shaft"), count: { of: "shafts gone down in the descent", need: 2, eased: 1, have: (f) => N(f, "shafts") } },
         { say: "From Level 1", ok: (f) => N(f, "start") === 1, got: (f) => `from Level ${N(f, "start")}` }, rang] },
     sim: { deeds: ["below"], level: 3 } },
   { id: "signalman.3", trade: "signalman", rung: 3, name: "Calling on", kind: "an action", works: "The Deep, at a face", fee: F3,
     opens: "At a face a call no longer takes the beat. You may call, and work plant or use a tool, in the same beat.",
     fitted: "In force at a face: a beat takes a call and one other order.",
     practical: { where: "A level with an old hand's cabin", task: "Close an old hand's job and signal the winder in the same descent.", on: ["up"],
-      conds: [{ say: "An old hand's job closed in the descent", ok: (f) => N(f, "jobs") >= 1, got: (f) => many(N(f, "jobs"), "job") }, rang] },
+      conds: [{ say: "An old hand's job closed in the descent", ok: (f) => N(f, "jobs") >= 1, got: (f) => many(N(f, "jobs"), "job"), count: { of: "old hand's job closed in the descent", need: 1, have: (f) => N(f, "jobs") } }, rang] },
     sim: { deeds: ["job", "below"], level: 5 } },
   { id: "signalman.4a", trade: "signalman", rung: 4, fork: true, branch: "Yardmaster", name: "Yardmaster", kind: "an action", works: "The Deep, in a party", fee: F4,
     opens: "One call a beat may go to a crew-mate's machine.",
@@ -288,7 +296,7 @@ export const TICKETS: TicketDef[] = [
     fitted: "Carried out by the ticket office from a tape reader, riding on the first press of yours once a claim stands. Charge is spent only in person, so a trial never runs while you are away.",
     order: { charge: `${TRIAL_CHARGE} charge a trial`, runs: true },
     practical: { where: "The yard", task: "Run a bout at the bench by hand, then have your keeper hold a line of yours at its hearing.", on: ["hearing"], auto: true, marks: ["trial"],
-      conds: [{ say: "A bout run at the bench since you entered", ok: (f) => N(f, "mark.trial") >= 1, got: (f) => many(N(f, "mark.trial"), "bout") },
+      conds: [{ say: "A bout run at the bench since you entered", ok: (f) => N(f, "mark.trial") >= 1, got: (f) => many(N(f, "mark.trial"), "bout"), count: marked("trial", "bout at the bench since entering", 1) },
         { say: "Your keeper stood for a line your crew holds", ok: (f) => B(f, "defence"), got: (f) => (B(f, "defence") ? `Line ${f.line}` : "it stood as claimant") },
         { say: "It held the line", ok: (f) => B(f, "won"), got: (f) => (B(f, "won") ? "held" : "lost") }] },
     sim: { deeds: ["hearing"] } },
@@ -307,7 +315,7 @@ export const TICKETS: TicketDef[] = [
     fitted: "At the Tote: the stake rides on a press of yours (a claim filed, a Stand, an entry, a bet struck) or on a box of yours settled at the whistle, and then goes on every fight of your machine still taking money. It never goes on by itself.",
     order: { charge: "None: a bet costs no charge", settings: [{ name: "stake", label: "Stake", options: STANDING_STAKES, unit: "cr" }] },
     practical: { where: "The Tote", task: "Put a bet on by hand and be paid more than you staked.", on: ["bet"], auto: true, marks: ["slip"],
-      conds: [{ say: "A bet put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "bet") },
+      conds: [{ say: "A bet put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "bet"), count: marked("slip", "bet put on by hand since entering", 1) },
         { say: "Paid more than was staked", ok: (f) => N(f, "returned") > N(f, "stake"), got: (f) => `${N(f, "returned")} cr on ${N(f, "stake")} cr` }] },
     sim: { deeds: ["bet"] } },
   { id: "foreman.town.2", trade: "foreman", rung: 2, branch: "town", name: "Wall order", kind: "an order", works: "The town", fee: P2,
@@ -315,14 +323,15 @@ export const TICKETS: TicketDef[] = [
     fitted: "In the town: at a whistle where you posted for the town, up to four of your crates of the good you set go on the wall under your name, within your shares, or on the footings or the monument when the wall takes none. Never at a whistle with no posting of yours.",
     order: { charge: "None: it rides on a posting of yours", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }] },
     practical: { where: "The wall", task: `By hand, place crates on the wall at ${WALL_PRACTICAL} whistles since entering.`, on: ["placed"], eased: `${WALL_PRACTICAL - 1} will do.`, marks: ["placed"],
-      conds: [{ say: `Crates placed by hand at ${WALL_PRACTICAL} whistles`, ok: (f, e) => N(f, "mark.placed") >= (e ? WALL_PRACTICAL - 1 : WALL_PRACTICAL), got: (f) => many(N(f, "mark.placed"), "whistle") }] },
+      conds: [{ say: `Crates placed by hand at ${WALL_PRACTICAL} whistles`, ok: (f, e) => N(f, "mark.placed") >= (e ? WALL_PRACTICAL - 1 : WALL_PRACTICAL), got: (f) => many(N(f, "mark.placed"), "whistle"),
+        count: marked("placed", "whistles with crates placed by hand", WALL_PRACTICAL, WALL_PRACTICAL - 1) }] },
     sim: { deeds: ["placed"] } },
   { id: "foreman.town.3", trade: "foreman", rung: 3, branch: "town", name: "Train order", kind: "an order", works: "The town", fee: P3,
     opens: "When you put the train's posting in a box yourself, your crates of a good you choose above a number you set are loaded with the hold. The order never fills a box.",
     fitted: "At the sidings: at a whistle where you posted for the train, your crates of the good you set above the number kept back are loaded on the next train that wants them. Never at a whistle with no posting of yours.",
     order: { charge: "None: it rides on a posting of yours", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }, { name: "keep", label: "Keep back", options: [0, 2, 4, 8], unit: "crates" }] },
     practical: { where: "The sidings", task: "Load the goods train by hand and be its largest loader when it leaves full.", on: ["train"], auto: true, marks: ["loaded"],
-      conds: [{ say: "Crates loaded by hand since you entered", ok: (f) => N(f, "mark.loaded") >= 1, got: (f) => (N(f, "mark.loaded") >= 1 ? "loaded" : "none loaded") },
+      conds: [{ say: "Crates loaded by hand since you entered", ok: (f) => N(f, "mark.loaded") >= 1, got: (f) => (N(f, "mark.loaded") >= 1 ? "loaded" : "none loaded"), count: marked("loaded", "loading by hand since entering", 1) },
         { say: "The train left full", ok: (f) => B(f, "full"), got: (f) => (B(f, "full") ? "full" : "short") },
         { say: "You were its largest loader", ok: (f) => B(f, "top"), got: (f) => (B(f, "top") ? "the largest" : "another loaded more") }] },
     sim: { deeds: ["train"] } },
@@ -373,7 +382,8 @@ export function otherBranch(t: TicketDef): TicketDef | undefined { return t.fork
 // ---------------------------------------------------------------------------------------------------------------------
 // State
 
-export interface Attempt { shift: number; era: number; ok: boolean[]; got: string[]; eased: boolean }
+/** `n`: for each condition with a count, the number the attempt reached (0 for the others). */
+export interface Attempt { shift: number; era: number; ok: boolean[]; got: string[]; eased: boolean; n?: number[] }
 /** `by`: the resident id of a neighbour who paid the fee (neighbours.md, "An entry"), absent when you paid it yourself. */
 export interface Entry { id: string; shift: number; era: number; tries: number; marks: Record<string, number>; best: Attempt | null; by?: string }
 export interface DeepWatch {
@@ -389,7 +399,8 @@ export interface DeepWatch {
 export interface ResBook {
   held: string[]; toward: string | null; wk?: number;
   brass?: number; tape?: number;
-  entry?: { ticket: string; by: string; era: number; shift: number } | null;
+  /** `sat`: times sat without passing, on an entry a neighbour paid. */
+  entry?: { ticket: string; by: string; era: number; shift: number; sat?: number } | null;
   by?: Record<string, string>;
 }
 
@@ -448,7 +459,7 @@ export interface Slice {
   patterns: Record<string, Pattern[]>;
   /** "plate:<giver>", "entry:<giver>", "pattern:<giver>" to era*100+week of their last: a plate and an entry once a week. */
   lastWeek: Record<string, number>;
-  /** "from>to" to the era of the last plate between two crew-mates: once an era. */
+  /** "from>to" to the era of the last plate between two crew-mates: once an era. "us:<id>": an understudy's one plate an era. */
   plateEra: Record<string, number>;
   /** era*100+week the person was last entered by an understudy. */
   gotEntry: number;
@@ -648,6 +659,7 @@ export function strike(ctx: Ctx, who: string, t: TicketDef, opts: { eased?: bool
   }
   ctx.enter(`First ${short(t)}`, name, { place: ID });
   ctx.emit(EV.ticket, { who, ticket: t.id, trade: t.trade, rung: t.rung, name: short(t), eased: !!opts.eased });
+  ctx.emit(EV.wantMet, { who, id: wantId(t.id) });
   if (who === "you") { sync(ctx); ctx.save(); }
 }
 
@@ -668,13 +680,116 @@ export function observe(ctx: Ctx, f: Feat): void {
     const g: Feat = { ...f };
     for (const [k, v] of Object.entries(e.marks)) g[`mark.${k}`] = v;
     const ok = pr.conds.map((c) => c.ok(g, eased));
-    const att: Attempt = { shift: st.clock.shift, era: st.clock.era, ok, got: pr.conds.map((c) => c.got?.(g) ?? ""), eased };
+    const att: Attempt = { shift: st.clock.shift, era: st.clock.era, ok, got: pr.conds.map((c) => c.got?.(g) ?? ""), eased, n: pr.conds.map((c) => (c.count ? c.count.have(g) : 0)) };
     e.tries += 1;
     const met = (a: Attempt | null) => (a ? a.ok.filter(Boolean).length : -1);
-    if (met(att) >= met(e.best)) e.best = att;
+    // The nearest attempt so far; on equal conditions met, the one that came nearer on its counts.
+    const nearer = (a: Attempt, b: Attempt | null) => !b || (a.n ?? []).reduce((x, v, i) => x + Math.min(1, v / Math.max(1, pr.conds[i]?.count?.need ?? 1)), 0) >= (b.n ?? []).reduce((x, v, i) => x + Math.min(1, v / Math.max(1, pr.conds[i]?.count?.need ?? 1)), 0);
+    if (met(att) > met(e.best) || (met(att) === met(e.best) && nearer(att, e.best))) e.best = att;
     if (ok.every(Boolean)) strike(ctx, "you", t, { eased });
     else say(ctx, s, `${short(t)}: not passed. ${pr.conds.filter((_, i) => !ok[i]).map((c, i2) => { const idx = pr.conds.indexOf(c); void i2; return `${c.say}${att.got[idx] ? ` (${att.got[idx]})` : ""}`; }).join("; ")}.`);
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// How near a practical is, and what a resident may pin (keeper three, ruling R1b)
+
+/** A practical's want id: stable while the ticket is not held. */
+export const wantId = (ticketId: string): string => `progress.practical.${ticketId}`;
+/** "7 of 10 chambers entered in the descent". */
+export interface Near { of: string; have: number; need: number }
+/** The place a practical is sat in, as a place id. */
+export function placeOf(t: TicketDef): string {
+  const k = t.practical.on[0];
+  if (k === "visit") return "offices";
+  if (k === "hearing" || k === "taken" || k === "trial") return "lines";
+  if (k === "placed" || k === "train" || k === "loaded") return "town";
+  if (k === "bet" || k === "slip") return "tote";
+  return "deep";
+}
+const readsDescent = (t: TicketDef): boolean => t.practical.on.some((k) => k === "up" || k === "face");
+/** The descent standing now, as the examiner would read it if the winder were signalled this moment. */
+function liveFeat(s: Slice): Feat | null {
+  const w = s.watch.deep;
+  return w ? { k: "up", seen: w.seen, faces: w.faces, shafts: w.shafts, jobs: w.jobs, start: w.start, deepest: w.level, level: w.level } : null;
+}
+/**
+ * How near the person is to a practical. `counts`: each condition that is a number, at the furthest of the nearest
+ * attempt, the descent standing now and the deeds marked since entering. `now`: the same for the descent standing now
+ * alone, while one stands. `met`: conditions the nearest attempt met, of `of`. Nothing counts before entering.
+ */
+export function nearness(ctx: Ctx, t: TicketDef): { counts: Near[]; now: Near[] | null; met: number; of: number; entered: boolean } {
+  const s = slice(ctx), i = entered(s, t.id), e = i >= 0 ? s.slots[i]! : null;
+  const eased = !!e && easedFor(ctx, t);
+  const live = e && readsDescent(t) ? liveFeat(s) : null;
+  const marks: Feat = { k: "up" };
+  for (const [k, v] of Object.entries(e?.marks ?? {})) marks[`mark.${k}`] = v;
+  const counts: Near[] = [], now: Near[] = [];
+  t.practical.conds.forEach((c, j) => {
+    if (!c.count) return;
+    const need = eased && c.count.eased !== undefined ? c.count.eased : c.count.need;
+    const have = e ? Math.max(e.best?.n?.[j] ?? 0, live ? c.count.have(live) : 0, c.count.have(marks)) : 0;
+    counts.push({ of: c.count.of, have: Math.min(have, need), need });
+    if (live) now.push({ of: c.count.of, have: Math.min(c.count.have(live), need), need });
+  });
+  return { counts, now: live ? now : null, met: e?.best ? e.best.ok.filter(Boolean).length : 0, of: t.practical.conds.length, entered: !!e };
+}
+export function nearText(n: Near[]): string { return n.map((x) => `${x.have} of ${x.need} ${x.of}`).join(", "); }
+/**
+ * Set while a descent stands and the person is entered for a practical the descent is judged on: how far this descent has
+ * gone toward it ("Lampman I: 7 of 10 chambers entered in the descent, 1 of 1 face won in the descent."), for the Deep to
+ * print where the practical is earned. A plain string flag; absent otherwise.
+ */
+export const LIVE_FLAG = "progress.practical.live";
+function liveFlag(ctx: Ctx): void {
+  const s = slice(ctx), parts: string[] = [];
+  if (s.watch.deep) for (const e of s.slots) {
+    const t = e && ticket(e.id);
+    if (!t || !readsDescent(t)) continue;
+    const nr = nearness(ctx, t);
+    if (nr.now?.length) parts.push(`${short(t)}: ${nearText(nr.now)}`);
+  }
+  if (parts.length) ctx.state.flags[LIVE_FLAG] = `${parts.join(". ")}.`;
+  else delete ctx.state.flags[LIVE_FLAG];
+}
+/** The practicals a resident could sit now: each ladder's next ticket (both branches at a fork), its prerequisite held. */
+export function sittable(ctx: Ctx, who: string): TicketDef[] {
+  const held = who === "you" ? ctx.state.player.tickets : (slice(ctx).res[who]?.held ?? []);
+  return TICKETS.filter((t) => {
+    if (t.given || held.includes(t.id)) return false;
+    const prev = before(t), other = otherBranch(t);
+    return (!prev || held.includes(prev.id)) && !(other && held.includes(other.id));
+  });
+}
+/**
+ * What a resident could pin at the ticket office: each practical they could sit, with what it needs (the fee in brass and
+ * tape until they are entered, then each count the practical asks, as near as they have come). Read only and cheap: it is
+ * called for every understudy at a whistle.
+ */
+export function wants(ctx: Ctx, who: string): Want[] {
+  const s = slice(ctx);
+  if (who !== "you") {
+    if (!ctx.resident(who)) return [];
+    const rb = s.res[who], purse = purseOf(ctx, who), first = rb?.entry?.ticket ?? rb?.toward ?? null;
+    const list = sittable(ctx, who).sort((a, b) => Number(b.id === first) - Number(a.id === first));
+    return list.map((t) => {
+      const entered = rb?.entry?.ticket === t.id;
+      const needs: WantNeed[] = [];
+      if (!entered && t.fee.brass) needs.push({ of: "brass", have: Math.min(purse.brass, t.fee.brass), need: t.fee.brass });
+      if (!entered && t.fee.tape) needs.push({ of: "tape", have: Math.min(purse.tape, t.fee.tape), need: t.fee.tape });
+      needs.push({ of: "count", have: 0, need: 1, label: "practical passed" });
+      return { id: wantId(t.id), title: `${short(t)}'s practical`, needs, go: entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
+    });
+  }
+  const p = ctx.state.player;
+  return sittable(ctx, "you").map((t) => {
+    const nr = nearness(ctx, t), needs: WantNeed[] = [];
+    if (!nr.entered && t.fee.brass) needs.push({ of: "brass", have: Math.min(p.brass, t.fee.brass), need: t.fee.brass });
+    if (!nr.entered && t.fee.tape) needs.push({ of: "tape", have: Math.min(p.punchTape, t.fee.tape), need: t.fee.tape });
+    for (const c of nr.counts) needs.push({ of: "count", have: c.have, need: c.need, label: c.of });
+    if (!nr.counts.length) needs.push({ of: "count", have: nr.met, need: nr.of, label: `conditions met${nr.entered ? " at the nearest attempt" : ""}` });
+    return { id: wantId(t.id), title: `${short(t)}'s practical`, needs, go: nr.entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -759,7 +874,7 @@ function pollSidings(ctx: Ctx): void {
 }
 /** Bring the examiner up to date with what the places hold. Cheap and idempotent: the shell calls it at every draw through the badge. */
 export function poll(ctx: Ctx): void {
-  try { pollDeep(ctx); pollYard(ctx); pollSidings(ctx); } catch (e) { console.error("systems/progress poll failed", e); }
+  try { pollDeep(ctx); pollYard(ctx); pollSidings(ctx); liveFlag(ctx); } catch (e) { console.error("systems/progress poll failed", e); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -937,6 +1052,11 @@ function nextToward(st: WorldState, r: Resident, rb: ResBook): string | null {
  */
 export const SIM_PASS = [0, 0.5, 0.34, 0.22, 0.15];
 const SIM_PASS_MAX = 0.8;
+/**
+ * The weight of sitting a practical a neighbour paid for: the understudy goes to sit it, so that the first rung passes
+ * at the cap (8 in 10 a sitting) and the second about two in three. A guess; the verdict saw mara stamp an entry and never sit.
+ */
+export const SIT_WEIGHT = 2;
 const DEED_WEIGHT: Record<string, number> = { below: 1, visit: 0.8, run: 0.22, want: 0.5, placed: 0.3, hearing: 2.5, bet: 0.6, official: 6, stray: 6, main: 6, job: 3, train: 4 };
 /**
  * What an understudy brings up, by deed, into its own purse of brass and tape: brass from below (more from deeper), tape
@@ -993,8 +1113,11 @@ function simResidents(ctx: Ctx): void {
         rb.entry = { ticket: t.id, by: r.id, era: st.clock.era, shift: st.clock.shift };
       }
     }
-    if (!t || rb.entry?.ticket !== t.id || !deeds.length || rb.wk === weekKey(ctx)) { delete s.deeds[r.id]; continue; }
-    let weight = 0;
+    // A neighbour paid the fee: the understudy goes and sits the practical at the first whistle it looks in, and again at
+    // each one after until it passes (the examiner still passes it once a week at most), whatever else it did.
+    const gift = !!t && rb.entry?.ticket === t.id && rb.entry.by !== r.id;
+    if (!t || rb.entry?.ticket !== t.id || (!deeds.length && !gift) || rb.wk === weekKey(ctx)) { delete s.deeds[r.id]; continue; }
+    let weight = gift ? SIT_WEIGHT : 0;
     for (const d of deeds) {
       const [kind, lv] = d.split(":");
       if (!t.sim.deeds.includes(kind!)) continue;
@@ -1002,6 +1125,12 @@ function simResidents(ctx: Ctx): void {
       weight = Math.max(weight, DEED_WEIGHT[kind!] ?? 1);
     }
     if (weight > 0 && rnd() < Math.min(SIM_PASS_MAX, SIM_PASS[t.rung]! * weight)) strike(ctx, r.id, t);
+    else if (gift) {
+      const e = rb.entry!;
+      e.sat = (e.sat ?? 0) + 1;
+      ctx.notice(`${r.name} sat the practical for ${short(t)} at ${t.practical.where} and did not pass. ${nameOf(ctx, e.by)} paid the entry; it stands, and ${r.name} sits again at the next whistle in.`,
+        { cause: r.name, place: ID, kind: "report" });
+    }
     delete s.deeds[r.id];
   }
 }
@@ -1050,8 +1179,15 @@ export const crewMates = (ctx: Ctx, a: string, b: string): boolean => { const x 
 const isResident = (ctx: Ctx, who: string): boolean => who === "you" || !!ctx.resident(who);
 const hashKey = (s: string): string => hash(s).toString(36);
 
-/** A deed in the log: a notice this era whose cause names one resident. */
-export interface Deed { key: string; text: string; shift: number; who: string }
+/** A deed in the log: a notice this era whose cause names one resident. `hooter`: it sounded on the hooter. */
+export interface Deed { key: string; text: string; shift: number; who: string; hooter: boolean }
+/** A notice that names a resident's machine or hand without naming them as its cause: "fought by ox's TIN OPENER". */
+function mentions(ctx: Ctx, text: string, who: string): boolean {
+  const name = nameOf(ctx, who);
+  if (!name) return false;
+  const n = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\w])${n}'s\\b|\\bby ${n}\\b`, who === "you" ? "" : "i").test(text);
+}
 /** Who a notice's cause names, as a resident id, or null. "mara", "mara of Branch 07", "mara, Branch 07" all name mara. */
 function causeWho(ctx: Ctx, cause: string | undefined): string | null {
   const raw = (cause ?? "").trim();
@@ -1072,11 +1208,13 @@ export function deeds(ctx: Ctx, opts: { who?: string; since?: number; limit?: nu
     prev = n.shift;
     if (opts.since !== undefined && n.shift < opts.since) break;
     if (n.place === "goals" || (n.place === ID && !/passed the practical|TICKET STRUCK/.test(n.text))) continue;
-    const who = causeWho(ctx, n.cause);
+    let who = causeWho(ctx, n.cause);
+    // A deed done for someone with their machine is theirs too: the line won by a mate's machine on your claim.
+    if (opts.who && who !== opts.who && mentions(ctx, n.text, opts.who)) who = opts.who;
     if (!who || (opts.who && who !== opts.who)) continue;
     const key = `${st.clock.era}.${n.shift}.${hashKey(n.text)}`;
     if (out.some((d) => d.key === key)) continue;
-    out.push({ key, text: n.text.length > 140 ? `${n.text.slice(0, 137)}...` : n.text, shift: n.shift, who });
+    out.push({ key, text: n.text.length > 140 ? `${n.text.slice(0, 137)}...` : n.text, shift: n.shift, who, hooter: n.kind === "hooter" });
   }
   return out;
 }
@@ -1101,7 +1239,12 @@ export function canPlate(ctx: Ctx, from: string, to: string, deedKey?: string): 
   if (s.lastWeek[`plate:${from}`] === weekKey(ctx)) return "A brass plate has been cast this week. One a week.";
   if (crewMates(ctx, from, to) && s.plateEra[`${from}>${to}`] === st.clock.era) return `${nameOf(ctx, to)} is a crew-mate and has had a plate from ${from === "you" ? "you" : nameOf(ctx, from)} this era. Once an era.`;
   if (purseOf(ctx, from).brass < PLATE_BRASS) return `A brass plate costs ${PLATE_BRASS} brass. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).brass}.`;
-  if (deedKey !== undefined && !deeds(ctx, { who: to, limit: 60 }).some((d) => d.key === deedKey)) return "That deed is not in this era's log.";
+  // An understudy casts one an era, and only for a deed that sounded on the hooter (keeper three, ruling R2): a person
+  // would pick the deed, and the hooter is the nearest a rule comes to what a person would pick.
+  if (from !== "you" && s.plateEra[`us:${from}`] === st.clock.era) return `${nameOf(ctx, from)} has cast a brass plate this era.`;
+  const deed = deedKey !== undefined ? deeds(ctx, { who: to, limit: 60 }).find((d) => d.key === deedKey) : undefined;
+  if (deedKey !== undefined && !deed) return "That deed is not in this era's log.";
+  if (from !== "you" && deed && !deed.hooter) return "Only a deed that sounded on the hooter.";
   if (deedKey === undefined && !deeds(ctx, { who: to, limit: 1 }).length) return `Nothing of ${nameOf(ctx, to)}'s is in this era's log yet.`;
   return null;
 }
@@ -1113,6 +1256,7 @@ export function castPlate(ctx: Ctx, from: string, to: string, deedKey: string): 
   pay(ctx, from, { brass: PLATE_BRASS });
   s.lastWeek[`plate:${from}`] = weekKey(ctx);
   if (crewMates(ctx, from, to)) s.plateEra[`${from}>${to}`] = st.clock.era;
+  if (from !== "you") s.plateEra[`us:${from}`] = st.clock.era;
   const plate: Plate = { id: `plate-${st.clock.era}-${st.clock.shift}-${from}-${to}`, from, to, deed: deed.text, deedKey, era: st.clock.era, shift: st.clock.shift };
   s.plates.push(plate);
   if (s.plates.length > PLATE_LOG) s.plates.splice(0, s.plates.length - PLATE_LOG);
@@ -1126,6 +1270,20 @@ export function castPlate(ctx: Ctx, from: string, to: string, deedKey: string): 
   ctx.notice(`${fn} cast a brass plate for ${tn}, for the deed of ${when}: ${deed.text.length > 90 ? `${deed.text.slice(0, 87)}...` : deed.text} It is fixed on ${tn === "you" ? "your" : `${tn}'s`} mantelpiece with both names.`,
     { cause: fn, place: ID, kind: to === "you" ? "hooter" : "board" });
   return null;
+}
+/**
+ * What the plate form offers `from` for `to`: the deeds to cast for, or nothing and why not. Once a plate is cast this
+ * week the list is gone and the form says which plate it was (the verdict's fault: the list stayed up after casting).
+ */
+export function plateChoices(ctx: Ctx, from: string, to: string): { deeds: Deed[]; why: string | null; cast: Plate | null } {
+  const s = slice(ctx);
+  const why = canPlate(ctx, from, to);
+  if (s.lastWeek[`plate:${from}`] === weekKey(ctx)) {
+    const cast = [...s.plates].reverse().find((p) => p.from === from) ?? null;
+    return { deeds: [], why: `${cast ? `A brass plate was cast this week, for ${nameOf(ctx, cast.to)}. ` : ""}One a week: the next may be cast from Monday 06.00.`, cast };
+  }
+  if (why) return { deeds: [], why, cast: null };
+  return { deeds: deeds(ctx, { who: to, limit: 6 }).filter((d) => from === "you" || d.hooter), why: null, cast: null };
 }
 /** The plates on a resident's mantelpiece, newest first. */
 export function mantelpiece(ctx: Ctx, who: string): Plate[] { return slice(ctx).plates.filter((p) => p.to === who).reverse(); }
@@ -1305,7 +1463,8 @@ function simGifts(ctx: Ctx): void {
     if (r.isPlayer || !ctx.present(r.id)) continue;
     const purse = purseOf(ctx, r.id);
     if (s.lastWeek[`plate:${r.id}`] !== wk && purse.brass >= PLATE_BRASS + US_KEEP_BRASS && rnd() < US_P_PLATE) {
-      const list = deeds(ctx, { since: weekStart, limit: 40 }).filter((d) => d.who !== r.id && ctx.lampLit(d.who) && !canPlate(ctx, r.id, d.who, d.key));
+      // Only a deed that sounded on the hooter, and one plate an era (canPlate holds both).
+      const list = deeds(ctx, { since: weekStart, limit: 40 }).filter((d) => d.hooter && d.who !== r.id && ctx.lampLit(d.who) && !canPlate(ctx, r.id, d.who, d.key));
       const d = pickBy(rnd, list, (x) => leaning(ctx, r.id, x.who));
       if (d) castPlate(ctx, r.id, d.who, d.key);
     }
@@ -1492,6 +1651,15 @@ export function badge(ctx: Ctx): string | undefined {
   const n = st.player.tickets.filter((id) => !ticket(id)?.given).length;
   return n ? `${n} held` : undefined;
 }
+/**
+ * The person has something at the ticket office: brass or tape in hand, a ticket, an entry, or a plate, pattern or entry
+ * given either way. Until then the office opens on one line (keeper three, ruling R6).
+ */
+export function anythingHere(ctx: Ctx): boolean {
+  const st = ctx.state, p = st.player, s = slice(ctx);
+  return p.brass > 0 || p.punchTape > 0 || p.tickets.some((id) => !ticket(id)?.given) || s.slots.some(Boolean)
+    || s.gifts.some((g) => g.from === "you" || g.to === "you") || s.asks.length > 0;
+}
 /** The book has been opened: nothing on it is new any more. */
 export function seen(ctx: Ctx): void { slice(ctx).fresh = []; }
 /** The gifts page has been opened. */
@@ -1524,7 +1692,7 @@ export function setupDemo(ctx: Ctx): void {
   if (!s.slots.some(Boolean)) {
     enter(ctx, "fitter.2");
     const e = s.slots[entered(s, "fitter.2")];
-    if (e) { e.tries = 2; e.best = { shift: st.clock.shift, era: st.clock.era, ok: [true, true, false, true], got: ["Level 2", "3 won", "58%", "the winder was signalled"], eased: false }; }
+    if (e) { e.tries = 2; e.best = { shift: st.clock.shift, era: st.clock.era, ok: [true, true, false, true], got: ["Level 2", "3 won", "58%", "the winder was signalled"], eased: false, n: [0, 3, 0, 0] }; }
     enter(ctx, "signalman.1");
   }
   const names = st.residents.filter((r) => !r.isPlayer);
@@ -1535,7 +1703,8 @@ export function setupDemo(ctx: Ctx): void {
   // A neighbour's plate on the mantelpiece and another's pattern on the bench, for the gifts page.
   const a = names[2], b = names[4];
   if (a && b) {
-    ctx.notice(`${st.player.name} placed 2 crates on the Baths.`, { cause: st.player.name, place: "town" });
+    // An understudy casts only for a deed that sounded on the hooter.
+    ctx.notice(`${st.player.name} topped out the Baths with the last 2 crates.`, { cause: st.player.name, place: "town", kind: "hooter" });
     const key = deeds(ctx, { who: "you", limit: 1 })[0]?.key;
     resBook(ctx, a.id).brass = Math.max(resBook(ctx, a.id).brass ?? 0, 4);
     if (key) castPlate(ctx, a.id, "you", key);

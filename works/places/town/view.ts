@@ -2,8 +2,9 @@
  * The town's screen: the wall first, then the scheme, the train, the meeting hall, the chest and your house.
  * DOM only. Every rule lives in rules.ts.
  */
+import { EV } from "../../core/keys";
 import { GOODS, HOLD, SHIFTS_PER_ERA, type Ctx, type Good } from "../../core/types";
-import { bar, button, facts, h, modal, note, panel, para, screen, table, tag, toast } from "../../ui/kit";
+import { bar, button, facts, fold, h, modal, note, panel, para, screen, table, tag, toast } from "../../ui/kit";
 import {
   BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, POSTING, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
   type ChairKey, type Scheme, type SchemeDef,
@@ -14,6 +15,7 @@ import {
   raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, voteBylaw, whenShort,
   plural, qty, whoOf, agenda, demoWallDone, monumentCourses, placeMonument, stampArticles, march, monumentOpen,
   townOffer, postTown, charterFee, openWeek, weekOpen, boutsOnGround, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
+  clerkMayPick, drawLeft, whenIn, occupiedStreets, roomsOf, roomWant, WANT, opensAt, weekBook, shelfLabel,
 } from "./rules";
 import { colourOf, drawPlaque, drawSchemeGrid, drawWall, svg } from "./wall";
 
@@ -64,34 +66,45 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
   }
   const s = town(ctx);
   el.append(h("style", CSS));
+  const nc = ctx.newcomer();
   const o = s.orders.filter((x) => x.leaves > ctx.state.clock.shift).sort((a, b) => a.leaves - b.leaves)[0];
   el.append(
     h("h2", "The town"),
-    note(`${ctx.state.town.name}. Chest ${ctx.state.town.chest} cr. Next town meeting ${whenShort(ctx, nextMeeting(ctx))}.${o ? ` The ${o.label} train leaves ${whenShort(ctx, o.leaves)}.` : ""} Town business costs no charge.`),
+    note(nc
+      ? `${ctx.state.town.name}.${o ? ` The ${o.label} train leaves ${whenShort(ctx, o.leaves)}.` : ""} Town business costs no charge.`
+      : `${ctx.state.town.name}. Chest ${ctx.state.town.chest} cr. Next town meeting ${whenShort(ctx, nextMeeting(ctx))}.${o ? ` The ${o.label} train leaves ${whenShort(ctx, o.leaves)}.` : ""} Town business costs no charge.`),
   );
+  const up = s.schemes.filter((x) => x.toppedOut !== undefined);
   {
-    const up = s.schemes.filter((x) => x.toppedOut !== undefined);
     const plates = up.filter((x) => x.topHolder === "you").length, starsN = up.filter((x) => x.lastBy === "you").length, chose = s.schemes.filter((x) => x.chosenBy === "you").length;
     const yours = [plates ? `your name plate on ${plates}` : "", starsN ? `your star on ${starsN}` : "", chose ? `${chose} chosen by you as Clerk` : ""].filter(Boolean).join(", ");
-    el.append(note(`The wall: ${up.length} of ${SCHEMES.length} schemes stand${yours ? ` (${yours})` : ""}. ${s.monument && march(ctx) && up.length < SCHEMES.length
+    if (!nc) el.append(note(`The wall: ${up.length} of ${SCHEMES.length} schemes stand${yours ? ` (${yours})` : ""}. ${s.monument && march(ctx) && up.length < SCHEMES.length
       ? `Schemes are stopped while the Company is up from the gate, and the monument course is open to the last whistle: ${plural(monumentCourses(s), "course")}, ${plural(s.monument.total, "crate")}, ${plural(s.monument.week === ctx.week() ? s.monument.weekCrates : 0, "crate")} this week.`
       : s.monument && up.length === SCHEMES.length
       ? `The wall is finished and the works go on at the monument: ${plural(monumentCourses(s), "course")}, ${plural(s.monument.total, "crate")}, ${plural(s.monument.week === ctx.week() ? s.monument.weekCrates : 0, "crate")} this week.`
       : `Each scheme is cut to the town's hands on Monday, a share each. When the last scheme tops out the town builds its monument, which takes any crate and has no fixed size.`}`));
   }
-  el.append(h("div.tw-wallscroll", drawWall(ctx, {
+  const wall = h("div.tw-wallscroll", drawWall(ctx, {
     built: (sc) => plaque(ctx, sc),
     scaffold: () => ctx.go("town", "scheme"),
     plot: (def) => toast(`Plot for the ${def.name}, ${def.width} bays. ${def.effect}`),
-  })));
-  el.append(h("div.tw-legend", ctx.state.crews.map((c, i) => h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), `${c.name}, ${ctx.state.town.streets[i] ?? ""}${c.isPlayers ? " (yours)" : ""}`)),
+  }));
+  const legend = h("div.tw-legend", ctx.state.crews.map((c, i) => h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), `${c.name}, ${ctx.state.town.streets[i] ?? ""}${c.isPlayers ? " (yours)" : ""}`)),
     h("span", h("span.tw-sw", { style: { background: CHEST_COLOUR } }), "the chest's commission"),
-    h("span", h("span.tw-sw", { style: { background: "transparent", outline: "2px solid #fff" } }), "your crates")));
-  el.append(h("div.tw-tabs", TABS.map(([k, label]) => {
+    h("span", h("span.tw-sw", { style: { background: "transparent", outline: "2px solid #fff" } }), "your crates"));
+  // A newcomer's first days (R6): the town shows what they can act on, and the rest is one closed row each.
+  if (nc) el.append(fold(`The wall: ${up.length} of ${SCHEMES.length} schemes stand`, [wall, legend]));
+  else el.append(wall, legend);
+  const tabBtn = ([k, label]: [string, string]) => {
     const b = button(label, () => ctx.go("town", k));
     if (k === tab) b.classList.add("on");
     return b;
-  })));
+  };
+  if (nc) {
+    const near = TABS.filter(([k]) => k === "scheme" || k === "train" || k === "house");
+    const far = TABS.filter(([k]) => k === "hall" || k === "chest");
+    el.append(h("div.tw-tabs", near.map(tabBtn)), tab === "hall" || tab === "chest" ? h("div.tw-tabs", far.map(tabBtn)) : fold("The meeting hall and the chest", h("div.tw-tabs", far.map(tabBtn))));
+  } else el.append(h("div.tw-tabs", TABS.map(tabBtn)));
   const body = h("div");
   el.append(body);
   if (tab === "scheme") schemeTab(body, ctx);
@@ -102,6 +115,17 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
 }
 
 const done = (ctx: Ctx, err: string | null, ok?: string) => { if (err) toast(err, "bad"); else { if (ok) toast(ok, "good"); ctx.redraw(); } };
+/**
+ * The pin (R1b): the one thing the person is working toward. Goals keeps it and gives it a row on every day sheet. A
+ * pinned want's button takes the pin down.
+ */
+function pinButton(ctx: Ctx, id: string, what: string): HTMLElement {
+  const on = ctx.pinOf("you") === id;
+  return button(on ? "Pinned" : "Pin", () => { ctx.emit(EV.pin, { who: "you", id: on ? "" : id }); toast(on ? `${what}: unpinned.` : `${what}: pinned. Your day sheet carries a row for it.`, "good"); ctx.redraw(); },
+    { tone: on ? "go" : "plain", title: on ? "Your pin. Press to take it down." : "Pin this as the one thing you are working toward. One pin at a time." });
+}
+/** A newcomer's closed row (R6), or the children as they are once the first days are over. */
+const foldIf = (nc: boolean, title: string, children: (HTMLElement | null)[]): HTMLElement[] => (nc ? [fold(title, children)] : children.filter((x): x is HTMLElement => !!x));
 const storeLine = (ctx: Ctx) => {
   const st = ctx.state.player.store;
   const has = GOODS.filter((g) => (st[g] ?? 0) > 0).map((g) => qty(st[g] ?? 0, g));
@@ -123,7 +147,7 @@ function carryRow(ctx: Ctx, prefer: "train" | "wall" = "wall"): HTMLElement {
       if (p) return tag(`${at(x)}: ${p.label}`, p.by === "town" ? "good" : "dim");
       if (!offer) return tag(`${at(x)}: open`, "dim");
       return button(`Carry ${HOLD} ${goodName(offer.good)} home at ${at(x)}`, () => done(ctx, postTown(ctx, "you", x, offer.good, offer.for), `Posted for ${at(x)}: ${HOLD} ${goodName(offer.good)} from the gate, ${offer.cost} cr out at the whistle.`),
-        { disabled: ctx.state.player.credits < offer.cost, title: `The machine's job for that shift. ${offer.cost} cr is paid out when it is settled.` });
+        { disabled: ctx.state.player.credits < offer.cost, title: `The machine's job for that shift. ${offer.cost} cr is laid out at the gate when it is settled.` });
     })));
 }
 
@@ -170,11 +194,16 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
   if (!sc) {
     const stopped = marching ? current(s) : undefined;
     if (stopped) el.append(note(`The Company is up from the gate. The ${SCHEME_BY_KEY[stopped.key]!.name} stands at ${filledCount(stopped)} of ${slotCount(stopped)} crates until the new era, and its places take nothing until then. What is in your store at the last whistle goes back to the Company; what is in the monument stays.`));
-    if (!marching && s.draw.length && s.chairs.clerk?.holder === "you") {
+    if (clerkMayPick(ctx)) {
+      const left = drawLeft(s);
+      const lot = s.named?.by === "lot" ? SCHEME_BY_KEY[s.named.key]!.name : null;
       el.append(panel("You are Clerk of Works: pick the next scheme",
-        para(`Three schemes are drawn. The lot picks at ${whenShort(ctx, s.pickBy)} if you do not.`),
-        h("div.tw-cards", s.draw.map((k) => schemeCard(ctx, SCHEME_BY_KEY[k]!, button("Choose", () => done(ctx, clerkPick(ctx, k), `The ${SCHEME_BY_KEY[k]!.name} goes on the wall.`), { tone: "go" })))),
+        para(lot
+          ? `The lot drew the ${lot} before the chair was yours. Name it or another of the ${left.length} by ${whenShort(ctx, opensAt(ctx))}, when its scaffold goes up; if you name none, the lot's draw stands.`
+          : `${left.length === s.draw.length ? "Three schemes are drawn" : `The builders struck your first choice. ${left.length} are left`}. The lot picks at ${whenShort(ctx, opensAt(ctx))} if you do not.`),
+        h("div.tw-cards", left.map((k) => schemeCard(ctx, SCHEME_BY_KEY[k]!, button("Choose", () => done(ctx, clerkPick(ctx, k), `You name the ${SCHEME_BY_KEY[k]!.name}. Its scaffold goes up ${whenShort(ctx, opensAt(ctx))}.`), { tone: "go" })))),
       ));
+      if (!monumentOpen(ctx)) el.append(footingsPanel(ctx));
     } else if (s.monument && monumentOpen(ctx)) {
       const m = s.monument;
       const st = ctx.state.player.store;
@@ -221,14 +250,19 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
   const openBy = (row: number) => tally(open.filter((o) => o.r === row).map((o) => sc.rows[o.r]!.slots[o.i]!.g));
   const fits = GOODS.filter((g) => (store[g] ?? 0) > 0 && openSlots(sc, g).length);
   const room = wallRoom(ctx, "you");
+  const nc = ctx.newcomer();
+  const earns = [
+    `EARNS     a holding of 1 a crate; ${bondValue(s) === 2 ? "two" : "one"} more each for you and your neighbour when it sits`,
+    `          beside or on a crate from another street. The last crate takes the star and no holding.`,
+  ];
   el.append(panel(`${def.name} | Scheme ${sc.no} | ${filledCount(sc)}/${slotCount(sc)} crates`,
     drawSchemeGrid(ctx, sc, (r, i) => place(sc.rows[r]!.slots[i]!.g, 1, { r, i }), can, describe),
     screen([
       `OPEN      ${["Footings", "Frame", "Fit-out"].map((n, r) => openBy(r) ? `${n}: ${openBy(r)}` : "").filter(Boolean).join(".  ") || "nothing"}`,
       `ON HAND   ${storeLine(ctx)}`,
-      `EARNS     a holding of 1 a crate; ${bondValue(s) === 2 ? "two" : "one"} more each for you and your neighbour when it sits`,
-      `          beside or on a crate from another street. The last crate takes the star and no holding.`,
+      ...(nc ? [] : earns),
     ]),
+    nc ? fold("What a crate on the wall earns", screen(earns)) : null,
     h("div.row", room <= 0 ? [note(wallRefusal(ctx, "you"))] : fits.length ? fits.flatMap((g) => [
       button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open place that makes most bonds" }),
       Math.min(store[g] ?? 0, openSlots(sc, g).length, room) > 1 ? button(`${Math.min(store[g] ?? 0, openSlots(sc, g).length, room)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
@@ -237,18 +271,20 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     ]),
     room > 0 ? carryRow(ctx) : null,
   ));
-  el.append(panel("The roll | who builds this week", screen(rollLines(ctx)),
+  const given = weekBook(ctx).wall.you ?? 0;
+  el.append(panel("The roll | who builds this week",
+    h("div.row", para(h("b", `Your share of the ${def.name}: `), `${Math.min(given, sc.cut?.share ?? 0)} of ${plural(sc.cut?.share ?? 0, "crate")} placed this week.`), pinButton(ctx, WANT.wall, `Your share of the ${def.name}`)),
+    screen(rollLines(ctx)),
     note(`A share is held for each hand until Thursday 22.00, and nobody gives more than one before then. From Friday 06.00 any resident may give one share more; nobody gives more than two in a week.${room > 0 ? ` You may place ${plural(room, "crate")} more this week.` : ""}`)));
 
   const mo = orderNote(ctx, "wall", sc.key);
-  if (mo) el.append(mo);
   const total = Object.values(sc.shares).reduce((a, b) => a + b, 0);
   const holders = Object.entries(sc.shares).sort((a, b) => b[1] - a[1]);
   const mine = sc.shares.you ?? 0;
   // Shares at topping out, guessed from the shares a crate has earned so far.
   const perCrate = filledCount(sc) ? total / filledCount(sc) : 2;
   const est = def.takings ? Math.round((10 * def.takings * T.takingsToHolders) / Math.max(1, total + left * perCrate)) : 0;
-  el.append(h("div.grid",
+  const billGrid = h("div.grid",
     panel("The bill",
       table(["Row", "Needs", "Placed"], sc.rows.map((r) => [r.name + (r.name === "Fit-out" && ctx.mod("town.fitOut", 1) !== 1 ? " (cut)" : ""), tally(r.slots.map((x) => x.g)), `${r.slots.filter((x) => x.by).length}/${r.slots.length}`])),
       facts([
@@ -267,7 +303,8 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ? `When this scheme tops out, its largest holder takes the Clerk's chair and picks the next scheme from three (the sitting Clerk excepted). ${holders[0] ? (holders[0][0] === "you" ? `You lead with ${mine}.` : `${whoOf(ctx, holders[0][0])} leads with ${holders[0][1]}; you are ${holders[0][1] - mine} behind.`) : ""}`
         : "The next scheme is drawn by lot until the town founds the Clerk of Works. After that the largest holder of each scheme picks the next."),
     ),
-  ));
+  );
+  el.append(...foldIf(nc, `The ${def.name}'s bill and its holders`, [mo, billGrid]));
   listPanel(el, ctx);
   recent(el, ctx);
 }
@@ -284,7 +321,7 @@ function footingsPanel(ctx: Ctx): HTMLElement {
   const by: Record<string, number> = {};
   for (const l of lays) by[l.who] = (by[l.who] ?? 0) + l.n;
   return panel(`Footings of the ${name} | ${plural(lays.reduce((a, l) => a + l.n, 0), "crate")} laid`,
-    para(`The scheme has topped out, and the ${name} goes up ${whenShort(ctx, s.pickBy >= 0 ? s.pickBy : nextMeeting(ctx))}. Until then a resident who has not placed this week may lay one share as its footings, under their name on its roll. Nobody who comes to build is turned away.`),
+    para(`The scheme has topped out, and the ${name} goes up ${whenShort(ctx, opensAt(ctx))}${s.named ? `, named ${s.named.by === "lot" ? "by lot" : s.named.by === "you" ? "by you as Clerk of Works" : `by the Clerk of Works, ${nameOf(ctx, s.named.by)}`}` : ""}. Until then a resident who has not placed this week may lay one share as its footings, under their name on its roll. Nobody who comes to build is turned away.`),
     Object.keys(by).length ? table(["Laid by", "Crates"], Object.entries(by).map(([w, n]) => [whoOf(ctx, w), String(n)])) : note("No footings laid yet."),
     room > 0
       ? h("div", note(`Your share of the footings: ${plural(room, "crate")} of ${footGoods(s).map(goodName).join(" or ")}.`),
@@ -300,11 +337,16 @@ function listPanel(el: HTMLElement, ctx: Ctx): void {
   const worth = POSTING.crateWorth;
   const listed = Object.entries(m?.listed ?? {}).sort((a, b) => b[1] - a[1]);
   const credits = ctx.state.player.credits;
-  el.append(panel("The monument's list",
+  const total = m?.total ?? 0;
+  const toClose = T.course - (total % T.course);
+  const mine = m?.rising?.you ?? 0;
+  const p = panel("The monument's list",
     para(`Open all era. ${worth} cr is a crate's worth of height on the monument, ${worth * T.course} cr a course, under the giver's name. What is left in a purse at the Audit is cancelled; what is on the list stands.`),
+    h("div.row", para(h("b", `Course ${Math.floor(total / T.course) + 1}: `), `${T.course - toClose} of ${T.course} crates' worth given, ${toClose * worth} cr to close it.${mine ? ` Yours in it: ${mine}.` : ""}`), pinButton(ctx, WANT.monument, `Course ${Math.floor(total / T.course) + 1} of the monument`)),
     h("div.row", [1, 5, T.course].map((n) => button(`Give ${n * worth} cr`, () => done(ctx, giveMonument(ctx, "you", n * worth), `${n * worth} cr on the monument's list, under your name.`), { disabled: credits < n * worth }))),
     listed.length ? table(["Giver", "Given"], listed.slice(0, 10).map(([w, n]) => [whoOf(ctx, w), `${n} cr`])) : note("Nobody has given to the list this era."),
-  ));
+  );
+  el.append(...foldIf(ctx.newcomer(), "The monument's list", [p]));
 }
 
 /** The monument's plaque, cut in stone: every hand that put a crate in it, most first. */
@@ -339,20 +381,21 @@ function recent(el: HTMLElement, ctx: Ctx): void {
   const s = town(ctx);
   const standing = s.schemes.filter((x) => x.toppedOut !== undefined).reverse();
   if (!standing.length) return;
-  el.append(panel("Standing on the wall",
+  el.append(...foldIf(ctx.newcomer(), `Standing on the wall: ${plural(standing.length, "scheme")}`, [panel("Standing on the wall",
     table(["Scheme", "Topped out", "Chosen", "Star", "Name plate (largest holding)", "Your holding", "Standing"], standing.map((sc) => {
       const def = SCHEME_BY_KEY[sc.key]!;
       const tot = Object.values(sc.shares).reduce((a, b) => a + b, 0);
-      return [button(def.name, () => plaque(ctx, sc)), ctx.when(sc.toppedOut), sc.chosenBy === "lot" ? "by lot" : whoOf(ctx, sc.chosenBy), whoOf(ctx, sc.lastBy),
+      return [button(def.name, () => plaque(ctx, sc)), whenIn(ctx, sc.toppedOut ?? 0, sc.era), sc.chosenBy === "lot" ? "by lot" : whoOf(ctx, sc.chosenBy), whoOf(ctx, sc.lastBy),
         sc.topHolder === "you" ? tag("your name plate", "good") : whoOf(ctx, sc.topHolder), `${sc.shares.you ?? 0} of ${tot}`, def.effect];
     })),
-  ));
+  )]));
 }
 
 // ---------------------------------------------------------------- the train
 
 function trainTab(el: HTMLElement, ctx: Ctx): void {
   const s = town(ctx);
+  const nc = ctx.newcomer();
   const now = ctx.state.clock.shift;
   const store = ctx.state.player.store;
   const live = s.orders.filter((o) => o.leaves > now).sort((a, b) => a.leaves - b.leaves);
@@ -373,27 +416,31 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
       para(orderFull(o) ? "The order is full. Every loader is paid at the full rate when the train leaves." :
         `If the order is full at the whistle every loader is paid ${trainTerms(ctx, o.goods[0]!.g)}, and the chest is paid a tenth of the load's gate value on top. If it is short, loaders are paid four fifths of the gate price.`),
       para(mineN ? `You have loaded ${plural(mineN, "crate")}: ${valueAt(true)} cr if it leaves full, ${valueAt(false)} cr if short.` : "You have loaded nothing on this train."),
-      note(`Cut for ${plural(o.hands ?? 0, "hand")}: ${plural(o.share ?? 0, "crate")} a share. One share each until Thursday 22.00, a second from Friday 06.00. ${trainRoom(ctx, o, "you") ? `You may load ${plural(trainRoom(ctx, o, "you"), "crate")} more.` : "Your shares on this train are given."}`),
+      h("div.row", note(`Cut for ${plural(o.hands ?? 0, "hand")}: ${plural(o.share ?? 0, "crate")} a share. One share each until Thursday 22.00, a second from Friday 06.00. ${trainRoom(ctx, o, "you") ? `You may load ${plural(trainRoom(ctx, o, "you"), "crate")} more.` : "Your shares on this train are given."}`),
+        o === live[0] ? pinButton(ctx, WANT.train, `Your share of the ${o.label} train`) : null),
       o === live[0] && trainRoom(ctx, o, "you") ? carryRow(ctx, "train") : null,
-      h("h4", "Manifest by street"),
-      table(["Street", ...o.goods.map((x) => goodName(x.g)), "Loaders"], ctx.state.crews.map((c, i) => {
-        const ids = Object.keys(o.loaders).filter((w) => ctx.resident(w)?.crewId === c.id);
-        return [h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), ctx.state.town.streets[i] ?? c.name),
-          ...o.goods.map((x) => String(ids.reduce((a, w) => a + (o.loaders[w]?.[x.g] ?? 0), 0))), ids.map((w) => whoOf(ctx, w)).join(", ")];
-      })),
+      ...foldIf(nc, "Manifest by street", [h("div",
+        h("h4", "Manifest by street"),
+        table(["Street", ...o.goods.map((x) => goodName(x.g)), "Loaders"], ctx.state.crews.map((c) => {
+          const i = ctx.state.town.streets.indexOf(ctx.state.residents.find((r) => r.crewId === c.id)?.street ?? "");
+          const ids = Object.keys(o.loaders).filter((w) => ctx.resident(w)?.crewId === c.id);
+          return [h("span", h("span.tw-sw", { style: { background: STREET_COLOURS[i] ?? CHEST_COLOUR } }), ctx.state.town.streets[i] ?? c.name),
+            ...o.goods.map((x) => String(ids.reduce((a, w) => a + (o.loaders[w]?.[x.g] ?? 0), 0))), ids.map((w) => whoOf(ctx, w)).join(", ")];
+        })))]),
     ));
   }
   if (hatchOpen(ctx)) {
-    el.append(panel("The Stores hatch",
+    el.append(...foldIf(nc, "The Stores hatch", [panel("The Stores hatch",
       para("The conveyor runs to the gate, and the Stores have opened a hatch by the sidings. It takes brass only."),
       table(["Item", "Price", ""], HATCH.map((x) => [h("span", h("b", x.name), h("div.note", x.piece.rule)), `${x.price} brass`,
         button("Buy", () => done(ctx, buyHatch(ctx, x.key), `${x.name} issued to your kit.`), { disabled: (ctx.state.player.brass ?? 0) < x.price })])),
-    ));
+    )]));
   }
   if (s.trains.length) {
-    el.append(panel("Trains gone",
-      table(["Left", "Train", "Crates", "Paid", "Most loaded"], [...s.trains].reverse().slice(0, 10).map((t) => [ctx.when(t.shift), h("span", `${t.label} `, t.full ? tag("full", "good") : tag("short", "bad")), `${t.loaded}/${t.need}`, `${t.paid} cr`, whoOf(ctx, t.top)])),
-    ));
+    // A train keeps the era it left in: the new era's page does not relabel the last era's trains.
+    el.append(...foldIf(nc, "Trains gone", [panel("Trains gone",
+      table(["Left", "Train", "Crates", "Paid", "Most loaded"], [...s.trains].reverse().slice(0, 10).map((t) => [whenIn(ctx, t.shift, t.era ?? ctx.state.clock.era), h("span", `${t.label} `, t.full ? tag("full", "good") : tag("short", "bad")), `${t.loaded}/${t.need}`, `${t.paid} cr`, whoOf(ctx, t.top)])),
+    )]));
   }
 }
 
@@ -404,13 +451,14 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
   const meet = nextMeeting(ctx);
   const store = ctx.state.player.store;
   const c = s.charter;
-  el.append(h("div.grid",
+  const nc = ctx.newcomer();
+  el.append(...foldIf(nc, "The agenda and the last meeting", [h("div.grid",
     panel(`Agenda | town meeting, ${whenShort(ctx, meet)}`,
       h("ol", agenda(ctx).map((x) => h("li", x))),
       note("The meeting is resolved at its whistle. What is on the list then is what passes.")),
     panel("The last meeting",
-      s.lastMeeting ? h("div", note(ctx.when(s.lastMeeting.shift)), h("ol", s.lastMeeting.lines.map((x) => h("li", x)))) : note("The town has not met yet.")),
-  ));
+      s.lastMeeting ? h("div", note(whenIn(ctx, s.lastMeeting.shift, s.lastMeeting.era)), h("ol", s.lastMeeting.lines.map((x) => h("li", x)))) : note("The town has not met yet.")),
+  )]));
   if (c) {
     const def = CHARTER_BY_KEY[c.what];
     const got = subscribed(c);
@@ -427,6 +475,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
         `CLOSES    at the town meeting, ${whenShort(ctx, meet)}. Short of the fee, every subscription is handed back.`,
       ]),
       bar(Math.min(got, c.fee), c.fee, `${got}/${c.fee} cr subscribed`),
+      h("div.row", para(h("b", "Your share: "), `${Math.min(c.subs.you ?? 0, share)} of ${share} cr given.`), pinButton(ctx, WANT.charter, `A share of the charter for ${def.name}`)),
       h("div.row", room > 0 ? [
         button(`Subscribe a share, ${Math.min(share, room)} cr`, () => done(ctx, subscribe(ctx, "you", share), `Subscribed ${Math.min(share, room)} cr.`), { tone: "go", disabled: ctx.state.player.credits < Math.min(share, room) }),
         ...GOODS.filter((g) => (store[g] ?? 0) > 0 && gate(ctx, g) <= room).slice(0, 3).map((g) => button(`Put in ${qty(1, g)} (${gate(ctx, g)} cr)`, () => done(ctx, subscribeCrates(ctx, "you", g, 1)))),
@@ -452,7 +501,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
   bylawPanel(el, ctx);
   // Chairs.
   const now = ctx.state.clock.shift;
-  el.append(panel("Chairs",
+  el.append(...foldIf(nc, "The chairs", [panel("Chairs",
     table(["Chair", "Founded", "Held by", "Term to", "Does"], (["clerk", "treasurer", "marshal", "mayor"] as ChairKey[]).map((k) => {
       const f = s.founded[k === "mayor" ? "mayoralty" : k];
       const t = s.chairs[k];
@@ -464,7 +513,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
       const where: Record<ChairKey, string> = { clerk: "You pick the next scheme at the wall when this one tops out.", treasurer: "You open the week's bond issue and commission at the chest, by your own press.", marshal: "You post the week's bounty at the chest.", mayor: "You pick the term's benefit below." };
       return mineChair ? para(h("b", `You hold the ${CHAIR_NAME[mineChair]}'s chair. `), where[mineChair]) : note("You hold no chair. The Clerk's goes by holding in a scheme, the Treasurer's by crates on full trains, the Marshal's by hearings won, the Mayor's by the streets' vote.");
     })(),
-  ));
+  )]));
   // The Mayor.
   const e = s.election;
   if (e || s.chairs.mayor || s.founded.mayoralty) {
@@ -502,11 +551,12 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
           e.votes.you === cand ? tag("your vote", "good") : button(cand === "you" ? "Vote for yourself" : `Vote for ${nameOf(ctx, cand)}`, () => done(ctx, vote(ctx, "you", cand)))])) : note("Nobody stands yet."),
         e.candidates.includes("you") ? note("You are standing.") : button("Stand for Mayor", () => done(ctx, stand(ctx, "you"), "Your name goes on the ballot.")));
     }
-    el.append(panel("The mayoralty", ...bits));
+    el.append(...foldIf(nc, "The mayoralty", [panel("The mayoralty", ...bits)]));
   }
-  // Foundings and minutes.
+  // Foundings and minutes: the hall's papers.
   const founded = CHARTERS.filter((d) => s.founded[d.key]);
-  el.append(panel("Founders' plaques, on the wall of the square",
+  const papers = h("div");
+  papers.append(panel("Founders' plaques, on the wall of the square",
     founded.length ? h("div.tw-plaques", founded.map((d) => {
       const f = s.founded[d.key]!;
       return drawPlaque({
@@ -519,15 +569,16 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     s.founded.memorial ? h("div", h("h4", "The memorial"), s.memorial.length ? h("ul", s.memorial.slice(-10).reverse().map((m) => h("li", `${m.name}. ${m.fight}.`))) : note("No names cut yet.")) : null,
   ));
   const works = s.works ?? {};
-  el.append(h("div.grid",
+  papers.append(h("div.grid",
     panel("Town works, bought from the chest",
       table(["Work", "Cost", "Does", "Standing"], WORKS.map((w) => [h("b", w.name), `${w.price} cr`, w.does, works[w.key] ? `Stands. Commissioned by ${whoOf(ctx, works[w.key]!.by)}, ${whenShort(ctx, works[w.key]!.shift)}` : tag("not yet", "dim")])),
       note(`The Treasurer commissions these from the chest, up to half its balance and never what the bonds are owed. They stand for good and do nothing else.${s.bylaw?.key === "carefulChest" ? " This era's by-law, a careful chest, forbids them." : ""}`),
       works.bench ? h("div", h("h4", "The bench in the square"), s.bench?.length ? h("ul", s.bench.slice(-10).reverse().map((b) => h("li", h("span.note", `${whenShort(ctx, b.shift)}  `), b.text))) : note("Nothing carved yet. Every hearing won is cut into it.")) : null,
     ),
-    panel("The Minutes", s.minutes.length ? h("ul", s.minutes.slice(-12).reverse().map((m) => h("li", h("span.note", `${ctx.when(m.shift)}  `), m.text))) : note("Nothing minuted yet.")),
+    panel("The Minutes", s.minutes.length ? h("ul", s.minutes.slice(-12).reverse().map((m) => h("li", h("span.note", `${whenIn(ctx, m.shift, m.era)}  `), m.text))) : note("Nothing minuted yet.")),
   ));
-  el.append(groundPanel(ctx));
+  el.append(...foldIf(nc, "The hall's papers", [papers]));
+  el.append(...foldIf(nc, "The town ground", [groundPanel(ctx)]));
 }
 
 /**
@@ -556,9 +607,12 @@ function groundPanel(ctx: Ctx): HTMLElement {
 }
 
 /** The era's by-law: the three drafts and how each street stands while the vote is open, then the by-law in force. */
-function bylawPanel(el: HTMLElement, ctx: Ctx): void {
+function bylawPanel(host: HTMLElement, ctx: Ctx): void {
   const s = town(ctx);
   const v = s.bylawVote;
+  // In a newcomer's first days the by-law is one closed row (the verdict: lose the vote from a first week).
+  const el = ctx.newcomer() && (v || s.bylaw) ? h("div") : host;
+  if (el !== host) host.append(fold("The by-law", el));
   if (v) {
     const streets = bylawStreets(ctx);
     const myStreet = ctx.resident("you")?.street;
@@ -597,9 +651,10 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
         ["Fills from", "a tenth of a full train's value, a quarter of every scheme's takings"],
         ["Pays out", s.founded.treasurer ? "bonds, the Treasurer's commissions and town works, the Marshal's bounties, the Mayor's benefit and weekly order, the relief" : "nothing until the Treasurer is founded: it only fills"],
       ]),
-      h("h4", "Into and out of the town's books, this era"),
-      table(["Came in", "cr"], Object.entries(L.src).filter(([k]) => k !== "start").sort((a, b) => b[1] - a[1]).map(([k, n]) => [word[k] ?? k, String(n)])),
-      table(["Went out", "cr"], Object.entries(L.sink).sort((a, b) => b[1] - a[1]).map(([k, n]) => [word[k] ?? k, String(n)])),
+      ...foldIf(ctx.newcomer(), "The town's books", [h("div",
+        h("h4", "Into and out of the town's books, this era"),
+        table(["Came in", "cr"], Object.entries(L.src).filter(([k]) => k !== "start").sort((a, b) => b[1] - a[1]).map(([k, n]) => [word[k] ?? k, String(n)])),
+        table(["Went out", "cr"], Object.entries(L.sink).sort((a, b) => b[1] - a[1]).map(([k, n]) => [word[k] ?? k, String(n)])))]),
     ),
     panel("Bonds",
       iss ? h("div",
@@ -641,7 +696,7 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
   }
   const divs = s.dividends.filter((d) => d.yours > 0).slice(-8).reverse();
   el.append(panel("Your dividends",
-    divs.length ? table(["Paid", "Scheme", "To holders", "Yours"], divs.map((d) => [ctx.when(d.shift), SCHEME_BY_KEY[d.scheme]!.name, `${d.total} cr`, `${d.yours} cr`])) : note("Dividends are paid each Monday from a standing scheme's takings, by holding."),
+    divs.length ? table(["Paid", "Scheme", "To holders", "Yours"], divs.map((d) => [whenIn(ctx, d.shift, d.era), SCHEME_BY_KEY[d.scheme]!.name, `${d.total} cr`, `${d.yours} cr`])) : note("Dividends are paid each Monday from a standing scheme's takings, by holding."),
   ));
 }
 
@@ -658,33 +713,51 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
   const items = keepsakes(ctx);
   const kitchen = s.house.rooms.includes("kitchen");
   const front = items.slice(0, SHELF), rest = items.slice(SHELF);
-  el.append(h("div.grid",
+  const nc = ctx.newcomer();
+  const st = ctx.state.player.store;
+  const base = (ctx.state.clock.era - 1) * SHIFTS_PER_ERA;
+  const at = (x: number) => whenShort(ctx, x - base).replace(/, Week \d+$/, "");
+  el.append(
     panel(`The mantelpiece | ${plural(items.length, "thing")} kept`,
       front.length ? drawShelf(front, "THE FRONT ROOM, THE MANTELPIECE") : null,
       kitchen && rest.length ? drawShelf(rest.slice(0, SHELF), "THE BACK KITCHEN, THE DRESSER") : null,
       rest.length && !kitchen ? note(`${plural(rest.length, "thing")} more than the mantelpiece holds ${rest.length === 1 ? "is" : "are"} in a box under the stairs, where nobody who knocks will see ${rest.length === 1 ? "it" : "them"}. A back kitchen has a dresser.`) : null,
-      groupList(items),
-      !items.length ? note("The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the waybill of a hold carried, a betting slip the Tote paid, stars and name plates from the wall.") : null,
-      note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
+      ...(items.length ? foldIf(nc, "Every thing kept, with its docket", [groupList(items)]) : []),
+      !items.length ? note(nc ? "The mantelpiece is bare. What you bring home stands here, each thing with its docket." : "The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the waybill of a hold carried, a betting slip the Tote paid, stars and name plates from the wall.") : null,
+      nc ? null : note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
     ),
     panel("Rooms",
-      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit. No room adds charge, a machine or a fight."),
-      table(["Room", "Takes", "Gives", ""], ROOMS.map((r) => [r.name, `${Object.entries(r.goods).map(([g, n]) => qty(n ?? 0, g as Good)).join(", ")}, ${r.credits} cr`, r.gives,
-        s.house.rooms.includes(r.key) ? tag("fitted", "good") : button("Fit out", () => done(ctx, fitRoom(ctx, r.key), `${r.name} fitted out.`))])),
+      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit. No room adds charge, a machine or a fight. Every crate a room takes can be carried home from the gate on a posting."),
+      h("div.tw-cards", ROOMS.map((r) => {
+        if (s.house.rooms.includes(r.key)) return h("div.tw-card", h("b", r.name), " ", tag("fitted", "good"), para(r.gives));
+        // What the room takes against what is in hand, and the hold that would bring the shortest good home.
+        const takes = [...Object.entries(r.goods).map(([g, n]) => `${Math.min(st[g as Good] ?? 0, n ?? 0)} of ${n} ${goodName(g as Good)}`), `${Math.min(p.credits, r.credits)} of ${r.credits} cr`].join(", ");
+        const w = roomWant(ctx, "you", r.key);
+        const g = w.posting?.p.data?.good as Good | undefined;
+        const ready = Object.entries(r.goods).every(([gg, n]) => (st[gg as Good] ?? 0) >= (n ?? 0)) && p.credits >= r.credits;
+        return h("div.tw-card", h("b", r.name), para(r.gives), note(`Takes ${takes}.`), h("div.row",
+          ready ? button("Fit out", () => done(ctx, fitRoom(ctx, r.key), `${r.name} fitted out.`), { tone: "go" }) : null,
+          !ready && w.posting && g ? button(`Carry ${HOLD} ${goodName(g)} home, ${at(w.posting.at)}`, () => done(ctx, postTown(ctx, "you", w.posting!.at, g, "room", r.key), `Posted for ${at(w.posting!.at)}: ${HOLD} ${goodName(g)} from the gate for the ${r.name.toLowerCase()}.`),
+            { disabled: p.credits < HOLD * gate(ctx, g), title: `The machine's job for that shift: ${HOLD * gate(ctx, g)} cr is laid out at the gate when it is settled.` }) : null,
+          pinButton(ctx, WANT.room(r.key), `The ${r.name.toLowerCase()}`)));
+      })),
       note(`On hand: ${storeLine(ctx)}.`),
     ),
-  ));
-  el.append(panel(`${street}: the neighbours`,
+  );
+  el.append(...foldIf(nc, "The neighbours", [panel(`${street}: the neighbours`,
     h("ul", streetOrder(neighbours.map((r) => r.id)).map((id, i) => [ctx.resident(id)!, i] as const).filter(([r]) => r.id !== "you").map(([r, i]) => {
       const chair = Object.entries(s.chairs).find(([, t]) => t?.holder === r.id && t.until > ctx.state.clock.shift);
       const bits = [`${plural(s.totals.placed[r.id] ?? 0, "crate")} on the wall`, plural(s.totals.stars[r.id] ?? 0, "star"), `${plural(s.totals.loaded[r.id] ?? 0, "crate")} loaded on trains`];
       return h("li", h("b", `No. ${i + 1}, ${r.name}`), ` (${r.habit}). ${bits.join(", ")}.${chair ? ` Holds the chair of ${CHAIR_NAME[chair[0] as ChairKey]}.` : ""}`);
     })),
-    note("Other streets: " + ctx.state.town.streets.filter((x) => x !== street).map((st) => {
-      const rs = ctx.state.residents.filter((r) => r.street === st);
-      return `${st}, ${plural(rs.length, "house")}, ${plural(rs.reduce((a, r) => a + (s.totals.placed[r.id] ?? 0), 0), "crate")} on the wall`;
-    }).join("; ") + "."),
-  ));
+    (() => {
+      const others = occupiedStreets(ctx).filter((x) => x !== street);
+      return others.length ? note("Other streets: " + others.map((sn) => {
+        const rs = ctx.state.residents.filter((r) => r.street === sn);
+        return `${sn}, ${plural(rs.length, "house")} lived in, ${plural(rs.reduce((a, r) => a + (s.totals.placed[r.id] ?? 0), 0), "crate")} on the wall`;
+      }).join("; ") + ".") : null;
+    })(),
+  )]));
 }
 
 /** What the front room's mantelpiece holds; the rest go on the kitchen dresser, or in a box. */
@@ -756,9 +829,9 @@ function drawShelf(items: Keepsake[], label: string): SVGElement {
       case "key": g.append(svg("circle", { cx: cx - 10, cy: y0 - 12, r: 8, fill: "none", stroke: "#c9a44a", "stroke-width": 3 }), svg("line", { x1: cx - 2, x2: cx + 20, y1: y0 - 12, y2: y0 - 12, stroke: "#c9a44a", "stroke-width": 3 })); break;
       default: g.append(svg("rect", { x: cx - 16, y: y0 - 38, width: 32, height: 34, fill: "#d6c9a6", stroke: ink, transform: `rotate(3 ${cx} ${y0 - 20})` }));
     }
-    const max = Math.max(5, Math.floor(step / 8));
-    const short = it.name.length > max ? `${it.name.slice(0, max - 1).replace(/[,'\s]+$/, "")}.` : it.name;
-    g.append(svg("text", { x: cx, y: y0 + 32, "text-anchor": "middle", class: "tw-dim", "font-size": 10 }, short));
+    // The label is the thing's name before its comma ("Waybill", "Kill plate"), in up to two lines broken between
+    // words, never cut inside one; the whole name and docket are on hover and in the list below.
+    shelfLabel(it.name, step).forEach((line, k) => g.append(svg("text", { x: cx, y: y0 + 26 + k * 11, "text-anchor": "middle", class: "tw-dim", "font-size": 9.5 }, line)));
     root.append(g);
   });
   return root;
@@ -802,17 +875,25 @@ function drawStreet(ctx: Ctx, street: string, ids: string[]): SVGElement {
     if (s.chairLog.some((c) => c.who === id && c.chair === "mayor")) {
       root.append(svg("line", { x1: x - 2, x2: x - 2, y1: g, y2: g - 70, stroke: "#9aa6ab", "stroke-width": 2 }), svg("circle", { cx: x - 2, cy: g - 74, r: 6, fill: "#f3d27c" }));
     }
-    if (mine) {
-      if (s.house.rooms.includes("attic")) root.append(svg("rect", { x: x + w / 2 - 16, y: top - 30, width: 32, height: 22, fill: "#f3d27c", stroke: "#1b2622" }));
-      if (s.house.rooms.includes("kitchen")) {
-        root.append(svg("rect", { x: x + w - 6, y: g - 64, width: 22, height: 64, fill: "#7d5747", stroke: "#1b2622" }));
-        root.append(svg("rect", { x: x + w, y: g - 50, width: 10, height: 14, fill: "#f3d27c" }));
-      }
-      if (s.house.rooms.includes("shed")) {
-        root.append(svg("rect", { x: x + w + 18, y: g - 40, width: Math.max(18, HW - w - 22), height: 40, fill: "#5a4830", stroke: "#1b2622" }));
-      }
-      root.append(svg("rect", { x: x + 12, y: top + 66, width: 46, height: 8, fill: "#4f7a4a" }));
+    // Every house shows the rooms its resident has fitted, so the street reads as people: a neighbour's attic window,
+    // shed or glasshouse is seen from the road as yours is.
+    const rooms = roomsOf(s, id);
+    if (rooms.includes("attic")) root.append(svg("rect", { x: x + w / 2 - 16, y: top - 30, width: 32, height: 22, fill: "#f3d27c", stroke: "#1b2622" }));
+    if (rooms.includes("kitchen")) {
+      root.append(svg("rect", { x: x + w - 6, y: g - 64, width: 22, height: 64, fill: "#7d5747", stroke: "#1b2622" }));
+      root.append(svg("rect", { x: x + w, y: g - 50, width: 10, height: 14, fill: "#f3d27c" }));
     }
+    if (rooms.includes("shed")) {
+      root.append(svg("rect", { x: x + w + 18, y: g - 40, width: Math.max(18, HW - w - 22), height: 40, fill: "#5a4830", stroke: "#1b2622" }));
+    }
+    if (rooms.includes("glasshouse")) {
+      root.append(svg("polygon", { points: `${x + w - 70},${g} ${x + w - 70},${g - 34} ${x + w - 40},${g - 50} ${x + w - 10},${g - 34} ${x + w - 10},${g}`, fill: "#bfe3d6", "fill-opacity": 0.55, stroke: "#e8f4ee" }));
+    }
+    if (rooms.includes("door")) {
+      // The door in the street's colour, a scrubbed step and a cast number.
+      root.append(svg("rect", { x: x + 22, y: g - 58, width: 30, height: 58, fill: colourOf(ctx, id), stroke: "#1b2622" }), svg("rect", { x: x + 14, y: g - 6, width: 46, height: 6, fill: "#e8e2cf" }));
+    }
+    if (mine) root.append(svg("rect", { x: x + 12, y: top + 66, width: 46, height: 8, fill: "#4f7a4a" }));
     // Town works the chest has bought: a window box at every house, and a lamp at every fourth door.
     if (s.works?.boxes && !mine) {
       root.append(svg("rect", { x: x + 12, y: top + 62, width: 46, height: 8, fill: "#4f7a4a", stroke: "#1b2622" }));

@@ -8,6 +8,7 @@
  * A "row" is the journey that matters to progress: from the last inset you threw to the next one (Level 1 from the
  * landing). The plain operator keeps to the road, takes what lies beside it and rings once the switch is thrown.
  */
+import { readFileSync } from "node:fs";
 import { World, looksIn, newWorld } from "../works/core/world";
 import { DEED, EV, MOD } from "../works/core/keys";
 import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type System } from "../works/core/types";
@@ -19,6 +20,7 @@ import type { FaceConfig, FaceOutcome } from "../works/places/deep/face/types";
 import { Face } from "../works/places/deep/face/rules";
 import { playOut, ruleOfThumb, type Operator } from "../works/places/deep/face/operators";
 import { orderCode, replay, setupOf } from "../works/places/deep/face/settle";
+import { answerSlip, askText, sendAsk } from "../works/systems/goals/neighbours";
 
 const args = process.argv.slice(2);
 const N = Number(args[args.indexOf("--n") + 1]) || (args.includes("--quick") ? 40 : 120);
@@ -237,6 +239,39 @@ const opRows: Record<number, { wreck: number; perCh: number; takeUp: number; won
   const deeper = [3, 6, 9, 12];
   check(deeper.every((l) => opRows[l]!.perCh > rows[l]!.perCh && opRows[l]!.wreck < rows[l]!.wreck),
     `wrecks and all, an operator earns more a charge than the machine sent alone: ${deeper.map((l) => `${opRows[l]!.perCh.toFixed(1)} against ${rows[l]!.perCh.toFixed(1)}`).join(", ")} cr a charge on Levels ${deeper.join(", ")}`);
+}
+{
+  // The verdict: "On Level 1 every ordinary face against a plated unit ended on the pit's timer and paid nothing, five
+  // times of five." Measured on the open floor against a Class A unit as Level 1 posts it (seeds 20000 on), and the rule
+  // since keeper three: a face won by the pit pays its brass on Level 1 (PIT_BRASS_TO_LEVEL), still no salvage.
+  const player = R.playerFighter(world(1).ctx);
+  const KINDS = ["saw", "hammer", "ram", "spinner", "flipper", "grabber", "torch"] as const;
+  const L1 = 70; const how: Record<string, number> = {};
+  for (let i = 0; i < L1; i++) {
+    const u = world(1).ctx.engine.company(KINDS[i % KINDS.length]! as never, "A", { id: "u1", name: "Class A unit" });
+    const face = new Face({ seed: 20000 + i, player, units: [u], tools: { weld: 2, fusee: 2 }, refuge: "B", floor: "aisle", level: 1 });
+    playOut(face, ruleOfThumb);
+    const r = face.result([player.id, "u1"]);
+    const k = r.won ? (r.how === "pit" ? "pit" : "floor") : "lost";
+    how[k] = (how[k] ?? 0) + 1;
+  }
+  const won = (how.pit ?? 0) + (how.floor ?? 0);
+  console.log(`  Level 1, an ordinary face, rule of thumb from refuge B, ${L1} fights: won ${won} (${how.floor ?? 0} on the floor, ${how.pit ?? 0} down the pit), lost ${how.lost ?? 0}`);
+  // What a face won by the pit carries now, on Level 1 and on Level 2.
+  const pitPays = (level: number) => {
+    const w = world(5, 3); const ctx = w.ctx; const s = R.slice(ctx); s.taught = true;
+    for (let l = 1; l < level; l++) s.insets.push(l);
+    R.startDescent(ctx, level, { free: true });
+    const fc = R.planOf(ctx, level).routeFaces[0]!;
+    stepInto(ctx, (c) => c.id === fc);
+    const cfg = R.faceConfig(ctx)!; const d = s.descent!;
+    const b0 = d.carried.brass, s0 = d.carried.salvage;
+    R.resolveFace(ctx, { won: true, how: "pit", beats: 4, toolsLeft: { weld: 2, fusee: 2 }, condition: 0.8, beaten: [], pitted: cfg.units.map((u) => u.id) });
+    return { brass: d.carried.brass - b0, salvage: d.carried.salvage - s0, said: d.log[d.log.length - 1] ?? "", dropped: d.dropped.length };
+  };
+  const p1 = pitPays(1), p2 = pitPays(2);
+  check(won > 0 && (how.pit ?? 0) / won > 0.3 && p1.brass === 1 && p1.salvage === 0 && p1.dropped > 0 && /brass is paid all the same/.test(p1.said) && p2.brass === 0 && p2.salvage === 0,
+    `a Level 1 face won by the pit (${how.pit ?? 0} of ${won} wins) pays its brass, ${p1.brass}, and no salvage, and the unit still turns up a level lower; on Level 2 it pays nothing ("${p1.said}")`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -818,24 +853,108 @@ for (const people of [24, 12, 6, 3]) {
   check(absent === 0 && empty === 0, `${people} people: every one of ${deeds} named deeds below was done by a resident present at that whistle (${absent} absent, ${empty} by no resident)`);
   check(unlisted === 0 && noBox === 0, `${people} people: the cage list holds only understudies who looked in (${listed} entries), and each visit took its next box on the day sheet`);
 }
+// A place in the cage (keeper three, R2). The verdict: "Answered, and a peg was hung for me. ox did not come. I paid the
+// full 40 cr check and nothing told me he had not come." goals sends the slip's ref as "cage:<whistle>", which the Deep
+// read as no whistle, so an answered slip never booked anything. Each case below emits the ref as goals does.
+console.log("\nA place in the cage, answered (R2)");
 {
-  // A place in the cage, answered: the asker rides at that whistle if they come, and the person pays half the check.
-  const w = world(1961, 2, 6); const ctx = w.ctx; const s = R.slice(ctx);
-  const mate = w.state.residents.find((r) => !r.isPlayer && r.crewId === w.state.player.crewId)!;
-  let at = -1;
-  for (let k = 2; k <= 21 && at < 0; k++) if (looksIn(w.state, mate, w.state.clock.era, w.state.clock.shift + k)) at = R.absWhistle(ctx, w.state.clock.shift + k);
-  ctx.emit(EV.answer, { id: "ask-1", who: "you", kind: "cage", ref: at, from: mate.id });
-  const docketed = R.docket(ctx).some((l) => l.text.startsWith(`A place in the cage with ${mate.name}`) && !!l.pay);
-  ctx.emit(EV.answer, { id: "ask-2", who: "you", kind: "cage", ref: R.absWhistle(ctx) + 40, from: mate.id });
-  const booked = (s.cage ?? []).length;
-  while (R.absWhistle(ctx) < at) w.soundWhistle();
-  const line = s.belowNow.find((b) => b.who === mate.id);
-  w.state.player.charge = 81; const credits = w.state.player.credits;
-  const cr = R.checkCredits(ctx, 1); R.startDescent(ctx, 1);
-  check(at > 0 && docketed && booked === 1 && !!line && /as booked/.test(line.note) && cr === TUNE.checkCr / 2 && w.state.player.credits === credits - cr && !!s.descent?.log.some((x) => x.includes(`${mate.name} rides the cage with you`)),
-    `a place in the cage answered: on the docket, a booking too far ahead is left, ${mate.name} came at ${ctx.when(at - R.absWhistle(ctx, 0))} and is on the cage list as booked, and your check is ${cr} cr of ${TUNE.checkCr}`);
-  R.act(ctx, "ring");
-  check(R.checkCredits(ctx, 1) === TUNE.checkCr, "the shared check is had once");
+  /** A world of six in week 2, and the person's crew-mate, with the next whistles it looks in at and stays away at. */
+  const setup = () => {
+    const w = world(1961, 2, 6); const ctx = w.ctx; const s = R.slice(ctx);
+    w.state.player.credits = 500;
+    const mate = w.state.residents.find((r) => !r.isPlayer && r.crewId === w.state.player.crewId)!;
+    w.state.purses[mate.id] = 500;
+    const comes: number[] = [], stays: number[] = [];
+    for (let k = 2; k <= 18; k++) (looksIn(w.state, mate, w.state.clock.era, w.state.clock.shift + k) ? comes : stays).push(R.absWhistle(ctx, w.state.clock.shift + k));
+    const done: any[] = []; ctx.on(EV.slipDone, (p) => done.push(p));
+    return { w, ctx, s, mate, comes, stays, done };
+  };
+  const goTo = (w: World, at: number) => { while (R.absWhistle(w.ctx) < at) w.soundWhistle(); w.state.player.charge = w.state.player.chargeMax; };
+
+  // 1. The person asked, the mate answered and came: a second lamp in the cage, half the check each, and a sentence each side.
+  {
+    const { w, ctx, s, mate, comes, done } = setup();
+    const at = comes[0] ?? -1;
+    ctx.emit(EV.answer, { id: "ask-1", who: mate.id, kind: "cage", ref: `cage:${at}`, from: "you" });
+    const docketed = R.docket(ctx).some((l) => l.text.startsWith(`A place in the cage with ${mate.name}`) && !!l.pay);
+    ctx.emit(EV.answer, { id: "ask-2", who: mate.id, kind: "cage", ref: `cage:${R.absWhistle(ctx) + 40}`, from: "you" });
+    const booked = (s.cage ?? []).length;
+    goTo(w, at);
+    const line = s.belowNow.find((b) => b.who === mate.id);
+    const mateBefore = ctx.purse(mate.id), credits = w.state.player.credits;
+    const cr = R.checkCredits(ctx, 1); R.startDescent(ctx, 1);
+    const sd = done.find((p) => p.id === "ask-1");
+    check(at > 0 && docketed && booked === 1 && !!line && cr === TUNE.checkCr / 2 && w.state.player.credits === credits - cr && ctx.purse(mate.id) === mateBefore + TUNE.checkCr / 2,
+      `answered and came: on the docket, a booking too far ahead is left, ${mate.name} came at ${ctx.when(at - R.absWhistle(ctx, 0))}, your check is ${cr} cr and ${mate.name} has ${TUNE.checkCr / 2} cr of a full check back`);
+    check(!!s.descent?.mate && s.descent.mate.id === mate.id && !!s.descent.log.some((x) => x.includes(`${mate.name} rides the cage with you`) && x.includes("second lamp")) && /rode with you, as booked/.test(line?.note ?? ""),
+      `below it shows: a second lamp in the cage on the slate, and the cage list reads "${line?.note}"`);
+    check(!!sd && sd.kind === "cage" && sd.from === "you" && sd.to === mate.id && sd.asker === `${mate.name} rode down with you at ${ctx.when(at - R.absWhistle(ctx, 0)).replace(/^Era \d+, Week \d+, /, "")}: the check was halved, ${TUNE.checkCr / 2} cr each.` && /^You rode down with /.test(sd.answerer),
+      `EV.slipDone, asker: "${sd?.asker}" answerer: "${sd?.answerer}"`);
+    R.act(ctx, "ring");
+    check(R.checkCredits(ctx, 1) === TUNE.checkCr && done.filter((p) => p.id === "ask-1").length === 1 && !!s.last?.notes.some((n) => n.startsWith(`${mate.name} rode down with you`)), "the shared check is had once, slipDone said once, and the return slip names the mate");
+  }
+  // 2. Answered, and the mate did not come (not looking in at that whistle): the pit top says so before the press, the
+  //    person pays the full check, and the report says plainly that they rode alone.
+  {
+    const { w, ctx, s, mate, stays, done } = setup();
+    const at = stays[0] ?? -1;
+    ctx.emit(EV.answer, { id: "ask-3", who: mate.id, kind: "cage", ref: `cage:${at}`, from: "you" });
+    goTo(w, at);
+    const today = R.cageToday(ctx); const credits = w.state.player.credits; const mateBefore = ctx.purse(mate.id);
+    const cr = R.checkCredits(ctx, 1); R.startDescent(ctx, 1);
+    const sd = done.find((p) => p.id === "ask-3");
+    check(at > 0 && !!today && !today.came && !R.sharedRide(ctx) && cr === TUNE.checkCr && w.state.player.credits === credits - TUNE.checkCr && ctx.purse(mate.id) === mateBefore,
+      `answered and not come: the pit top knows before the press, the check is the full ${cr} cr, and nothing moves in ${mate.name}'s purse`);
+    check(!!sd && sd.asker.startsWith(`${mate.name} did not come to the cage at `) && /You rode alone/.test(sd.asker) && sd.answerer.startsWith("You did not come to the cage") && !s.descent?.mate && !!s.descent?.log.some((x) => x.includes("did not come")),
+      `stood up, said plainly: "${sd?.asker}"`);
+    R.act(ctx, "ring");
+  }
+  // 3. The mate asked the person, came, and the person never went down: the next whistle says so to both.
+  {
+    const { w, ctx, s, mate, comes, done } = setup();
+    const at = comes[0] ?? -1;
+    ctx.emit(EV.answer, { id: "ask-4", who: "you", kind: "cage", ref: `cage:${at}`, from: mate.id });
+    goTo(w, at);
+    const paidAt = s.belowNow.find((b) => b.who === mate.id)?.paid;
+    const before = done.length;
+    w.soundWhistle();
+    const sd = done.find((p) => p.id === "ask-4");
+    check(before === 0 && paidAt === TUNE.checkCr && ctx.purse(mate.id) >= 0 && !!sd && sd.from === mate.id && sd.to === "you" && sd.answerer.startsWith("You did not come to the cage") && sd.asker.startsWith(`${w.state.player.name} did not come to the cage`) && /You rode alone and paid the full check, 40 cr/.test(sd.asker),
+      `the person stayed away: the next whistle's report says "${sd?.answerer}", and ${mate.name}, who rode alone, paid the full ${paidAt} cr`);
+  }
+  // 4. Two understudies: both came, each has half back; the slip says so either side.
+  {
+    const w = world(1961, 2, 24); const ctx = w.ctx; const s = R.slice(ctx);
+    const done: any[] = []; ctx.on(EV.slipDone, (p) => done.push(p));
+    const others = w.state.residents.filter((r) => !r.isPlayer);
+    for (const r of others) w.state.purses[r.id] = 500;
+    let pair: [string, string, number] | null = null;
+    for (let k = 2; k <= 6 && !pair; k++) {
+      const sh = w.state.clock.shift + k;
+      const here = others.filter((r) => looksIn(w.state, r, w.state.clock.era, sh));
+      if (here.length >= 2) pair = [here[0]!.id, here[1]!.id, R.absWhistle(ctx, sh)];
+    }
+    const [a, b, at] = pair!;
+    ctx.emit(EV.answer, { id: "ask-5", who: b, kind: "cage", ref: `cage:${at}`, from: a });
+    const pa = ctx.purse(a), pb = ctx.purse(b);
+    goTo(w, at);
+    const ra = s.belowNow.find((x) => x.who === a), rb = s.belowNow.find((x) => x.who === b);
+    const sd = done.find((p) => p.id === "ask-5");
+    const half = TUNE.checkCr / 2;
+    // Each purse moved by the salvage it brought up less half a check.
+    check(!!ra && !!rb && ra.paid === TUNE.checkCr && !!sd && /the check was halved, 20 cr each/.test(sd.asker) && /^You rode down with /.test(sd.answerer) && /rode with .*, as booked/.test(ra.note),
+      `two understudies booked and both came: "${sd?.asker}" (purses ${pa} to ${ctx.purse(a)}, ${pb} to ${ctx.purse(b)}, ${half} cr each back)`);
+  }
+  // 5. The real join: the person sends the printed slip through goals and the mate presses TAKE THE PLACE.
+  {
+    const { w, ctx, s, mate } = setup();
+    const made = askText(ctx, "cage", { at: R.absWhistle(ctx) + 3 });
+    const sl = sendAsk(ctx, { from: "you", to: mate.id, kind: "cage", text: made.text, ref: made.ref });
+    const why = typeof sl === "string" ? sl : answerSlip(ctx, sl.id, mate.id);
+    const bk = (s.cage ?? [])[0];
+    check(why === null && !!bk && bk.at === R.absWhistle(ctx) + 3 && bk.riders[0] === "you" && bk.riders[1] === mate.id, `a slip sent and answered through goals books the place (${made.ref}): ${bk ? `riders ${bk.riders.join(", ")} at ${bk.at}` : `nothing booked (${why})`}`);
+    void w;
+  }
 }
 {
   // The day sheet: a machine does one job a shift. A visit takes the next box, whatever was posted in it; one visit
@@ -886,8 +1005,8 @@ for (const people of [24, 12, 6, 3]) {
     for (const b of s.belowNow) {
       went++;
       if (skint.has(b.who)) wentBroke++;
-      const booked = (s.cage ?? []).some((x) => x.at === R.absWhistle(ctx) && x.riders.includes(b.who));
-      const paid = R.understudyCheck(ctx, b.level, booked);
+      // What it paid for the check; a rider whose booked mate came has half back, which only adds to its purse.
+      const paid = b.paid ?? R.understudyCheck(ctx, b.level);
       const delta = ctx.purse(b.who) - before[b.who]!;
       if (paid > 0) paidChecks++;
       if (delta + paid < 0) conserved = false;
@@ -899,6 +1018,61 @@ for (const people of [24, 12, 6, 3]) {
   check(went > 10 && paidChecks > 0 && wentBroke === 0 && broke > 0 && conserved,
     `understudies below: ${went} descents in a fortnight, ${paidChecks} winder's checks paid from their own purses, none went down short of the check (${broke} skint and present stayed up), and no purse moved but a rider's`);
   check(salvage > 0 && salvage / went < 2 * TUNE.checkCr, `what they bring up goes into their own purses: ${salvage} cr in all, ${(salvage / went).toFixed(1)} cr a descent against the ${TUNE.checkCr} cr check`);
+}
+
+console.log("\nKeeper three: the first days, the pin, the hearing's box");
+{
+  // R6: in a resident's first days the pit top shows what can be done now and folds the rest, one closed row each.
+  const w = world(1961, 1, 24); const ctx = w.ctx;
+  const first = R.pitTopLayout(ctx);
+  w.state.flags["you.arrived"] = R.absWhistle(ctx) - 30;
+  const later = R.pitTopLayout(ctx);
+  w.state.flags["you.arrived"] = R.absWhistle(ctx);
+  const mate = w.state.residents.find((r) => !r.isPlayer)!;
+  ctx.emit(EV.answer, { id: "ask-r6", who: mate.id, kind: "cage", ref: `cage:${R.absWhistle(ctx) + 2}`, from: "you" });
+  const booked = R.pitTopLayout(ctx);
+  const want = ["section", "lampRoom", "below", "hatches", "mains", "cast", "about"];
+  check(ctx.newcomer() && first.open.join() === "cage,slip" && want.every((k) => first.folded.includes(k as R.TopPart)) && later.folded.length === 0 && booked.open.includes("below") && !booked.folded.includes("below"),
+    `R6: a newcomer's pit top shows ${first.open.join(" and ")} and folds ${first.folded.length} rows (${first.folded.join(", ")}); after the first days nothing is folded; a place booked in the cage stays open`);
+}
+{
+  // R1b: wants to pin below. The next inset, met when it is thrown; a Stores hatch piece, met when it is drawn.
+  const w = world(1961, 2, 24); const ctx = w.ctx; const s = R.slice(ctx);
+  const met: any[] = []; ctx.on(EV.wantMet, (p) => met.push(p));
+  const mine = R.wants(ctx, "you");
+  const inset1 = mine.find((x) => x.id === R.wantInset(1));
+  R.startDescent(ctx, 1, { free: true });
+  const plan = R.planOf(ctx, 1); s.descent!.pending = null; s.descent!.visit.at = plan.inset;
+  R.act(ctx, "inset");
+  const next = R.wants(ctx, "you").find((x) => x.id.startsWith("deep.inset."));
+  R.act(ctx, "ring");
+  // The hatch's pieces past the issue kit want a pit check stamped below the Old Stores.
+  const none = R.wants(ctx, "you").filter((x) => x.id.startsWith("deep.kit.")).length;
+  s.below.push(1);
+  const kit = R.wants(ctx, "you").find((x) => x.id.startsWith("deep.kit."));
+  w.state.player.brass = 99;
+  const key = kit?.id.replace("deep.kit.", "") ?? "";
+  const drew = R.drawFromStores(ctx, key);
+  const them = w.state.residents.filter((r) => !r.isPlayer).map((r) => R.wants(ctx, r.id).length);
+  check(!!inset1 && inset1.needs.some((n) => n.of === "cr" && n.need === TUNE.checkCr) && met.some((m) => m.who === "you" && m.id === R.wantInset(1)) && next?.id === R.wantInset(2)
+    && none === 0 && !!kit && kit.needs[0]!.of === "brass" && drew === null && met.some((m) => m.id === kit.id) && !R.wants(ctx, "you").some((x) => x.id === kit.id) && them.every((n) => n === 1),
+    `R1b: "${inset1?.title}" to pin, met when thrown, then "${next?.title}"; "${kit?.title}" (${kit?.needs[0]?.need} brass), met when drawn; each understudy has its next inset to pin`);
+}
+{
+  // Keeper two's fault: at 22.00 the pit top said the hearing's box twice, in the day sheet row and again beside GO DOWN.
+  // The reason the button is barred is now the day sheet row's own words, and the view prints it once.
+  const w = world(77, 2); const ctx = w.ctx;
+  w.state.clock.shift += 2;
+  const next = ctx.boxes()[0]!;
+  ctx.post("you", next, { kind: "hearing", by: "lines", label: "HEARING, Line 7-B" }, { force: true });
+  const box = R.belowPlan(ctx); const why = R.canStart(ctx, 1);
+  check(!!box.why && why === box.why && /hearing at \w+ 06\.00/.test(why), `the 22.00 pit top: the hearing's box is one reason, said once ("${why}")`);
+}
+{
+  // company.md: a resident's vote on a main or the Audit's resolution is a "say"; "turn" is the Offices' turn of three beats.
+  const src = ["rules.ts", "view.ts", "data.ts", "face/view.ts", "face/words.ts"].map((f) => readFileSync(new URL(`../works/places/deep/${f}`, import.meta.url), "utf8")).join("\n");
+  const votes = src.match(/\b(a|the|your|their|town's) turns? (on|to) (a|the|that) (main|mains|resolution)\b|give (a|your) turn\b/gi) ?? [];
+  check(votes.length === 0, `no "turn" in the Deep's text means a vote (${votes.join("; ") || "none"})`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -16,7 +16,7 @@ export const knockon: System = {
   title: "State of the Works",
   nav: true,
   order: 70,
-  blurb: "The mains and your weekly turn on them, what is in force and who caused it, the town's counts, strays and Head Office.",
+  blurb: "The mains and your weekly say on them, and what is in force and who caused it.",
   init(ctx) {
     hooks.say = (text) => toast(text, "good");
     subscribe(ctx);

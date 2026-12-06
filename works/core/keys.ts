@@ -95,6 +95,18 @@ export const EV = {
   answered: "goals.answered",
   /** {id, who, kind, ref, from?} a resident pressed to answer a slip: the owning place does the thing (e.g. the yard puts the machine in for "stand"). Emitted by `goals`. */
   answer: "goals.answer",
+  /**
+   * {id, kind, from, to, asker, answerer} what an answered slip did, in the thing's own terms (keeper three, ruling R2).
+   * Emitted by the place that did the thing, when it took effect (at once, or at the booked whistle). `asker` is one
+   * sentence for the asker's next Shift Report under YOURS ("pim signed second at the Registry. The safe opened: 3 tape."),
+   * `answerer` one for the answerer's ("You signed second for mara at the Registry."). `goals` prints them. A slip let
+   * lapse prints only that it lapsed.
+   */
+  slipDone: "goals.slipDone",
+  /** {who, id} a resident pinned a want (see Want in types.ts); any place's PIN button emits it, `goals` keeps it. id "" unpins. */
+  pin: "goals.pin",
+  /** {who, id} a want was met (a room bought, a ticket struck, a share placed, a course closed). Emitted by the place that met it; `goals` counts it when it was pinned. */
+  wantMet: "goals.wantMet",
 
   /** {who, ticket, trade, rung, name, eased} a ticket was struck: its holder passed the practical. Emitted by `progress`. */
   ticket: "progress.ticket",

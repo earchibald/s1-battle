@@ -42,7 +42,7 @@ export function letter(st: WorldState): Sheet[] {
       head: "WHERE TO LOOK",
       body: [
         "The docket opens on the day sheet. Under the open box are three offers of work, one from the Company, one from the town and one from your crew or a neighbour. They are not sorted by pay.",
-        "After each whistle the Shift Report says what your posting did, then one line for each offer you passed over.",
+        "After each whistle the Shift Report says what your posting did, and what came of an offer you passed over when anything did. Pin one thing you are working toward and the sheet offers a posting for it above the three.",
         "Neighbours write to each other on printed slips and with two stamps, OBLIGED and COMMENDED. Press any name to open that resident's card.",
         "Your Induction card lists eight first jobs, one or two in each place. Each pays 40 cr once, and your first claim's fee is refunded. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
         "By Order. Personnel Department.",

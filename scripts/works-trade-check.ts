@@ -15,7 +15,7 @@
  *   npx tsx scripts/works-trade-check.ts [--seed N] [--people N]
  */
 import { World, newWorld } from "../works/core/world";
-import { GOODS, HOLD, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type WorldState } from "../works/core/types";
+import { GOODS, HOLD, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type WorldState } from "../works/core/types";
 import { EV } from "../works/core/keys";
 import { trade } from "../works/places/trade/index";
 import * as R from "../works/places/trade/rules";
@@ -38,13 +38,23 @@ function ledgerDelta(a: R.TradeSlice["ledger"], b: R.TradeSlice["ledger"]): numb
 }
 
 // ---------------------------------------------------------------- an era, the person posting one job a whistle
-function era(n: number): { perWeek: number; tickets: number; wants: number; filled: number; carts: number; favours: number; paid: number; gifts: number } {
+function era(n: number): { perWeek: number; tickets: number; wants: number; filled: number; carts: number; favours: number; paid: number; gifts: number; supply: string[] } {
   const w = mk(n), ctx: Ctx = w.ctx, st = w.state, s = () => R.slice(ctx);
   let filled = 0, wants = 0, credits = 0, tickets = 0, maxOwe = 0, maxHeld = 0;
-  const seenWants = new Set<string>();
+  const seenWants = new Set<string>(), supply: string[] = [];
   ctx.on(EV.wantFilled, () => { filled++; });
   for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
     if (st.clock.shift === SHIFTS_PER_WEEK) holdOut(st);
+    // R1c: every good a cost asks for is gettable by a posting. At weeks 1, 3 and 6, for each of the seven goods, a
+    // posting open to the person puts a hold of it in the store. Beside it, what the old supply reached: a hold of feed
+    // or a crew dock's crates came home, and nothing else; the gate's stock is printed for the record.
+    if ([0, 2, 5].map((k) => k * SHIFTS_PER_WEEK).includes(st.clock.shift)) {
+      const at = ctx.now() + 1, wk = st.clock.shift / SHIFTS_PER_WEEK + 1;
+      const none = GOODS.filter((g) => !R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.to === "store"));
+      check(none.length === 0, `${n} people, week ${wk}: no posting brings ${none.join(", ")} home`);
+      const old = GOODS.filter((g) => !st.lines.some((l) => l.good === g && l.holder === st.player.crewId));
+      supply.push(`week ${wk}: all 7 goods by a posting home (${R.homeOffers(ctx, "you", at, "toolsteel")[0]?.text ?? "none"}); the old sheet carried home none of ${old.join(", ")}; the gate held ${GOODS.map((g) => `${s().gate[g] ?? 0} ${g}`).join(", ")}`);
+    }
     // The person: the Company's offer in the next box, and a box that is taken refuses a second post.
     const at = ctx.now() + 1;
     if (!ctx.posting("you", at)) {
@@ -78,7 +88,166 @@ function era(n: number): { perWeek: number; tickets: number; wants: number; fill
     check(JSON.stringify(j) === JSON.stringify(st.places.trade), "trade slice not plain JSON");
   }
   const sl = s();
-  return { perWeek: Math.round(credits / Math.max(1, tickets) * SHIFTS_PER_WEEK), tickets, wants, filled, carts: sl.carts.length, favours: sl.favours.length, paid: sl.favours.filter((f) => f.paid).length, gifts: sl.gifts.length };
+  return { perWeek: Math.round(credits / Math.max(1, tickets) * SHIFTS_PER_WEEK), tickets, wants, filled, carts: sl.carts.length, favours: sl.favours.length, paid: sl.favours.filter((f) => f.paid).length, gifts: sl.gifts.length, supply };
+}
+
+// ---------------------------------------------------------------- R7 (i): no feed for a line whose dock is full and stopped
+function feedFull(): string {
+  const w = mk(), ctx = w.ctx, st = w.state, s = R.slice(ctx);
+  holdOut(st);
+  for (let i = 0; i < 3; i++) w.soundWhistle();
+  for (const at of ctx.boxes()) for (const r of st.residents) ctx.unpost(r.id, at);
+  const l = st.lines.find((x) => x.holder === "crew0" && R.RECIPE[x.good].length)!, ls = s.lines[l.id]!;
+  for (const g of R.RECIPE[l.good]) ls.bin[g] = 0;
+  ls.dock = R.DOCK_CAP;
+  const feeds = () => R.crewOffers(ctx, "you").filter((o) => o.posting.data?.to === `bin:${l.id}`);
+  check(feeds().length === 0, `a feed was offered for ${l.id}, whose dock is full and stopped: ${feeds()[0]?.text}`);
+  const carry = R.crewOffers(ctx, "you").find((o) => o.posting.label.startsWith(`${l.id} dock`));
+  check(!!carry && /full: the line has stopped/.test(carry.text), `the full ${l.id} dock was not offered to be carried off: ${carry?.text}`);
+  // With a carry off that dock posted in the first box, the second box's offers may feed it: the dock will have room.
+  if (carry) R.postOffer(ctx, "you", ctx.boxes()[0]!, carry);
+  const fed2 = R.crewOffers(ctx, "you", ctx.boxes()[1]).filter((o) => o.posting.data?.to === `bin:${l.id}`);
+  check(fed2.length > 0, `with the full dock's carry posted in box 1, box 2 was not offered feed for ${l.id}`);
+  return `Feed: none offered for ${l.id} while its dock stood full and stopped ("${carry?.text}"); with a carry posted in the first box the second offers "${fed2[0]?.text ?? "none"}"`;
+}
+
+// ---------------------------------------------------------------- R7 (ii): the second and third boxes take account of the first
+function laterBoxes(): string {
+  const w = mk(), ctx = w.ctx, st = w.state, s = R.slice(ctx);
+  holdOut(st);
+  for (let i = 0; i < 3; i++) w.soundWhistle();
+  for (const at of ctx.boxes()) for (const r of st.residents) ctx.unpost(r.id, at);
+  const [b1, b2, b3] = ctx.boxes() as [number, number, number];
+  // One hold on a crew dock, the bins full so that nothing else of the crew's is pressing.
+  for (const l of st.lines.filter((x) => x.holder === "crew0")) { const ls = s.lines[l.id]!; ls.dock = 0; for (const g of R.RECIPE[l.good]) ls.bin[g] = R.BIN_CAP; }
+  const l = st.lines.find((x) => x.holder === "crew0")!;
+  s.lines[l.id]!.dock = HOLD;
+  const carry = R.crewOffers(ctx, "you", b1).find((o) => o.posting.data?.from === `dock:${l.id}`);
+  check(!!carry, `one hold on the ${l.id} dock was not offered for box 1`);
+  if (carry) check(R.postOffer(ctx, "you", b1, carry).ok, "the dock carry could not be posted in box 1");
+  const again = R.crewOffers(ctx, "you", b2).filter((o) => o.posting.data?.from === `dock:${l.id}`);
+  check(again.length === 0, `box 2 offered a carry off the ${l.id} dock that box 1's posting has emptied: ${again[0]?.text}`);
+  check(!R.homeOffers(ctx, "you", b2, l.good).some((o) => o.posting.data?.from === `dock:${l.id}`), "box 2 offered the emptied dock's crates home");
+  // A Company waybill posted in box 2 is not offered for box 3; the sheet's own call (no box named) offers for box 3.
+  const co2 = R.threeOffers(ctx, "you").company!;
+  check(R.postOffer(ctx, "you", b2, co2).ok, "the Company's offer could not be posted in box 2");
+  const co3 = R.threeOffers(ctx, "you").company;
+  check(!!co3 && co3.posting.ref !== co2.posting.ref, `box 3's Company offer repeated box 2's posting: ${co3?.text}`);
+  // A feed from the store posted in box 1 leaves the store short for box 3: its feed comes from elsewhere, or not at all.
+  const fl = st.lines.find((x) => x.holder === "crew0" && R.RECIPE[x.good].length)!, fg = R.RECIPE[fl.good][0]!;
+  s.lines[fl.id]!.bin[fg] = 0;
+  if (ctx.held("you", fg) > 0) ctx.unstock("you", fg, ctx.held("you", fg));
+  ctx.stock("you", fg, HOLD);
+  ctx.unpost("you", b1);
+  const f1 = R.crewOffers(ctx, "you", b1).find((o) => o.posting.data?.to === `bin:${fl.id}`);
+  check(f1?.posting.data?.from === "store", `the feed for ${fl.id} with ${HOLD} ${fg} in store did not come from the store: ${f1?.text}`);
+  if (f1) R.postOffer(ctx, "you", b1, f1);
+  const f3 = R.crewOffers(ctx, "you", b3).find((o) => o.posting.data?.to === `bin:${fl.id}`);
+  check(!f3 || f3.posting.data?.from !== "store", `box 3 offered to feed ${fl.id} from a store box 1 has emptied: ${f3?.text}`);
+  // A neighbour's want posted is not offered again.
+  const want = R.neighbourOffers(ctx, "you", b3).find((o) => o.posting.kind === "want");
+  if (want) {
+    ctx.unpost("you", b2);
+    R.postOffer(ctx, "you", b2, want);
+    check(!R.neighbourOffers(ctx, "you", b3).some((o) => o.posting.ref === want.posting.ref), "a want already posted was offered again");
+  }
+  return `Later boxes: box 1 carried the ${l.id} dock's one hold and box 2 was offered no carry off it; box 2 took "${co2.text}" and box 3 was offered "${co3?.text}"${want ? "; a want posted was not offered again" : ""}`;
+}
+
+// ---------------------------------------------------------------- R7 (iii): a job gone never falls back to more than it printed
+function fallbackCap(): string {
+  const w = mk(), ctx = w.ctx, st = w.state, s = R.slice(ctx);
+  for (let i = 0; i < 4; i++) w.soundWhistle();
+  const at = ctx.now() + 1;
+  for (const r of st.residents) ctx.unpost(r.id, at);
+  // A Company bin with one hold in it prints one waybill, not short; another bin standing empty prints dearer short ones.
+  // The first is posted, and its bin filled before its whistle (staged).
+  const cos = st.lines.filter((x) => x.holder === null && R.RECIPE[x.good].length === 1);
+  const a = cos[0]!, b = cos[1]!, ga = R.RECIPE[a.good][0]!, gb = R.RECIPE[b.good][0]!;
+  s.lines[a.id]!.bin[ga] = HOLD; s.lines[b.id]!.bin[gb] = 0;
+  const low = R.companyOffers(ctx, "you", at).find((o) => o.posting.ref === `bin:${a.id}:${ga}`)!;
+  const top = R.companyTickets(ctx).reduce((m, t) => Math.max(m, t.pay), 0);
+  check(R.postOffer(ctx, "you", at, low).ok, "the low waybill could not be posted");
+  const [, lineId, g] = String(low.posting.ref).split(":");
+  s.lines[lineId!]!.bin[g as Good] = R.BIN_CAP;
+  w.soundWhistle();
+  const d = s.done.find((x) => x.who === "you");
+  check(!!d && d.net <= Math.max(low.pay, R.GATE_CARRIAGE), `a gone waybill printed at ${low.pay} cr fell back to ${d?.net} cr (${d?.note})`);
+  check(top > low.pay, `the staging left no dearer waybill to fall back to (${top} against ${low.pay})`);
+  // A hold home whose dock a crew-mate emptied: at most what it printed (the crates at the gate's price).
+  const w2 = mk(), c2 = w2.ctx, s2 = w2.state, t2 = R.slice(c2);
+  holdOut(s2);
+  for (let i = 0; i < 3; i++) w2.soundWhistle();
+  const at2 = c2.now() + 1;
+  for (const r of s2.residents) c2.unpost(r.id, at2);
+  const line = s2.lines.find((x) => x.holder === "crew0")!;
+  t2.lines[line.id]!.dock = 3 * HOLD;
+  const home = R.homeOffers(c2, "you", at2, line.good).find((o) => o.posting.data?.from === `dock:${line.id}`)!;
+  check(R.postOffer(c2, "you", at2, home).ok, "a hold home off the crew's dock could not be posted");
+  const printed = Number(c2.posting("you", at2)?.data?.pay);
+  // Emptied, and its bins too, so that the shift's one crate unfed leaves less than a hold.
+  t2.lines[line.id]!.dock = 0;
+  for (const g of R.RECIPE[line.good]) t2.lines[line.id]!.bin[g] = 0;
+  w2.soundWhistle();
+  const d2 = t2.done.find((x) => x.who === "you");
+  check(!!d2 && Number.isFinite(printed) && d2.net <= Math.max(printed, R.GATE_CARRIAGE), `a hold home printed at ${printed} cr fell back to ${d2?.net} cr`);
+  return `Fallback: a waybill printed at ${low.pay} cr whose bin filled took ${d?.net} cr (${d?.note}) with ${top} cr on the board; a hold home printed at ${printed} cr whose dock was emptied took ${d2?.net} cr`;
+}
+
+// ---------------------------------------------------------------- R4: PASSED says only what came of a passed offer
+function passed(): string {
+  const w = mk(), ctx = w.ctx, st = w.state, s = R.slice(ctx);
+  holdOut(st);
+  for (let i = 0; i < 3; i++) w.soundWhistle();
+  const at = ctx.now() + 1;
+  // A feed passed: the bin stands empty after the whistle.
+  const l = st.lines.find((x) => x.holder === "crew0" && R.RECIPE[x.good].length)!;
+  for (const g of R.RECIPE[l.good]) s.lines[l.id]!.bin[g] = 0;
+  s.lines[l.id]!.dock = 0;
+  for (const r of st.residents) ctx.unpost(r.id, at);
+  // A neighbour's want that lapses at this whistle.
+  const theirs = st.lines.find((x) => x.holder && x.holder !== "crew0" && R.RECIPE[x.good].length)!;
+  const wid = "wtest";
+  s.wants.push({ id: wid, by: theirs.holder!, lineId: theirs.id, good: R.RECIPE[theirs.good][0]!, qty: HOLD, got: 0, price: 60, favour: false, posted: st.clock.shift, until: st.clock.shift + 1 });
+  const company = R.companyOffers(ctx, "you", at)[0]!;
+  // A sale off a full dock passed, and nobody else carried: the line stopped.
+  const full = st.lines.find((x) => x.holder === "crew0" && x.id !== l.id)!;
+  s.lines[full.id]!.dock = R.DOCK_CAP;
+  w.soundWhistle();
+  const stopped = R.passedConsequence(ctx, "you", at, "crew", `dock:${full.id}`);
+  check(!!stopped && /stopped/.test(stopped), `a passed carry off a full dock said nothing: ${stopped}`);
+  const feed = R.passedConsequence(ctx, "you", at, "crew", l.id);
+  const lapsed = R.passedConsequence(ctx, "you", at, "want", wid);
+  const co = R.passedConsequence(ctx, "you", at, "company", String(company.posting.ref));
+  check(!!feed && /Nobody fed/.test(feed), `a passed feed whose bin stayed empty said nothing: ${feed}`);
+  check(!!lapsed && /lapsed unfilled/.test(lapsed), `a passed want that lapsed said nothing: ${lapsed}`);
+  check(co === null, `a passed Company waybill printed a line: ${co}`);
+  // Fed by somebody else meanwhile: nothing came of passing it.
+  for (const g of R.RECIPE[l.good]) s.lines[l.id]!.bin[g] = R.BIN_CAP;
+  check(R.passedConsequence(ctx, "you", at, "crew", l.id) === null, "a passed feed printed a line though the bin was full");
+  return `PASSED: "${feed}" "${stopped}" "${lapsed}" A waybill passed prints nothing.`;
+}
+
+// ---------------------------------------------------------------- understudies carry home for their pins, by temperament
+function pins(): string {
+  const w = mk(), ctx = w.ctx, st = w.state;
+  const tempers: Record<string, string[]> = {};
+  for (const r of st.residents) if (!r.isPlayer) { (tempers[r.temper ?? "steady"] ??= []).push(r.id); st.flags[`pin.${r.id}`] = "test.shed"; }
+  ctx.wants = (who: string) => [{ id: "test.shed", title: "A shed", needs: [{ of: "crates", good: "toolsteel", have: ctx.held(who, "toolsteel"), need: ctx.held(who, "toolsteel") + 4 }] }];
+  const homes: Record<string, number> = {}, looked: Record<string, number> = {};
+  const days = 2 * 7;
+  for (let i = 0; i < days * 3; i++) {
+    for (const r of st.residents) if (!r.isPlayer) { if (ctx.held(r.id, "toolsteel") > 0) ctx.unstock(r.id, "toolsteel", ctx.held(r.id, "toolsteel")); if (ctx.present(r.id)) looked[r.id] = (looked[r.id] ?? 0) + 1; }
+    // Each box is counted once, at the whistle that settles it.
+    for (const { who, p } of ctx.postingsAt(ctx.now() + 1, "trade")) if (p.kind === "crew" && String(p.ref).startsWith("home:") && p.data?.good === "toolsteel") homes[who] = (homes[who] ?? 0) + 1;
+    w.soundWhistle();
+  }
+  const rate = (t: string) => (tempers[t] ?? []).reduce((a, id) => a + (homes[id] ?? 0), 0) / Math.max(1, (tempers[t] ?? []).length) / days * 7;
+  const keen = rate("keen"), steady = rate("steady"), weekly = rate("weekly");
+  if (tempers.keen?.length) check(keen >= 3, `a keen understudy carried home for its pin ${keen.toFixed(1)} times a week (wants most days)`);
+  if (tempers.weekly?.length) check(weekly <= 1.5, `a weekly understudy carried home for its pin ${weekly.toFixed(1)} times a week (wants seldom)`);
+  if (tempers.keen?.length && tempers.weekly?.length) check(keen > 2 * weekly, `keen ${keen.toFixed(1)} against weekly ${weekly.toFixed(1)} holds home a week`);
+  return `Pins: understudies whose pin wants tool steel carried a hold home for it ${keen.toFixed(1)} (keen), ${steady.toFixed(1)} (steady), ${weekly.toFixed(1)} (weekly) times a week`;
 }
 
 // ---------------------------------------------------------------- the order of call
@@ -158,6 +327,7 @@ function ticketGone(): string {
   w.soundWhistle();
   const d = R.slice(ctx).done.find((x) => x.who === two[1]);
   check(!!d && d.net > R.GATE_CARRIAGE && /best waybill left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
+  check(!!d && d.net <= p.pay, `the second name on a single ticket printed at ${p.pay} cr was paid ${d?.net} cr, more than the job it replaced`);
   return `A ticket gone: the second name on ${key} took the best ticket left, ${d?.net} cr (printed best ${best?.pay ?? 0} cr), not ${R.GATE_CARRIAGE} cr at the gate`;
 }
 
@@ -308,8 +478,9 @@ console.log(`Trade check, seed ${seed}, the trade system alone`);
 for (const n of people === 24 ? [24, 6] : [people]) {
   const r = era(n);
   console.log(`${String(n).padStart(2)} people: the Company's tickets pay you ${r.perWeek} cr a week (${r.tickets} postings); wants ${r.wants} posted, ${r.filled} filled, ${r.carts} by the Company's carters in the last part of the era; favours ${r.favours} in the ledger, ${r.paid} paid`);
+  for (const x of r.supply) console.log(`   ${x}`);
   // The band on a week of tickets is the economy check's, with every place in play; trade alone has no other work for anyone.
 }
-for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake]) console.log(f());
+for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins]) console.log(f());
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

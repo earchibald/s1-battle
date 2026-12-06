@@ -7,7 +7,7 @@
  * right, the machine still wins if the operator says nothing all through, and comes off the floor in visibly worse
  * condition for it. `adviser` is the operator that does as the strip says, for the check script.
  */
-import type { Operator } from "./operators";
+import { tryOrder, type Operator, type SavedBeat } from "./operators";
 import { Face, PLANT_NAME, REFUGES, type ActKey, type FaceSetup, type PlantKey } from "./rules";
 import { forecast } from "./words";
 
@@ -67,7 +67,8 @@ export function advise(face: Face): Advice {
   const unit = face.name(lamp);
   const nothing: Advice = {
     act: "wait", label: "Say nothing", key: "Space", quiet, with: quiet, wins: quiet.wins,
-    text: `This beat no order betters leaving ${own} to itself: say nothing (Space).`,
+    // The strip weighs calls and levers only, and says so: the end card of this face judges by the same orders.
+    text: `This beat no call and no lever betters leaving ${own} to itself: say nothing (Space). The fusees and the weld gun are kept for the descent.`,
   };
   if (!best || best.r.score - quiet.score < PLAIN) return nothing;
   const { act, r } = best;
@@ -84,6 +85,40 @@ export function advise(face: Face): Advice {
 
 /** The operator who does what the strip says, every beat. */
 export const adviser: Operator = { name: "the strip", pick: (face) => ({ lamp: face.markIndex(), act: advise(face).act }) };
+
+const DID: Partial<Record<ActKey, string>> = { wait: "said nothing", press: "called press", tome: "called to me", hold: "called hold", switch: "called switch", weld: "used the weld gun", fusee: "threw a fusee", pump: "threw the pump lever", draw: "showed the flag" };
+const SAY: Partial<Record<ActKey, string>> = { wait: "say nothing", press: "call press", tome: "call to me", hold: "call hold" };
+const didWord = (a: ActKey) => DID[a] ?? `worked the ${PLANT_NAME[a as PlantKey] ?? a}`;
+const sayWord = (a: ActKey) => SAY[a] ?? `work the ${PLANT_NAME[a as PlantKey] ?? a}`;
+
+/**
+ * The end card's line on the first face. The verdict's fault (R7): the strip said "say nothing", the resident did, and
+ * the general after-fight line (operators.ts, `fightLesson`) then marked that beat for a fusee, since it weighs every
+ * order and the strip leaves the tools out. On the taught face the card judges by the strip's own orders: a beat where
+ * the resident did as the strip said is never marked, and a beat they went their own way is set against the strip's
+ * order there. Returns the beat it marks (0 for none) with the line.
+ */
+export function taughtLine(saved: SavedBeat[]): { beat: number; followed: number; line: string } {
+  let top: { beat: number; did: ActKey; card: ActKey; gain: number; wins: boolean; saves: boolean } | null = null;
+  let followed = 0;
+  saved.forEach((s, i) => {
+    const card = advise(s.before).act;
+    const did = s.before.resolve(s.order.act);
+    if (did === card) { followed++; return; }
+    const got = tryOrder(s.before, s.order);
+    const r = tryOrder(s.before, { lamp: s.before.markIndex(), act: card });
+    if (!got || !r) return;
+    const gain = r.score - got.score;
+    if (!top || gain > top.gain) top = { beat: i + 1, did, card, gain, wins: r.wins && !got.wins, saves: got.loses && !r.loses };
+  });
+  const n = saved.length;
+  if (followed === n) return { beat: 0, followed, line: `The report marks no beat: at each of the ${n} beats you gave the order the card named.` };
+  const t = top as { beat: number; did: ActKey; card: ActKey; gain: number; wins: boolean; saves: boolean } | null;
+  if (!t || t.gain < 0.05) return { beat: 0, followed, line: `The report marks no beat. You gave the card's order at ${followed} of ${n}, and where you gave another it made little odds.` };
+  const own = saved[0]!.before.name(0);
+  const effect = t.wins ? "the face was yours on that beat" : t.saves ? `${own} would have stayed on the floor` : `the beat would have gone better by about ${Math.round(t.gain * 100)} in 100 of a machine's condition`;
+  return { beat: t.beat, followed, line: `The report marks beat ${t.beat}. You ${didWord(t.did)}. The card said to ${sayWord(t.card)}: had you done so, ${effect}.` };
+}
 
 function playSilent(face: Face): void {
   while (!face.outcome) face.runBeat({ lamp: face.markIndex(), act: "wait" });

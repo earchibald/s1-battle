@@ -3,7 +3,7 @@
  * standing orders. Rules in rules.ts (DOM-free); the screen in view.ts. Design: docs/works-book/src/progress.md.
  */
 import type { System } from "../../core/types";
-import { badge, docket, init, onWhistle } from "./rules";
+import { badge, docket, init, onWhistle, wants } from "./rules";
 import { mount } from "./view";
 
 export const progress: System = {
@@ -16,5 +16,6 @@ export const progress: System = {
   onWhistle,
   docket,
   badge,
+  wants,
   mount,
 };

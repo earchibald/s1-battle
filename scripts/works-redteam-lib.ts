@@ -58,13 +58,8 @@ export function capped(w: World, cap: number, policy: Policy): number {
 // ---------------------------------------------------------------- the day sheet
 /** The resident's boxes still open. */
 export const openBoxes = (ctx: Ctx, who = "you"): number[] => ctx.boxes().filter((at) => !ctx.posting(who, at));
-/** An offer that pays credits for the posting: a Company ticket, a crew's crates carried off its dock to a sale, a neighbour's want for credits. */
-export function paysCredits(o: TR.Offer): boolean {
-  if (o.asker === "town" || o.posting.kind === "guard") return false;
-  if (o.posting.kind === "crew") { const to = String(o.posting.data?.to ?? ""); return String(o.posting.data?.from ?? "").startsWith("dock:") && to !== "store" && !(o.text.includes("feeding")); }
-  if (o.posting.kind === "want") return o.posting.data?.favour === undefined && !o.text.includes("for a favour");
-  return true;
-}
+/** An offer that pays credits for the posting: a Company ticket, a crew's crates carried off its dock to a sale, a neighbour's want for credits. Trade's own test. */
+export const paysCredits = TR.paysCredits;
 /**
  * Fill open boxes with the offer `choose` picks from what is open now: every open box, or (`nextOnly`) only the next
  * whistle's, as a resident who looks in at every whistle does. Returns the postings made.
@@ -75,9 +70,13 @@ export function fillBoxes(w: World, choose: (ctx: Ctx) => TR.Offer | undefined, 
   for (const at of boxes) { const o = choose(w.ctx); if (o && TR.postOffer(w.ctx, who, at, o).ok) n++; }
   return n;
 }
-/** The best-paid offer on the whole board: what "a posting a box chosen for pay" means. */
-export const bestPaid = (ctx: Ctx): TR.Offer | undefined => TR.wholeBoard(ctx).filter(paysCredits).sort((a, b) => b.pay - a.pay)[0];
-/** The Company's offer as the sheet prints it first: the top row, pressed without reading. */
+/**
+ * The best-paid offer on the whole board for the resident's first open box: what "a posting a box chosen for pay" means.
+ * The sheet's offers for a box take account of the boxes filled before it, so filling the boxes in turn with this is one
+ * reading of the sheet for three boxes.
+ */
+export const bestPaid = (ctx: Ctx): TR.Offer | undefined => { const at = openBoxes(ctx)[0]; return at === undefined ? undefined : TR.bestPaidOffer(ctx, "you", at) ?? undefined; };
+/** The Company's offer as the sheet prints it first for the resident's first open box: the top row, pressed without reading. */
 export const companyFirst = (ctx: Ctx): TR.Offer | undefined => TR.companyOffers(ctx)[0];
 /** A posting a box chosen for pay, the next box only, at every whistle: the keen resident. Costs no charge. */
 export const tradeSkilled: Policy = (w) => { fillBoxes(w, bestPaid, "you", true); };

@@ -220,7 +220,15 @@ for (const tender of Object.keys(PAPER)) {
   ctx.on(EV.strongroom, (p) => seen.push(`strongroom:${p.who}`));
   ctx.on(EV.memo, (p) => seen.push(`memo:${p.kind}`));
   ok(N.openTonight(ctx).length === 1 && N.openTonight(ctx)[0]!.id === "enquiries", "week 1 opens Enquiries");
-  ok(N.docket(ctx).length >= 2 && N.docket(ctx).every((l) => !!l.pay), "every docket line says what it pays");
+  ok(N.docket(ctx).length >= 1 && N.docket(ctx).every((l) => !!l.pay), "every docket line says what it pays");
+  // R6: in a resident's first days the Offices put on the docket only what can be acted on now: the visit, a signature, the out-tray.
+  ok(ctx.newcomer() && N.docket(ctx).every((l) => !/Minutes|Pending file|strongroom|basement|Board floor/.test(l.text)), "a newcomer's docket carries only what they can act on now");
+  // R7: the Offices name the box a visit takes, never "tonight": at 06.00 it may be the 14.00 box, at 22.00 the 06.00 one.
+  ok(N.docket(ctx).every((l) => !/tonight/i.test(l.text)) && N.docket(ctx)[0]!.text.includes(`the ${N.hourOf(ctx.boxes()[0]!)} box on your day sheet`), `the docket names the box a visit takes (${N.docket(ctx)[0]!.text})`);
+  // R1(b): the strongroom of the week is a want a resident may pin, met when it opens.
+  const wantsMet: string[] = [];
+  ctx.on(EV.wantMet, (q) => { if (q.who === "you") wantsMet.push(String(q.id)); });
+  ok(N.wants(ctx, "you").length === 1 && N.wants(ctx, "you")[0]!.id === N.strongroomWant(N.rotaDept(ctx)) && N.wants(ctx, "you")[0]!.needs.length > 0, "the strongroom of the week is offered as a want");
   let visitsDone = 0, strongrooms = 0, paid = 0, spent = 0, credited = 0;
   for (let shift = 0; shift < 63; shift++) {
     if (shift % 2 === 0) {
@@ -257,6 +265,8 @@ for (const tender of Object.keys(PAPER)) {
     world.soundWhistle();
     ok(JSON.stringify(JSON.parse(JSON.stringify(st))) === JSON.stringify(st), "state does not survive JSON at shift " + shift);
   }
+  ok(wantsMet.length > 0 && wantsMet.every((id) => id.startsWith("offices.strongroom.")), `a strongroom opened meets the want (${wantsMet.length} met)`);
+  ok(!ctx.newcomer() && N.docket(ctx).some((l) => /strongroom|Pending file|Minutes/.test(l.text)), "after the first days the docket carries the week's strongroom and the town's papers again");
   const callers = st.notices.filter((x) => x.place === "offices" && x.cause !== st.player.name && x.cause !== "The Company");
   ok(callers.length > (people >= 12 ? 5 : 0), `the other callers post notices (${callers.length})`);
   ok(callers.every((x) => !!x.cause), "every caller's notice names its cause");
@@ -286,6 +296,9 @@ for (const tender of Object.keys(PAPER)) {
   ok(JSON.stringify(st.places.audit) === JSON.stringify({ votes: { you: "train", r1: "saturday", r2: "train" }, drafts: ["you"] }), "reading the resolution writes nothing to the Audit");
   delete st.places.audit;
   ok(N.resolution(ctx).given === 0 && N.resolutionLine(ctx).length > 20, "with no Audit in the world the resolution reads as not yet open");
+  // company.md: a resident's vote on a main or on the resolution is a say; "turn" is kept for the Offices' turn of three beats.
+  ok(!/\bturns?\b/.test(N.resolutionLine(ctx) + N.MEMO.mainsOrder.does + N.KNOWN.secretary!.text + N.KNOWN.boiler!.text) && /\bsay\b/.test(N.resolutionLine(ctx)) && /\bsay\b/.test(N.MEMO.mainsOrder.does),
+    "a vote on the resolution or a main is a say, never a turn");
   // Memos: every kind has a department that files its form, posts once, and is announced once.
   const kinds: E.MemoKind[] = ["retiming", "stocktake", "survey", "worksOrder", "mainsOrder"];
   for (const k of kinds) {
@@ -553,7 +566,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
       E.cosign(s, "mara");
       scriptedVisit(s, "you");
       sr += Number(E.strongroomOf(s).open); safe += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open));
-      share += N.paidOf(s.people.find((q) => q.name === "mara")!.wages);
+      share += s.people.find((q) => q.name === "mara")!.drawn;
     }
     console.log(`  ${dept.name.padEnd(24)} strongroom ${Math.round((100 * sr) / NIGHTS)} in 100 (alone ${Math.round((100 * sr1) / NIGHTS)}), head's safe ${Math.round((100 * safe) / NIGHTS)} in 100, mara's share ${(share / NIGHTS).toFixed(1)} cr a night`);
     if (id === "registry") ok(sr1 === 0 && sr >= NIGHTS / 10, `Registry's press opens to two signatures where a caller alone does not (${sr} against ${sr1} of ${NIGHTS})`);
@@ -599,6 +612,10 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     const w = town(41), ctx = w.ctx, hit = find(w, true)!;
     ok(!!hit, "an understudy looks in on some night this week");
     const name = ctx.resident(hit.id)!.name, purse0 = ctx.purse(hit.id);
+    const said: { id: string; stage: string; from: string; to: string; asker: string; answerer: string }[] = [];
+    ctx.on(EV.slipDone, (q) => said.push(q));
+    /** The person's side of a slipDone. */
+    const mine = (q: { from: string; asker: string; answerer: string }) => (q.from === "you" ? q.asker : q.answerer);
     ctx.emit(EV.answer, asker === "you" ? { id: "s1", who: hit.id, kind: "signature", ref: `sig:${hit.at}`, from: "you" } : { id: "s1", who: "you", kind: "signature", ref: `sig:${hit.at}`, from: hit.id });
     ok(N.partnerOf(ctx, "you", hit.at) === hit.id && N.pairsAhead(ctx).length === 1, `${asker}: the answered slip books the two of them for that night`);
     ok(N.docket(ctx).some((l) => l.text.includes(name) && /signatures/.test(l.text)), `${asker}: the docket names the night and the neighbour`);
@@ -606,6 +623,11 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     ok(N.signedIn(ctx, hit.id) && ctx.posting(hit.id, ctx.boxes()[0]!)?.kind === "offices", `${asker}: ${name} signs the gatehouse docket at the whistle, and it takes their box`);
     ok(!N.sl(ctx).callers.some((c) => c.shift === w.state.clock.shift && c.who === name && /brought|shown out|finished|opened/.test(c.text)), `${asker}: their visit is the signed one, not a second visit of their own`);
     ok(ctx.purse(hit.id) === purse0, `${asker}: nothing is paid to ${name} for signing alone`);
+    // R2: at the whistle the signature takes effect, one sentence each side, the person's saying what is open to them and which box it takes.
+    const signedSaid = said.find((q) => q.id === "s1" && q.stage === "signed");
+    ok(!!signedSaid && signedSaid.from === (asker === "you" ? "you" : hit.id) && signedSaid.to === (asker === "you" ? hit.id : "you")
+      && mine(signedSaid).includes(name) && mine(signedSaid).includes(N.SAFE) && /box on your day sheet/.test(mine(signedSaid)) && signedSaid.asker !== signedSaid.answerer,
+      `${asker}: the signature is told both sides at the whistle it takes effect (${signedSaid ? mine(signedSaid) : "nothing said"})`);
     const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
     ok(d.ok && N.sl(ctx).night!.partner?.id === hit.id && d.text.some((l) => l.includes(`${name} signed the gatehouse docket`)), `${asker}: clocking in that night finds ${name}'s signature on the docket`);
     const { S, s } = toBack(w);
@@ -616,6 +638,16 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     ok(N.free(ctx, "leave").ok && N.me(ctx) === null, `${asker}: out by the second landing`);
     const db = S.debrief!, share = db.partner?.share ?? 0;
     ok(share > 0 && ctx.purse(hit.id) === purse0 + share, `${asker}: ${name} is paid a share of the safe's packet into their own purse (${share} cr)`);
+    // R7: a wage packet printed is the packet credited ("a wage packet of 42 cr, paid at once" had credited 4).
+    const packet = S.log.map((l) => l.match(/wage packet of (\d+) cr: (\d+) cr to /)).find((m) => !!m);
+    ok(!!packet && Number(packet[2]) === db.wages && Number(packet[1]) === 2 * Number(packet[2]) && Number(packet[2]) === share,
+      `${asker}: the wage packet printed is what is credited (printed ${packet?.[1]} cr, ${packet?.[2]} cr each; credited ${db.wages} cr and ${share} cr)`);
+    // R2: what the second signature came to, both sides, in the thing's own terms; on the docket and the Offices' own screen.
+    const doneSaid = said.find((q) => q.id === "s1" && q.stage === "done");
+    ok(!!doneSaid && /signed second/.test(mine(doneSaid)) && mine(doneSaid).includes(`${N.SAFE} opened`) && /signed second/.test(doneSaid.from === "you" ? doneSaid.answerer : doneSaid.asker),
+      `${asker}: the visit on two signatures says what came of it (${doneSaid ? mine(doneSaid) : "nothing said"})`);
+    ok(!!db.two && db.two.includes(`${N.SAFE} opened`) && (S.sigLog ?? []).length >= 2 && S.sigLog!.some((x) => x.text === db.two), `${asker}: the docket and the Offices' screen carry what the signature did`);
+    ok(said.filter((q) => q.id === "s1").length === 2, `${asker}: one sentence pair when signed and one when done, no more`);
     ok(w.state.player.punchTape - tape0 >= 2 && w.state.register.some((e) => /head's safe/.test(e.what) && e.who.includes(name)), `${asker}: the safe's reels are punch tape, and the Register names both (${w.state.player.punchTape - tape0} tape)`);
   }
   {
@@ -631,16 +663,20 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   {
     // Booked, but the understudy does not look in that night: the person goes in alone, and nobody's box is taken for them.
     const w = town(43), ctx = w.ctx, miss = find(w, false)!;
+    const said: { stage: string; asker: string }[] = [];
+    ctx.on(EV.slipDone, (q) => said.push(q));
     ctx.emit(EV.answer, { id: "s2", who: miss.id, kind: "signature", ref: `sig:${miss.at}`, from: "you" });
     until(w, miss.at);
+    ok(said.length === 1 && said[0]!.stage === "absent" && /did not come to the gatehouse/.test(said[0]!.asker), `a booked neighbour who does not come is said so, plainly (${said[0]?.asker})`);
     const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
-    ok(d.ok && !N.sl(ctx).night!.partner && d.text.some((l) => /has not come in/.test(l)) && ctx.posting(miss.id, ctx.boxes()[0]!) === null, "a neighbour who does not look in that night does not sign, and their box is left alone");
+    ok(d.ok && !N.sl(ctx).night!.partner && d.text.some((l) => /did not come in/.test(l)) && ctx.posting(miss.id, ctx.boxes()[0]!) === null, "a neighbour who does not look in that night does not sign, and their box is left alone");
   }
   {
     // Two understudies who both come: one visit, the better of two dice, the head's safe, and what is credited split.
-    let tried = 0, pairs = 0, safes = 0, even = 0;
+    let tried = 0, pairs = 0, safes = 0, even = 0, told = 0;
     for (let seed = 50; seed < 90 && pairs < 12; seed++) {
       const w = town(seed), ctx = w.ctx, ids = unders(w);
+      ctx.on(EV.slipDone, (q) => { if (q.id === "s3" && q.stage === "done" && /signed second/.test(q.asker) && /You signed second/.test(q.answerer)) told++; });
       let found: { at: number; a: string; b: string } | null = null;
       for (const at of nights) { const c = ids.filter((id) => comes(w, id, at)); if (c.length >= 2) { found = { at, a: c[0]!, b: c[1]! }; break; } }
       if (!found) continue;
@@ -659,6 +695,48 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     console.log(`  two signatures between understudies: ${pairs} of ${tried} booked pairs went in on one docket, ${even} split what was credited evenly, ${safes} opened the head's safe.`);
     ok(tried > 0 && pairs === tried && even === tried, "two understudies who both come go in on one docket, each takes a box, and what is credited is split");
     ok(safes > 0, "a pair of understudies opens the head's safe now and then");
+    ok(told === pairs, `a pair of understudies' visit says what the second signature came to, both sides (${told} of ${pairs})`);
+  }
+  {
+    // The verdict's fault: a slip answered at the whistle of the booked night, after the Offices had had their whistle, booked
+    // nothing. Now it is kept at once: the neighbour signs, and it is said.
+    const w = town(46), ctx = w.ctx;
+    let hit: { at: number; id: string } | null = null;
+    for (const at of nights) { until(w, at); const id = unders(w).find((x) => comes(w, x, at) && N.nextBoxFree(ctx, x).ok); if (id) { hit = { at, id }; break; } }
+    ok(!!hit, "late: an understudy looks in on some night with a free box");
+    if (hit) {
+      const said: { stage: string }[] = [];
+      ctx.on(EV.slipDone, (q) => said.push(q));
+      ctx.emit(EV.answer, { id: "s5", who: hit.id, kind: "signature", ref: `sig:${hit.at}`, from: "you" });
+      ok(N.signedIn(ctx, hit.id) && N.partnerOf(ctx, "you") === hit.id && said.some((q) => q.stage === "signed") && ctx.posting(hit.id, ctx.boxes()[0]!)?.kind === "offices",
+        "late: an answer at the whistle of the booked night is kept that night, at once");
+      // Never clocking in on it: at the next whistle both sides are told the night went by.
+      w.soundWhistle();
+      ok(said.some((q) => q.stage === "unused"), "a docket signed and not used is said so at the next whistle");
+      // An answer after the night has gone is booked for the next 22.00, not into the past.
+      ctx.emit(EV.answer, { id: "s6", who: hit.id, kind: "signature", ref: `sig:${hit.at}`, from: "you" });
+      const next = N.pairsAhead(ctx)[0];
+      ok(!!next && next.at > ctx.now() && N.hourOf(next.at) === "22.00", `late: an answer after the night is booked for the next 22.00 (${next ? N.nightName(ctx, next.at) : "none"})`);
+    }
+  }
+  {
+    // R7: three things off the shelf and up the tube print what the hatch pays, and pay it (the verdict: printed 84, 56 and 5, paid 8, 6 and 1).
+    const w = town(61), ctx = w.ctx, S = N.sl(ctx);
+    ok(N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok, "tube: clocking in");
+    ok(S.log[0]!.includes(" box on your day sheet") && !S.log.some((l) => /tonight/i.test(l)), `tube: the night book names the box, never "tonight" (${S.log[0]})`);
+    const s = S.night!.visit, p = N.me(ctx)!;
+    for (const r of s.rooms) { r.door = null; for (const t of r.things) if (t.t === "machine") t.gone = true; }
+    p.room = 3; p.entered = [0, 1, 2, 3]; s.watch = 0; s.rest = 2; s.dir = 1;
+    const mk = (id: number, value: number): E.Art => ({ id, name: `stores docket ${id}`, value, hands: 1, tube: true, paper: true });
+    s.rooms[3]!.shelf = [mk(901, 84), mk(902, 56), mk(903, 5)];
+    const text: string[] = [];
+    for (const id of [901, 902]) ok(N.free(ctx, "offShelf", `#${id}`).ok, "tube: off the shelf");
+    for (const id of [901, 902]) text.push(...N.free(ctx, "tube", `#${id}`).text);
+    N.free(ctx, "offShelf", "#903"); text.push(...N.free(ctx, "tube", "#903").text);
+    const all = text.join(" ");
+    ok(/\(8 cr, paper\)/.test(all) && /\(6 cr, paper\)/.test(all) && /\(1 cr, paper\)/.test(all) && !/84 cr|56 cr|\(5 cr/.test(all), `tube: the tube prints what the hatch pays (${all})`);
+    const c0 = w.state.player.credits;
+    ok(N.free(ctx, "leave").ok && w.state.player.credits - c0 === 15 && S.debrief!.credits === 15, `tube: and pays it, 15 cr (${w.state.player.credits - c0} cr)`);
   }
   {
     // One visit a box: a posting in the next box is struck off by the visit and said so; a visit below or a hearing refuses it.

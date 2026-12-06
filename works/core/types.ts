@@ -78,6 +78,42 @@ export const SHIFT_WAGE = 45;
 export const HOLD = 2;
 /** A newcomer's purse, and what the Audit leaves in every purse for the next era. */
 export const STARTING_PURSE = 100;
+/**
+ * A resident's first days (keeper three, ruling R6): the 21 whistles from their first act in person. While
+ * `ctx.newcomer()` is true a place shows only what the resident can act on, with the rest behind one closed row each
+ * (`fold` in works/ui/kit.ts).
+ */
+export const NEWCOMER_WHISTLES = 21;
+
+/**
+ * The pin (keeper three, ruling R1b). A resident pins ONE want at a time: a room, a step of their ambition, a ticket's
+ * practical, a share at the wall or the train, a course of the monument, or a mate's open slip. Any system offers what
+ * may be pinned through `System.wants(ctx, who)`; `goals` keeps each resident's pin in `state.flags["pin.<who>"]` (read
+ * it with `ctx.pinOf(who)`), prints the YOURS row above the day sheet's three offers and counts wants met.
+ */
+export interface Want {
+  /** Stable while the want stands, prefixed by the offering system: "town.room.attic", "goals.ambition", "progress.practical.lampman.1", "town.wall", "town.train", "town.monument", "goals.slip.<id>". */
+  id: string;
+  /** What the sheet calls it: "The attic", "Lampman I's practical", "Your share of the Baths". */
+  title: string;
+  /** What it takes, each with how much is in hand. Goals prints them: "7 of 12 plate in store, 340 of 700 cr". */
+  needs: WantNeed[];
+  /** True once met (bought, struck, placed, closed). Places may instead emit EV.wantMet. */
+  met?: boolean;
+  /** Where it is bought or done once the needs are in hand. */
+  go?: { place: string; sub?: string };
+  /** A posting the offering place knows advances this want most (e.g. the town's own posting for a share). Optional: goals finds carry-home and paid postings itself. */
+  posting?: { at: number; p: Posting; text: string; pays?: string };
+}
+export interface WantNeed {
+  /** Crates of a good in store, credits in purse, brass, punch tape, or a count the place names ("faces fought"). */
+  of: "crates" | "cr" | "brass" | "tape" | "count";
+  good?: Good;
+  have: number;
+  need: number;
+  /** For "count": what is counted, as the sheet prints it ("hearings won"). */
+  label?: string;
+}
 
 /** A thing carried home: from the Offices, the Deep or a sale. `docket` is the line the game wrote when it left the factory. */
 export interface Article {
@@ -286,6 +322,10 @@ export interface Ctx {
   lampsLit(): string[];
   /** When a resident was last seen, as {era, shift}, or null if never. "Lamp out since Tuesday" reads this. */
   lastSeen(who: string): { era: number; shift: number } | null;
+  /** True in the person's first days: until NEWCOMER_WHISTLES whistles after their first act in person (and before it). */
+  newcomer(): boolean;
+  /** The id of the want a resident has pinned (see Want), or null. Kept by `goals`. */
+  pinOf(who: string): string | null;
   /**
    * Does this understudy look in at this whistle? Places act for an understudy only when it is present, and then under
    * exactly the rules a person does. Always false for the person ("you"), who is present when they act.
@@ -318,6 +358,8 @@ export interface Ctx {
 
   /** Every system's docket lines, each tagged with `from`. Do not call it from inside your own `docket()`. */
   docket(): DocketLine[];
+  /** Every system's wants for `who` (see Want). Do not call it from inside your own `wants()`. */
+  wants(who: string): Want[];
   /** The systems in play (id, title, blurb), for menus and guides. */
   systems(): { id: string; title: string; blurb?: string; nav?: boolean }[];
 
@@ -348,4 +390,6 @@ export interface System {
   docket?(ctx: Ctx): DocketLine[];
   /** A short badge beside the nav entry ("2 hearings"). */
   badge?(ctx: Ctx): string | undefined;
+  /** What `who` could pin here now (see Want). Must not touch the DOM; read only, never spend. */
+  wants?(ctx: Ctx, who: string): Want[];
 }

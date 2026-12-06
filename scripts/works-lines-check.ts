@@ -444,7 +444,12 @@ for (const people of [3, 6, 12, 24]) {
   delete R.slice(ctx).lost[l3!.id];
   // The Company's gangs are not under the rule.
   check(R.holderEntry(ctx, l1!).owner === mara && R.holderEntry(ctx, l2!).owner === "you", "each line is kept by the machine that holds it");
-  check(R.relieve(ctx, l1!.id).ok && R.keeperOf(ctx, l1!) === "you", "the person puts their machine in place of mara's by their own press");
+  // Keeper three (R7, the verdict's "Cover for a lamp out" offered against a mate whose lamp is lit): a keeper whose
+  // owner is about stays until they stand it down; a mate covers only for a lamp that is out.
+  ctx.state.lamps[mara] = ctx.now();
+  check(!R.relieve(ctx, l1!.id).ok && R.keeperOf(ctx, l1!) === mara && /lamp is lit/.test(R.mayCover(ctx, l1!, "you").why), `no cover against mara while her lamp is lit: "${R.mayCover(ctx, l1!, "you").why}"`);
+  ctx.state.lamps[mara] = ctx.now() - 30;
+  check(R.relieve(ctx, l1!.id).ok && R.keeperOf(ctx, l1!) === "you", "with her lamp out, the person puts their machine in place of mara's by their own press");
   check(R.standDown(ctx, l2!.id).ok && R.keeperOf(ctx, l2!) === null && R.unkept(R.holderEntry(ctx, l2!)), "and stands it down from another, which then has no machine");
   // The scouting report goes on the crew's board.
   ctx.state.player.punchTape = 1;
@@ -456,7 +461,8 @@ for (const people of [3, 6, 12, 24]) {
   ctx.state.fixtures.push(afx);
   const form = R.standForm(ctx, afx, l3!);
   const can = R.canStand(ctx, afx, "bench");
-  if (form.yours <= form.theirs) check(!can.ok && can.why === `Their keeper stands better, ${Math.round(form.theirs * 100)}% to your ${Math.round(form.yours * 100)}%.`, `a weaker stand-in is refused: "${can.why}"`);
+  // Keeper three (R7, "Their keeper stands better, 32% to your 32%"): strictly higher as printed, and the refusal says no worse.
+  if (!R.standsHigher(form.yours, form.theirs)) check(!can.ok && can.why === `Their keeper stands no worse: ${Math.round(form.theirs * 100)}% to your ${Math.round(form.yours * 100)}%.`, `a stand-in no better is refused: "${can.why}"`);
   else check(can.ok, `a stronger stand-in may stand (${Math.round(form.yours * 100)}% to ${Math.round(form.theirs * 100)}%)`);
   check(!R.canStand(ctx, afx, "shed").ok, "the shed's machine does not stand");
   // Strip the person's machine to a shell: now the keeper is the better, and the stand-in is refused in so many words.
@@ -465,7 +471,7 @@ for (const people of [3, 6, 12, 24]) {
   ctx.state.player.charge = 81;
   Bench.fitBuild(ctx, shell);
   const weak = R.standForm(ctx, afx, l3!), no = R.canStand(ctx, afx, "bench");
-  check(weak.yours <= weak.theirs && !no.ok && no.why === `Their keeper stands better, ${Math.round(weak.theirs * 100)}% to your ${Math.round(weak.yours * 100)}%.`, `a weaker stand-in is refused: "${no.why}"`);
+  check(weak.yours <= weak.theirs && !no.ok && no.why === `Their keeper stands no worse: ${Math.round(weak.theirs * 100)}% to your ${Math.round(weak.yours * 100)}%.`, `a weaker stand-in is refused: "${no.why}"`);
   console.log(`  stripped: ${no.why}`);
   console.log(`  the Audit's floor at Line ${l3!.id}: yours ${Math.round(form.yours * 100)}%, theirs ${Math.round(form.theirs * 100)}%: ${can.ok ? "may stand" : can.why}`);
   // A claim on a line no machine keeps walks over. Branch 19 holds a line, so pim pays the fee from his purse.

@@ -2,7 +2,9 @@
  * The neighbours' paper on the docket and the card: the day sheet and its offers, slips (FROM forms and the slip book),
  * the crew's lamps, the peg board, the carriage clock, the return report, and what is sent from a resident's card.
  */
-import { GOODS, GOOD_LABEL, type Ctx, type DocketLine, type Good } from "../../core/types";
+import { GOODS, GOOD_LABEL, type Ctx, type DocketLine, type Good, type Want } from "../../core/types";
+import { postOffer } from "../../places/trade/rules";
+import { pinYours, placeWords, progressText, setPin, wantsOf, yoursRow } from "./pin";
 import { button, h, note, toast } from "../../ui/kit";
 import {
   ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
@@ -38,6 +40,7 @@ export function slipForm(ctx: Ctx, sl: Slip, nm: Names): HTMLElement {
     lines.map((t) => h("div.n-slip-t", ...nm(t))),
     sl.kind === "card" ? h("div.n-slip-note", `A pattern of your card costs ${PATTERN_TAPE} punch tape. They can read it and fight it on their bench, never field it.`) : null,
     sl.kind === "bout" ? h("div.n-slip-note", "Nothing rides on it and the Tote takes no money. The result goes on your two cards, where only the two of you see it.") : null,
+    sl.kind === "signature" ? h("div.n-slip-note", ((at: number) => `Signing costs nothing now. It books the two of you for the Offices after the ${dayHour(st, at)} whistle. If ${nameOf(st, sl.from)} comes in, you clock in yourself (6 charge) and the visit takes your ${dayHour(st, at + 1)} box on the day sheet, a posting not made. The head's safe in the back office opens only to two names.`)(Math.max(Number((sl.ref ?? "").split(":")[1]) || 0, nowAbs(st)))) : null,
     h("div.n-slip-foot",
       button(PRESS[sl.kind], () => { const f = answerSlip(ctx, sl.id, "you"); toast(f ?? "Done.", f ? "bad" : "good"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }),
       button("LEAVE IT", () => { leaveSlip(ctx, sl.id, "you"); ctx.redraw(); }),
@@ -67,6 +70,8 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
       }),
     ]));
   const body = h("div.n-offers");
+  // YOURS leads: the one thing pinned, how far along it is, and the posting that advances it most (R1b).
+  body.append(yoursEl(ctx, at, nm));
   if (at === null) body.append(h("div.n-offers-none", "Every box is filled. The next opens at the whistle."));
   else {
     body.append(h("div.n-offers-head", `FOR ${boxHead(ctx, at)}, ONE OF`));
@@ -76,10 +81,52 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
       h("button.g-name", { type: "button", onclick: () => ctx.go("deep") }, "go below"), " | ",
       h("button.g-name", { type: "button", onclick: () => ctx.go("offices") }, "the Offices"))));
   }
+  // The order of call is one short line at the foot, saying what it does (the verdict: at the head it explained nothing).
   return h("section.n-sheet",
-    h("div.n-sheet-top", h("b", `DAY SHEET | ${dayOnly(st, nowAbs(st) + 1)}`), call ? h("span.n-call", `You are ${ordinal(call.n)} of ${call.of} on the call at ${boxHead(ctx, at!)}`) : null),
+    h("div.n-sheet-top", h("b", `DAY SHEET | ${dayOnly(st, nowAbs(st) + 1)}`)),
     grid, body,
-    h("div.n-sheet-foot", "A machine does one job a shift. A posting costs no charge. Your crew sees this sheet, and nobody else until the whistle."));
+    h("div.n-sheet-foot", "A machine does one job a shift. A posting costs no charge. Your crew sees this sheet, and nobody else until the whistle.",
+      call ? h("span.n-call", ` ${ordinal(call.n)} of ${call.of} on the call at ${boxHead(ctx, at!)}: where two ask for one waybill, the earlier name has it.`) : null));
+}
+
+/** Which want list is open under YOURS (transient). */
+let pickOpen = false;
+/** The YOURS row above the three offers: the pinned want and its posting, or one line and a press to pin. */
+function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
+  let row: ReturnType<typeof yoursRow> = null;
+  try { row = yoursRow(ctx, at); } catch { row = null; }
+  const picker = (): HTMLElement | null => {
+    if (!pickOpen) return null;
+    let list: Want[] = [];
+    try { list = wantsOf(ctx, "you").filter((w) => !w.met && w.id !== row?.want.id); } catch { list = []; }
+    return h("div.n-pick", list.length ? list.slice(0, 8).map((w) => h("div.n-pick-row",
+      h("div.n-pick-t", h("b", ...nm(w.title)), progressText(w) ? h("div.g-meta", progressText(w)) : null),
+      button("Pin", () => { pinYours(ctx, w); pickOpen = false; ctx.redraw(); }, { tone: "go" })))
+      : h("div.g-empty", "Nothing is open to pin yet. A room, a step of your ambition or a neighbour's slip each comes here when it is."));
+  };
+  if (!row) {
+    return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
+      h("div.n-offer-body", h("div", "Nothing pinned."), picker()),
+      button(pickOpen ? "Close the list" : "Pin one", () => { pickOpen = !pickOpen; ctx.redraw(); }, { tone: pickOpen ? "plain" : "go" }));
+  }
+  const canPost = at !== null && !row.ready && (row.trade || row.post);
+  const act = canPost
+    ? button(`Post it for ${boxHead(ctx, at!)}`, () => {
+      const r = row!.trade ? postOffer(ctx, "you", at!, row!.trade) : ctx.post("you", at!, row!.post!);
+      if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
+      ctx.redraw();
+    }, { tone: "go" })
+    : row.ready && row.want.go ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
+  return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
+    h("div.n-offer-body",
+      h("div.n-yours-head", ...nm(`${row.head}.`)),
+      h("div", ...nm(`${row.text}.`)),
+      // A want's own posting may state what it brings rather than what it pays ("2 of 2 plate in store").
+      row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
+      h("div.n-yours-change", h("button.g-name", { type: "button", onclick: () => { pickOpen = !pickOpen; ctx.redraw(); } }, pickOpen ? "keep it" : "pin another"), " | ",
+        h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "unpin")),
+      picker()),
+    act);
 }
 function offerRow(ctx: Ctx, o: Offer, nm: Names): HTMLElement {
   if (o.slip) return h("div.n-offer.n-offer-slip", h("span.n-asker", o.label), h("div.n-offer-body", slipForm(ctx, o.slip, nm)));
@@ -309,6 +356,12 @@ export const NEIGHBOURS_CSS = `
 .n-or { grid-template-columns: 112px 1fr; font-size: 13px; }
 .n-or-links { color: var(--dim); }
 .n-offers-none { color: var(--dim); font-size: 13px; padding: 4px 0; }
+.n-yours { border-top: none; border-left: 3px solid var(--amber); padding-left: 8px; margin: 0 0 6px -11px; }
+.n-yours .n-asker { color: var(--amber); }
+.n-yours-head { font-weight: 700; }
+.n-yours-change { font: 11.5px var(--mono); color: var(--dim); margin-top: 2px; }
+.n-pick { margin-top: 6px; border-top: 1px dashed var(--line); }
+.n-pick-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px dotted var(--line); }
 .n-sheet-foot { font-size: 11.5px; color: var(--dim); margin-top: 6px; }
 .n-slip { background: var(--paper); color: var(--paper-ink); border-radius: 2px; padding: 8px 10px; margin: 4px 0 8px; font: 13px/1.45 var(--mono); box-shadow: 0 2px 0 rgba(0,0,0,0.35); }
 .n-slip-head { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; border-bottom: 1px dashed #9a927a; padding-bottom: 3px; margin-bottom: 4px; }
@@ -341,7 +394,7 @@ export const NEIGHBOURS_CSS = `
   .n-offer .btn { justify-self: start; }
   .n-or { grid-template-columns: minmax(0, 1fr); }
   .n-offer-slip .n-offer-body { grid-column: 1; }
-  .n-call { margin-left: 0; flex-basis: 100%; }
+  .n-yours { margin-left: -9px; }
   .n-sheet-grid { font-size: 11.5px; gap: 2px 6px; }
   .g-who .g-who-between { grid-template-columns: 76px minmax(0, 1fr); }
 }`;

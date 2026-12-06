@@ -22,6 +22,14 @@ export const HAUL = 25;
 export const VALUE = 0.75;
 export const WAGE = 0.7;
 export const ROUGH = 1 / 3;
+/**
+ * ADDED (visit.md): the gatehouse hatch pays a tenth of a valuation, and a wage packet is drawn at a tenth of the figure on
+ * its envelope. The rules play at valuation, as the paper model does; every figure a resident reads is what is paid (`paid`).
+ */
+export const HATCH = 0.1;
+export const paid = (valuation: number): number => Math.round(valuation * HATCH);
+/** A figure as the hatch pays it: "8 cr", or "under 1 cr" for what the hatch rounds to nothing. */
+export const cr = (valuation: number): string => { const v = paid(valuation); return v ? `${v} cr` : "under 1 cr"; };
 export const LAMP_ROUGH = 2, LAMP_FIRST = 3, LAMP_ALL = 4, LAMP_NEXT = 5;
 
 export type Tool = "saw" | "jack" | "horn";
@@ -81,6 +89,8 @@ export interface Person {
   wages: number; charge: number; boxes: number; out: null | "walked out" | "shown out"; tender: Tender; entered: number[];
   tubed: Record<string, number>; clocked: number[]; turnsIn: Record<string, number>; turns: number; walks: number;
   over: boolean; overWalks: number; fell: Art[];
+  /** ADDED: credits drawn on wage packets, each share at the hatch's tenth as it is paid, so the figure printed is the figure credited. */
+  drawn: number;
 }
 export interface Visit {
   seed: number; rooms: Room[]; people: Person[]; ring: Art[]; passkeys: number;
@@ -269,7 +279,7 @@ export function newPerson(name: string, tender: string, you = false, lampBonus =
   const spec = TENDERS[tender] ?? TENDERS.trolley!;
   const t: Tender = { ...spec, lamp: Math.min(5, spec.lamp + lampBonus), name: tender, took: 0, load: [], uses: spec.fitting, silent: spec.tread };
   return { name, you, room: 0, spot: 0, cover: null, hands: [], pockets: [], sent: [], wages: 0, charge: CH_IN, boxes: CARD, out: null, tender: t,
-    entered: [0], tubed: {}, clocked: [], turnsIn: {}, turns: 0, walks: 0, over: false, overWalks: 0, fell: [] };
+    entered: [0], tubed: {}, clocked: [], turnsIn: {}, turns: 0, walks: 0, over: false, overWalks: 0, fell: [], drawn: 0 };
 }
 export function newVisit(seed: number, rooms: Room[], party: Person[], opts: NightOpts = {}): Visit {
   const s: Visit = { seed, rooms, people: party, ring: [], passkeys: 0, watch: 6, dir: -1, rest: 0, divert: null, wait: 0, wmRound: [0, 0, 0],
@@ -351,8 +361,9 @@ export function hunted(s: Visit): Person | null {
   for (const n of s.hunt) { const p = s.people.find((q) => q.name === n && q.out === null); if (p) return p; }
   return null;
 }
-export function mark(a: Art): string { return a.paper ? ", paper" : a.tube ? ", fits the tube" : ""; }
-export function worth(a: Art): string { return a.value ? `${a.name}${a.stamped ? ", stamped" : ""} (${a.value} cr${mark(a)})` : a.name; }
+export function mark(a: Art): string { const k = kindOf(a); return a.paper ? ", paper" : a.tube ? ", fits the tube" : k === "the prize" ? ", the prize, kept" : k === "furniture" ? ", kept" : k === "cash" ? ", cash" : ""; }
+/** A thing and what it pays: the hatch's tenth for paper and small things; for furniture and the prize, what it is entered at on the mantelpiece. */
+export function worth(a: Art): string { return a.value ? `${a.name}${a.stamped ? ", stamped" : ""} (${cr(a.value)}${mark(a)})` : a.name; }
 export function held(p: Person): number { return p.hands.reduce((n, a) => n + Math.max(1, a.hands), 0); }
 export function carried(p: Person): Art[] { return [...p.hands, ...p.pockets, ...p.tender.load]; }
 export function kindOf(a: Art): string {
@@ -574,11 +585,12 @@ function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
   if (bx.open || missing(s, idx, bx).length) return;
   bx.open = true; out.push(`The seal on the ${bx.name} has everything it needs. It opens.`);
   if (bx.wage && !bx.paid) {
-    const who = namesOn(s, idx, bx), share = Math.floor(bx.wage / Math.max(1, who.length));
+    const who = namesOn(s, idx, bx), share = Math.floor(bx.wage / Math.max(1, who.length)), drawn = paid(share);
     bx.paid = true;
-    for (const n of who) P(s, n).wages += share;
+    for (const n of who) { P(s, n).wages += share; P(s, n).drawn += drawn; }
     const names = who.map((n) => (P(s, n).you ? "you" : n));
-    out.push(`Inside is a wage packet of ${bx.wage} cr: ${share} cr to ${names.length < 3 ? names.join(" and ") : "each of " + names.join(", ")}, paid at once and safe whatever happens next.`);
+    // What is printed is what is credited: the packet is drawn at the hatch's tenth, a share to each name.
+    out.push(`Inside is a wage packet of ${drawn * who.length} cr: ${drawn} cr to ${names.length < 3 ? names.join(" and ") : "each of " + names.join(", ")}, paid at once and safe whatever happens next.`);
   }
 }
 function brokenOpen(bx: Box, out: string[]): void {
@@ -1048,7 +1060,7 @@ export function leave(s: Visit, p: Person): Done {
     const cash = p.hands.filter((a) => a.name === "petty cash");
     if (cash.length) {
       p.hands = p.hands.filter((a) => a.name !== "petty cash");
-      text.push(say(p, `The Audit clerk at the lift counted the cash in {ns} hand, ${cash.reduce((n, a) => n + a.value, 0)} cr, and kept it. Cash on a tender is not his business.`));
+      text.push(say(p, `The Audit clerk at the lift counted the cash in {ns} hand, ${cr(cash.reduce((n, a) => n + a.value, 0))}, and kept it. Cash on a tender is not his business.`));
     }
   }
   return { ok: true, text };
@@ -1138,7 +1150,7 @@ export function pending(s: Visit): string[] {
     if (r.kind === "landing") continue;
     for (const t of boxesOf(r)) {
       const left = t.layers.length - t.searched;
-      if (!t.open) bits.push(`${t.name} SEALED, still needs ${missing(s, j, t).join(", ")}` + (t.wage ? `, wage packet ${t.wage} cr` : ""));
+      if (!t.open) bits.push(`${t.name} SEALED, still needs ${missing(s, j, t).join(", ")}` + (t.wage ? `, wage packet ${cr(t.wage)}` : ""));
       else if (left > 0) bits.push(`${t.name} ${num(left, "drawer")} unsearched`);
     }
     if (r.floor.length) bits.push("on the floor: " + r.floor.map(worth).join(", "));
@@ -1152,7 +1164,7 @@ export function directory(s: Visit): { room: number; name: string; note: string 
   return [1, 2, 7, 3, 4, 5, 6].map((j) => {
     const r = s.rooms[j]!;
     if (r.kind === "landing") return { room: j, name: r.name, note: `${liftsOf(s).includes(j) ? "lift" : "NO LIFT"}, tube, shelf, clock (${clockAddsOf(s)} more boxes)` };
-    const note = [`about ${r.listed} cr`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
+    const note = [`about ${cr(r.listed)}`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
     if (j === 7) note.push("stamps and punch cards; off room 2");
     if (r.door !== null && j !== 7) note.push(hasKey(s, j) ? "far door shut, key on the ring" : `far door shut (force ${r.door.force}), key kept in room ${r.door.elsewhere ?? j}`);
     return { room: j, name: r.name, note: note.join(", ") };

@@ -14,6 +14,7 @@ import {
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
+import { inbox, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
 
 /**
  * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
@@ -42,8 +43,10 @@ export interface Report {
   /** Monday 06.00 only: the week in the town. */ week?: { t: string; who?: string }[];
   /** What the person's posting for this whistle was (the place's own notice says what it did). */
   yours?: string;
-  /** One plain line for each offer on the day sheet that was passed over. */
+  /** One line for each thing that happened because of an offer passed over (keeper three, R4). No line, no heading. */
   passed?: string[];
+  /** Under YOURS after the posting: what a slip did (its place's own sentence), that one lapsed or was declined, a pinned want met or gone. */
+  notes?: string[];
 }
 /** Stamps counted by kind. Lower case, so that another system reads `stamps[id].given.obliged` without this file's types. */
 export interface Exchanged { obliged: number; commended: number }
@@ -340,16 +343,22 @@ export function buildReport(ctx: Ctx): Report {
     if (forId && by) recordDone(ctx, { key, by, for: forId, text: n.text, abs: absShift(st, era, n.shift) });
     items.push({ t: n.text, c: k.c, p: n.place, k: n.kind, g: k.g, key, who: k.who, ...(forId ? { for: forId } : {}) });
   }
-  // The day sheet: what the posting for this whistle did, and what went without. Trade's own notice of your posting is
-  // that same YOURS line: it is said once, as YOURS, and what it says was passed goes under PASSED.
+  // The day sheet: what the posting for this whistle did, and what came of the offers passed. Trade's own notice of
+  // your posting is that same YOURS line: it is said once, as YOURS. What trade's notice says went to others ("the 7-C
+  // short waybill went to peg") is not a consequence of anything the person passed, and is not printed (R4).
   const settled = settleOffers(ctx, nowAbs(st));
   const bot = st.player.bot.name;
   const echo = items.findIndex((it) => it.p === "trade" && it.g === "yours" && it.t.startsWith(`${bot} `) && settled.yours.startsWith(`${bot} `));
-  if (echo >= 0) {
-    const pass = items[echo]!.t.split(" Passed: ")[1];
-    if (pass) settled.passed.push(...pass.split(/(?<=\.) (?=The \S+ short waybill)/));
-    items.splice(echo, 1);
+  if (echo >= 0) items.splice(echo, 1);
+  // A posting another place settled (the town's carry home, a hearing) has only its box's label to go on; where that
+  // place said what the machine did, its line is the YOURS line, said once.
+  else if (settled.yours.startsWith(`${bot}: `)) {
+    const said = items.findIndex((it) => it.g === "yours" && it.t.startsWith(`${bot} `));
+    if (said >= 0) { settled.yours = items[said]!.t; items.splice(said, 1); }
   }
+  const box = inbox(ctx);
+  settled.passed.push(...box.passed.splice(0));
+  const notes = box.yours.splice(0).map((x) => x.text);
   items.sort((a, b) => GROUP_ORDER.indexOf(a.g) - GROUP_ORDER.indexOf(b.g));
   // A long report keeps every hooter and every line of yours and your crew's; the town and the Company are trimmed.
   const kept: ReportItem[] = [];
@@ -362,13 +371,26 @@ export function buildReport(ctx: Ctx): Report {
   const now = snap(st);
   const rep: Report = { era: st.clock.era, shift: st.clock.shift, items: kept, prev: s.snap ?? now, now };
   rep.yours = settled.yours;
-  if (settled.passed.length) rep.passed = settled.passed;
+  if (settled.passed.length) rep.passed = [...new Set(settled.passed)];
+  if (notes.length) rep.notes = notes;
   if (st.clock.shift % SHIFTS_PER_WEEK === 0 && (st.clock.shift > 0 || st.clock.era > 1)) { const wk = weekInTown(st); if (wk.length) rep.week = wk; }
   s.reports.push(rep);
   if (s.reports.length > 8) s.reports.splice(0, s.reports.length - 8);
   s.snap = now;
   setMarker(st, s);
   return rep;
+}
+/**
+ * Which report the screen shows: `nav.back` reports before the newest. When a new report has come since the screen last
+ * looked (a whistle was sounded), the screen goes back to the newest: a visit always opens on the report just made.
+ */
+export function viewReport(reports: Report[], nav: { back: number; latest: string }): Report | undefined {
+  const last = reports[reports.length - 1];
+  if (!last) return undefined;
+  const key = `${last.era}.${last.shift}`;
+  if (nav.latest !== key) { nav.latest = key; nav.back = 0; }
+  nav.back = Math.max(0, Math.min(nav.back, reports.length - 1));
+  return reports[reports.length - 1 - nav.back];
 }
 export function countByGroup(rep: Report): Record<Group, number> {
   const out = { hooter: 0, yours: 0, crew: 0, town: 0, company: 0 } as Record<Group, number>;
@@ -544,10 +566,10 @@ export const AMBITIONS: AmbDef[] = [
   },
   {
     id: "mains3", title: "Be on the winning side of the mains in three weeks",
-    about: "Give your turn on a main, and see the main set the way you gave it, in three different weeks.",
+    about: "Give your say on a main, and see the main set the way you gave it, in three different weeks.",
     steps: ["Carried in one week", "Carried in a second week", "Carried in a third week"],
     go: { place: "knockon" }, days: "three weeks at least",
-    article: () => "Mains turn book, three weeks carried",
+    article: () => "Mains say book, three weeks carried",
     progress(_st, a) {
       const won = setOf(a, "mainsWon").length;
       return { done: Math.min(3, won), total: 3, count: `${won} of 3 weeks carried.` };
@@ -667,7 +689,10 @@ export function checkAmbition(ctx: Ctx): boolean {
   const a = s.amb;
   const p = ambProgress(st, a);
   if (!p) return false;
+  // Each step done is a want met (the pin): the step's want is `goals.ambition.<id>.<step>`.
+  const was = a.stepsDone;
   a.stepsDone = p.done;
+  for (let k = was; k < p.done; k++) ctx.emit(EV.wantMet, { who: "you", id: `goals.ambition.${p.def.id}.${k + 1}` });
   if (p.done < p.total) return false;
   const d = p.def;
   const title = titleFor(st, d);
@@ -710,8 +735,8 @@ export const INDUCTION: InductionRow[] = [
     about: "At night the Offices hold what the Company filed. A visit is a few turns past the night watchman. What you bring out is yours." },
   { id: "slip", title: "Put on a bet", place: "tote", pay: INDUCTION_ROW_PAY, events: ["tote.placed", "tote.bet", "tote.staked", EV.bet],
     about: "The Tote in the Grandstand takes a stake on any fight on the calendar. It pays in credits only." },
-  { id: "main", title: "Give your turn on a main", place: "knockon", sub: "mains", pay: INDUCTION_ROW_PAY, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
-    about: "Four mains under the works are set each week by the town's turns. The setting changes rates, rooms and levels for everyone. A main takes turns once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
+  { id: "main", title: "Give your say on a main", place: "knockon", sub: "mains", pay: INDUCTION_ROW_PAY, events: ["knockon.turn", "knockon.vote", "knockon.voted", EV.mainThrown],
+    about: "Four mains under the works are set each week by the town's say. The setting changes rates, rooms and levels for everyone. A main takes a say once any resident has thrown the inset on its level: the first is on Level 3, and it costs no charge." },
   { id: "meeting", title: "Attend a meeting", place: "town", sub: "hall", pay: INDUCTION_ROW_PAY, events: ["town.meeting", "town.attended", "town.subscribed", EV.founded],
     about: "The streets meet on the last Sunday of each fortnight to found chairs and public works by charter. Put your name to a charter's subscription or a ballot and you are counted present." },
 ];
@@ -875,11 +900,34 @@ export function subscribe(ctx: Ctx): void {
   // After every system's onWhistle: the Shift Report, ambition checks read off the lines, induction rows read off state;
   // then the understudies who looked in answer their slips, hand on the clock, peg, ask and stamp.
   subscribePeople(ctx);
+  subscribePins(ctx);
+  // What an answered slip did, in its place's own words (R2): the asker's sentence in the asker's next report, the
+  // answerer's in theirs. The stand-in line goals wrote when the slip was answered gives way to it.
+  ctx.on(EV.slipDone, (p) => {
+    const id = p?.id ? String(p.id) : undefined;
+    const box = inbox(ctx);
+    for (const [side, text] of [[p?.from, p?.asker], [p?.to, p?.answerer]] as [unknown, unknown][]) {
+      if (side !== "you" || typeof text !== "string" || !text) continue;
+      const at = id ? box.yours.findIndex((x) => x.id === id && x.stand) : -1;
+      if (at >= 0) box.yours.splice(at, 1);
+      tellYou(ctx, text, id);
+      if (p?.from === "you" && side === p.from) { const n = nb(ctx); n.news.push({ abs: nowAbs(ctx.state), to: String(p?.to ?? ""), text }); if (n.news.length > 12) n.news.splice(0, n.news.length - 12); }
+    }
+  });
+  // PASSED (R4): the train left short after the person passed a carry for it.
+  ctx.on(EV.train, (p) => {
+    const box = inbox(ctx), passed = box.train.splice(0);
+    if (p?.full || !passed.length) return;
+    const short = Number.isFinite(Number(p?.short)) ? Number(p.short) : Math.max(0, (Number(p?.need) || 0) - (Number(p?.loaded) || 0));
+    if (short <= 0) return;
+    tellPassed(ctx, `The train left ${short} ${short === 1 ? "crate" : "crates"} short. You passed a hold for it at ${listOf(passed.slice(-2).map((a) => shortWhen(a % SHIFTS_PER_ERA)))}.`);
+  });
   ctx.on(EV.whistle, () => {
     rollAmbition(ctx);
     inductionFromState(ctx);
     checkAmbition(ctx);
     recordMet(ctx);
+    sweepPins(ctx);
     buildReport(ctx);
     understudiesAct(ctx, yourRecentDeeds(ctx), (to, from, kind, key, text) => understudyStamp(ctx, to, from, kind, key, text));
     watchLamp(ctx);
@@ -959,7 +1007,7 @@ export function ownLines(ctx: Ctx): GLine[] {
   if (!next && undone.length) {
     out.push({
       span: "week", src: "goals",
-      text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${undone[0]!.title}. Not yet: no main is open to the town's turns. The first opens when any resident throws the inset on Level 3.`,
+      text: `Induction, ${inductionDone(s)}/${INDUCTION.length}: ${undone[0]!.title}. Not yet: no main is open to the town's say. The first opens when any resident throws the inset on Level 3.`,
       pay: rowPay(undone[0]!), go: { place: "knockon", sub: "mains" }, charge: 0,
     });
   }
@@ -1048,8 +1096,8 @@ export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   // A turn can be given only on a main the town has opened (a resident has thrown the inset on its level). Read defensively.
   const ko = (st.places as Record<string, any>).knockon;
   const mainsOpen = ko?.mains ? Object.values(ko.mains as Record<string, any>).filter((m) => m?.unlocked).length : -1;
-  if (mainsOpen === 0) L({ span: "week", text: "Mains: none is open to the town's turns yet. The stores conveyor opens when any resident throws the inset on Level 3.", pay: "a turn a week on the open mains, for every resident", go: { place: "knockon", sub: "mains" } });
-  else if (!ko?.turns?.you) L({ span: "week", text: `Mains: give your turn before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon", sub: "mains" } });
+  if (mainsOpen === 0) L({ span: "week", text: "Mains: none is open to the town's say yet. The stores conveyor opens when any resident throws the inset on Level 3.", pay: "a say a week on the open mains, for every resident", go: { place: "knockon", sub: "mains" } });
+  else if (!ko?.turns?.you) L({ span: "week", text: `Mains: give your say before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon", sub: "mains" } });
   if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. A town posting carries a hold home for it, to load by hand.`, pay: "what the train's order pays, more if it leaves full", go: { place: "town" } });
   return out;
 }
@@ -1567,6 +1615,17 @@ export interface ResidentCard {
   plate: string | null;
   /** Your door is shut to them. Only you see this, on your own side of the card. */
   shutByYou: boolean;
+  /** What they have pinned and how far along it is ("The attic: 3 of 8 plate in store, 300 of 800 cr"), or null. */
+  pin: string | null;
+}
+/** A resident's pin in print, for their card: the want's title and how far along it is. */
+export function pinWords(ctx: Ctx, who: string): string | null {
+  const id = pinOf(ctx, who);
+  if (!id) return null;
+  const w = wantsOf(ctx, who).find((x) => x.id === id);
+  if (!w) return pins(ctx).titles[who] ?? null;
+  const p = progressText(w);
+  return `${w.title}${p ? `: ${p}` : ""}.`;
 }
 /**
  * A machine in one line, as the bench describes the build fitted: "TIN OPENER, saw, own pattern, 58 of 60 points".
@@ -1643,6 +1702,8 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   for (const x of pats.slice(-2)) given.push(x.from === "you" ? `${r.name} holds your pattern of ${x.name}.` : `You hold ${them} pattern of ${x.name}.`);
   const handed = N.clock.holders.filter((h) => (h.from === "you" && h.who === r.id) || (h.from === r.id && h.who === "you"));
   for (const h of handed.slice(-1)) given.push(h.from === "you" ? `You handed ${r.name} the carriage clock.` : `${r.name} handed you the carriage clock.`);
+  // Brass plates from the ticket office (state.places.progress.plates, {from, to, deed}): cast between the two of you.
+  for (const x of ((P.progress?.plates ?? []) as { from: string; to: string; deed: string }[]).filter((x) => (x.from === "you" && x.to === r.id) || (x.from === r.id && x.to === "you")).slice(-2)) given.push(x.from === "you" ? `You cast ${r.name} a brass plate, for: ${x.deed}` : `${r.name} cast you a brass plate, for: ${x.deed}`);
   if (given.length) row("Given", given.join(" "));
   const owesYou = favours.filter((f) => f.heldBy === "you" && f.owedBy === r.id).length;
   const youOwe = favours.filter((f) => f.heldBy === r.id && f.owedBy === "you").length;
@@ -1685,7 +1746,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   return {
     r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known, standing, fights,
     era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, betweenRows: rows, commended: t.commended,
-    lamp, plate: N.plates[r.id] ?? null, shutByYou: doorShut(N, "you", r.id),
+    lamp, plate: N.plates[r.id] ?? null, shutByYou: doorShut(N, "you", r.id), pin: pinWords(ctx, r.id),
   };
 }
 
@@ -1738,7 +1799,7 @@ export function reportView(st: WorldState, rep: Report): ReportView {
   // Said already by a hooter: the same hand on the same matter.
   const echo = (it: ReportItem) => hooters.some((hz) => { const re = TOPICS.find((x) => x.test(hz.t)); return !!re && re.test(it.t) && (it.who ? it.who === hz.who : !hz.who || hz.t.includes(it.c)); });
   const left = rep.items.filter((it) => it.g !== "hooter" && !aboutYou(it) && !echo(it));
-  const dull = !rep.week && !touches.length && !hooters.length && !rep.passed?.length;
+  const dull = !rep.week && !touches.length && !hooters.length && !rep.passed?.length && !rep.notes?.length;
   const byWho = new Map<string, ReportItem[]>();
   for (const it of left) if (it.who) byWho.set(it.who, [...(byWho.get(it.who) ?? []), it]);
   const all: (PersonNews & { best: number; score: number })[] = [...byWho.entries()].map(([who, list]) => {
@@ -1806,7 +1867,7 @@ export const auditOn = (st: WorldState) => st.clock.shift >= SHIFTS_PER_ERA - 2 
  */
 export function auditJob(by: Record<DocketLine["span"], GLine[]>): GLine | undefined {
   const lines = [...by.tonight, ...by.week, ...by.era].filter((l) => fromOf(l) === "audit" && l.go);
-  const urgency = (l: GLine) => (l.span === "tonight" ? 3 : /turn is unspent/i.test(l.text) ? 2 : l.span === "week" ? 1 : 0);
+  const urgency = (l: GLine) => (l.span === "tonight" ? 3 : /(turn|say) is unspent/i.test(l.text) ? 2 : l.span === "week" ? 1 : 0);
   return lines.sort((a, b) => urgency(b) - urgency(a))[0];
 }
 export interface Dated2 { shift: number; when: string; what: string; go?: { place: string; sub?: string }; yours?: boolean; /** The countdown to the gates, which leads the strip. */ gates?: boolean }
@@ -1820,7 +1881,8 @@ export function weekStrip(ctx: Ctx): Dated2[] {
   const out: Dated2[] = [], seen = new Set<string>();
   const add = (shift: number, what: string, go?: Dated2["go"], yours?: boolean) => {
     const k = `${shift}|${what}`;
-    if (shift < cur || shift > cur + SHIFTS_PER_WEEK || shift >= SHIFTS_PER_ERA || seen.has(k)) return;
+    // The whistle `cur` has been settled: whatever fell on it (a hearing, the train) has happened and is not to come.
+    if (shift <= cur || shift > cur + SHIFTS_PER_WEEK || shift >= SHIFTS_PER_ERA || seen.has(k)) return;
     seen.add(k);
     out.push({ shift, when: whenFrom(st, shift), what, go, yours });
   };
@@ -1835,12 +1897,12 @@ export function weekStrip(ctx: Ctx): Dated2[] {
   const marching = ctx.mod(MOD.auditMarch, 0) >= 1;
   for (const l of marching ? [] : st.lines.filter((x) => x.holder === st.player.crewId)) {
     let at = w0 + l.hearing.day * 3 + l.hearing.whistle;
-    if (at < cur) at += SHIFTS_PER_WEEK;
+    if (at <= cur) at += SHIFTS_PER_WEEK;
     if (!out.some((o) => o.shift === at && o.what.includes(`Line ${l.id}`))) add(at, `Line ${l.id} hearing: your crew keeps it or loses it`, { place: "lines" }, true);
   }
   for (const base of [w0, w0 + SHIFTS_PER_WEEK]) {
     add(base + 14, "The goods train leaves", { place: "town" });
-    add(base + 20, "The mains are set by the town's turns", { place: "knockon", sub: "mains" });
+    add(base + 20, "The mains are set by the town's say", { place: "knockon", sub: "mains" });
     if ((Math.floor(base / SHIFTS_PER_WEEK) + 1) % 2 === 0) add(base + 19, "The streets meet", { place: "town", sub: "hall" });
   }
   out.sort((a, b) => a.shift - b.shift);
