@@ -95,7 +95,7 @@ const scenarios = [
   { name: "epub not allowed in this view", claude: "extension_not_enabled", via: "none", status: /EPUB files cannot be saved/, button: "hidden" },
   { name: "too large, then a copy without the clips", claude: "too_large_once", via: "capability", presses: 2, status: /^Saved .*without the clips/, lean: true },
   { name: "the zip library cannot be fetched", block: /cdnjs\.cloudflare\.com/, via: "none", status: /^The export failed: the zip library could not be fetched\.$/, button: "shown" },
-  { name: "one clip cannot be fetched", block: /whistle\.mp4/, via: "link", status: /Left out, could not be fetched: whistle\.mp4/ },
+  { name: "one clip cannot be fetched", block: /clip-whistle\.mp4/, via: "link", status: /Left out, could not be fetched: clip-whistle\.mp4/ },
   { name: "media behind /_blob/ addresses", page: "/_t/blobs.html", via: "link", status: PARTS_RE, sameAsPlain: true },
   { name: "the fixture glossary, as pop-up notes", page: "/_t/fixture.html", via: "link", status: PARTS_RE, glossary: true, fixture: true },
 ];
