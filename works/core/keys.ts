@@ -153,7 +153,7 @@ export const MOD = {
   straysWalk: "deep.straysWalk",
   /** Level the cage rides to free of charge for three shifts ("deep.freeCage" value = level). */
   freeCage: "deep.freeCage",
-  /** x charge a charted hall costs in the home district (a Tram Shed: -1 handled by trade). */
+  /** Set by the Tram Shed (0.8) and the Mayor's fares (0.9). Nothing reads it: a posting costs no charge, so fares move nothing. */
   tram: "trade.tram",
   /** 1 while the Company is up from the gate (weeks 7 and 8). Set by `audit`. The town should stop schemes and open the monument course on it. */
   auditMarch: "audit.march",

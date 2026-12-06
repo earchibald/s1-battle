@@ -136,7 +136,8 @@ type free text: they speak through printed forms, the ask slips and two stamps (
   resident's press; a standing order rides only on a posting or press of theirs at that whistle.
 - **The day sheet.** A machine does one job a shift: `ctx.post(who, at, posting)` fills a box (refused if taken),
   `ctx.postingsAt(ctx.now(), "<id>")` lists what your system settles at this whistle. A posting costs no charge. Charge
-  is spent in person only. A hold is 2 crates; the Company pays about 45 cr a shift; the purse starts at 100 cr.
+  is spent in person only. A hold is 2 crates; a box left open is paid the best Company waybill at the call, never under the day rate of 40 cr
+  (`GATE_CARRIAGE`); the purse starts at 100 cr.
 - **Asks.** `EV.ask` / `EV.answer` / `EV.answered` (keys.ts): goals keeps the slips; the place that owns the deed does it.
 - **Exception.** goals may import trade's day-sheet functions from `works/places/trade/rules.ts`; nothing else crosses.
 

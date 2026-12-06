@@ -234,8 +234,8 @@ export function askForCrates(ctx: Ctx, s: NonNullable<YoursRow["slip"]>, forWhat
   return typeof r === "string" ? r : null;
 }
 const money = (n: number) => (n > 0 ? `${n} cr` : n < 0 ? `${-n} cr out` : undefined);
-/** What a paid box comes to, as the book counts it (visit.md: "The Company pays about 45 cr for a shift of a machine"). */
-export const PAID_BOX = 45;
+/** The least a box pays: left open, it is worked on the best waybill at the call, and no waybill pays under the day rate. */
+export const PAID_BOX = GATE_CARRIAGE;
 const safe = <T>(f: () => T, or: T): T => { try { return f(); } catch { return or; } };
 /** Goals' own wants say which posting helps them: the town's for the wall, any paid posting for holds, a neighbour's want. */
 function goalsPosting(ctx: Ctx, w: Want, at: number): TradeOffer | null {
@@ -280,7 +280,7 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
   const g = mostShort(w);
   if (g) {
     // Keeper four, ruling R8: crates short. Every way to get a hold of the good is laid out with what it costs, a box
-    // counted at the book's paid box (about 45 cr of wage not earned): the crew's own dock, a Company dock at the call,
+    // counted at what this box would otherwise earn, never under the day rate: the crew's own dock, a Company dock at the call,
     // the gate (grit and coolant always, other goods from its stock), the want's own town posting, a want posted for a
     // hold home (no box), and a neighbour who holds them (a slip, no box, no certainty). The cheapest sure way leads.
     const ways = waysFor(ctx, who, at, g, w, spare);
@@ -310,10 +310,9 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
     // offered for whoever wants a little more than the open box.
     const paid = safe(() => bestPaidOffer(ctx, who, at), null);
     const left = cr.need - cr.have;
-    // Counted at the book's paid box (visit.md: "about 45 cr for a shift of a machine"), not at this box's best,
-    // which moves from 20 to 70 cr from one box to the next.
+    // Counted at the day rate, the least a box pays, not at this box's best, which moves from one box to the next.
     const boxes = Math.max(1, Math.ceil(left / PAID_BOX));
-    const head2 = `Only credits now: ${left} cr to go, about ${boxes} paid ${boxes === 1 ? "box" : "boxes"}. A box left open earns them at the call`;
+    const head2 = `Only credits now: ${left} cr to go, at most ${boxes} paid ${boxes === 1 ? "box" : "boxes"} at the day rate of ${PAID_BOX} cr. A box left open earns them at the call`;
     if (paid && paid.pay > 0) return { want: w, head, ready, anyPaid: true, trade: paid, text: `${head2}; the best offer for this box pays about ${paid.pay} cr` };
     return { want: w, head, ready, text: head2 };
   }

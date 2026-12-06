@@ -14,7 +14,7 @@ import {
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
-import { inbox, pinNote, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
+import { PAID_BOX, inbox, pinNote, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
 
 /**
  * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
@@ -1107,7 +1107,7 @@ export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   const store = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).sort((a, b) => st.player.store[b] - st.player.store[a]);
   const n = crates(st);
   // A posting costs no charge: the day sheet's box is the whole of it (visit.md).
-  L({ span: "tonight", text: "Put a posting in an open box of your day sheet: a hold of two crates for the Company, your crew, a neighbour or the town.", pay: "the printed price, about 45 cr a shift", charge: 0, go: { place: "trade" }, worth: USUAL.trade!.worth });
+  L({ span: "tonight", text: "Put a posting in an open box of your day sheet: a hold of two crates for the Company, your crew, a neighbour or the town.", pay: `the printed price; a box left open is paid the best waybill at the call, never under ${PAID_BOX} cr`, charge: 0, go: { place: "trade" }, worth: USUAL.trade!.worth });
   if (n > 0) L({ span: "tonight", text: `Place a crate on the wall. You hold ${n} crates.`, pay: "a holding in the scheme and your name on the crate", charge: USUAL.town!.charge, about: true, go: { place: "town" }, worth: USUAL.town!.worth });
 
   // The Deep: the shallowest inset you have not thrown.

@@ -676,7 +676,7 @@ for (const people of [6, 24]) {
   for (const n of door.needs) if (n.of === "crates" && n.good) c.addGoods(n.good, n.need);
   c.spendCredits(sw.player.credits - Math.floor(doorCr / 2), "check: half the door's credits");
   const r3 = yoursRow(c, TR.firstOpenBox(c, "you")!)!;
-  ok(/Only credits now: \d+ cr to go, about \d+ paid box/.test(r3.text), `fix5: only credits wanting, the row says how far in paid boxes (${r3.text})`);
+  ok(/Only credits now: \d+ cr to go, at most \d+ paid box/.test(r3.text), `fix5: only credits wanting, the row says how far in paid boxes (${r3.text})`);
   ok(r3.anyPaid === true && !!r3.trade && !r3.pay && !offers(c).some((o) => o.text === r3.text), "fix5: a credits-only row is not a copy of a row on the sheet, and keeps its posting press");
   for (const n of door.needs) if (n.of === "crates" && n.good) c.takeGoods(n.good, n.need);
   // 2. The shed, tool steel: the crew's dock first when it holds the good; never an offer the purse cannot pay for.

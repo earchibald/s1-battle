@@ -251,7 +251,7 @@ export function valuedAt(dept: Dept): number { return Math.round(dept.gen.mult *
 export const MEMO: Record<MemoKind, { title: string; does: string }> = {
   retiming: { title: "Re-timing", does: "One line's hearing slips one shift for the rest of the week." },
   stocktake: { title: "Stocktake", does: "What is on one line's dock and in its bin is posted to every board for three shifts." },
-  survey: { title: "Survey", does: "Three uncharted halls beside a hall you choose go on your crew's chart." },
+  survey: { title: "Survey", does: "Three uncharted chambers of the Deep go on your crew's chart: those nearest the cage, on the first level of the named district's horizon with any left." },
   worksOrder: { title: "Works order", does: "A sealed door stands open for six shifts, for every crew." },
   mainsOrder: { title: "Mains order", does: "One main open to the town holds a setting for three shifts, and the form is your say in the week's count." },
 };

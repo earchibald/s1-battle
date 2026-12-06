@@ -629,7 +629,7 @@ function bylawPanel(host: HTMLElement, ctx: Ctx): void {
     const streets = bylawStreets(ctx);
     const myStreet = ctx.resident("you")?.street;
     el.append(panel(`By-law for Era ${v.era} | the vote closes ${whenShort(ctx, v.closes)}`,
-      para("The town adopts one by-law for the era from three drawn by lot. It changes one rule of the town's own and holds until the Audit. Each street has one vote, decided by its own members, so a street of four counts the same as a street of six."),
+      para("The town adopts one by-law for the era from three drawn by lot. It changes one rule of the town's own and holds until the Audit. Each street with anyone living in it has one vote, cast for the draft most of its residents chose, however many of its four houses are lived in."),
       table(["Draft", "Does", "Streets for it", ""], v.drafts.map((k) => {
         const d = BYLAW_BY_KEY[k]!;
         const n = streets.filter((x) => x.casts === k).length;

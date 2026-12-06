@@ -233,7 +233,7 @@ const F: Good[] = ["grit", "plate"];
 export const SCHEMES: SchemeDef[] = [
   // Lower terrace
   { key: "tramShed", name: "Tram Shed", width: 6, terrace: 0, bay: 0, mix: [F, ["plate", "windings"], ["cells", "windings", "coolant"]], takings: 30, roof: "saw", tone: "brick",
-    effect: "Fares from the gate. A charted hall in the home district costs a fifth less charge." },
+    effect: "Fares from the gate. Takings paid weekly to holders. It changes no other rule." },
   { key: "marketHall", name: "Market Hall", width: 6, terrace: 0, bay: 6, mix: [F, ["plate", "toolsteel"], ["lenses", "coolant"]], takings: 36, roof: "gable", tone: "stone",
     effect: "Stalls let on Saturdays. Takings paid weekly to holders." },
   { key: "terrace", name: "Terrace of four houses", width: 4, terrace: 0, bay: 12, mix: [F, ["plate", "windings"], ["coolant", "lenses"]], takings: 24, roof: "chimneys", tone: "brick",
@@ -305,7 +305,7 @@ export const PRIZES: PrizeDef[] = [
   { key: "wallMoney", name: "Wall money", does: "The chest pays 2 cr for every crate placed on the wall." },
   { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 3 cr a crate to every loader when the train leaves full." },
   { key: "lampsLit", name: "Lamps trimmed", does: "Every lamp below and in the Offices sees one spot farther." },
-  { key: "fares", name: "Fares cut", does: "A charted hall in the home district costs a tenth less charge." },
+  { key: "fares", name: "Fares cut", does: "Tram fares are cut for the Mayor's term. It moves no figure on any sheet." },
   { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the Mayor's term pay 12 in the hundred." },
   { key: "dividendDay", name: "Dividend day", does: "The chest adds a tenth to every dividend." },
 ];
