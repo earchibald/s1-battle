@@ -7,6 +7,7 @@ import { EV } from "../../core/keys";
 import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture } from "../../core/types";
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
+import { toteChance } from "./chance";
 import {
   PUNTER, RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isSealed, isUpcoming, legName, logit, markOf, mostAt, net,
   newTote, offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
@@ -97,7 +98,7 @@ const shownOf = (ctx: Ctx, f: Fighter): Fighter => seenOf(ctx, f) ?? catalogue(c
  */
 export function publicChance(ctx: Ctx, f: Fixture): number {
   let p = 0.5;
-  try { p = ctx.engine.winChance(shownOf(ctx, f.a), shownOf(ctx, f.b)); } catch (e) { console.warn("tote: winChance failed", e); }
+  try { p = toteChance(ctx, shownOf(ctx, f.a), shownOf(ctx, f.b)); } catch (e) { console.warn("tote: winChance failed", e); }
   const liftOf = (x: Fighter) => (seenOf(ctx, x) ? 0 : lift(ctx, x));
   return clampP(sigmoid(logit(clampP(p, 0.02)) + liftOf(f.a) - liftOf(f.b)), 0.02);
 }
@@ -193,7 +194,7 @@ function machineFor(ctx: Ctx, residentId: string): Fighter {
 }
 /** How close two machines are to an even match by the catalogue. The matchmaker sees no more than the public does. */
 function gapOf(ctx: Ctx, a: Fighter, b: Fighter): number {
-  try { return Math.abs(ctx.engine.winChance(catalogue(ctx, a), catalogue(ctx, b)) - 0.5); } catch { return 0.5; }
+  try { return Math.abs(toteChance(ctx, catalogue(ctx, a), catalogue(ctx, b)) - 0.5); } catch { return 0.5; }
 }
 /** The Company's unit, of whichever of Classes C to F makes the closest bout against `a` by the catalogue. */
 function companyUnit(ctx: Ctx, rnd: () => number, a: Fighter, fid: string, avoidName = ""): Fighter {

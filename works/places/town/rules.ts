@@ -1051,7 +1051,7 @@ function wallOffer(ctx: Ctx, who: string): TownOffer | null {
     if (g) {
       const name = SCHEME_BY_KEY[sc.key]!.name;
       return { good: g, for: "wall", ref: sc.key, label: `the wall, ${goodName(g)}`, cost: cost(g),
-        text: `The ${name} wants ${need[g]} ${goodName(g)}. Carry ${HOLD} home from the gate, ${cost(g)} cr out. Placed, each crate adds to your holding in the building, and a bond with another street adds more.` };
+        text: `The ${name} wants ${need[g]} ${goodName(g)}. Carry ${HOLD} home from the gate, ${cost(g)} cr out.${ctx.newcomer() ? " Placed, they put your name on its roll." : " Placed, each crate adds to your holding in the building, and a bond with another street adds more."}` };
     }
   }
   if (footingsRoom(ctx, who) > 0) {

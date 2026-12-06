@@ -58,10 +58,18 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
 
   // On a narrow screen the docket's own heading is left off: the strip above has the place and the hour.
   el.append(h(`div.g-head${tab === "docket" ? ".g-head-docket" : ""}`, h("h2", tab === "letter" ? "Personnel" : "Docket"), h("span.g-when", ctx.when())));
-  if (!firstVisit) el.append(h(`div.g-tabs${tab === "docket" ? ".g-tabs-docket" : ""}`, TABS.map(([label, to]) => {
-    const on = (to ?? "docket") === tab;
-    return h(`button.g-tab${on ? ".on" : ""}`, { type: "button", onclick: () => ctx.go("goals", to) }, label);
-  })));
+  if (!firstVisit) {
+    const tabBtn = ([label, to]: [string, string | undefined]) => {
+      const on = (to ?? "docket") === tab;
+      return h(`button.g-tab${on ? ".on" : ""}`, { type: "button", onclick: () => ctx.go("goals", to) }, label);
+    };
+    // In a newcomer's first days (R6) the Register and the notice board are read, not acted on: one closed row holds them.
+    const nc = (() => { try { return ctx.newcomer(); } catch { return false; } })();
+    const papers = nc && tab !== "register" && tab !== "board";
+    el.append(h(`div.g-tabs${tab === "docket" ? ".g-tabs-docket" : ""}`,
+      TABS.filter(([, to]) => !papers || (to !== "register" && to !== "board")).map(tabBtn),
+      papers ? h("details.g-papers", h("summary.g-tab", "Other papers"), h("span.g-papers-body", TABS.filter(([, to]) => to === "register" || to === "board").map(tabBtn))) : null));
+  }
 
   if (whoId && tab === "who") el.append(drawResident(ctx, whoId));
   else if (tab === "letter") el.append(drawLetter(ctx, firstVisit));
@@ -128,7 +136,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const offers = s.amb.offered.filter((id) => !s.amb.kept.includes(id)).length;
   rows.append(fold("amb", [h("span.g-k", "AMBITION"),
     prog ? h("span.g-row-sum", `${titleFor(st, prog.def)}. ${prog.done} of ${prog.total}. Next: ${prog.next}.`)
-      : h("span.g-row-sum", offers ? `None taken for Era ${st.clock.era}. ${offers} on offer, each paying ${AMB_PAY_TAPE} punch tape and an article.` : `Every ambition on offer this era is kept.`),
+      : h("span.g-row-sum", offers ? `None taken for Era ${st.clock.era}. ${offers} on offer, ${newcomer ? "each paid when its last step is done" : `each paying ${AMB_PAY_TAPE} punch tape and an article`}.` : `Every ambition on offer this era is kept.`),
     !prog && offers ? h("span.g-new", "pick one") : null],
     () => [drawAmbition(ctx, s)]));
   const n = inductionDone(s);
@@ -138,7 +146,8 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
     () => [drawInduction(ctx, s)]));
   // Neighbours: slips, the crew's lamps, the peg board at the pit head, the carriage clock.
   const nm = (t: string) => names(ctx, t);
-  const N = nb(ctx), waiting = openTo(N, "you").length + (N.clock.offer?.to === "you" ? 1 : 0);
+  // The carriage clock offered to a newcomer waits with the rest of the neighbours' paper: a slip to them is what they can act on.
+  const N = nb(ctx), waiting = openTo(N, "you").length + (N.clock.offer?.to === "you" && !newcomer ? 1 : 0);
   // A newcomer sees the slips row only when one waits for them; the rest of the neighbours' paper is folded.
   const town = newcomer ? h("div.g-rows") : rows;
   (newcomer && waiting ? rows : town).append(fold("slips", [h("span.g-k", "SLIPS"), h("span.g-row-sum", slipsSummary(ctx)), waiting ? h("span.g-new", `${waiting} for you`) : null], () => slipsBody(ctx, nm), waiting > 0));
@@ -175,7 +184,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   if (newcomer) {
     // One closed row each, titled in a plain phrase; nothing inside is met until it is opened.
     el.append(h("div.g-newfolds",
-      kitFold("Your holding", holding, { class: "g-nf" }),
+      kitFold("Yours in hand", holding, { class: "g-nf" }),
       kitFold("Your neighbours", town, { class: "g-nf" }),
       week ? kitFold("The week ahead", week, { class: "g-nf" }) : null,
       kitFold("More you could do", moreEl, { class: "g-nf" })));
@@ -365,13 +374,19 @@ function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
     h("div.g-group-head", "THE WEEK IN THE TOWN"), rep.week.map((w) => h("div.g-row", h("div.g-row-t", names(ctx, w.t))))));
   if (v.touches.length) body.append(h("div.g-group.g-group-yours",
     h("div.g-group-head", "ABOUT YOU"), v.touches.map((it) => reportRow(ctx, it))));
+  // In a newcomer's first days (R6) the report is what happened to them and the hooter, without stamps; the neighbours,
+  // the town and the rest of the shift are one closed row, stamps and all.
+  const nc = (() => { try { return ctx.newcomer(); } catch { return false; } })();
   // A hooter is read out by its head. The whole of it is on the notice board and on the hooter line above.
   if (v.hooters.length) body.append(h("div.g-group.g-group-hooter",
-    h("div.g-group-head", GROUP_HEAD.hooter), v.hooters.map((it) => reportRow(ctx, { ...it, t: brief(it.t) }, true))));
-  if (v.people.length) body.append(h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), v.people.map((pn) => personRow(ctx, pn))));
-  if (v.town) body.append(h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town)));
+    h("div.g-group-head", GROUP_HEAD.hooter), v.hooters.map((it) => nc ? h("div.g-row", h("div.g-row-t", names(ctx, brief(it.t)))) : reportRow(ctx, { ...it, t: brief(it.t) }, true))));
+  const people = () => v.people.length ? [h("div.g-group.g-group-people", h("div.g-group-head", "NEIGHBOURS"), v.people.map((pn) => personRow(ctx, pn)))] : [];
+  const town = () => v.town ? [h("div.g-group.g-group-town", h("div.g-group-head", "THE TOWN"), reportRow(ctx, v.town))] : [];
+  if (!nc) body.append(...people(), ...town());
   if (!rep.items.length) body.append(note("Nothing was posted."));
-  if (v.rest.length) body.append(fold(`rest${reportBack}`, [h("span.g-row-sum", `The rest of the shift: ${v.rest.length} ${v.rest.length === 1 ? "line" : "lines"}.`)], () => restGroups(ctx, v.rest)));
+  const restN = v.rest.length + (nc ? v.people.reduce((n, pn) => n + pn.items.length, 0) + (v.town ? 1 : 0) : 0);
+  if (restN) body.append(fold(`rest${reportBack}`, [h("span.g-row-sum", nc ? `Your neighbours and the town: ${restN} ${restN === 1 ? "line" : "lines"}.` : `The rest of the shift: ${restN} ${restN === 1 ? "line" : "lines"}.`)],
+    () => [...(nc ? [...people(), ...town()] : []), ...restGroups(ctx, v.rest)]));
   return h(`section.g-report${lead ? ".g-lead" : ""}`, head, body);
 }
 const cap1 = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
@@ -611,6 +626,11 @@ function ensureStyle(): void {
 .g-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .g-when { font: 13px var(--mono); color: var(--dim); }
 .g-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 14px; border-bottom: 1px solid var(--line); }
+#place details.g-papers { display: inline-flex; align-items: flex-end; gap: 6px; border: 0; padding: 0; margin: 0; }
+#place details.g-papers > summary { list-style: none; color: var(--dim); }
+#place details.g-papers > summary::-webkit-details-marker { display: none; }
+#place details.g-papers[open] > summary { color: var(--ink); }
+.g-papers-body { display: inline-flex; gap: 6px; }
 .g-tab { font: 12.5px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); background: none; border: 1px solid transparent; border-bottom: none; padding: 6px 10px; cursor: pointer; border-radius: 4px 4px 0 0; }
 .g-tab.on { color: var(--ink); border-color: var(--line); background: var(--bg2); }
 .g-charge { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; background: var(--bg2); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 5px; padding: 8px 12px; margin-bottom: 14px; }

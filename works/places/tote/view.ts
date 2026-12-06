@@ -74,7 +74,7 @@ const CSS = `
 .tote-replay { min-height: 380px; background: #0c1a16; border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
 .tote-on-list { font: 12.5px var(--mono); }
 `;
-function ensureCss(): void {
+export function ensureCss(): void {
   if (document.getElementById("tote-css")) return;
   document.head.append(h("style", { id: "tote-css" }, CSS));
 }
@@ -115,7 +115,7 @@ function machine(ctx: Ctx, f: Fighter): HTMLElement {
 const times = (n: number) => (n === 0 ? "never" : n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
 /** The form card for one machine: public facts only, and no chance for the fight in hand. */
-function formCard(ctx: Ctx, t: ToteState, f: Fighter): HTMLElement {
+export function formCard(ctx: Ctx, t: ToteState, f: Fighter): HTMLElement {
   const fm = t.form[formKey(f)];
   const company = f.owner === "company" || !!f.grade;
   const record = !fm || !fm.n ? "No fight recorded by the Tote."
@@ -526,9 +526,9 @@ export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
     if (tab === id) b.classList.add("on");
     return b;
   };
+  // The Grandstand is a sheet over the yard or the docket (R5): the sheet's head names it, so the screen has no heading.
   el.append(
-    h("h2", "The Tote"),
-    note("The totalisator in the Grandstand. Stakes are in credits only, and credits are cleared at the Audit."),
+    note("The Tote's whole board: every fight on the card, your bets, the neighbours at the rail and the results. Each hearing's price is also on its row in the yard. Stakes are in credits only, and credits are cleared at the Audit."),
     h("div.tote-tabs", tabBtn("board", "The board"), tabBtn("slips", `Your bets (${openN} open${unread ? `, ${unread} to read` : ""})`), tabBtn("neighbours", "Neighbours"), tabBtn("records", "Results")),
   );
   scheduleStrip(ctx);

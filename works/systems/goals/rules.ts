@@ -440,7 +440,7 @@ function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: s
   if (!r || to !== "you" || s.stampLog.some((e) => e.from === from && e.key === key && e.kind === kind)) return;
   if (kind === "OBLIGED" && !mayOblige(ctx, key, from)) return;
   if (kind === "COMMENDED") { if (commendedThisWeek(ctx, from) >= COMMENDED_A_WEEK) return; countCommended(ctx, from); }
-  const short = text.length > 70 ? `${text.slice(0, 67)}...` : text;
+  const short = text.length > 70 ? `${text.slice(0, 67).replace(/\s+\S*$/, "")}...` : text;
   ctx.notice(`${r.name} stamped it ${kind}: ${short}`, { cause: r.name, place: "goals", kind: "report" });
   s.cameIn.push({ era: st.clock.era, shift: st.clock.shift, who: r.name, stamp: kind, text: short });
   if (s.cameIn.length > 30) s.cameIn.splice(0, s.cameIn.length - 30);

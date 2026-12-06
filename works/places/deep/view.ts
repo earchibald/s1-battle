@@ -489,12 +489,12 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
   const insetPin = insetWant ? row(pinButton(ctx, insetWant.id, insetWant.title), h("span.note", ctx.pinOf("you") === insetWant.id ? `${insetWant.title} is your pin: every day sheet carries a row for it until it is thrown.` : `${insetWant.title}: pin it, and every day sheet carries a row for it until it is thrown.`)) : null;
   const belowRow: [string, string] = ["Below", `A face won pays brass and a little salvage; a cache pays crates and brass. A descent pays in brass more than in credits. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`];
 
-  const cage = panel("The cage, No. 2 Shaft",
+  const cage = panel(nc ? "The cage" : "The cage, No. 2 Shaft",
     stops.length > 1 || !nc ? row(...stops.map((l) => button(`Level ${l}`, () => { picked = l; ctx.redraw(); }, { tone: l === picked ? "go" : "plain" }))) : null,
     facts([
       ["Rides to", nc ? `Level ${picked}.` : `Level ${picked}, ${H.name}. ${st.insets.includes(picked) ? "You start at the inset." : "You start at the shaft foot: the inset is not thrown."}`],
       ...(nc ? [] : about),
-      ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level free, by notice. The notice is good for one ride a shift." : `${cr} cr for the winder's check${shared ? `, half of it: one check for you and ${shared.name}` : today ? `, the whole of it: ${today.name} has not come for the place booked with you` : ""}, and ${cost} charge for the ride.${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's free ride." : ""}${nc ? "" : ` A shaft on foot is ${TUNE.shaft} charge more a level.`}`],
+      [nc ? "The ride costs" : "The winder wants", cost === 0 ? "Nothing: the cage rides to this level free, by notice. The notice is good for one ride a shift." : `${cr} cr for the winder's check${shared ? `, half of it: one check for you and ${shared.name}` : today ? `, the whole of it: ${today.name} has not come for the place booked with you` : ""}, and ${cost} charge for the ride.${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's free ride." : ""}${nc ? "" : ` A shaft on foot is ${TUNE.shaft} charge more a level.`}`],
       ["You have", `${p.charge} charge and ${p.credits} cr`],
       ["Day sheet", box.why ? box.why : box.held && box.held.kind !== "below" ? `A visit below takes your ${boxAt} box: ${box.held.label} would be given up. A machine does one job a shift.` : `A visit below takes your ${boxAt} box.`],
       ...(shedM ? [["In the cab", box.shed ? `The shed's ${box.machine.name}, ${box.machine.kind}. ${p.bot.name} stands idle in the yard: the box is spent below either way.` : `${p.bot.name}, your bench machine. The shed's ${shedM.name} may ride in its place; the box is spent below either way.`] as [string, string]] : []),
@@ -572,7 +572,7 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
   ].join("\n"))) : null;
 
   const page = ctx.state.flags["hatch.registerDesk"] ? note(`Your page at the Register's desk: descents ${st.stats.descents}, wrecked ${st.stats.wrecks}, deepest Level ${st.stats.deepest}, best tally ${st.stats.bestTally} faces.`) : null;
-  const intro = para("Twelve levels under the working floors. You ride a cab behind your machine, cross each level a chamber at a time, and at every chamber choose: go on, or signal the winder.");
+  const intro = nc ? para("Twelve levels down. You ride behind your machine a stop at a time, and at every stop choose: go on, or come up.") : para("Twelve levels under the working floors. You ride a cab behind your machine, cross each level a chamber at a time, and at every chamber choose: go on, or signal the winder.");
   const section = () => sectionSvg(ctx, (l) => { picked = l; ctx.redraw(); }) as unknown as Node;
   if (nc) {
     // A place in the cage booked with you is something to act on, and stays out of the fold (R.pitTopLayout).

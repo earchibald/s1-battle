@@ -16,6 +16,12 @@ import {
 import { EV } from "../../core/keys";
 import { drawWorkbench, whenIdle } from "./bench-view";
 import { mountPicture } from "../../systems/audit/view";
+// R5 (keeper three): the Tote's prices, form and slip ride on each hearing's row here, and a line's row opens Trade's
+// whole board at that line. Both are sheets the shell opens over the yard (#tote/..., #trade/line:<id>).
+import { stakePicker, toteCell } from "../tote/row";
+
+/** The Tote's cell for a fixture on the calendar, or a dash where it is not priced. */
+const toteFor = (ctx: Ctx, f: Fixture): Node | string => toteCell(ctx, f) ?? h("span.dim", "not priced");
 
 let tab: "board" | "bench" | "picture" = "board";
 let lastSub: string | undefined;
@@ -119,9 +125,11 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       : ask.state === "done" ? `${ask.to === "you" ? "You" : whoName(ctx, ask.to)} pressed Stand.`
         : ask.state === "open" ? `${ask.to === "you" ? "You are" : `${whoName(ctx, ask.to)} is`} asked to stand ${residentMachine(ctx, ask.to).name} in its place, open to ${hourLabel(ctx, c.hearing - CLOSE)}. If ${ask.to === "you" ? "you leave" : "they leave"} it, ${residentMachine(ctx, c.who).name} fights.`
           : `${whoName(ctx, ask.to)} ${ask.state === "left" ? "left the slip" : "did not answer"}. ${residentMachine(ctx, c.who).name} fights.`;
+    const fx = st.fixtures.find((x) => x.by === ID && !x.result && x.shift === c.hearing && x.id.split(".")[1] === line.id);
     docketRows.push(h("div.claim",
       para(h("b", `Claim, Line ${line.id}`), `${filedBy} heard ${hourLabel(ctx, c.hearing)}. Entry: ${entry} against ${holderLabel(ctx, line)}. Form `, form, ".",
         askText ? h("span", " ", tag(ask!.state === "done" ? "stood" : ask!.state === "open" ? "asked" : "not stood", ask!.state === "done" ? "good" : "note"), " ", askText) : null),
+      fx ? toteCell(ctx, fx) : null,
       row(
         open ? tag(`docket open until ${hourLabel(ctx, c.hearing - CLOSE)}`, "note") : tag("docket closed, entries sealed", "dim"),
         open && c.who === "you" && !ask && matesOf(ctx, "you").length ? button("Ask a crew-mate to stand", () => askForm(ctx, c.id)) : null,
@@ -142,6 +150,9 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       para(h("b", `Line ${line.id} is your crew's`), ` (${GOOD_LABEL[line.good]}). Hearing ${lineHour(line)}. ${keeps} `,
         against.length ? `${against.length} claim${against.length > 1 ? "s" : ""} filed against it${co ? `, one by the Company (Class ${co.grade} ${line.gang.kind})` : ""}.` : "No claim filed yet.",
         scout ? h("span", " ", tag("scouted", "note"), ` On the crew's board${scoutBy && scoutBy !== "you" ? `, from ${whoName(ctx, scoutBy)}` : ""}: ${scout}`) : null),
+      // The next fight for the crew's line, priced: a bout with a crew machine in it is the bet worth a look (the verdict).
+      ...st.fixtures.filter((f) => (f.by === ID || f.by === "audit") && !f.result && (f.id.split(".")[1] === line.id || auditLine(ctx, f)?.id === line.id)).sort((x, y) => x.shift - y.shift).slice(0, 1)
+        .map((f) => h("div", h("span.dim", `${hourLabel(ctx, f.shift)}, ${f.title}: `), toteCell(ctx, f))),
       row(
         // Cover for a keeper whose lamp is out, or for a line nobody keeps: never against a mate who is about.
         k !== "you" && mayCover(ctx, line, "you").ok ? button(`Put ${residentMachine(ctx, "you").name} in its place`, () => {
@@ -197,9 +208,11 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     ["Your crew", matesOf(ctx, "you").length ? matesOf(ctx, "you").map((m) => `${whoName(ctx, m)}'s ${residentMachine(ctx, m).name}${ctx.lampLit(m) ? "" : " (lamp out)"}`).join(", ") : "nobody else on your street"],
     ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; Company claims beaten off, ${sl.stats.defended}`],
   ];
+  // A newcomer reads the machine by name and kind; its sheet, points and certificate are a press away with the rest.
+  const benchMachine = machineOf(ctx, "bench");
   const machinePanel = panel("Your machine",
-    facts(fresh ? machineFacts.slice(0, 1) : machineFacts),
-    fresh ? fold("Shed, crew and record", facts(machineFacts.slice(1))) : null,
+    facts(fresh ? [["On the bench", `${benchMachine.name}, a ${benchMachine.kind}`]] : machineFacts),
+    fresh ? fold("Its sheet, your crew's machines and the record", facts(machineFacts)) : null,
     row(button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: "go" })),
   );
   el.append(grid(panel("Docket", ...docketRows), machinePanel));
@@ -231,7 +244,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       near.length ? table(["Line", "Makes", "Heard", "Form", ""], near.map((l) => {
         const form = h("b", "");
         lazyChance(ctx, playerFighter(ctx), holderEntry(ctx, l), form);
-        return [h("b", l.id), GOOD_LABEL[l.good], hourLabel(ctx, canFile(ctx, l).hearing!), form, button("File a claim", () => claimForm(ctx, l), { tone: "go" })];
+        return [boardLink(ctx, l), GOOD_LABEL[l.good], hourLabel(ctx, canFile(ctx, l).hearing!), form, button("File a claim", () => claimForm(ctx, l), { tone: "go" })];
       })) : para("No line can be claimed by your crew just now."),
       fold("All twelve lines", [...shiftNotes, fullTable]),
       fold("How a claim is heard", howNote),
@@ -242,7 +255,9 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
 
   // Posted hearings and results: in the first days, behind one closed row.
   const posted = st.fixtures.filter((f) => f.by === ID && !f.result).sort((a, b) => a.shift - b.shift);
-  const postedBody = [posted.length ? table(["When", "Line", "Claimant", "Holder", "Stake"], posted.slice(0, 14).map((f) => fixtureRow(ctx, f))) : para("No hearings posted."),
+  const postedBody = [posted.length ? row(stakePicker(ctx)) : null,
+    // The Tote's column comes straight after the line, so a phone sees the prices before the table scrolls.
+    posted.length ? table(["When", "Line", "The Tote", "Claimant", "Holder", "Stake"], posted.slice(0, 14).map((f) => { const r = fixtureRow(ctx, f); return [r[0]!, r[1]!, toteFor(ctx, f), ...r.slice(2)]; })) : para("No hearings posted."),
     posted.length > 14 ? note(`And ${posted.length - 14} more.`) : null];
   const results = [...sl.board].filter((b) => b.kind === "hearing").reverse().slice(0, 12);
   const resultsBody = results.length ? h("div", results.map((b) => resultRow(ctx, b))) : para("No hearings settled yet this era.");
@@ -299,6 +314,7 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
       `${fx.a.name}, Class ${fx.a.grade ?? "?"} ${fx.a.kind}`,
       h("span", `${fx.b.name} (${fx.b.kind})${fx.b.owner === "you" ? ", yours" : ""}, form `, theirs),
       h("div", yours),
+      toteFor(ctx, fx),
     ];
   });
   // The Company's lines, which any crew may take back for the town at their hearings: those the Audit took first.
@@ -312,10 +328,16 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
   });
   return panel(`The Audit: the town holds ${heldN} of ${st.lines.length} lines`,
     para("Company units are up from No. 1 Gate and file against held lines at every whistle. Each claim is heard a day on and is one fight: the unit against whatever stands for the line. Lose it and the line goes back to the Company. Until the gates no crew files against another, and the gangs' weekly claims stand down."),
-    rows.length ? table(["Heard", "Line", "The Company's unit", "Stands for the line", "Your machines"], rows) : para("No claim stands on the calendar."),
+    rows.length ? [row(stakePicker(ctx)), table(["Heard", "Line", "The Company's unit", "Stands for the line", "Your machines", "The Tote"], rows)] : para("No claim stands on the calendar."),
     backRows.length ? [h("h4", `The Company's lines, to take back for the town (${backRows.length})`), table(["Line", "Makes", "The Company's since", "Next hearing", "Stands for it", ""], backRows)] : null,
     note(`A resident's part. On your own crew's line the machine that keeps it stands, and you may put yours in its place at no charge until the whistle before the claim is heard, when the entry is sealed. On another crew's line your machine may stand in place of their keeper for ${STAND_CHARGE} charge a claim, and only where its form against the Audit's unit is the better. A refit on the bench tells at the next claim. The shed's machine does not stand. A line the Audit has taken answers a claim at any whistle until the gates, heard ${CLOSE} whistles after it is filed, as the Audit's own claims are; a line the gangs have held all era keeps its weekly hearing.`),
   );
+}
+
+/** A line's id as a press: Trade's whole board opens over the yard at that line's dock and bins (R5). */
+function boardLink(ctx: Ctx, line: WorksLine): HTMLElement {
+  return h("span", h("b", line.id), h("br"),
+    h("button.btn.ln-board", { type: "button", title: `The whole board: every offer, and Line ${line.id}'s dock and bins on the works plan`, onclick: () => ctx.go("trade", `line:${line.id}`) }, "[ the board ]"));
 }
 
 function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
@@ -342,7 +364,7 @@ function lineRow(ctx: Ctx, line: WorksLine): (Node | string)[] {
   } else if (can.ok) action = button(can.reply ? "File a reply" : "File a claim", () => claimForm(ctx, line), { tone: "go", title: can.reply ? "Your crew lost this line at its last hearing, and may reply whatever the count" : "" });
   else action = h("span.dim", can.why);
   return [
-    h("b", line.id), h("span", GOOD_LABEL[line.good], burning(ctx, line.id) ? h("span", " ", tag("alight, makes half", "bad")) : null), holder, gangCell,
+    boardLink(ctx, line), h("span", GOOD_LABEL[line.good], burning(ctx, line.id) ? h("span", " ", tag("alight, makes half", "bad")) : null), holder, gangCell,
     h("span", heardDaily(ctx, line) ? "Any whistle in the march" : lineHour(line), nextH !== null ? h("span.dim", h("br"), `next: ${hourLabel(ctx, nextH)}`) : null),
     claimsCell, form, action,
   ];

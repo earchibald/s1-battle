@@ -513,7 +513,8 @@ const AGAINST = /\b(filed (on|against)|against|beat|took Line|lost|claims?)\b/i;
 export function recordDone(ctx: Ctx, d: DoneFor): void {
   const n = nb(ctx);
   if (n.done.some((x) => x.key === d.key && x.for === d.for)) return;
-  n.done.push(d.text.length > DONE_TEXT ? { ...d, text: `${d.text.slice(0, DONE_TEXT - 3)}...` } : d);
+  // Cut at a word, never inside one: a word cut short can read as a name ("a charted hal...").
+  n.done.push(d.text.length > DONE_TEXT ? { ...d, text: `${d.text.slice(0, DONE_TEXT - 3).replace(/\s+\S*$/, "")}...` } : d);
   prune(n.done, KEEP.done);
 }
 /**

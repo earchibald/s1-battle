@@ -6,7 +6,12 @@
  * URL: `?fresh=1` ignores the saved game (and does not save), `?seed=N` picks the town with ?fresh, `?skip=N` sounds the
  * whistle N times on load, `?kit=1` draws the kit samples in the place area. Hash: `#place/sub` (the sub may hold
  * further slashes). Back and Forward walk the places and sub-views visited, and put the page back where it was.
- * Keys: 1 to 9 open the places in the order of the tabs, W sounds the whistle, ? opens How this works, Esc closes a sheet.
+ * Keys: 1 to 7 open the places in the order of the tabs, W sounds the whistle, ? opens How this works, Esc closes a sheet.
+ *
+ * Seven places (ruling R5, see route.ts). Trade and the Tote are not tabs: `#trade/...` and `#tote/...` open their
+ * screens as a sheet over the place the resident is on (cold, over the docket and the yard). The sheet is the place's
+ * own `mount`, drawn again on every redraw like a place; Close, Esc, Back or another place puts it away. When the gates
+ * shut, the town's picture opens as a sheet over whatever is on screen, once the whistle's chit has gone.
  *
  * On a phone (700 px and under) the tabs leave the strip and become a bar of marks along the foot of the screen, and
  * the strip keeps to a few thin rows. Every place must be usable at 390 px with no sideways scroll of the page.
@@ -32,6 +37,8 @@ import { navIcon, shortName } from "./icons";
 import { drawKitSamples } from "./samples";
 import { exportSheet, howThisWorks, importSheet, looksLikeSave, newGameSheet, watchSheets } from "./sheets";
 import { changes, showTicket, snapshot, type Snapshot } from "./whistle";
+import { SHEET_PLACES, isSheetPlace, land, pictureDue, putPictureAway, stripFigures, tabs } from "./route";
+import { mountPicture } from "../systems/audit/view";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 /** Length of the hooter animation before the shift is run and the page redrawn (ms). The CSS runs 820 ms in all. */
@@ -105,7 +112,82 @@ export function startShell(root: HTMLElement): World {
   const foot = h("footer", { id: "foot" });
   root.append(skip, strip, note, place, foot);
 
-  const navSystems = (): System[] => world.systems.filter((s) => s.nav);
+  const navSystems = (): System[] => tabs(world.systems);
+  const newcomer = (): boolean => { try { return world.ctx.newcomer(); } catch { return false; } };
+
+  // ---- a sheet over the page: the shell's own, dressed as every sheet is (watchSheets), with no key listener of its own
+  // (Esc is the shell's, below). Used for a place drawn as a sheet and for the town's picture.
+  const shellSheet = (title: string, onClose: () => void, cls = "") => {
+    const close = h("button.btn", { type: "button" }, "Close");
+    const body = h("div.modal-body");
+    const wrap = h(`div.modal-wrap${cls ? "." + cls : ""}`, h("div.modal.modal-wide", h("div.modal-head", h("h3", title), close), body));
+    close.addEventListener("click", onClose);
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) onClose(); });
+    return { wrap, body };
+  };
+
+  // ---- a place drawn as a sheet (Trade's whole board, the Tote's Grandstand)
+  let sheet: { id: string; sub?: string } | null = null;
+  let sheetEl: { wrap: HTMLElement; body: HTMLElement; id: string; sub?: string } | null = null;
+  let sheetCleanup: void | (() => void);
+  const dropSheet = () => {
+    if (typeof sheetCleanup === "function") { try { sheetCleanup(); } catch (e) { console.error("cleanup failed", e); } }
+    sheetCleanup = undefined;
+    sheetEl?.wrap.remove();
+    sheetEl = null;
+  };
+  /** Close: the place under it comes back, as a move of its own (Back opens the sheet again). */
+  const closeSheet = () => { if (!sheet) return; sheet = null; dropSheet(); go(current, sub, { focus: true }); };
+  const drawSheet = () => {
+    if (!sheet || kitMode) { if (sheetEl) dropSheet(); return; }
+    const sys = world.systems.find((s) => s.id === sheet!.id);
+    if (sheetEl && sheetEl.id !== sheet.id) dropSheet();
+    if (!sheetEl) {
+      const made = shellSheet(SHEET_PLACES[sheet.id]?.title ?? sys?.title ?? sheet.id, closeSheet, "place-sheet");
+      made.wrap.dataset.place = sheet.id;
+      sheetEl = { ...made, id: sheet.id, sub: sheet.sub };
+      document.body.append(made.wrap);
+    }
+    const turned = sheetEl.sub !== sheet.sub;
+    sheetEl.sub = sheet.sub;
+    const y = turned ? 0 : sheetEl.wrap.scrollTop;
+    if (typeof sheetCleanup === "function") { try { sheetCleanup(); } catch (e) { console.error("cleanup failed", e); } }
+    sheetCleanup = undefined;
+    // The body keeps its height while it is drawn again, so the sheet does not jump to its head on every press.
+    sheetEl.body.style.minHeight = `${sheetEl.body.offsetHeight}px`;
+    clear(sheetEl.body);
+    sheetEl.body.dataset.place = sheet.id;
+    document.title = `${SHEET_PLACES[sheet.id]?.title ?? sys?.title ?? sheet.id} | ${APP}`;
+    if (!sys?.mount) sheetEl.body.append(faultPanel(sys, new Error(`no place called "${sheet.id}"`)));
+    else {
+      try { sheetCleanup = sys.mount(sheetEl.body, world.ctx, sheet.sub); }
+      catch (e) { console.error(e); clear(sheetEl.body); sheetEl.body.append(faultPanel(sys, e)); }
+    }
+    sheetEl.body.style.minHeight = "";
+    sheetEl.wrap.scrollTop = y;
+  };
+
+  // ---- the town's picture, over whatever is on screen, when the gates have shut (R3). Close puts it away for good; it
+  // stays on the docket's line and at the yard.
+  let pictureOpen = false;
+  const showPicture = () => {
+    if (pictureOpen || pictureDue(world.state) === null) return;
+    pictureOpen = true;
+    const era = pictureDue(world.state);
+    const done = () => {
+      if (!pictureOpen) return;
+      pictureOpen = false;
+      made.wrap.remove();
+      putPictureAway(world.state);
+      save();
+      draw();
+    };
+    const made = shellSheet(`The gates are shut: Era ${era}`, done, "picture-sheet");
+    try { mountPicture(made.body, world.ctx); }
+    catch (e) { console.error(e); made.body.append(h("p.note", `The town's picture did not open: ${(e as Error).message}.`)); }
+    made.body.append(h("div.row", button("Put the picture away", done, { tone: "go" }), h("span.muted", "It stays on the docket and at the yard.")));
+    document.body.append(made.wrap);
+  };
 
   // ---- the hooter line: hooter notices from this shift and the last, newest first, cycling
   let hootTimer: ReturnType<typeof setInterval> | undefined;
@@ -123,7 +205,10 @@ export function startShell(root: HTMLElement): World {
     }
     return out;
   };
-  const hootLine = (n: Notice) => (n.text.startsWith("you ") ? `You${n.text.slice(3)}` : n.text);
+  const hootFull = (n: Notice) => (n.text.startsWith("you ") ? `You${n.text.slice(3)}` : n.text);
+  // The hooter reads a notice out by its head, its first sentence, as the Shift Report does; the whole of it is in the
+  // line's title, on the notice board and in the report.
+  const hootLine = (n: Notice) => { const t = hootFull(n); const m = t.match(/^.*?[.:](?=\s|$)/); return m && m[0].length >= 24 ? m[0] : t; };
   const hooterLine = (): HTMLElement => {
     if (hootTimer) { clearInterval(hootTimer); hootTimer = undefined; }
     const hoots = recentHoots();
@@ -133,7 +218,8 @@ export function startShell(root: HTMLElement): World {
     // The line cycles for the eye; a screen reader gets every notice at once, and is not interrupted as it turns.
     const text = h("span.hooter-text", { "aria-hidden": "true" });
     const meta = h("span.hooter-meta", { "aria-hidden": "true" });
-    const all = h("span.sr-only", hoots.map((n) => `${hootLine(n)}${n.cause ? ` (${n.cause})` : ""}. `));
+    // The whole of every notice, for a screen reader, as the region's name: the eye reads one head at a time.
+    const all = hoots.map((n) => `${hootFull(n)}${n.cause ? ` (${n.cause})` : ""}`).join(" ");
     let i = 0, held = false;
     const show = () => {
       const n = hoots[i % hoots.length]!;
@@ -141,12 +227,12 @@ export function startShell(root: HTMLElement): World {
       // A signed name ("kit threw the inset") stays lower case, as every resident's does.
       const line = hootLine(n);
       text.replaceChildren(line, n.cause ? h("span.cause", `  (${n.cause})`) : "");
-      text.title = n.cause ? `${line} (${n.cause})` : line;
+      text.title = n.cause ? `${hootFull(n)} (${n.cause})` : hootFull(n);
       const when = n.shift <= world.state.clock.shift ? world.ctx.when(n.shift).replace(/^Era \d+, Week \d+, /, "") : "the Audit";
       meta.textContent = hoots.length > 1 ? `${when}   ${(i % hoots.length) + 1} of ${hoots.length}` : when;
     };
     show();
-    const box = h("div.hooter", { role: "region", "aria-label": "Hooter" }, h("span.hooter-tag", "Hooter"), text, meta, all);
+    const box = h("div.hooter", { role: "region", "aria-label": `Hooter: ${all}` }, h("span.hooter-tag", { "aria-hidden": "true" }, "Hooter"), text, meta);
     if (hoots.length > 1) {
       const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
       box.addEventListener("pointerenter", () => { held = true; });
@@ -218,12 +304,14 @@ export function startShell(root: HTMLElement): World {
 
     if (!again) strip.classList.toggle("ticked", !!justSounded);
     justSounded = undefined;
-    const chargeCell = cell("charge-cell", "Charge",
-      h("span.gauge-line", { title: `${p.charge} of ${p.chargeMax}. ${p.chargePerShift} arrives at each whistle.` },
-        h("span.gauge", { role: "meter", "aria-label": "Charge", "aria-valuemin": "0", "aria-valuemax": String(p.chargeMax), "aria-valuenow": String(p.charge), "aria-valuetext": `${p.charge} of ${p.chargeMax}` },
-          h("span.gauge-fill", { style: { width: `${pct}%` } })),
-        h("span.gauge-num", { "aria-hidden": "true" }, String(p.charge), h("small", `/${p.chargeMax}`))));
+    // Charge is a figure among the others, no larger than credits, with a slim gauge under it (R6: it stood at 81 of 81
+    // at every whistle of a long sitting and never stopped anything).
+    const chargeCell = cell("purse.charge-cell", "Charge",
+      h("span.cell-value.gauge-num", { "aria-hidden": "true", title: `${p.charge} of ${p.chargeMax}. ${p.chargePerShift} arrives at each whistle.` }, String(p.charge), h("small", `/${p.chargeMax}`)),
+      h("span.gauge.slim", { role: "meter", "aria-label": "Charge", "aria-valuemin": "0", "aria-valuemax": String(p.chargeMax), "aria-valuenow": String(p.charge), "aria-valuetext": `${p.charge} of ${p.chargeMax}` },
+        h("span.gauge-fill", { style: { width: `${pct}%` } })));
     if (lit.includes("charge")) chargeCell.classList.add("changed");
+    const shows = stripFigures(st, newcomer());
 
     clear(strip).append(
       h("div.strip-row",
@@ -233,11 +321,11 @@ export function startShell(root: HTMLElement): World {
         cell("clock-cell", null,
           h("span.clock-line", h("span.clock", ctx.when()), lamps, h("span.sr-only", `, shift ${w + 1} of ${SHIFTS_PER_DAY} today`)),
           h("span.clock-line.weekline", h("span.cell-label", `Week ${ctx.week()} of ${WEEKS_PER_ERA}`), pips)),
-        chargeCell,
         h("div.purse-row",
           figure("credits", "Credits", fmt.credits(p.credits)),
-          figure("brass", "Brass", String(p.brass)),
-          figure("tape", "Tape", String(p.punchTape), "Punch tape"),
+          chargeCell,
+          shows.brass ? figure("brass", "Brass", String(p.brass)) : null,
+          shows.tape ? figure("tape", "Tape", String(p.punchTape), "Punch tape") : null,
           cell("crew", "Crew", h("span.cell-value", { title: mates.join(", ") }, crew?.name ?? "none"), mates.length ? h("span.members", mates.join(", ")) : null)),
         h("div.cell.whistle-cell", whistleBtn, whistleNote),
       ),
@@ -334,8 +422,9 @@ export function startShell(root: HTMLElement): World {
   /** Note the focused control before a draw; the returned function puts focus back on its like afterwards. */
   const holdFocus = (): (() => void) => {
     const a = document.activeElement as HTMLElement | null;
-    if (!a || a === document.body || !root.contains(a)) return () => {};
-    const scope = [place, strip, foot].find((x) => x.contains(a));
+    const inSheet = !!sheetEl && sheetEl.body.contains(a);
+    if (!a || a === document.body || (!root.contains(a) && !inSheet)) return () => {};
+    const scope = [place, strip, foot, ...(sheetEl ? [sheetEl.body] : [])].find((x) => x.contains(a));
     if (!scope || a === place) return () => {};
     const key = focusKey(a);
     const nth = [...scope.querySelectorAll<HTMLElement>(a.tagName)].filter((x) => focusKey(x) === key).indexOf(a);
@@ -347,13 +436,18 @@ export function startShell(root: HTMLElement): World {
       let again: HTMLElement | undefined;
       if (navId) again = strip.querySelector<HTMLElement>(`.navtab[data-place="${navId}"]`) ?? undefined;
       else if (a.classList.contains("whistle")) again = strip.querySelector<HTMLElement>(".whistle") ?? undefined;
-      else again = [...scope.querySelectorAll<HTMLElement>(a.tagName)].filter((x) => focusKey(x) === key)[Math.max(0, nth)];
+      else {
+        // A sheet drawn again has a new body only when it was put away; otherwise the same element holds the new draw.
+        const within = sheetEl && inSheet ? sheetEl.body : scope;
+        again = [...within.querySelectorAll<HTMLElement>(a.tagName)].filter((x) => focusKey(x) === key)[Math.max(0, nth)];
+      }
       if (again && !(again as HTMLButtonElement).disabled) {
         // A heading the shell gave focus to is drawn again without its tabindex.
         if (a.getAttribute("tabindex") === "-1" && !again.hasAttribute("tabindex")) again.setAttribute("tabindex", "-1");
         again.focus({ preventScroll: true });
       }
       if (scope === place && document.activeElement !== again) focusPlace();
+      if (inSheet && sheetEl && document.activeElement !== again) sheetEl.wrap.querySelector<HTMLElement>(".modal")?.focus({ preventScroll: true });
     };
   };
 
@@ -361,7 +455,7 @@ export function startShell(root: HTMLElement): World {
   // (an Induction row paid as the docket drew, a name signed, a mark read), the strip is drawn once more. Once: no loop.
   const draw = () => {
     const back = holdFocus();
-    drawStrip(); drawNote(); drawPlace();
+    drawStrip(); drawNote(); drawPlace(); drawSheet();
     if (stripSig(navBadges()) !== stripDrawn) drawStrip(true);
     drawFoot();
     back();
@@ -372,8 +466,21 @@ export function startShell(root: HTMLElement): World {
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   const keepScroll = () => { try { history.replaceState({ ...(history.state ?? {}), y: Math.round(scrollY) }, ""); } catch { /* not allowed here */ } };
   const go = (id: string, s?: string, how: { focus?: boolean; fromHash?: boolean; whistle?: boolean } = {}) => {
-    const newPlace = id !== current || kitMode;
     s = s || undefined;
+    if (isSheetPlace(id)) {
+      // Trade or the Tote: its screen as a sheet over the place the resident is on (cold, over its own host).
+      const to = land(id, s, kitMode ? undefined : { id: current, sub });
+      const newPlace = to.place !== current || kitMode;
+      current = to.place; sub = to.sub; kitMode = false;
+      sheet = to.sheet ?? null;
+      const was = readHash();
+      if (!how.fromHash && (was.id !== id || was.sub !== s)) location.hash = s ? `${id}/${s}` : id;
+      draw();
+      if (newPlace) window.scrollTo(0, 0);
+      return;
+    }
+    if (sheet) { sheet = null; dropSheet(); }
+    const newPlace = id !== current || kitMode;
     if (!how.fromHash && (newPlace || s !== sub)) keepScroll();
     current = id; sub = s; kitMode = false;
     freshTabs.delete(id);
@@ -412,19 +519,25 @@ export function startShell(root: HTMLElement): World {
       sounding = false;
       go("goals", undefined, { whistle: true });
       if (hadFocus) strip.querySelector<HTMLElement>(".whistle")?.focus({ preventScroll: true });
-      showTicket(world.ctx.when().replace(/^Era \d+, /, ""), what.rows, what.quiet);
+      // At the gates the chit says the era is closed; when it goes, the town's picture comes up over the screen.
+      showTicket(world.ctx.when().replace(/^Era \d+, /, ""), what.rows, what.quiet, pictureDue(world.state) !== null ? showPicture : undefined);
     }, reduce ? 0 : BLAST_LEAD);
   };
 
   // ---- keys
+  // Esc closes the top sheet only. It is taken first, on the way down, so that a sheet from the kit's modal() (which
+  // listens for Esc itself) and the sheet under it are not both closed by one press.
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    const sheets = document.querySelectorAll<HTMLElement>(".modal-wrap");
+    if (!sheets.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sheets[sheets.length - 1]!.querySelector<HTMLButtonElement>(".modal-head .btn")?.click();
+  }, true);
   window.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const sheets = document.querySelectorAll<HTMLElement>(".modal-wrap");
-    if (e.key === "Escape" && sheets.length) {
-      sheets[sheets.length - 1]!.querySelector<HTMLButtonElement>(".modal-head .btn")?.click();
-      e.preventDefault();
-      return;
-    }
     if (sheets.length) return;
     const t = e.target as HTMLElement | null;
     if (t && t.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
@@ -447,7 +560,7 @@ export function startShell(root: HTMLElement): World {
   window.addEventListener("hashchange", () => {
     const { id, sub: s } = readHash();
     if (!id) { go("goals", undefined, { fromHash: true }); return; }
-    if (id === current && s === sub && !kitMode) return;
+    if (isSheetPlace(id) ? sheet?.id === id && sheet.sub === s : !sheet && id === current && s === sub && !kitMode) return;
     go(id, s, { fromHash: true });
   });
   watchSheets();
@@ -456,10 +569,12 @@ export function startShell(root: HTMLElement): World {
   world.use(SYSTEMS);
   for (let i = 0, n = Number(params.get("skip")) || 0; i < n; i++) world.soundWhistle();
   const fromHash = readHash();
-  if (fromHash.id) { current = fromHash.id; sub = fromHash.sub; }
+  if (fromHash.id) { const to = land(fromHash.id, fromHash.sub); current = to.place; sub = to.sub; sheet = to.sheet ?? null; }
   else { try { history.replaceState(history.state, "", `${location.pathname}${location.search}#goals`); } catch { /* fine without */ } }
   if (shellNote) save();
   draw();
+  // A town opened after its gates shut (a reload, ?skip past the Audit) shows the picture at once: there is no chit.
+  if (pictureDue(world.state) !== null) showPicture();
   (window as any).works = world;
   return world;
 }

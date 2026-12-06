@@ -1928,8 +1928,8 @@ export function wants(ctx: Ctx, who: string): Want[] {
 
 /** The parts of the pit top, and the closed row each stands behind in a resident's first days. */
 export const TOP_FOLDS = {
-  about: "What Level {n} holds and pays", inForce: "In force below", section: "The section through the twelve levels", lampRoom: "The lamp room and kit",
-  below: "Who is below", hatches: "Other work below", mains: "The mains", cast: "The officials below",
+  about: "What Level {n} holds and pays", inForce: "In force below", section: "The twelve levels", lampRoom: "What you take down",
+  below: "Who is below", hatches: "Other work below", mains: "The town's levers below", cast: "Who keeps each level",
 } as const;
 export type TopPart = "cage" | "slip" | keyof typeof TOP_FOLDS;
 /**

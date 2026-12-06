@@ -7,6 +7,7 @@
 import { DAYS, SAVE_KEY, WHISTLES, newWorld, type World } from "../core/world";
 import { PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
 import { button, fmt, h, modal, row, toast } from "../ui/kit";
+import { tabs } from "./route";
 
 /** A save is usable if it has the bones every system relies on. */
 export function looksLikeSave(x: unknown): x is WorldState {
@@ -33,27 +34,61 @@ function reopen(): void {
   location.reload();
 }
 
-export function howThisWorks(world: World): void {
+/** What each tab is for, in a line. A place this sheet was written without is named by its title and blurb. */
+const PLACE_LINES: Record<string, string> = {
+  goals: "the day sheet, the Shift Report, your ambition, the Induction card and the slips from your neighbours. Every whistle brings you back to it.",
+  lines: "the twelve lines, their hearings and claims, and the bench where your machine is built. Each hearing's row carries the Tote's prices and its form.",
+  town: "the wall, the train, the chairs, the monument and your house.",
+  deep: "the descent below with your machine, played in turns, for brass.",
+  offices: "the Company's Offices at night, for punch tape and articles.",
+  progress: "the ticket office: practicals, brass plates, and an entry paid for a neighbour.",
+  knockon: "the mains and the weekly say on them, the town's counts, and the Audit in weeks 7 and 8.",
+};
+
+/**
+ * The words of How this works, as headed paragraphs: seven places, the pin and the YOURS row, and the paper by its
+ * settled names (waybill, chit, slip, say). DOM-free, so the shell check can read it.
+ */
+export function howText(world: World): [string, string[]][] {
   const st = world.state, p = st.player;
   const others = st.residents.length - 1;
-  const places = Math.min(9, world.systems.filter((s) => s.nav).length);
+  const places = tabs(world.systems);
+  const n = places.length;
+  const words = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  const placeList = places.map((s, i) => `${s.title} (${i + 1}): ${PLACE_LINES[s.id] ?? `${s.blurb ?? ""}`.trim()}`);
+  return [
+    ["The clock", [
+      `Nothing moves until you sound the whistle. Each press is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The three lights on the strip show the day's shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built, and the town's picture of the era is put up over the screen.`,
+      "After each whistle a chit comes out under the strip: what your posting did, then charge, credits and crates, any article that is now yours to keep, and how many notices were posted. It goes after a few seconds, and the Shift Report on the docket has the whole of it.",
+    ]],
+    ["The day sheet", [
+      `Your machine does one job a shift. The day sheet has a box for each of the next ${SHEET_BOXES} whistles, and a box holds one posting: a hold of two crates carried on a Company waybill, or for your crew, a neighbour or the town, or a hearing, or a visit below or to the Offices that takes the machine with you. Every posting in the town is settled at its whistle, in the order of call. A posting costs no charge.`,
+      "Under the open box are three offers, one each from the Company, the town and your crew or a neighbour, never sorted by pay. The whole board, with every offer by asker, the works plan, wants, favours and gifts, your store, the gate and the schedule of rates, opens as a sheet from the day sheet and from a line on the yard.",
+      "Pin one thing you are working toward: a room, a step of your ambition, a ticket's practical, a share at the wall or the train, a course of the monument, or a mate's open slip. Press PIN beside it where it is offered. Every day sheet then carries a fourth offer above the three, YOURS: what you pinned, how far along it is, and the one posting that advances it most. With nothing pinned, YOURS is one line and an offer to pin.",
+    ]],
+    ["Charge", [
+      `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. While you are away the clock stops and the bank keeps what is in it. Brass and punch tape join the strip once you hold some.`,
+    ]],
+    [`The ${words[n] ?? n} places`, [
+      ...placeList,
+      "The Tote is not a place of its own. Its prices sit on each hearing's row in the yard, your betting slip runs along the foot of the docket and the yard while a fight of yours is near, and the Grandstand, with the town ground's card, your bets and the tipsters' table, opens as a sheet from either.",
+    ]],
+    ["The other residents", [
+      `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews, and ${st.houses.length - st.residents.length} houses to let. In this prototype you are the only person. The other ${others} names are worked by rule: each looks in at its own hours and then acts under exactly the rules you do. A house's lamp is lit while its resident has done something in the last 21 whistles.`,
+      "Residents write only on printed forms. A slip is the printed paper one neighbour sends another (stand your machine for this claim, crates wanted, a second signature, a place in the cage, cut me your card, a bout); it is answered with one press or it lapses, and what the answer did is in the asker's next Shift Report. A resident's vote is a say: one a week on the mains, and one on the Audit's resolution. There are two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.",
+    ]],
+    ["Keys", [
+      `1 to ${n} open the places in the order of the tabs. W sounds the whistle. ? opens this sheet and Esc closes a sheet. Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places and sheets you have opened.`,
+    ]],
+    ["Keeping the town", [
+      "The town is saved in this browser after everything you do. Keep a copy writes it to a file; Read a copy in reads one back, in this browser or another. New town clears it and starts again.",
+    ]],
+  ];
+}
+
+export function howThisWorks(world: World): void {
   modal("How this works", h("div.sheet-text",
-    h("h4", "The clock"),
-    h("p", `Nothing moves until you sound the whistle. Each press is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The three lights on the strip show the day's shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built.`),
-    h("p", "After each whistle a chit comes out under the strip with what changed for you: what your posting did, charge in, credits, brass, tape and crates, and how many notices were posted. It is taken away after a few seconds."),
-    h("h4", "The day sheet"),
-    h("p", `Your machine does one job a shift. The day sheet has a box for each of the next ${SHEET_BOXES} whistles, and a box holds one posting: a hold of two crates carried for the Company, your crew, a neighbour or the town, or a hearing, or a visit below or to the Offices that takes the machine with you. Every posting in the town is settled at its whistle, in the order of call. A posting costs no charge.`),
-    h("h4", "Charge"),
-    h("p", `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. While you are away the clock stops and the bank keeps what is in it.`),
-    h("h4", "The other residents"),
-    h("p", `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews, and ${st.houses.length - st.residents.length} houses to let. In this prototype you are the only person. The other ${others} names are worked by rule: each looks in at its own hours and then acts under exactly the rules you do. A house's lamp is lit while its resident has done something in the last 21 whistles. Residents write only on printed forms and slips, and with two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.`),
-    h("h4", "The docket"),
-    h("p", "After every whistle you are shown the docket: what happened while you were on shift, and what you could aim at next. Each line states its pay and its charge."),
-    h("h4", "Keys"),
-    h("p", h("kbd", "1"), " to ", h("kbd", String(places)), " open the places in the order of the tabs. ", h("kbd", "W"), " sounds the whistle. ", h("kbd", "?"), " opens this sheet and ", h("kbd", "Esc"), " closes it. ",
-      "Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places you have visited."),
-    h("h4", "Keeping the town"),
-    h("p", "The town is saved in this browser after everything you do. Keep a copy writes it to a file; Read a copy in reads one back, in this browser or another. New town clears it and starts again."),
+    howText(world).map(([head, paras]) => [h("h4", head), paras.map((t) => h("p", t))]),
     h("p.note", "Prototype. Nothing here is for sale."),
   ));
 }

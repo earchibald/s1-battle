@@ -14,7 +14,9 @@ import { mountTote } from "./view";
 export const tote: System = {
   id: ID,
   title: "The Tote",
-  nav: true,
+  // Not a tab (keeper three, R5): its prices ride on the yard's hearing rows and the slip along the foot of the docket
+  // and the yard; the Grandstand opens as a sheet at `#tote/...`. The order stays: it prices and settles after the yard.
+  nav: false,
   order: 60,
   blurb: "Read the form and back a machine: an early fixed price or the pool. Enter your own machine in Saturday's open challenge. Credits only.",
   init(ctx) {

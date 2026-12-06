@@ -36,6 +36,17 @@ function newNotices(st: WorldState, before: Snapshot): Notice[] {
   return st.notices.filter((n) => n.shift === st.clock.shift || (st.clock.shift === 0 && n.shift >= SHIFTS_PER_ERA - 1));
 }
 
+/**
+ * What the resident's posting did at the whistle just sounded, in the Shift Report's own words (the YOURS line goals
+ * writes from the posting as settled), or null when there was no posting or no report for this whistle.
+ */
+export function postingLine(st: WorldState): string | null {
+  const g = (st.places as Record<string, unknown>).goals as { reports?: { era: number; shift: number; yours?: string }[] } | undefined;
+  const rep = g?.reports?.[g.reports.length - 1];
+  if (!rep || rep.era !== st.clock.era || rep.shift !== st.clock.shift || !rep.yours) return null;
+  return rep.yours;
+}
+
 /** What changed, as label and text rows, plus which strip cells moved. */
 export function changes(world: World, before: Snapshot): { rows: [string, string][]; lit: string[]; quiet: boolean } {
   const st = world.state, p = st.player;
@@ -66,9 +77,19 @@ export function changes(world: World, before: Snapshot): { rows: [string, string
   figure("brass", "Brass", before.brass, p.brass);
   figure("tape", "Tape", before.tape, p.punchTape);
   figure("store", "Store", before.crates, crates(st), (n) => `${n} crate${n === 1 ? "" : "s"}`);
-  const more: string[] = [];
   const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-  if ((p.articles?.length ?? 0) > before.articles) more.push(`${count(p.articles.length - before.articles, "article", "articles")} carried home`);
+  // What the posting did, as the Shift Report's YOURS line says it, at the head of the chit (R7: the first chit after a
+  // carry to a bin said "2 articles carried home", which was a waybill put on the mantelpiece and nothing carried).
+  const did = postingLine(st);
+  if (did) rows.splice(audited ? 1 : 0, 0, ["Posting", did]);
+  // Articles are named, and said to be where they went: on the mantelpiece. Kit and tickets are counted.
+  const newArticles = (p.articles ?? []).slice(before.articles);
+  if (newArticles.length) {
+    moved++;
+    const names = newArticles.slice(0, 2).map((a) => a.name);
+    rows.push(["Articles", `${names.join("; ")}${newArticles.length > 2 ? `; and ${newArticles.length - 2} more` : ""}. Yours to keep.`]);
+  }
+  const more: string[] = [];
   if ((p.kit?.length ?? 0) > before.kit) more.push(`${count(p.kit.length - before.kit, "piece", "pieces")} of kit`);
   if ((p.tickets?.length ?? 0) > before.tickets) more.push(`${count(p.tickets.length - before.tickets, "ticket", "tickets")} struck`);
   if (more.length) { moved++; rows.push(["Yours", `${more.join(", ")}.`]); }
@@ -89,7 +110,7 @@ export function changes(world: World, before: Snapshot): { rows: [string, string
 let dismiss: (() => void) | undefined;
 
 /** Put the ticket up: just under the strip on a wide screen, above the bar of tabs on a phone (the CSS decides). */
-export function showTicket(when: string, rows: [string, string][], quiet: boolean): void {
+export function showTicket(when: string, rows: [string, string][], quiet: boolean, onGone?: () => void): void {
   dismiss?.();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let left = 7000 + 700 * rows.length;
@@ -98,6 +119,7 @@ export function showTicket(when: string, rows: [string, string][], quiet: boolea
     if (gone) return;
     gone = true;
     clearInterval(timer);
+    onGone?.();
     if (reduce) { el.remove(); return; }
     el.classList.add("going");
     setTimeout(() => el.remove(), 260);

@@ -107,7 +107,7 @@ const S = () => world.state;
 const P = () => world.state.player;
 const ind = () => G.slice(ctx).ind;
 const store = (g: Good) => P().store[g] ?? 0;
-const NAV = new Set(world.systems.filter((s) => s.nav).map((s) => s.id));
+const NAV = new Set(world.systems.filter((s) => s.nav || s.id === "trade" || s.id === "tote").map((s) => s.id)); // R5: trade and the Tote open as sheets
 const MINE = new Set(["goals", "lines", "trade", "town", "tote"]);
 
 const heard: Record<string, any[]> = {};
@@ -213,7 +213,8 @@ function trySlips(): void {
     if (own && !myFx.has(f.id)) myFx.set(f.id, { lineId: f.title.replace(/^.*Line /, ""), done: false });
     if (t.slips.some((s) => s.who === "you" && s.legs.some((l) => l.fid === f.id))) continue;
     const others = mySlips.filter((s) => !s.own && !s.done).length;
-    if (!own && (others >= 2 || P().credits < 150 || f.shift - now > 4)) continue;
+    // Keeper three: a purse of 60 cr will stake 20 (the first week's purse runs lower since rooms and the gate pull on it).
+    if (!own && (others >= 3 || P().credits < 60 || f.shift - now > 8)) continue;
     const side: "a" | "b" = own ? (f.a.owner === "you" ? "a" : "b") : t.markets[f.id]!.pA >= 0.5 ? "a" : "b";
     const stake = own ? 10 : 20;
     const had = ind().slip !== undefined;

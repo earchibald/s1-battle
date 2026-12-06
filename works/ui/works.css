@@ -111,6 +111,11 @@ strong, b { font-weight: 600; }
   background: linear-gradient(90deg, transparent calc(33.333% - 1px), rgba(183, 207, 193, 0.75) calc(33.333% - 1px) 33.333%, transparent 33.333% calc(66.666% - 1px), rgba(183, 207, 193, 0.75) calc(66.666% - 1px) 66.666%, transparent 66.666%); }
 .gauge-num { font: 600 14px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gauge-num small { color: var(--enamel-dim); font-weight: 500; font-size: 11.5px; }
+/* Charge is a figure the size of credits, with a slim gauge under it (R6: it never stopped anything, and it was the
+   largest thing in the header). */
+#strip .charge-cell .cell-value.gauge-num { font: 500 14px/1.15 var(--mono); }
+#strip .charge-cell .gauge.slim { width: 64px; height: 5px; border-width: 1px; border-radius: 1px; box-shadow: none; }
+#strip .charge-cell .gauge.slim::after { display: none; }
 #strip .crew .cell-value { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 #strip .crew .members { font: 500 10.5px/1 var(--mono); color: var(--enamel-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
 #strip .whistle-cell { margin-left: auto; flex-direction: column; align-items: stretch; gap: 5px; padding-right: 0; border-left: 0; }
@@ -367,6 +372,15 @@ strong, b { font-weight: 600; }
 .modal-head .btn { --ink: var(--enamel-ink); --ground: var(--enamel); color: var(--enamel-ink); border-color: rgba(242, 246, 236, 0.6); font-size: 11px; padding: 5px 8px 4px; }
 .modal-body { padding: 16px; }
 .modal-body > :last-child { margin-bottom: 0; }
+/* A place drawn as a sheet (Trade's whole board, the Tote's Grandstand: R5) and the town's picture at the gates: wider
+   and nearer the top than a form, since each is a screen's worth. */
+.modal-wrap.place-sheet, .modal-wrap.picture-sheet { --pad-top: 3vh; padding-top: var(--pad-top); }
+.place-sheet .modal-wide, .picture-sheet .modal-wide { width: min(1240px, 100%); }
+/* The head stays in view as the sheet scrolls: a sticky offset counts from inside the wrap's padding, hence the minus. */
+.place-sheet .modal-head, .picture-sheet .modal-head { position: sticky; top: calc(-1 * var(--pad-top)); z-index: 2; }
+.picture-sheet .modal-head { background: var(--lamp); border-bottom-color: var(--lamp-ink); }
+.picture-sheet .modal-head h3 { color: var(--lamp-ink); }
+.picture-sheet .modal-head .btn { --ink: var(--lamp-ink); --ground: var(--lamp); color: var(--lamp-ink); border-color: var(--lamp-ink); }
 
 /* ---------------------------------------------------------------- utility classes */
 .muted { color: var(--dim); }
@@ -436,8 +450,8 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   #strip .cell:nth-child(n) { border-left: 0; }
   #strip .cell + .cell:not(.whistle-cell), #strip .purse-row > .cell { border-left: 1px solid rgba(242, 246, 236, 0.16); }
 }
-/* Nine places do not fit as full names under about 1320 px: the tabs take the Company's shorthand. */
-@media (max-width: 1320px) {
+/* Seven places do not fit as full names under about 1080 px: the tabs take the Company's shorthand. */
+@media (max-width: 1080px) {
   #nav .navtab .name { display: none; }
   #nav .navtab .short { display: inline; }
   #nav .navtab { padding-left: 11px; padding-right: 11px; }
@@ -461,8 +475,6 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   #strip .clock-cell { flex: 1 1 100%; border-top: 1px solid rgba(242, 246, 236, 0.14); }
   #strip .clock-line { justify-content: space-between; }
   #strip .clock { font-size: 13.5px; white-space: normal; }
-  #strip .charge-cell { flex: 1 1 100%; }
-  #strip .gauge { flex: 1; width: auto; }
   #strip .whistle-cell { flex-direction: column; align-items: stretch; gap: 4px; padding: 2px 0 9px; }
   #strip .btn.whistle { width: 100%; padding: 10px 12px 9px; }
   #strip .btn.whistle .kbd { display: none; }
@@ -470,14 +482,13 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   .whistle-note .long { display: none; }
   .whistle-note .short { display: inline; }
   /* A telephone's first screen is short, and the strip does not follow the page down it: the strip is kept to thin
-     rows (name and town on one line, the charge gauge beside its label, the purse on one line), and says nothing when
+     rows (name and town on one line, the clock on one, credits and charge with the rest of the purse on one), and says nothing when
      it has nothing to say. The places are a bar of marks along the foot of the screen, under the thumb. */
   #strip .brand { padding: 7px 0 2px; }
   #strip .brand-text { flex-direction: row; align-items: baseline; gap: 10px; }
   #strip .title { font-size: 23px; }
   #strip .clock-cell { padding: 5px 0 4px; gap: 3px; }
-  #strip .charge-cell { flex-direction: row; align-items: center; gap: 10px; padding: 2px 0 3px; }
-  #strip .charge-cell .gauge-line { flex: 1; }
+  #strip .purse-row .charge-cell .gauge.slim { display: none; }
   #strip .purse-row { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 3px 0 7px; }
   #strip .purse-row > .cell, #strip .purse-row > .cell + .cell { border-left: 0; padding: 0; flex-direction: row; align-items: baseline; gap: 6px; }
   #strip .purse-row .crew { margin-left: auto; }
@@ -535,8 +546,9 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   #blast .blast-band { flex-direction: column; gap: 4px; height: 96px; }
   #foot .foot-line { flex: 1 1 100%; }
   .modal-wrap { padding: 12px 8px 24px; }
+  .modal-wrap.place-sheet, .modal-wrap.picture-sheet { --pad-top: 12px; }
 }
-@media (max-width: 380px) {
+@media (max-width: 440px) {
   #strip .purse-row { gap: 2px 12px; }
   #strip .crew .cell-label { display: none; }
 }

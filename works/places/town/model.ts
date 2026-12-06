@@ -321,10 +321,10 @@ export interface RoomDef { key: string; name: string; goods: Partial<Record<Good
  */
 export const ROOMS: RoomDef[] = [
   { key: "door", name: "Front door and step", goods: { grit: 2 }, credits: 320, gives: "Your door painted in your street's colour, a scrubbed step and a cast number. Anyone walking the street sees it." },
-  { key: "kitchen", name: "Back kitchen", goods: { coolant: 2, plate: 2 }, credits: 760, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
-  { key: "attic", name: "Attic", goods: { plate: 2, windings: 2 }, credits: 1000, gives: "Boarded and shelved. Your store holds twenty more crates." },
-  { key: "shed", name: "Shed", goods: { toolsteel: 2, plate: 2 }, credits: 760, gives: "Your machine stands at the shed door where the street can see it." },
-  { key: "glasshouse", name: "Glasshouse", goods: { lenses: 2, windings: 2 }, credits: 880, gives: "A lean-to of glass against the back wall, with tomatoes in it by the summer. It shows from the street." },
+  { key: "kitchen", name: "Back kitchen", goods: { coolant: 2 }, credits: 760, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
+  { key: "attic", name: "Attic", goods: { windings: 2 }, credits: 1000, gives: "Boarded and shelved. Your store holds twenty more crates." },
+  { key: "shed", name: "Shed", goods: { toolsteel: 2 }, credits: 760, gives: "Your machine stands at the shed door where the street can see it." },
+  { key: "glasshouse", name: "Glasshouse", goods: { lenses: 2 }, credits: 880, gives: "A lean-to of glass against the back wall, with tomatoes in it by the summer. It shows from the street." },
 ];
 export const ROOM_BY_KEY = Object.fromEntries(ROOMS.map((r) => [r.key, r])) as Record<string, RoomDef>;
 

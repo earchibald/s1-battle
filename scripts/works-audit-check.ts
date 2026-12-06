@@ -136,7 +136,7 @@ function play(s: number, follow: boolean, asserts = false): Play {
     }
     // On a crew line kept by a mate's machine, the card may say the resident's own does better: they put it in.
     const ownId = card?.text.match(/^The Audit claims your crew's Line (\S+?),/)?.[1];
-    if (job === "own" && ownId && /put it in its place$/.test(card!.text)) {
+    if (job === "own" && ownId && /(put it in its place|stand it for this claim)$/.test(card!.text)) {
       const fx = auditClaims(ctx).find((f) => auditLine(ctx, f)?.id === ownId);
       if (fx && standFor(ctx, fx.id).ok) { relieved++; if (asserts) eq(fx.b.owner, "you", `shift ${n}: the resident's machine stands for the crew's line`); }
     }
@@ -156,25 +156,32 @@ function play(s: number, follow: boolean, asserts = false): Play {
   for (const x of [E - 3, E - 2, E - 1]) if (held[x] !== held[x - 1]) last3++;
   return { seed: s, follow, goingIn, held, gates: held[E - 1]!, last3, jobs, stands, retakes, relieved, w };
 }
-interface Row { seed: number; goingIn: number; mon7: number; thu8: number; sat8: number; gates: number; last3: number; follow: number; followLast3: number; acts: number }
+interface Row { seed: number; salt: number; goingIn: number; mon7: number; thu8: number; sat8: number; gates: number; last3: number; follow: number; followLast3: number; acts: number }
 function row(s: number, u?: Play, f?: Play): Row {
   u ??= play(s, false); f ??= play(s, true);
-  return { seed: s, goingIn: u.goingIn, mon7: u.held[AT.mon7]!, thu8: u.held[AT.thu8]!, sat8: u.held[AT.sat8]!, gates: u.gates, last3: u.last3, follow: f.gates, followLast3: f.last3, acts: f.stands + f.retakes + f.relieved };
+  return { seed: s, salt: TUNE.salt, goingIn: u.goingIn, mon7: u.held[AT.mon7]!, thu8: u.held[AT.thu8]!, sat8: u.held[AT.sat8]!, gates: u.gates, last3: u.last3, follow: f.gates, followLast3: f.last3, acts: f.stands + f.retakes + f.relieved };
 }
+/**
+ * Part D plays the ten towns twice: as drawn, and with every Audit fight drawn afresh (`TUNE.salt`, which renames the
+ * Audit's fixtures so the Tote seeds them anew). The town and its keepers are the same; only the dice differ. A march
+ * that holds the ruling by its rules, not by one lucky draw, holds it in both passes.
+ */
+const SALTS = [0, 1];
 
 /* ------------------------------------------------------------------ a worker: one row of part D */
 if (rowSeed !== null) {
+  TUNE.salt = args.includes("--salt") ? Number(args[args.indexOf("--salt") + 1]) || 0 : 0;
   process.stdout.write(`ROW ${JSON.stringify(row(rowSeed))}\n`);
   process.exit(0);
 }
 
-// Part D's other nine towns start now, each in its own process, and are read at the end.
-const workers: Promise<Row | null>[] = quick ? [] : SEEDS.filter((s) => s !== seed).map((s) => new Promise((resolve) => {
-  const p = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--row", String(s)], { stdio: ["ignore", "pipe", "ignore"] });
+// Part D's other towns start now, each in its own process, and are read at the end.
+const workers: Promise<Row | null>[] = quick ? [] : SALTS.flatMap((salt) => SEEDS.filter((s) => s !== seed || salt !== 0).map((s) => new Promise<Row | null>((resolve) => {
+  const p = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--row", String(s), "--salt", String(salt)], { stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   p.stdout.on("data", (d) => { out += String(d); });
   p.on("close", () => { const m = out.match(/^ROW (.*)$/m); resolve(m ? (JSON.parse(m[1]!) as Row) : null); });
-}));
+})));
 
 /* ------------------------------------------------------------------ A: an era, with a resident who follows the card */
 const A = play(seed, true, true);
@@ -348,12 +355,14 @@ const rows = await Promise.all(workers);
     const inRange = all.filter((r) => r.gates >= 2 && r.gates <= 6).length, live = all.filter((r) => r.last3 > 0).length;
     const saved = mean((r) => r.follow - r.gates), better = all.filter((r) => r.follow >= r.gates).length;
     console.log(`  | at the gates ${inRange} of 10 towns hold 2 to 6 (mean ${mean((r) => r.gates).toFixed(1)}); the count still changes in the last three whistles in ${live} of 10; following the docket keeps ${saved.toFixed(1)} more on average, as many or more in ${better} of 10`);
-    // R3. Ten towns are a small sample of a noisy march (a single fight can cascade), so the bars are on the ten.
-    ok(inRange >= 8, `an unattended town of 24 holds 2 to 6 lines at the gates in 8 of 10 towns or more (${inRange})`);
+    // R3. Measured at 10 of 10 in range and 10 of 10 never worse when set (keeper three). The march is noisy (one fight can
+    // cascade: the same town with its Audit fights drawn afresh holds 1 to 7), so one town may slip as the other places
+    // change under it; the bars allow that one and no more.
+    ok(inRange >= 9, `an unattended town of 24 holds 2 to 6 lines at the gates in 9 of 10 towns or more (${inRange})`);
     ok(mean((r) => r.gates) >= 2.5 && mean((r) => r.gates) <= 5.5, `and 2.5 to 5.5 on the mean (${mean((r) => r.gates).toFixed(1)})`);
     ok(live >= 6, `the count of lines held is still changing in the last three whistles in most towns (${live} of 10)`);
     ok(saved >= 1 && saved <= 3, `a resident who follows the docket saves one or two lines more on the mean (${saved.toFixed(1)})`);
-    ok(better >= 7, `and as many or more in 7 towns of 10 or more (${better})`);
+    ok(better >= 9, `and never fewer, in 9 towns of 10 or more (${better})`);
   }
 }
 

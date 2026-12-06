@@ -1379,7 +1379,17 @@ export function standFor(ctx: Ctx, fixtureId: string, m: Machine = "bench"): { o
   const can = canStand(ctx, fx, m);
   if (!can.ok) return can;
   const sl = slice(ctx), line = auditLine(ctx, fx)!;
-  if (line.holder === ctx.state.player.crewId) { const r = relieve(ctx, line.id); refreshAudit(ctx); return r; }
+  // On the crew's own line the resident's machine stands for this one claim and the keeper keeps the line after it.
+  // Keeping it for good was what the card used to offer, and a machine that beats this unit may fold to the next, a
+  // class higher for every claim the line holds off: on seed 1066 the card's keeper lost a line the crew-mate's kept.
+  if (line.holder === ctx.state.player.crewId) {
+    const cover = mayCover(ctx, line, "you");
+    if (!cover.ok) return { ok: false, why: cover.why };
+    (sl.stands ??= {})[fx.id] = "bench";
+    refreshAudit(ctx);
+    ctx.notice(`${ctx.state.player.name} stands ${residentMachine(ctx, "you").name} for the crew's Line ${line.id} against ${fighterLabel(fx.a)}, heard ${hourLabel(ctx, fx.shift)}. ${keeperOf(ctx, line) ? `${machineWords(ctx, keeperOf(ctx, line)!)} keeps the line after it.` : ""}`.trim(), { cause: ctx.state.player.name, place: ID, kind: "board" });
+    return { ok: true, why: "" };
+  }
   if (can.charge && !ctx.spendCharge(can.charge, `Standing for Line ${lineOfFixture(fx)}`)) return { ok: false, why: `Needs ${can.charge} charge.` };
   (sl.stands ??= {})[fx.id] = "bench";
   refreshAudit(ctx);
@@ -1470,8 +1480,8 @@ function auditDocket(ctx: Ctx): DocketLine[] {
     // Keeping: where a crew-mate's machine stands and yours does better against the unit, put yours in its place.
     const mine = k !== "you" && !sealed ? chance(ctx, playerFighter(ctx), own.a) : 0;
     const better = k !== "you" && !sealed && mine - p >= 0.05 && !busyAt(ctx, "you", own.shift, line.id);
-    const stands = unkept(own.b) ? "no machine stands for the line" : `${k && k !== "you" ? `${whoName(ctx, k)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
-    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: put it in its place` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
+    const stands = unkept(own.b) ? "no machine stands for the line" : `${own.b.owner === "you" ? "your " : own.b.owner ? `${whoName(ctx, own.b.owner)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
+    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: stand it for this claim` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
     if ((p < 0.5 || better) && !sealed) { out.push(ownLine); ownLine = null; }
   }
   // The claim heard within the day where one of your machines would do most for another crew.

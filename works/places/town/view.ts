@@ -103,7 +103,7 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
   if (nc) {
     const near = TABS.filter(([k]) => k === "scheme" || k === "train" || k === "house");
     const far = TABS.filter(([k]) => k === "hall" || k === "chest");
-    el.append(h("div.tw-tabs", near.map(tabBtn)), tab === "hall" || tab === "chest" ? h("div.tw-tabs", far.map(tabBtn)) : fold("The meeting hall and the chest", h("div.tw-tabs", far.map(tabBtn))));
+    el.append(h("div.tw-tabs", near.map(tabBtn)), tab === "hall" || tab === "chest" ? h("div.tw-tabs", far.map(tabBtn)) : fold("Town business", h("div.tw-tabs", far.map(tabBtn))));
   } else el.append(h("div.tw-tabs", TABS.map(tabBtn)));
   const body = h("div");
   el.append(body);
@@ -256,9 +256,11 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     `          beside or on a crate from another street. The last crate takes the star and no holding.`,
   ];
   el.append(panel(`${def.name} | Scheme ${sc.no} | ${filledCount(sc)}/${slotCount(sc)} crates`,
-    drawSchemeGrid(ctx, sc, (r, i) => place(sc.rows[r]!.slots[i]!.g, 1, { r, i }), can, describe),
+    ...foldIf(nc, "The scheme, course by course", [drawSchemeGrid(ctx, sc, (r, i) => place(sc.rows[r]!.slots[i]!.g, 1, { r, i }), can, describe) as unknown as HTMLElement]),
     screen([
-      `OPEN      ${["Footings", "Frame", "Fit-out"].map((n, r) => openBy(r) ? `${n}: ${openBy(r)}` : "").filter(Boolean).join(".  ") || "nothing"}`,
+      nc
+        ? `OPEN      ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing"}`
+        : `OPEN      ${["Footings", "Frame", "Fit-out"].map((n, r) => openBy(r) ? `${n}: ${openBy(r)}` : "").filter(Boolean).join(".  ") || "nothing"}`,
       `ON HAND   ${storeLine(ctx)}`,
       ...(nc ? [] : earns),
     ]),
@@ -346,7 +348,7 @@ function listPanel(el: HTMLElement, ctx: Ctx): void {
     h("div.row", [1, 5, T.course].map((n) => button(`Give ${n * worth} cr`, () => done(ctx, giveMonument(ctx, "you", n * worth), `${n * worth} cr on the monument's list, under your name.`), { disabled: credits < n * worth }))),
     listed.length ? table(["Giver", "Given"], listed.slice(0, 10).map(([w, n]) => [whoOf(ctx, w), `${n} cr`])) : note("Nobody has given to the list this era."),
   );
-  el.append(...foldIf(ctx.newcomer(), "The monument's list", [p]));
+  el.append(...foldIf(ctx.newcomer(), "The list for the last building", [p]));
 }
 
 /** The monument's plaque, cut in stone: every hand that put a crate in it, most first. */
@@ -718,8 +720,8 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
   const base = (ctx.state.clock.era - 1) * SHIFTS_PER_ERA;
   const at = (x: number) => whenShort(ctx, x - base).replace(/, Week \d+$/, "");
   el.append(
-    panel(`The mantelpiece | ${plural(items.length, "thing")} kept`,
-      front.length ? drawShelf(front, "THE FRONT ROOM, THE MANTELPIECE") : null,
+    panel(nc ? `What you keep | ${plural(items.length, "thing")}` : `The mantelpiece | ${plural(items.length, "thing")} kept`,
+      front.length ? drawShelf(front, nc ? "THE FRONT ROOM" : "THE FRONT ROOM, THE MANTELPIECE") : null,
       kitchen && rest.length ? drawShelf(rest.slice(0, SHELF), "THE BACK KITCHEN, THE DRESSER") : null,
       rest.length && !kitchen ? note(`${plural(rest.length, "thing")} more than the mantelpiece holds ${rest.length === 1 ? "is" : "are"} in a box under the stairs, where nobody who knocks will see ${rest.length === 1 ? "it" : "them"}. A back kitchen has a dresser.`) : null,
       ...(items.length ? foldIf(nc, "Every thing kept, with its docket", [groupList(items)]) : []),
@@ -727,7 +729,7 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
       nc ? null : note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
     ),
     panel("Rooms",
-      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit. No room adds charge, a machine or a fight. Every crate a room takes can be carried home from the gate on a posting."),
+      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. No room adds charge, a machine or a fight. Every crate a room takes can be carried home from the gate on a posting."),
       h("div.tw-cards", ROOMS.map((r) => {
         if (s.house.rooms.includes(r.key)) return h("div.tw-card", h("b", r.name), " ", tag("fitted", "good"), para(r.gives));
         // What the room takes against what is in hand, and the hold that would bring the shortest good home.

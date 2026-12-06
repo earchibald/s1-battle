@@ -606,6 +606,8 @@ function pendingFor(ctx: Ctx, who: string, at?: number): Pending {
   }
   return out;
 }
+/** Keeper three: crates of `good` already on their way to `who`'s store from boxes they have filled (not the box at `at`). */
+export function pendingHome(ctx: Ctx, who: string, at: number, good: Good): number { return pendingFor(ctx, who, at).home[good] ?? 0; }
 /** The box the offers are for when none is named: `who`'s first open box. */
 function boxFor(ctx: Ctx, who: string, at?: number): number | undefined { return at ?? firstOpenBox(ctx, who) ?? undefined; }
 

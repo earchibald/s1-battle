@@ -10,7 +10,7 @@
  */
 import { EV } from "../../core/keys";
 import { GOOD_LABEL, SHIFTS_PER_WEEK, type Ctx, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
-import { bestPaidOffer, homeOffers, neighbourOffers, townOffer, type Offer as TradeOffer } from "../../places/trade/rules";
+import { bestPaidOffer, homeOffers, neighbourOffers, pendingHome, townOffer, type Offer as TradeOffer } from "../../places/trade/rules";
 import { nameOf, nb, nowAbs, openTo } from "./neighbours";
 import { ambProgress, slice } from "./rules";
 
@@ -149,14 +149,22 @@ function goalsPosting(ctx: Ctx, w: Want, at: number): TradeOffer | null {
   return null;
 }
 export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | null {
-  const w = pinnedWant(ctx, who);
+  let w = pinnedWant(ctx, who);
   if (!w) return null;
   const head = `${w.title}${progressText(w) ? `: ${progressText(w)}` : ""}`;
   const ready = inHand(w);
   const where = w.go?.place ? placeWords(w.go.place) : null;
   if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip." : `Everything it needs is in hand.${where ? ` It is done at ${where}.` : ""}` };
   if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle." };
-  if (w.posting?.p) return { want: w, head, ready, text: w.posting.text.replace(/\.$/, ""), ...(w.posting.pays ? { pay: w.posting.pays } : {}), post: w.posting.p };
+  // Crates already on their way home from boxes filled earlier count as in hand: the second and third box are not
+  // offered the first box's carry again (keeper three).
+  const pend = (g: Good) => safe(() => pendingHome(ctx, who, at, g), 0);
+  const ahead: Want = { ...w, needs: w.needs.map((n) => (n.of === "crates" && n.good ? { ...n, have: n.have + pend(n.good) } : n)) };
+  if (inHand(ahead)) return { want: w, head, ready, text: "What it needs is in hand or on its way home. The next box is free for other work." };
+  const postGood = w.posting?.p?.data?.good as Good | undefined;
+  const postCovered = !!postGood && !ahead.needs.some((n) => n.of === "crates" && n.good === postGood && n.have < n.need);
+  w = ahead;
+  if (w.posting?.p && !postCovered) return { want: w, head, ready, text: w.posting.text.replace(/\.$/, ""), ...(w.posting.pays ? { pay: w.posting.pays } : {}), post: w.posting.p };
   const own = goalsPosting(ctx, w, at);
   if (own) return { want: w, head, ready, text: own.text.replace(/\.$/, ""), ...(money(own.pay) ? { pay: money(own.pay) } : {}), trade: own };
   const g = mostShort(w);

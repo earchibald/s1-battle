@@ -19,7 +19,10 @@
 import { World, mulberry, newWorld } from "../works/core/world";
 import { SHIFTS_PER_ERA, type Fixture } from "../works/core/types";
 import { EV } from "../works/core/keys";
-import type { Fighter, Kind } from "../works/engine/api";
+import { CLASSES, type Fighter, type Kind } from "../works/engine/api";
+import { readFileSync, writeFileSync } from "node:fs";
+import { keptChance, machineKey, pairAt } from "../works/places/tote/chance";
+import { ODDS_KEYS, ODDS_N } from "../works/places/tote/odds";
 import { engine, garage } from "../works/engine/index";
 import { tote } from "../works/places/tote/index";
 import { fightReport, noteFight, readChance } from "../works/places/tote/form";
@@ -40,11 +43,84 @@ const nFixtures = argN("--fixtures", 2000);
 const people = argN("--people", 24);
 const town = (s: number) => newWorld(s, "you", people);
 
+// ------------------------------------------------------------ 0. the kept trial fights (works/places/tote/odds.ts)
+// `--bake [--part i --of n] --out file.json` fights every pairing of the machines the public can know (a stock pattern
+// built to 51, 54, 57 or 60 points, or a Company unit of a kind and a class) by `engine.winChance`, as the Tote would at
+// a whistle; `--merge a.json b.json ...` writes odds.ts from the parts. Run the parts side by side: about 15 minutes in one.
+const BAKE_POINTS = [51, 54, 57, 60];
+function oddsUniverse(): Fighter[] {
+  const u: Fighter[] = [];
+  for (const kind of engine.kinds) for (const points of BAKE_POINTS) u.push(engine.stock(kind, { id: `u-${kind}-${points}`, name: "U", points }));
+  for (const kind of engine.kinds) for (const g of CLASSES) u.push(engine.company(kind, g, { id: `u-${kind}-${g}`, name: "U" }));
+  return u;
+}
+if (args.includes("--bake")) {
+  const part = argN("--part", 0), of = argN("--of", 1), out = args[args.indexOf("--out") + 1] ?? `/tmp/tote-odds-${part}.json`;
+  const u = oddsUniverse(), keys = u.map(machineKey), got: Record<number, number> = {};
+  if (new Set(keys).size !== keys.length) throw new Error("two machines of the set share a key");
+  const t0 = Date.now();
+  for (let i = 0, k = 0; i < u.length; i++) for (let j = i; j < u.length; j++, k++) if (k % of === part) got[k] = engine.winChance(u[i]!, u[j]!);
+  writeFileSync(out, JSON.stringify({ keys, n: ODDS_N, got }));
+  console.log(`baked part ${part} of ${of}: ${Object.keys(got).length} pairings in ${Math.round((Date.now() - t0) / 1000)} s, to ${out}`);
+  process.exit(0);
+}
+if (args.includes("--merge")) {
+  const files = args.slice(args.indexOf("--merge") + 1).filter((a) => !a.startsWith("--"));
+  const parts = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as { keys: string[]; n: number; got: Record<string, number> });
+  const keys = parts[0]!.keys, size = (keys.length * (keys.length + 1)) / 2;
+  if (parts.some((p) => JSON.stringify(p.keys) !== JSON.stringify(keys))) throw new Error("the parts were baked over different sets");
+  const all: Record<number, number> = {};
+  for (const p of parts) for (const [k, v] of Object.entries(p.got)) all[Number(k)] = v;
+  let s48 = "";
+  const raw: Record<number, number> = {};
+  for (let k = 0; k < size; k++) {
+    const p = all[k];
+    if (p === undefined) throw new Error(`pairing ${k} is missing from the parts`);
+    const q = Math.round(p * 48);
+    // A share of 24 fights, a draw counting half, is a whole number of 48ths; anything else (a larger sample the engine
+    // keeps) is written as it is.
+    if (q / 48 === p) s48 += String.fromCharCode(48 + q); else { s48 += "~"; raw[k] = p; }
+  }
+  const file = new URL("../works/places/tote/odds.ts", import.meta.url);
+  writeFileSync(file, [
+    "/**",
+    " * The kept trial fights (see chance.ts): every pairing of the machines the public can know, fought by `engine.winChance`",
+    " * as the Tote would at a whistle. Made by `npx tsx scripts/works-tote-check.ts --bake`, then `--merge`; not edited by hand.",
+    ` * ${keys.length} machines, ${size} pairings, made ${new Date().toISOString().slice(0, 10)}.`,
+    " */",
+    `export const ODDS_N = ${parts[0]!.n};`,
+    `export const ODDS_KEYS: string[] = ${JSON.stringify(keys)};`,
+    "/** Pairing (i, j), i <= j, at i * n - i * (i - 1) / 2 + (j - i): the chance that i wins, in 48ths from \"0\", or \"~\" for ODDS_RAW. */",
+    `export const ODDS48 = ${JSON.stringify(s48)};`,
+    `export const ODDS_RAW: Record<number, number> = ${JSON.stringify(raw)};`,
+    "",
+  ].join("\n"));
+  console.log(`merged ${files.length} parts: ${size} pairings, ${Object.keys(raw).length} kept as written, to works/places/tote/odds.ts`);
+  process.exit(0);
+}
+
 let checks = 0, failed = 0;
 function ok(cond: unknown, what: string): void {
   checks++;
   if (!cond) { failed++; console.error(`  FAIL: ${what}`); }
 }
+// The kept trial fights are the engine's own answers: the set's keys match, and a sample fought afresh agrees. A change
+// to the engine's fights fails here, and `--bake` makes the table again.
+{
+  const u = oddsUniverse();
+  ok(ODDS_KEYS.length === u.length && u.every((f, i) => ODDS_KEYS[i] === machineKey(f)), `odds.ts holds the ${u.length} machines of the public set in order (has ${ODDS_KEYS.length}): run --bake and --merge`);
+  ok(ODDS_N === 24, "the kept trial fights are 24 a pairing, as the Tote's price");
+  if (ODDS_KEYS.length === u.length) {
+    const t0 = Date.now();
+    for (const [i, j] of [[0, 1], [5, 33], [29, 70], [44, 90], [17, 17], [62, 3]] as [number, number][]) {
+      const kept = keptChance(u[i]!, u[j]!), fresh = engine.winChance(u[i]!, u[j]!);
+      ok(kept === fresh, `kept chance for ${ODDS_KEYS[i]} against ${ODDS_KEYS[j]} is ${kept}, fought afresh ${fresh}: the engine has changed, run --bake`);
+    }
+    ok(pairAt(2, 5) === 2 * u.length - 1 + 3, "the triangle's index");
+    console.log(`odds: ${u.length} machines kept, a sample of 6 agrees with fresh trial fights (${Date.now() - t0} ms)`);
+  }
+}
+
 const sumBank = (t: ToteState) => t.bank.escrow + t.bank.house + t.bank.chest;
 /** Every understudy's purse in the core: the Tote keeps none of its own. */
 const purses = (w: World) => Object.values(w.state.purses ?? {}).reduce((n, x) => n + x, 0);

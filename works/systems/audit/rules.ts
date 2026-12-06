@@ -20,20 +20,24 @@ export const VOTE_FROM = SHIFTS_PER_WEEK * 7;
 /** A claim is heard this many whistles after it is filed. */
 export const CLAIM_AHEAD = 3;
 /**
- * The march's figures. Units rise a class every `classEvery` whistles from `classStart` (an index into CLASSES: 3 is
- * Class D) and stop at `classTop` (6 is Class G); the Company files `week7` claims a whistle in week 7 and `week8` in
- * week 8, falling back to the week 7 rate once the town holds `few` lines or fewer. `rest` and `per7`/`per8` are other
- * shapes of the march kept for the measuring scripts, off by default.
+ * The march's figures. Units rise a class every `classEvery` whistles from `classStart` (an index into CLASSES: 2 is
+ * Class C) and stop at `classTop` (7 is Class H). Each claim a line holds off sends the next unit on that line a class
+ * higher (`escalate`: claims held per class); a line lost and taken back starts again. While the town holds `ease` lines
+ * or fewer the units stand a class lower. The Company files `week7` claims a whistle in week 7 and `week8` in week 8.
+ * `few`, `many`, `press`, `rest`, `per7`/`per8` and `salt` are other shapes of the march kept for the measuring scripts.
  *
- * Keeper three (R3, the verdict's "a climax from Monday of week 7 to Thursday of week 8", then nine whistles of waiting)
- * retuned it from a class every 6 whistles to Class I and two claims a whistle to the end. Over ten towns of 24, with a
- * line the Audit took answering a claim at any whistle (lines/rules.ts, heardDaily): every 6 to I held 2 to 6 at the
- * gates in 10 towns of 10 but the last three whistles changed the count in 7 and a docket-following resident kept 0.6
- * more; every 9 to G, 4.0 held (9 of 10 in range) and 1.4 more; every 9 to G with one claim a whistle at four lines or
- * fewer, 3 to 6 held in 10 of 10 (mean 3.9), the count changing at the end in 7, and the follower 1.7 more, as many or
- * more in 9 of 10. scripts/works-audit-check.ts prints the table.
+ * Keeper three (R3: the verdict's "a climax from Monday of week 7 to Thursday of week 8", then nine whistles of waiting)
+ * retuned it from a class every 6 whistles to Class I, two claims a whistle to the end. With a line the Audit took
+ * answering a claim at any whistle (lines/rules.ts, heardDaily) several shapes were played over ten towns of 24. Any
+ * rate keyed to the town's count (one claim a whistle at four lines or fewer, three at seven or more) kept the gates in
+ * range but made a docket-following resident's saves cost the other crews: their extra lines raised the rate on
+ * everybody (seed 1961, 5 lines to 2). Escalating each line on its own record does not, since a line's units depend on
+ * that line alone: towns of very strong keepers no longer hold 8, and the resident's stand-ins and lines taken back
+ * count. The `ease` floor, read at the hearing, touches only a town down to its last three lines; with it the ten towns
+ * held 2 to 4 at the gates, the count changing in the last three whistles in 7, and the docket-following resident
+ * kept 1.9 more lines, never fewer. scripts/works-audit-check.ts prints the table.
  */
-export const TUNE = { classEvery: 9, classStart: 3, week7: 1, week8: 2, classTop: 6, rest: 0, few: 4, many: 0, press: 0, escalate: 0, per7: 0, per8: 0, salt: 0 };
+export const TUNE = { classEvery: 12, classStart: 2, week7: 1, week8: 2, classTop: 7, rest: 0, few: 0, many: 0, press: 0, ease: 3, easeCrew: 0, pressCrew: 0, escalate: 1, per7: 0, per8: 0, salt: 0 };
 export const CLASS_EVERY = TUNE.classEvery;
 /**
  * Claims the Company files at a given shift's whistle. With `per7`/`per8` set, one claim a whistle for every so many lines
@@ -194,9 +198,26 @@ export function lineStep(ctx: Ctx, lineId?: string): number {
 /** Class of the unit the Company sends at a given shift, against a given line when one is named. */
 export function unitClass(ctx: Ctx, shift = now(ctx), lineId?: string): ClassLetter {
   const steps = Math.max(0, Math.floor((shift - MARCH_FROM) / TUNE.classEvery));
-  const extra = (mainSetting(ctx, "shutters") === "open" ? 1 : 0) + Math.round(ctx.mod(MOD.gangClass, 0))
-    + (TUNE.press > 0 && shift >= MARCH_FROM && heldLines(ctx).length >= TUNE.press ? 1 : 0);
+  const extra = (mainSetting(ctx, "shutters") === "open" ? 1 : 0) + Math.round(ctx.mod(MOD.gangClass, 0));
   return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, Math.min(TUNE.classTop, TUNE.classStart + steps) + lineStep(ctx, lineId) + extra))]!;
+}
+/**
+ * The class an Audit claim is fought at, read at its hearing: as filed, save that a town holding `ease` lines or fewer
+ * meets the day's plain unit (no step for what the line has held off) a class lower, and one holding `press` or more
+ * meets the filed unit a class higher. Null when the claim's unit has no class.
+ */
+export function hearingGrade(ctx: Ctx, fx: Fixture): ClassLetter | null {
+  if (!fx.a.grade) return null;
+  const n = heldLines(ctx).length, filed = CLASSES.indexOf(fx.a.grade);
+  // By the crew: what the crew holding this line holds, so that one crew's lines kept never harden another crew's.
+  const holder = ctx.state.lines.find((l) => l.id === fxLine(fx))?.holder ?? null;
+  const c = holder ? ctx.state.lines.filter((l) => l.holder === holder).length : 0;
+  const easy = (TUNE.ease > 0 && n <= TUNE.ease) || (TUNE.easeCrew > 0 && !!holder && c <= TUNE.easeCrew);
+  const hard = (TUNE.press > 0 && n >= TUNE.press) || (TUNE.pressCrew > 0 && !!holder && c >= TUNE.pressCrew);
+  let g = filed;
+  if (easy) g = Math.min(filed, CLASSES.indexOf(unitClass(ctx, fx.shift))) - 1;
+  else if (hard) g = filed + 1;
+  return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, g))]!;
 }
 
 /**
@@ -249,6 +270,11 @@ function fightDue(ctx: Ctx, s: AuditState): void {
     if (!line || !line.holder) { s.voided++; fx.result ={ winner: null, seconds: 0, summary: "Not heard. The line was already the Company's." }; continue; }
     // With the yard in play the entry is the one it last put up: the holder's keeper as fitted, or a machine a resident stood for the line.
     const crewId = line.holder, keeper = ctx.state.places.lines ? fx.b : keeperOf(ctx, line);
+    // The march answers the town as it stands at the hearing (keeper three, R3): a town down to its last `ease` lines
+    // meets the day's plain unit a class lower, whatever the line has held off (the Company's best are on the lines it
+    // has taken); a town still holding `press` or more meets a unit a class higher than was filed.
+    const graded = hearingGrade(ctx, fx);
+    if (graded && graded !== fx.a.grade) fx.a = ctx.engine.company(fx.a.kind, graded, { id: fx.a.id, name: fx.a.name });
     fx.b = keeper;
     const res = unkept(keeper) ? { winner: fx.a.id, seconds: 0, reason: "judges" } : ctx.engine.runFight([fx.a, fx.b], fx.seed);
     const lost = res.winner === fx.a.id, cls = fx.a.grade ?? "?";

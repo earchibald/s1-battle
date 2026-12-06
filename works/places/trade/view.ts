@@ -1,21 +1,30 @@
 /**
- * The Trade screen under the day sheet: the sheet with your row and your crew's, three offers for the open box, the
- * whole board one press away, what your last postings did, the works plan, wants, favours and gifts, the schedule.
+ * The whole board (keeper three, R5): Trade is no longer a tab. The shell opens this screen as a sheet over the docket
+ * (from the day sheet's "the whole board") or over the yard (from a line's row, `#trade/line:<id>`). It lists every offer
+ * for an open box by asker, what your last postings did, then the works plan, wants, favours and gifts (Give stays
+ * here: the call is the shell agent's, since the resident's card is the docket's), your store and the gate, and the
+ * schedule of rates. In a newcomer's first days the last four are closed rows (R6).
+ *
+ * Sub-views: `demo` (a laid-out board on a ?fresh town), `favours`, `rates`, `store`, `plan` open and scroll to that
+ * part, `line:<id>` opens the works plan at that line.
  */
 import { GOODS, GOOD_LABEL, SHIFTS_PER_ERA, type Ctx, type Good, type WorksLine } from "../../core/types";
 import { button, facts, grid, h, note, panel, table, tag, toast } from "../../ui/kit";
 import {
   BIN_CAP, CARTER_WAIT, DOCK_CAP, EAT_EVERY, FAVOURS_HELD_MAX, FAVOURS_OWED_MAX, FEED, FEED_ADDS, NTH, OUT_FED, OUT_UNFED, GATE_CARRIAGE, GIFT_WEEK, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SHORT_PREMIUMS, STEP, TOLL, WELLS_CAP,
   boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, giftRoom, givenThisWeek, giveCrates, guardOffers,
-  heldBy, homeDistrict, junctions, mayCarry, nameOf, open, ordinal, owedBy, postOffer, postWant, rate, ratesEarly, setupDemo, sheetRows, slice, standingBy, stocktakeOn, stockText,
-  storeCap, storeTotal, threeOffers, townOffer, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
+  heldBy, homeDistrict, junctions, mayCarry, nameOf, open, ordinal, owedBy, postOffer, postWant, rate, ratesEarly, setupDemo, slice, standingBy, stocktakeOn, stockText,
+  storeCap, storeTotal, townOffer, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
   type Offer, type Service, type TradeSlice,
 } from "./rules";
 
 let box: number | null = null;
-let board = false;
 let lastSub: string | undefined = "\u0000";
 const giftTo: { who?: string; good?: Good } = {};
+/** Which of the board's lower parts are open, kept across redraws (null: as the resident's days have it). */
+const opened: Record<string, boolean> = {};
+/** Offers shown from each asker before the rest are folded. */
+const SHOWN = 6;
 
 const CSS = `
 .tr-sheet{font:13px/1.45 var(--mono);background:var(--paper);color:var(--paper-ink);padding:12px 14px;border-radius:3px;overflow-x:auto}
@@ -54,6 +63,22 @@ const CSS = `
 .tr-rates td{font:12.5px var(--mono);white-space:nowrap}
 .tr-make{font-size:10px;color:var(--dim);margin-left:3px}
 .tr-rep{font:12.5px/1.5 var(--mono)}
+.tr-boxes{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0 6px}
+.tr-group{margin-top:10px}
+.tr-offers .o.o2{grid-template-columns:1fr auto}
+.tr-more{border:0!important;padding:0!important;margin:2px 0 0!important}
+.tr-more>summary{font:12px var(--mono)!important;text-transform:none!important;letter-spacing:0!important;color:var(--paper-ink)!important;text-decoration:underline;opacity:.8}
+.tr-group>b{letter-spacing:.06em}
+.tr-call{margin-top:10px;font-size:12px;opacity:.75}
+.tr-line.focus{box-shadow:0 0 0 2px var(--amber)}
+details.tr-part{border:0;padding:0;margin:0 0 14px}
+details.tr-part>summary{list-style:none;cursor:pointer;font:700 13px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:var(--bg3)}
+details.tr-part>summary::-webkit-details-marker{display:none}
+details.tr-part>summary::before{content:"+";display:inline-block;width:1.4em;color:var(--amber)}
+details.tr-part[open]>summary::before{content:"-"}
+details.tr-part>summary .cue{float:right;font-weight:500;color:var(--dim);text-transform:none;letter-spacing:0}
+details.tr-part[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+details.tr-part>.tr-part-body{border:1px solid var(--line);border-top:0;padding:10px;border-radius:0 0 3px 3px}
 `;
 function ensureCss(): void {
   if (document.getElementById("trade-css")) return;
@@ -75,71 +100,85 @@ function sel(value: string, opts: [string, string][], on: (v: string) => void): 
 export function mountTrade(el: HTMLElement, ctx: Ctx, sub?: string): void {
   ensureCss();
   const st = ctx.state, s = slice(ctx);
+  const lineFocus = sub?.startsWith("line:") ? sub.slice("line:".length) : null;
+  const part = sub === "favours" || sub === "rates" || sub === "store" || sub === "plan" ? sub : lineFocus ? "plan" : null;
   if (sub !== lastSub) {
     lastSub = sub;
     if (sub === "demo" && s.demoAt === undefined && /[?&]fresh/.test(location.search)) { setupDemo(ctx); ctx.save(); }
-    if (sub === "board") board = true;
-    if (sub === "favours" || sub === "rates") setTimeout(() => document.getElementById(`trade-${sub}`)?.scrollIntoView({ behavior: "smooth" }), 60);
+    if (part) {
+      opened[part] = true;
+      const target = lineFocus ? `trade-line-${lineFocus}` : `trade-${part}`;
+      setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: lineFocus ? "center" : "start" }), 60);
+    }
   }
   const boxes = ctx.boxes();
   if (box === null || !boxes.includes(box)) box = boxes.find((at) => !ctx.posting("you", at)) ?? boxes[0]!;
   const redo = () => ctx.redraw();
+  // A newcomer meets the offers and the last postings; the rest of the board is one closed row each (R6).
+  const fresh = (() => { try { return ctx.newcomer(); } catch { return false; } })();
+  const section = (id: string, title: string, sum: string, body: () => Node) => {
+    const isOpen = opened[id] ?? !fresh;
+    const d = h("details.tr-part", { id: `trade-${id}` }, h("summary", title, h("span.cue", sum)), isOpen ? h("div.tr-part-body", body()) : null) as HTMLDetailsElement;
+    d.open = isOpen;
+    d.addEventListener("toggle", () => {
+      opened[id] = d.open;
+      if (d.open && !d.querySelector(".tr-part-body")) d.append(h("div.tr-part-body", body()));
+    });
+    return d;
+  };
+  const tot = storeTotal(st), held = st.lines.filter((l) => l.holder === st.player.crewId).length;
   el.append(
-    h("h2", "Trade"),
-    note(`${ctx.when()}. Your machine does one job a shift. Each box on the day sheet holds one posting, settled at its whistle with everyone else's in the order of call. A posting costs no charge.`),
+    note(`${ctx.when()}. Every offer for an open box on your day sheet, by asker. A posting is settled at its whistle with everyone else's, in the order of call, and costs no charge.`),
     ...(s.stocktakes ?? []).filter((t) => stocktakeOn(s, t.lineId, st.clock.shift) === t).map((t) => note(`STOCKTAKE posted by ${crewName(ctx, t.crew)} until ${ctx.when(t.until)}. ${stockText(ctx, t.lineId)}`)),
-    daySheet(ctx, s, redo),
+    boardHead(ctx, s, redo),
     lastPostings(ctx, s) ?? "",
-    panel("Works plan", worksPlan(ctx, s)),
-    grid(h("div", { id: "trade-favours" }, panel("Wants, favours and gifts", favoursPanel(ctx, s, redo))), h("div", panel("Your store", storePanel(ctx)), panel("The gate", gatePanel(ctx, s)))),
-    h("div", { id: "trade-rates" }, panel("Schedule of rates", ratesTable(ctx, s))),
+    section("plan", "The works plan", `${held ? `your crew holds ${held} of ${st.lines.length} lines` : "every dock and bin"}`, () => worksPlan(ctx, s, lineFocus)),
+    section("favours", "Wants, favours and gifts", "favours held and owed; give crates to a neighbour", () => favoursPanel(ctx, s, redo)),
+    section("store", "Your store and the gate", `${tot} of ${storeCap(st)} crates in store`, () => grid(panel("Your store", storePanel(ctx)), panel("The gate", gatePanel(ctx, s)))),
+    section("rates", "The schedule of rates", "this week and next", () => ratesTable(ctx, s)),
   );
 }
 
-// ---------------------------------------------------------------- the day sheet
+// ---------------------------------------------------------------- the offers, by asker
 
-function daySheet(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
+function boardHead(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const st = ctx.state, boxes = ctx.boxes(), at = box!;
-  // The sheet is headed by the day of its first box (at 22.00 that is tomorrow), so the bare times under it read right.
-  const day = ctx.when(Math.min(st.clock.shift + 1, SHIFTS_PER_ERA - 1)).split(", ");
   const c = callPlace(ctx, "you", at);
-  const rows = sheetRows(ctx, "you").map((r) => h("tr",
-    h("td.who", r.name),
-    ...r.boxes.map((b) => h("td", r.who === "you"
-      ? (b.posting
-        ? h("span", b.posting.label, b.posting.by === "trade" || b.posting.by === "town" ? h("button.tr-off", { title: "Take it off the sheet", onclick: () => { ctx.unpost("you", b.at); box = b.at; redo(); } }, "x") : null)
-        : h(`button.tr-box${b.at === at ? ".on" : ""}`, { onclick: () => { box = b.at; redo(); } }, "open"))
-      : (b.posting ? b.posting.label : ".")))));
   const open = !ctx.posting("you", at);
-  const three = threeOffers(ctx);
-  const post = (o: Offer | undefined) => o ? button("Post", () => { const r = postOffer(ctx, "you", at, o); toast(r.ok ? `Posted for ${boxHead(ctx, at)}: ${o.posting.label}.` : r.why ?? "Refused", r.ok ? "good" : "bad"); if (r.ok) box = null; redo(); }, { disabled: !open }) : h("span", "");
-  const line = (who: string, o: Offer | undefined, none: string) => h("div.o", h("b", who), h("span", o ? o.text : none), post(o));
-  const offers = h("div.tr-offers",
-    h("div", h("b", `FOR ${boxHead(ctx, at)}, ${open ? "ONE OF" : "THE BOX IS TAKEN"}`)),
-    line("THE COMPANY", three.company, "No waybill within reach."),
-    line("THE TOWN", three.town, "The town asks nothing of this whistle."),
-    line(three.crew?.asker === "neighbour" ? "A NEIGHBOUR" : "YOUR CREW", three.crew, "Your crew and your neighbours ask nothing."),
-    h("div.o", h("b", "OR"), h("span",
-      h("button.tr-link", { onclick: () => { board = !board; redo(); } }, board ? "close the whole board" : "the whole board"), " | ",
-      h("button.tr-link", { onclick: () => ctx.go("deep") }, "go below"), " | ",
-      h("button.tr-link", { onclick: () => ctx.go("offices") }, "the Offices")), h("span", "")),
-    board ? wholeBoard(ctx, at, open, redo) : null,
-  );
-  return h("div.tr-sheet",
-    h("div.hd", h("span", `DAY SHEET | ${day[2]?.split(" ")[0] ?? ""}, ${day[1] ?? ""}`), h("span", `You are ${ordinal(c.place)} of ${c.of} on the call at ${boxHead(ctx, at)}`)),
-    h("table", h("tr", h("th", ""), ...boxes.map((b) => h("th", boxHead(ctx, b)))), ...rows),
-    offers,
-  );
-}
-function wholeBoard(ctx: Ctx, at: number, open: boolean, redo: () => void): HTMLElement {
-  const groups: [string, Offer[]][] = [
-    ["THE COMPANY", companyOffers(ctx)],
-    ["YOUR CREW AND NEIGHBOURS", crewNeighbour(ctx, "you")],
-    ["THE TOWN", [...(townOffer(ctx) ? [townOffer(ctx)!] : []), ...guardOffers(ctx, "you")]],
+  // Which box the offers are for: each of the next three, taken or open.
+  const chooser = h("div.tr-boxes", h("b", "FOR"), boxes.map((b) => {
+    const p = ctx.posting("you", b);
+    if (!p) return h(`button.tr-box${b === at ? ".on" : ""}`, { type: "button", "aria-pressed": b === at ? "true" : "false", onclick: () => { box = b; redo(); } }, `${boxHead(ctx, b)}, open`);
+    return h("span", `${boxHead(ctx, b)}: ${p.label}`, p.by === "trade" || p.by === "town"
+      ? h("button.tr-off", { type: "button", title: "Take it off the sheet", onclick: () => { ctx.unpost("you", b); box = b; redo(); } }, "x") : null);
+  }));
+  const post = (o: Offer) => button("Post", () => {
+    const r = postOffer(ctx, "you", at, o);
+    toast(r.ok ? `Posted for ${boxHead(ctx, at)}: ${o.posting.label}.` : r.why ?? "Refused", r.ok ? "good" : "bad");
+    if (r.ok) box = null;
+    redo();
+  }, { disabled: !open });
+  const groups: [string, Offer[], string][] = [
+    ["THE COMPANY", companyOffers(ctx), "No waybill within reach."],
+    ["YOUR CREW AND NEIGHBOURS", crewNeighbour(ctx, "you"), "Your crew and your neighbours ask nothing."],
+    ["THE TOWN", [...(townOffer(ctx) ? [townOffer(ctx)!] : []), ...guardOffers(ctx, "you")], "The town asks nothing of this whistle."],
   ];
-  return h("div", ...groups.map(([title, list]) => h("div", { style: { marginTop: "8px" } }, h("div", h("b", title)),
-    list.length ? list.map((o) => h("div.o", h("span", ""), h("span", o.text), button("Post", () => { const r = postOffer(ctx, "you", at, o); toast(r.ok ? `Posted: ${o.posting.label}.` : r.why ?? "Refused", r.ok ? "good" : "bad"); if (r.ok) box = null; redo(); }, { disabled: !open })))
-      : h("div.o", h("span", ""), h("span", "Nothing."), h("span", "")))));
+  return h("div.tr-sheet",
+    chooser,
+    open ? null : h("div", `The ${boxHead(ctx, at)} box is taken. Choose an open box to post in it.`),
+    h("div.tr-offers", groups.map(([title, list, none]) => {
+      // The best six of each asker in its own order; the rest of the list behind one row.
+      const row = (o: Offer) => h("div.o.o2", h("span", o.text), post(o));
+      const key = `more:${title}`;
+      const more = list.length > SHOWN ? h("details.tr-more", { open: !!opened[key], ontoggle: (e: Event) => { opened[key] = (e.target as HTMLDetailsElement).open; } },
+        h("summary", `${list.length - SHOWN} more`), list.slice(SHOWN).map(row)) : null;
+      return h("div.tr-group", h("b", title), list.length ? [list.slice(0, SHOWN).map(row), more] : h("div.o.o2", h("span", none), h("span", "")));
+    }),
+      h("div.tr-group", h("div.o", h("b", "OR"), h("span",
+        h("button.tr-link", { type: "button", onclick: () => ctx.go("deep") }, "go below"), " | ",
+        h("button.tr-link", { type: "button", onclick: () => ctx.go("offices") }, "the Offices")), h("span", "")))),
+    h("div.tr-call", `You are ${ordinal(c.place)} of ${c.of} on the call at ${boxHead(ctx, at)}. ${st.clock.shift >= SHIFTS_PER_ERA - 1 ? "" : "A waybill two machines ask for goes to the earlier on the call."}`),
+  );
 }
 function lastPostings(ctx: Ctx, s: TradeSlice): HTMLElement | null {
   if (!s.mine.length) return null;
@@ -150,7 +189,7 @@ function lastPostings(ctx: Ctx, s: TradeSlice): HTMLElement | null {
 
 // ---------------------------------------------------------------- the works plan
 
-function worksPlan(ctx: Ctx, s: TradeSlice): HTMLElement {
+function worksPlan(ctx: Ctx, s: TradeSlice, focus: string | null = null): HTMLElement {
   const st = ctx.state, me = st.player.crewId, ds = districts(st), js = junctions(st), home = homeDistrict(st, me);
   const cols: HTMLElement[] = [h("div.tr-col", h("h4", "The gate", tag("crusher", "dim")), RAW.map((g) => mini(GOOD_LABEL[g], s.gate[g] ?? 0, 60)),
     h("div.tr-mini", h("span", "made"), h("span", GOODS.filter((g) => !RAW.includes(g)).map((g) => `${GOOD_LABEL[g].slice(0, 4)} ${s.gate[g] ?? 0}`).join("  ")), h("span", "")))];
@@ -158,15 +197,15 @@ function worksPlan(ctx: Ctx, s: TradeSlice): HTMLElement {
     if (i > 0) { const j = js[i - 1]!; cols.push(h(`div.tr-junc${j.holder ? ".held" : ""}`, h("span", `${j.a}|${j.b}`, h("br"), j.holder ? crewName(ctx, j.holder) : "open", h("br"), j.holder ? `${TOLL} cr a crate` : "no toll"))); }
     else cols.push(h("div.tr-junc", h("span", "gate", h("br"), "road")));
     cols.push(h("div.tr-col", h("h4", `District ${d}`, d === home ? tag("your yard", "good") : null),
-      st.lines.filter((l) => l.district === d).map((l) => lineCard(ctx, s, l)),
+      st.lines.filter((l) => l.district === d).map((l) => lineCard(ctx, s, l, l.id === focus)),
       d === wellsDistrict(st) ? h("div.tr-line", h("div.hd", h("span", "Brine wells"), tag("Company", "dim")), mini("coolant", s.wells, WELLS_CAP)) : null));
   });
   return h("div", h("div.tr-map", cols), note(`A line makes ${OUT_FED} crates a shift fed and ${OUT_UNFED} unfed, and eats a crate of each input every ${NTH[EAT_EVERY] ? `${NTH[EAT_EVERY]} ` : ""}shift fed: a hold of feed keeps it fed ${(EAT_EVERY * HOLD) / FEED} shifts and adds ${FEED_ADDS} crates. A dock holds ${DOCK_CAP} and a full dock stops its line; a bin holds ${BIN_CAP}. A crate on your crew's dock belongs to whoever's machine carries it off, and only a member whose lamp is lit carries from it.`));
 }
-function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine): HTMLElement {
+function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine, focus = false): HTMLElement {
   const st = ctx.state, me = st.player.crewId, ls = s.lines[l.id]!, mine = l.holder === me;
   const stray = (st.strays ?? []).find((x) => x.lineId === l.id && x.level === 0);
-  return h(`div.tr-line${mine ? ".mine" : l.holder ? ".theirs" : ""}`,
+  return h(`div.tr-line${mine ? ".mine" : l.holder ? ".theirs" : ""}${focus ? ".focus" : ""}`, { id: `trade-line-${l.id}` },
     h("div.hd", h("span", `${l.id} ${GOOD_LABEL[l.good]}`), mine ? tag("yours", "good") : l.holder ? tag(crewName(ctx, l.holder), "note") : tag("Company", "dim")),
     mini("dock", ls.dock, DOCK_CAP),
     RECIPE[l.good].map((g) => mini(`bin ${GOOD_LABEL[g].slice(0, 7)}`, ls.bin[g] ?? 0, BIN_CAP)),
@@ -232,7 +271,7 @@ function storePanel(ctx: Ctx): HTMLElement {
 function gatePanel(ctx: Ctx, s: TradeSlice): HTMLElement {
   const st = ctx.state;
   return h("div", table(["Good", "Stock", "Pays", "Sells"], GOODS.map((g) => [GOOD_LABEL[g], String(s.gate[g] ?? 0), String(gatePay(st, s, g)), String(gateBuy(st, s, g))])),
-    note(`The Company buys any good at the gate and sells grit and coolant from the crusher and the wells. Carriage at the gate is always open, at ${GATE_CARRIAGE} cr a hold.`));
+    note(`The Company buys any good at the gate and sells every good there, a hold at a time: grit and coolant from the crusher and the wells, the rest from its own works. Carriage at the gate is always open, at ${GATE_CARRIAGE} cr a hold.`));
 }
 function ratesTable(ctx: Ctx, s: TradeSlice): HTMLElement {
   const st = ctx.state, ds = districts(st);
