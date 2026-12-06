@@ -3,7 +3,7 @@
  * DOM only. Every rule lives in rules.ts.
  */
 import { EV } from "../../core/keys";
-import { GOODS, HOLD, SHIFTS_PER_ERA, type Ctx, type Good } from "../../core/types";
+import { GOODS, HOLD, SHIFTS_PER_ERA, possessive, type Ctx, type Good } from "../../core/types";
 import { bar, button, facts, fold, h, modal, note, panel, para, screen, table, tag, toast } from "../../ui/kit";
 import {
   BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, COURSE_BILL, POSTING, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
@@ -145,9 +145,13 @@ function carryRow(ctx: Ctx, prefer: "train" | "wall" = "wall"): HTMLElement {
     h("div.row", ctx.boxes().map((x) => {
       const p = ctx.posting("you", x);
       if (p) return tag(`${at(x)}: ${p.label}`, p.by === "town" ? "good" : "dim");
-      if (!offer) return tag(`${at(x)}: open`, "dim");
-      return button(`Carry ${HOLD} ${goodName(offer.good)} home at ${at(x)}`, () => done(ctx, postTown(ctx, "you", x, offer.good, offer.for), `Posted for ${at(x)}: ${HOLD} ${goodName(offer.good)} from the gate, ${offer.cost} cr out at the whistle.`),
-        { disabled: ctx.state.player.credits < offer.cost, title: `The machine's job for that shift. ${offer.cost} cr is laid out at the gate when it is settled.` });
+      // Each box has its own offer: a train that has left by that whistle is not offered for it.
+      const o = townOffer(ctx, "you", prefer, x);
+      if (!o) return tag(`${at(x)}: open`, "dim");
+      const train = o.for === "train";
+      return button(train ? `Load ${HOLD} ${goodName(o.good)} on the train at ${at(x)}` : `Carry ${HOLD} ${goodName(o.good)} home at ${at(x)}`,
+        () => done(ctx, postTown(ctx, "you", x, o.good, o.for), `Posted for ${at(x)}: ${HOLD} ${goodName(o.good)} from the gate${train ? " to the train" : ""}, ${o.cost} cr out at the whistle.`),
+        { disabled: ctx.state.player.credits < o.cost, title: `The machine's job for that shift. ${o.cost} cr is laid out at the gate when it is settled.` });
     })));
 }
 
@@ -306,7 +310,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         : "The next scheme is drawn by lot until the town founds the Clerk of Works. After that the largest holder of each scheme picks the next."),
     ),
   );
-  el.append(...foldIf(nc, `The ${def.name}'s bill and its holders`, [mo, billGrid]));
+  el.append(...foldIf(nc, `The ${possessive(def.name, true)} bill and its holders`, [mo, billGrid]));
   listPanel(el, ctx);
   recent(el, ctx);
 }

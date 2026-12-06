@@ -727,8 +727,10 @@ export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
       const posting = crewPosting(ctx, sup.spec, `feed ${l.id}, ${GOOD_LABEL[g]}`);
       if (pend.mine.has(postKey(posting))) continue;
       const added = feedWorth(ctx, l);
+      // Keeper four: feed from the store says so when it takes crates the resident's pinned want is waiting on.
+      const kept = sup.spec.from === "store" ? pinWaitsOn(ctx, who, g, HOLD + (pend.storeOut[g] ?? 0)) : null;
       out.push({ asker: "crew", need: have < HOLD ? 6 : 2, pay: added - sup.q.buy - sup.q.toll, posting,
-        text: `Feed ${l.id}: its ${GOOD_LABEL[g]} bin holds ${have} of ${BIN_CAP}. ${HOLD} from ${srcLabel(ctx, sup.spec.from)}${sup.q.buy ? `, ${sup.q.buy} cr out` : ""}. Fed, the line makes ${FEED_ADDS} crates more, about ${added} cr.` });
+        text: `Feed ${l.id}: its ${GOOD_LABEL[g]} bin holds ${have} of ${BIN_CAP}. ${HOLD} from ${srcLabel(ctx, sup.spec.from)}${sup.q.buy ? `, ${sup.q.buy} cr out` : ""}${kept ? `, which ${kept} is waiting on` : ""}. Fed, the line makes ${FEED_ADDS} crates more, about ${added} cr.` });
     }
     if (mayCarry(ctx, l, who) && dockNow >= HOLD) {
       const tos = ["gate", "store", ...st.lines.filter((x) => RECIPE[x.good].includes(l.good) && (x.holder === null || x.holder === crewId)).map((x) => `bin:${x.id}`)];
@@ -759,6 +761,20 @@ export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
     }
   }
   return out.sort((a, b) => b.need - a.need || b.pay - a.pay);
+}
+/**
+ * The pinned want of `who` that taking `n` crates of `g` out of their store would leave short ("the front door and step"),
+ * or null. Read through ctx.wants, so a want of any place counts.
+ */
+export function pinWaitsOn(ctx: Ctx, who: string, g: Good, n: number): string | null {
+  try {
+    const id = ctx.pinOf(who);
+    if (!id) return null;
+    const w = (ctx.wants(who) ?? []).find((x) => x.id === id);
+    const need = w?.needs.find((x) => x.of === "crates" && x.good === g);
+    if (!w || !need || ctx.held(who, g) - n >= need.need) return null;
+    return w.title.replace(/^Your\b/, "your").replace(/^(The|A)\b/, (m) => m.toLowerCase());
+  } catch { return null; }
 }
 /** What a hold of feed adds to a line in crates at the gate: the shifts it keeps the line fed instead of unfed. */
 export function feedWorth(ctx: Ctx, l: WorksLine): number {

@@ -8,7 +8,7 @@
 import { DEED, EV, MOD, type MainId } from "../../core/keys";
 import { DAYS, WHISTLES } from "../../core/world";
 import {
-  GOODS, GOOD_LABEL, SHIFTS_PER_ERA, SHIFTS_PER_WEEK,
+  GOODS, GOOD_LABEL, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, possessive,
   type Ctx, type DocketLine, type Fixture, type Good, type Resident, type Stray, type WorksLine,
 } from "../../core/types";
 import { CLASSES, KINDS, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
@@ -892,12 +892,15 @@ const HATCHES: Record<string, { name: string; place: PlaceId; what: string }> = 
   urn: { name: "THE URN", place: "deep", what: "The pit-top canteen is open: the winder's check costs 3 charge less." },
   tallyclerk: { name: "TALLY CLERK", place: "town", what: "The Register's desk is open: it keeps a page for every resident." },
   signwriter: { name: "THE SIGNWRITER", place: "town", what: "The paint shop is open: a resident who was first somewhere names it." },
+  gaugeman: { name: "THE GAUGEMAN", place: "deep", what: "The tide office is open: the tide table is corrected, low water one shift more in three on Levels 4 to 6." },
+  dialler: { name: "THE DIALLER", place: "deep", what: "The survey office is open: it keeps a plan of the Old Workings, and what a descent charts there stays charted." },
 };
 /** An old hand's job closed: its hatch stands open for a week, with the name of whoever brought it up over the door. */
 function onOldHand(ctx: Ctx, p: { who?: string; id?: string }): void {
   const s = S(ctx), who = String(p.who ?? ""), id = String(p.id ?? "");
   if (!id) return;
-  const def = HATCHES[id] ?? { name: id.toUpperCase(), place: "town" as PlaceId, what: `${id.toUpperCase()} keeps a hatch open in town.` };
+  // A hatch not on the list still reads as a hatch and what it does, never the one sentence twice (the board splits at the colon).
+  const def = HATCHES[id] ?? { name: id.toUpperCase(), place: "deep" as PlaceId, what: `${possessive(id.toUpperCase())} hatch is open: what it does is posted at the pit top.` };
   dropEffects(ctx, s, (e) => e.group === `hatch:${id}`);
   addEffect(ctx, s, { what: def.what, place: def.place, cause: `${def.name} was brought up by ${whoOf(ctx, who)}`, by: who, until: now(ctx) + SHIFTS_PER_WEEK, group: `hatch:${id}` });
 }

@@ -248,7 +248,7 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
   const head = `${w.title}${progressText(w) ? `: ${progressText(w)}` : ""}`;
   const ready = inHand(w);
   const where = w.go?.place ? placeWords(w.go.place) : null;
-  if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip" : `Everything it needs is in hand${where ? `. It is done at ${where}` : ""}` };
+  if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it here or on the slip" : `Everything it needs is in hand${where ? `. It is done at ${where}` : ""}` };
   // Crates already on their way home from boxes filled earlier count as in hand: the second and third box are not
   // offered the first box's carry again (keeper three). What those boxes lay out comes off the want's credits (fix5,
   // play5: "the door has all it needs" while the carry already posted, 36 cr out, put it 17 cr short again). A want
@@ -341,10 +341,14 @@ export function goalWants(ctx: Ctx, who: string): Want[] {
     }
   }
   for (const sl of openTo(nb(ctx), who)) {
-    const what = sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "");
+    // One label and one colon in the title ("len's slip, 2 grit for the front door and step"): the YOURS row adds its
+    // progress after a colon of its own. The printed form's label ("Crates wanted:") and its terms (", by Wednesday,
+    // for a favour") stay on the slip.
+    const what = sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "")
+      .replace(/^[A-Z][a-z]+(?: [a-z]+)?: /, "").replace(/,? by \w+day\b.*$/, "").replace(/^(A|The|Stand|Cut)\b/, (m) => m.toLowerCase()).replace(/:/g, ",");
     const m = sl.kind === "crates" ? (sl.ref ?? "").match(/^crates:(\w+):(\d+)/) : null;
     const needs: WantNeed[] = m && m[1]! in GOOD_LABEL ? [{ of: "crates", good: m[1] as Good, have: safe(() => ctx.held(who, m[1] as Good), 0), need: Number(m[2]) }] : [];
-    out.push({ id: `goals.slip.${sl.id}`, title: `${nameOf(st, sl.from)}'s slip: ${what}`, needs, go: { place: "goals" } });
+    out.push({ id: `goals.slip.${sl.id}`, title: `${nameOf(st, sl.from)}'s slip, ${what}`, needs, go: { place: "goals" } });
   }
   return out;
 }

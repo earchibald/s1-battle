@@ -3,7 +3,7 @@
  * pays, memos, and what the other residents brought out. DOM-free: the view calls these and redraws.
  */
 import { DEED, EV, MOD } from "../../core/keys";
-import type { Article, Ctx, DocketLine, Want } from "../../core/types";
+import { possessive, type Article, type Ctx, type DocketLine, type Want } from "../../core/types";
 import * as E from "./model";
 import type { DeptGen, Done, MemoKind, Person, Plan, Visit } from "./model";
 
@@ -500,7 +500,7 @@ export function openTonight(ctx: Ctx): Dept[] {
 export function knockOns(ctx: Ctx, dept: Dept): { id: "shelves" | "watchDouble" | "auditClerk" | "officeOpen"; label: string; text: string; cause: string }[] {
   const out: ReturnType<typeof knockOns> = [];
   const k = (what: string) => `offices.${what}.${dept.id}`;
-  if (modOn(ctx, k("shelves"))) out.push({ id: "shelves", label: "OPEN SHELVES", text: `Two of ${dept.name}'s files wait on the shelf by the lift.`, cause: causeOf(ctx, k("shelves")) });
+  if (modOn(ctx, k("shelves"))) out.push({ id: "shelves", label: "OPEN SHELVES", text: `Two of ${possessive(dept.name.replace(/^The /, "the "), true)} files wait on the shelf by the lift.`, cause: causeOf(ctx, k("shelves")) });
   if (modOn(ctx, k("watchDouble"))) out.push({ id: "watchDouble", label: "WATCHMAN", text: "He is doubling his round here: he does not sit down in his cubby.", cause: causeOf(ctx, k("watchDouble")) });
   if (modOn(ctx, k("auditClerk"))) out.push({ id: "auditClerk", label: "AUDIT CLERK", text: `The Audit clerk has moved in: your card here is ${AUDIT_BOXES} boxes short.`, cause: causeOf(ctx, k("auditClerk")) });
   const office = dept.floor === "Second floor" ? ctx.state.mods.find((m) => m.key.startsWith("offices.officeOpen.") && m.value >= 1) : undefined;

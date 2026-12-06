@@ -8,6 +8,7 @@
 import { EV } from "../../core/keys";
 import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type Temper, type Want, type WorldState } from "../../core/types";
 import type { Kind } from "../../engine/api";
+import { looksIn } from "../../core/world";
 import { firstOpenBox, homeOffers } from "../../places/trade/rules";
 import { chooseFor, pinnedShort, pinnedWant, pins, sendsSlip, setPin, tellPassed, tellYou, wantsOf } from "./pin";
 import { slice, type GoalsSlice } from "./rules";
@@ -165,6 +166,21 @@ const abs = (st: WorldState) => (st.clock.era - 1) * SHIFTS_PER_ERA + st.clock.s
 export const nowAbs = abs;
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const HOURS = ["06.00", "14.00", "22.00"];
+/**
+ * The span a lamp was out, as the return report heads it, said of the two whistles themselves and not of today: "Monday
+ * 14.00 to Thursday 06.00" within a week, with the week when it ran over one ("Saturday 22.00, Week 2 to Tuesday 06.00,
+ * Week 3"), and with the era only when it crossed one.
+ */
+export function spanWords(from: number, to: number): string {
+  const at = (x: number) => {
+    const era = Math.floor(x / SHIFTS_PER_ERA) + 1, sh = ((x % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA;
+    return { era, wk: Math.floor(sh / SHIFTS_PER_WEEK) + 1, dh: `${DAYS[Math.floor((sh % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!} ${HOURS[sh % SHIFTS_PER_DAY]!}` };
+  };
+  const a = at(from), b = at(to);
+  if (a.era !== b.era) return `${a.dh}, Week ${a.wk} of Era ${a.era} to ${b.dh}, Week ${b.wk} of Era ${b.era}`;
+  if (a.wk !== b.wk) return `${a.dh}, Week ${a.wk} to ${b.dh}, Week ${b.wk}`;
+  return `${a.dh} to ${b.dh}`;
+}
 /** "Friday 22.00" for a whistle in this week; "Monday 06.00, Week 3" for one in another; the era is said when it differs. */
 export function dayHour(st: WorldState, at: number): string {
   const era = Math.floor(at / SHIFTS_PER_ERA) + 1, sh = ((at % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA;
@@ -290,6 +306,25 @@ function pruneSlips(n: NeighbourState): void {
   if (closed.length <= KEEP.slips) return;
   const drop = new Set(closed.slice(0, closed.length - KEEP.slips));
   n.slips = n.slips.filter((s) => !drop.has(s));
+}
+/** The printed line a slip carries in place of a priced posting: the posting is named and priced when the slip is read. */
+export const POSTING_LINE = "One posting does it.";
+/**
+ * A slip's print as it reads now. A slip names the posting that would answer it, but the gate's price moves at every
+ * whistle, so the posting is priced at the reading and never frozen into the slip: "One posting does it: 2 grit home
+ * from the gate, 48 cr out." When no posting would bring the crates home in the reader's open box (or they hold them
+ * already), the line is left off.
+ */
+export function slipLines(ctx: Ctx, sl: Slip, reader = sl.to): string[] {
+  return sl.text.split("\n").flatMap((t) => {
+    if (!t.startsWith(POSTING_LINE.replace(/\.$/, ""))) return [t];
+    const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
+    const g = m?.[1] as Good | undefined;
+    if (!g || !GOODS.includes(g) || ctx.held(reader, g) >= Number(m![2])) return [];
+    let o: { text: string } | null = null;
+    try { const box = firstOpenBox(ctx, reader); o = box === null ? null : homeOffers(ctx, reader, box, g)[0] ?? null; } catch { o = null; }
+    return o ? [`One posting does it: ${o.text}`] : [];
+  });
 }
 /** The head of a slip's print: its first sentence, without the stop. */
 const slipHead = (sl: Slip) => sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "");
@@ -630,14 +665,17 @@ const forYou = (st: WorldState, d: DoneFor) => d.by !== "you" && (d.for === "you
  */
 export function awaySoFar(ctx: Ctx): ReturnReport | null {
   const st = ctx.state, n = nb(ctx);
-  if (ctx.lampLit("you")) return null;
+  // Only a lamp that was lit can go out: a resident who has not yet pressed anything was never here to be away.
+  if (ctx.lampLit("you") || typeof st.flags["you.arrived"] !== "number") return null;
   const from = Math.max(0, n.away ?? st.lamps?.you ?? 0);
   return { from, to: abs(st), lines: n.done.filter((d) => d.abs >= from && forYou(st, d)).slice(-10) };
 }
 export function watchLamp(ctx: Ctx): ReturnReport | null {
   const st = ctx.state, n = nb(ctx);
   if (!ctx.lampLit("you")) {
-    if (n.away === null) n.away = st.lamps?.you ?? 0;
+    // A resident whose first press is still to come (a town opened by ?skip, a letter not yet signed) has no lamp to have
+    // gone out, and their first press makes no return report.
+    if (n.away === null && typeof st.flags["you.arrived"] === "number") n.away = st.lamps?.you ?? 0;
     return null;
   }
   if (n.away === null) return null;
@@ -704,12 +742,12 @@ export function answerCratesFirst(ctx: Ctx): void {
 /**
  * R10, a neighbour on the first day. Within FIRST_DAY_WHISTLES of the person's arrival, one crew-mate who looked in sends
  * them a slip by name, for a real need of theirs that week: a claim they filed and want stood (the yard sends that slip
- * itself when an understudy files, and it counts), or crates their own pinned want is short of. Which crew-mate, and for
- * which want, goes by need and temperament: a pinned want first, then the keen before the steady before the weekly; a
- * crew-mate whose pin wants no crates picks, by temperament, a want of theirs that does and pins it. Only a good the
- * newcomer can bring home in one posting is asked for, one hold at most, and the slip says which posting does it, so the
- * slip can be answered. If no crew-mate has such a need, the keenest offers a bout on the town ground, which anyone can
- * answer. Returns the slip sent, or null.
+ * itself when an understudy files, and it counts), crates a want of theirs is short of, a place in the cage at an hour
+ * they go below, or a second signature on a night they go to the Offices (the last two by habit, and only for an hour at
+ * which they will look in). Which crew-mate goes by need and temperament: a pinned want short of crates first, then the
+ * keen before the steady before the weekly; which of a mate's needs is drawn. Only a good the newcomer can bring home in
+ * one posting is asked for, one hold at most, and the slip names that posting, priced when read. If no crew-mate has
+ * such a need, the keenest offers a bout on the town ground, which anyone can answer. Returns the slip sent, or null.
  */
 export function firstDay(ctx: Ctx): Slip | null {
   const st = ctx.state, n = nb(ctx), now = abs(st);
@@ -722,35 +760,68 @@ export function firstDay(ctx: Ctx): Slip | null {
   const rnd = ctx.rng("goals.nb.firstday");
   const box = firstOpenBox(ctx, "you") ?? ctx.boxes()[0]!;
   const offer = (g: Good) => { try { return homeOffers(ctx, "you", box, g)[0] ?? null; } catch { return null; } };
-  const gettable = (w: Want) => w.needs.find((nd) => nd.of === "crates" && !!nd.good && nd.have < nd.need && !!offer(nd.good));
+  const shortOf = (w: Want) => w.needs.filter((nd) => nd.of === "crates" && !!nd.good && nd.have < nd.need && !!offer(nd.good));
   const can = st.residents.filter((r) => r.id !== "you" && !r.isPlayer && mates(st, r.id, "you") && ctx.present(r.id) && !doorShut(n, "you", r.id));
-  type Need = { r: Resident; w: Want; g: Good; short: number; pinned: boolean; tie: number };
+  // The first whistle, within the slip's time, at which a crew-mate is about and `fits` it: the hour they go below, or
+  // the night they go to the Offices. A slip for an hour is only sent for an hour they will keep.
+  const about = (r: Resident, fits: (at: number) => boolean): number | null => {
+    for (let at = now + 1; at < now + ASK_WHISTLES; at++) {
+      const era = Math.floor(at / SHIFTS_PER_ERA) + 1;
+      if (era === st.clock.era && fits(at) && looksIn(st, r, era, at % SHIFTS_PER_ERA)) return at;
+    }
+    return null;
+  };
+  type Need = { r: Resident; kind: AskKind; text: string; ref: string; until?: number; w?: Want; pinned: boolean; tie: number };
   const needs: Need[] = [];
   for (const r of can) {
     const tie = rnd();
-    if (cannotSend(ctx, r.id, "you", "crates")) continue;
-    let pin: Want | null = null, list: Want[] = [];
-    try { pin = pinnedWant(ctx, r.id); list = wantsOf(ctx, r.id).filter((w) => !w.met && !w.id.startsWith("goals.slip.") && gettable(w)); } catch { continue; }
-    const own = pin && gettable(pin);
-    const w = own ? pin! : chooseFor(ctx, r, list, rnd);
-    const nd = w && gettable(w);
-    if (!w || !nd?.good) continue;
-    needs.push({ r, w, g: nd.good, short: nd.need - nd.have, pinned: !!own, tie });
+    const ways: Omit<Need, "r" | "tie">[] = [];
+    // Crates their own want is short of: the pinned want's, or one they choose by temperament (and then pin).
+    if (!cannotSend(ctx, r.id, "you", "crates")) {
+      let pin: Want | null = null, list: Want[] = [];
+      try { pin = pinnedWant(ctx, r.id); list = wantsOf(ctx, r.id).filter((w) => !w.met && !w.id.startsWith("goals.slip.") && shortOf(w).length); } catch { list = []; }
+      const own = !!pin && shortOf(pin).length > 0;
+      const w = own ? pin! : chooseFor(ctx, r, list, rnd);
+      const short = w ? shortOf(w) : [];
+      if (w && short.length) {
+        // Any good the want is short of that one posting brings home, not always its first.
+        const nd = short[Math.floor(rnd() * short.length)]!, g = nd.good as Good;
+        const asked = Math.min(HOLD, nd.need - nd.have), until = now + ASK_WHISTLES;
+        const by = DAYS[Math.floor(((until - 1) % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!;
+        // The posting that would answer it is named, and priced when the slip is read (slipLines): a price frozen here goes stale.
+        ways.push({ kind: "crates", text: `Crates wanted: ${asked} ${GOOD_LABEL[g]} for ${wantFor(st, w, r.id)}, by ${by}, for a favour.\n${POSTING_LINE}`,
+          ref: `crates:${g}:${asked}:${w.id}`, until, w, pinned: own });
+      }
+    }
+    // A place in the cage at the hour they go below (a delver, a punter), or a second signature on a night they go to the
+    // Offices (a clerk, a builder): the asks their habit makes, for an hour they will be about.
+    const asks = ASK_BY_HABIT[r.habit] ?? [];
+    if (asks.includes("cage") && !cannotSend(ctx, r.id, "you", "cage")) {
+      const at = about(r, () => true);
+      if (at !== null) { const m = askText(ctx, "cage", { at }); ways.push({ kind: "cage", text: m.text, ref: m.ref!, pinned: false }); }
+    }
+    if (asks.includes("signature") && !cannotSend(ctx, r.id, "you", "signature")) {
+      const at = about(r, (x) => x % SHIFTS_PER_DAY === 2);
+      if (at !== null) ways.push({ kind: "signature", text: `A second signature wanted at the Offices, ${dayHour(st, at)}.`, ref: `sig:${at}`, until: at + 1, pinned: false });
+    }
+    // One of the mate's real needs, drawn.
+    for (const way of ways) needs.push({ ...way, r, tie });
   }
-  needs.sort((a, b) => Number(b.pinned) - Number(a.pinned) || TEMPER_ORDER[a.r.temper ?? "steady"] - TEMPER_ORDER[b.r.temper ?? "steady"] || a.tie - b.tie);
-  const pick = needs[0];
+  // Who comes round, and with which need, is drawn: the keen are likelier than the steady, the steady than the weekly,
+  // and a want already pinned likelier than one picked for the slip.
+  const weight = (x: Need) => (3 - TEMPER_ORDER[x.r.temper ?? "steady"]) * (x.pinned ? 2 : 1);
+  const pick = needs.length ? (() => {
+    let roll = rnd() * needs.reduce((a, x) => a + weight(x), 0);
+    for (const x of needs) { roll -= weight(x); if (roll < 0) return x; }
+    return needs[needs.length - 1]!;
+  })() : undefined;
   let made: Slip | string;
   let from: Resident;
   if (pick) {
     from = pick.r;
-    const asked = Math.min(HOLD, pick.short), G = GOOD_LABEL[pick.g];
-    const until = now + ASK_WHISTLES;
-    const by = DAYS[Math.floor(((until - 1) % SHIFTS_PER_WEEK) / SHIFTS_PER_DAY)]!;
-    const how = offer(pick.g)!;
-    const text = `Crates wanted: ${asked} ${G} for ${wantFor(st, pick.w, from.id)}, by ${by}, for a favour.\nOne posting does it: ${how.text}`;
-    // The crew-mate pins the want it asks for, as a person asking for it would.
-    if (!pick.pinned) setPin(ctx, from.id, pick.w.id, pick.w.title);
-    made = sendAsk(ctx, { from: from.id, to: "you", kind: "crates", text, until, ref: `crates:${pick.g}:${asked}:${pick.w.id}`, by: "goals" });
+    // The crew-mate pins the want it asks crates for, as a person asking for it would.
+    if (pick.w && !pick.pinned) setPin(ctx, from.id, pick.w.id, pick.w.title);
+    made = sendAsk(ctx, { from: from.id, to: "you", kind: pick.kind, text: pick.text, ref: pick.ref, ...(pick.until !== undefined ? { until: pick.until } : {}), by: "goals" });
   } else {
     const keen = can.filter((r) => !cannotSend(ctx, r.id, "you", "bout")).sort((a, b) => TEMPER_ORDER[a.temper ?? "steady"] - TEMPER_ORDER[b.temper ?? "steady"])[0];
     if (!keen) return null;

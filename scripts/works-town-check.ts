@@ -22,7 +22,7 @@ import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
   agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument, layCourse,
   charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
-  wants, fitRoom, roomsOf, gate, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, onRunSold, shelfLabel, drawLeft, trainRoom,
+  wants, fitRoom, roomsOf, gate, townOffer, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, onRunSold, shelfLabel, drawLeft, trainRoom,
 } from "../works/places/town/rules";
 import { COURSE_BILL, POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
 
@@ -543,6 +543,27 @@ const ds = town(dw.ctx);
 check(ds.schemes.filter((x) => x.toppedOut !== undefined).length >= 4 && !!current(ds) && !!ds.charter && ds.orders.length > 0, "demo: schemes built, one under scaffold, a charter open, a train loading");
 conserved(dw, db, "after the demo set-up");
 check(demo(dw.ctx) === false, "demo sets up only once");
+
+// Keeper four: a town posting for the train loads the train from the gate and brings nothing home (else a made good
+// bought for the train could go to a room: the one way round the gate's rule), and no train is offered for a box after
+// it has left.
+{
+  const tw = new World(newWorld(seed0)).use([townSystem]);
+  const tc = tw.ctx, ts = town(tc);
+  tc.seen("you");
+  const o = ts.orders.filter((x) => x.leaves > tw.state.clock.shift).sort((a, b) => a.leaves - b.leaves)[0]!;
+  const x = o.goods.find((y) => y.need - y.loaded >= HOLD)!;
+  tc.addCredits(400, "check: the gate's price of a hold");
+  const store0 = tw.state.player.store[x.g] ?? 0, loaded0 = x.loaded, cr0 = tw.state.player.credits, cost = HOLD * gate(tc, x.g);
+  check(postTown(tc, "you", tc.boxes()[0]!, x.g, "train") === null, "a posting for the train takes a box");
+  tw.soundWhistle();
+  check((tw.state.player.store[x.g] ?? 0) === store0 && x.loaded === loaded0 + HOLD && tw.state.player.credits === cr0 - cost,
+    `a posting for the train loads the hold from the gate and brings nothing home (store ${store0} to ${tw.state.player.store[x.g] ?? 0}, train ${loaded0} to ${x.loaded}, ${cr0 - tw.state.player.credits} cr out of ${cost})`);
+  const after = tc.boxes().filter((b) => b - (tc.now() - tw.state.clock.shift) > o.leaves);
+  while (!after.length && tw.state.clock.shift < o.leaves) { tw.soundWhistle(); after.push(...tc.boxes().filter((b) => b - (tc.now() - tw.state.clock.shift) > o.leaves)); }
+  const late = after.map((b) => townOffer(tc, "you", "train", b)).filter((y) => y?.for === "train" && y.ref === o.id);
+  check(after.length > 0 && late.length === 0, `no box after the ${o.label} train leaves is offered a hold for it (${after.length} boxes after it)`);
+}
 
 // Other places are being written alongside this one: count only errors raised by the town here.
 let others = 0;

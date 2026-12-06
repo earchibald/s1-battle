@@ -1019,24 +1019,30 @@ function inHand(ctx: Ctx, who: string, g: Good): number {
   for (const at of ctx.boxes()) { const p = ctx.posting(who, at); if (p?.by === "town" && p.data?.good === g) n += HOLD; }
   return n;
 }
-const nextTrain = (ctx: Ctx): TrainOrder | undefined => town(ctx).orders.filter((x) => x.leaves > ctx.state.clock.shift).sort((a, b) => a.leaves - b.leaves)[0];
+/** The train nearest leaving that is still in the sidings at era shift `by` (a train leaving at a whistle is loaded first). */
+const nextTrain = (ctx: Ctx, by = ctx.state.clock.shift + 1): TrainOrder | undefined => town(ctx).orders.filter((x) => x.leaves >= by && x.leaves > ctx.state.clock.shift).sort((a, b) => a.leaves - b.leaves)[0];
+/** A box (an absolute whistle) as an era shift. */
+const shiftOfBox = (ctx: Ctx, at: number) => at - (ctx.now() - ctx.state.clock.shift);
 /**
- * What a hold carried home would do for this resident now: the train nearest leaving and still short, if they may
- * load on it; else a good the scheme's open slots want, if they may place; else the footings of the next scheme. A
- * good they already hold enough of for their room is passed over.
+ * What a hold from the gate would do for this resident in the box at `at` (their first open box when not named): the
+ * train nearest leaving that is still in the sidings at that whistle and still short, if they may load on it, loaded
+ * straight from the gate; else a good the scheme's open slots want, if they may place, carried home; else the footings
+ * of the next scheme. A good they already hold enough of is passed over.
  */
-export function townOffer(ctx: Ctx, who = "you", prefer: "train" | "wall" = "train"): TownOffer | null {
-  if (prefer === "wall") return wallOffer(ctx, who) ?? trainOffer(ctx, who);
-  return trainOffer(ctx, who) ?? wallOffer(ctx, who);
+export function townOffer(ctx: Ctx, who = "you", prefer: "train" | "wall" = "train", at?: number): TownOffer | null {
+  const box = at ?? ctx.boxes().find((b) => !ctx.posting(who, b)) ?? ctx.now() + 1;
+  if (prefer === "wall") return wallOffer(ctx, who) ?? trainOffer(ctx, who, box);
+  return trainOffer(ctx, who, box) ?? wallOffer(ctx, who);
 }
-function trainOffer(ctx: Ctx, who: string): TownOffer | null {
+function trainOffer(ctx: Ctx, who: string, at: number): TownOffer | null {
   const cost = (g: Good) => HOLD * gate(ctx, g);
-  const o = nextTrain(ctx);
+  // Keeper four: an offer for a box after the train has left (Saturday 06.00 for Friday's train) is no offer.
+  const o = nextTrain(ctx, shiftOfBox(ctx, at));
   if (o && trainRoom(ctx, o, who) > 0) {
     const x = o.goods.filter((y) => y.need - y.loaded > inHand(ctx, who, y.g)).sort((a, b) => (b.need - b.loaded) - (a.need - a.loaded))[0];
     if (x) return {
       good: x.g, for: "train", ref: o.id, label: `the train, ${goodName(x.g)}`, cost: cost(x.g),
-      text: `The ${o.label} train leaves ${whenShort(ctx, o.leaves)}, with ${x.loaded} of ${x.need} ${goodName(x.g)}. Carry ${HOLD} home from the gate, ${cost(x.g)} cr out. Loaded, they pay ${HOLD * trainPays(ctx, x.g, true)} cr if it leaves full and ${HOLD * trainPays(ctx, x.g, false)} cr if it leaves short.`,
+      text: `The ${o.label} train leaves ${whenShort(ctx, o.leaves)}, with ${x.loaded} of ${x.need} ${goodName(x.g)}. Load ${HOLD} on it from the gate, ${cost(x.g)} cr out. They pay ${HOLD * trainPays(ctx, x.g, true)} cr if it leaves full and ${HOLD * trainPays(ctx, x.g, false)} cr if it leaves short.`,
     };
   }
   return null;
@@ -1090,6 +1096,12 @@ function settleTown(ctx: Ctx): void {
   for (const { who, p } of ctx.postingsAt(ctx.now(), "town")) {
     const g = p.data?.good as Good | undefined;
     if (!g || !(GOODS as string[]).includes(g)) continue;
+    // Keeper four: a posting for the train loads the train from the gate and brings nothing home. Carried home, a made
+    // good (plate) bought at the gate for the train could go to a room instead, the one way round the gate's rule that it
+    // sells only grit and coolant home. Only what the train still takes is bought. An understudy's hold for the train
+    // still comes home and is loaded in `simulate` at the same whistle, as one who carried for the train would (my call,
+    // fixer: loading theirs at settlement moved the Audit's unattended band from 92 to 89 in 100, a draw at its edge).
+    if (p.data?.for === "train" && who === "you") { loadFromGate(ctx, who, g); continue; }
     const cost = HOLD * gate(ctx, g);
     if (!take(ctx, who, cost, "gate")) {
       if (who === "you") ctx.notice(`Your machine went to the gate for ${qty(HOLD, g)} and came back empty: the hold costs ${cost} cr and your purse is short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
@@ -1106,6 +1118,26 @@ function settleTown(ctx: Ctx): void {
       if (p.data?.for === "wall" || p.data?.for === "footings") { const m = ((s.meant ??= {})[`${who}:wall`] ??= {}); m[g] = (m[g] ?? 0) + HOLD; }
     }
   }
+}
+/** A town posting for the train, settled: a hold bought at the gate and loaded on the train in the sidings, as far as it takes. */
+function loadFromGate(ctx: Ctx, who: string, g: Good): void {
+  const s = town(ctx), now = ctx.state.clock.shift;
+  const o = s.orders.filter((x) => x.leaves >= now && orderRoom(x, g) > 0).sort((a, b) => a.leaves - b.leaves)[0];
+  const n = o ? Math.min(HOLD, orderRoom(o, g), trainRoom(ctx, o, who)) : 0;
+  const you = who === "you";
+  if (!o || n <= 0) {
+    if (you) ctx.notice(`Your machine went to the gate for the train and bought nothing: ${o ? `you have loaded all you may on the ${o.label} train this week` : `no train in the sidings takes ${goodName(g)}`}. Nothing was laid out.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
+    return;
+  }
+  const cost = n * gate(ctx, g);
+  if (!take(ctx, who, cost, "gate")) {
+    if (you) ctx.notice(`Your machine went to the gate for the train and came back empty: ${qty(n, g)} cost ${cost} cr and your purse is short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
+    return;
+  }
+  ctx.stock(who, g, n);
+  const k = load(ctx, o, who, g, n);
+  if (!you) bump(s.ledger.gSrc, "gate", n);
+  else ctx.notice(`${ctx.state.player.bot.name} loaded ${qty(k, g)} from the gate on the ${o.label} train. ${cost} cr laid out for them at the gate. They pay ${k * trainPays(ctx, g, true)} cr if it leaves full and ${k * trainPays(ctx, g, false)} cr if it leaves short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
 }
 const tradeInPlay = (ctx: Ctx): boolean => ctx.systems().some((x) => x.id === "trade");
 /**
@@ -1136,7 +1168,7 @@ function postForShare(ctx: Ctx, who: string): void {
   for (const at of boxes) {
     if (holds <= 0) break;
     if (ctx.posting(who, at)) continue;
-    const offer = townOffer(ctx, who, ctx.resident(who)?.habit === "hauler" ? "train" : "wall");
+    const offer = townOffer(ctx, who, ctx.resident(who)?.habit === "hauler" ? "train" : "wall", at);
     if (!offer || purse < offer.cost) break;
     if (postTown(ctx, who, at, offer.good, offer.for) === null) { holds--; purse -= offer.cost; }
   }
@@ -2422,8 +2454,10 @@ export function wants(ctx: Ctx, who: string): Want[] {
   if (o && o.share) {
     const mine = s.wk && s.wk.idx === weekIndex(ctx) ? s.wk.train[o.id]?.[who] ?? 0 : 0;
     const met = mine >= o.share || orderFull(o);
+    const box = openBox(ctx, who);
+    const to = box === null ? null : trainOffer(ctx, who, box);
     out.push({ id: WANT.train, title: `Your share of the ${o.label} train`, needs: [{ of: "count", label: "crates loaded", have: Math.min(mine, o.share), need: o.share }],
-      met, go: { place: "town", sub: "train" }, posting: met ? undefined : offerPosting(ctx, who, trainOffer(ctx, who), `${trainPays(ctx, trainOffer(ctx, who)?.good ?? "plate", true) * HOLD} cr when it leaves full`) });
+      met, go: { place: "town", sub: "train" }, posting: met ? undefined : offerPosting(ctx, who, to, `${trainPays(ctx, to?.good ?? "plate", true) * HOLD} cr when it leaves full`) });
   }
   // The charter on the table: a share of its fee.
   const c = s.charter;

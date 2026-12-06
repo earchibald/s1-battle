@@ -551,7 +551,9 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
     table(["Main", "Level", "Setting", "Below", "House"], MAINS.map((m) => {
       const cur = R.mainSetting(ctx, m); const open = R.houseOpen(ctx, horizonOf(m.level).n); const t = st.threw[m.id];
       const mine = t && t.shift > ctx.state.clock.shift - 3 ? ` Lever thrown ${m.label[t.setting]} by you.` : "";
-      return [m.name, String(m.level), h("span", tag(m.label[cur.setting] ?? cur.setting, cur.company ? "dim" : "note"), ` ${cur.cause}`), `${m.below[cur.setting] ?? ""}${mine}`, open ? tag("open", "good") : tag(`held by ${bossOn(m.level)!.name}`, "dim")];
+      // The cause as the State of the Works words it repeats the main and its setting, which the row says already.
+      const why = cur.cause.startsWith(`${m.name} ${m.label[cur.setting] ?? cur.setting}: `) ? cur.cause.slice(`${m.name} ${m.label[cur.setting] ?? cur.setting}: `.length) : cur.cause;
+      return [m.name, String(m.level), h("span", tag(m.label[cur.setting] ?? cur.setting, cur.company ? "dim" : "note"), ` ${why}`), `${m.below[cur.setting] ?? ""}${mine}`, open ? tag("open", "good") : tag(`held by ${bossOn(m.level)!.name}`, "dim")];
     })),
     row(button("The mains vote", () => ctx.go("knockon")), h("span.note", "A main's house is where its lever is thrown by hand. The post on that level holds it until a resident beats the post. A lever thrown by hand holds for three shifts, and you have one throw a week on each main.")));
 

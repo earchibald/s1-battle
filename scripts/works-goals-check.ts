@@ -7,7 +7,7 @@
  */
 import { World, newWorld } from "../works/core/world";
 import { EV } from "../works/core/keys";
-import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK } from "../works/core/types";
+import { LAMP_WHISTLES, SHIFTS_PER_ERA, SHIFTS_PER_WEEK } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
 import { goals } from "../works/systems/goals/index";
 import {
@@ -21,7 +21,7 @@ import { applyDemo } from "../works/systems/goals/demo";
 import { CLAIM_FEE_REFUND, INDUCTION_ROW_PAY, auditJob, auditOn } from "../works/systems/goals/rules";
 import { STARTING_PURSE } from "../works/core/types";
 import {
-  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
+  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, spanWords, takeClock, type Slip,
 } from "../works/systems/goals/neighbours";
 import { ASKERS, floats, hearingWords, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
 import { pinYours, pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
@@ -156,12 +156,23 @@ ok(INDUCTION_TOTAL > 0 && INDUCTION.length === 8, "eight rows with stated pay");
   const cl = wl.ctx, sl = slice(cl);
   for (let i = 0; i < 24; i++) wl.soundWhistle();
   ok(!cl.lampLit("you") && sl.firstVisit === undefined, "a person who has pressed nothing has their lamp out after 21 whistles, and no first visit");
-  const so = awaySoFar(cl);
-  ok(!!so && so.to === cl.now(), "while it is out, the docket can read what was done for them so far without lighting it");
+  ok(awaySoFar(cl) === null && nbOf(cl).away === null, "a person who has never pressed was never away: no lamp-out report (a town opened by ?skip)");
   ok(!cl.lampLit("you"), "reading does not light the lamp");
   ok(G.signLetter(cl, "kit") === null && cl.lampLit("you") && sl.firstVisit === cl.now(), "signing the letter is a press: it lights the lamp and is the first act in person");
   wl.soundWhistle();
-  ok(nbOf(cl).returned !== null && nbOf(cl).away === null, "the return report is made whole once the lamp is lit again");
+  ok(nbOf(cl).returned === null, "a first press is no return: no WHILE YOUR LAMP WAS OUT report");
+  // Now the lamp goes out in earnest and comes back: the report is made, and its span is named by day and whistle.
+  for (let i = 0; i < 26; i++) wl.soundWhistle();
+  const so = awaySoFar(cl);
+  ok(!cl.lampLit("you") && !!so && so.to === cl.now(), "while it is out, the docket can read what was done for them so far without lighting it");
+  cl.seen("you");
+  ok(cl.lampLit("you"), "a press lights it again");
+  wl.soundWhistle();
+  const back = nbOf(cl).returned;
+  ok(back !== null && nbOf(cl).away === null, "the return report is made whole once the lamp is lit again");
+  ok(/^\w+day \d\d\.00(, Week \d)? to \w+day \d\d\.00(, Week \d)?$/.test(spanWords(back!.from + LAMP_WHISTLES, back!.to)) && spanWords(15, 20) === "Saturday 06.00 to Sunday 22.00"
+    && spanWords(SHIFTS_PER_ERA - 2, SHIFTS_PER_ERA + 1) === "Sunday 14.00, Week 8 of Era 1 to Monday 14.00, Week 1 of Era 2",
+    `the report's span is days and whistles within an era, the era only when it crossed one (${spanWords(back!.from + LAMP_WHISTLES, back!.to)})`);
   const a = sl.amb;
   a.offered = [...new Set([...a.offered, "road30"])]; a.pick = null;
   ok(pickAmbition(cl, "road30"), "the holds ambition is picked");
@@ -557,7 +568,17 @@ for (const people of [6, 24]) {
   ok(pins(c).met.you === 3 && c.pinOf("you") === null, "finishing the step meets the pinned want");
   const far = sw.residents.find((r) => r.crewId !== sw.player.crewId)!;
   const inSlip = sendAsk(c, { from: far.id, to: "you", kind: "bout" }) as Slip;
-  ok(wantsOf(c, "you").some((x) => x.id === `goals.slip.${inSlip.id}` && x.title.startsWith(`${far.name}'s slip: A bout`)), "a neighbour's open slip may be pinned");
+  ok(wantsOf(c, "you").some((x) => x.id === `goals.slip.${inSlip.id}` && x.title.startsWith(`${far.name}'s slip, a bout`)), "a neighbour's open slip may be pinned");
+  {
+    // A pinned crates slip's head on the YOURS row: one label, one colon ("len's slip, 2 grit for the attic: 0 of 2 grit in store").
+    const mate2 = sw.residents.find((r) => r.id !== "you" && r.id !== far.id && !cannotSend(c, r.id, "you", "crates"))!;
+    const cs = sendAsk(c, { from: mate2.id, to: "you", kind: "crates", text: "Crates wanted: 2 grit for the attic, by Wednesday, for a favour.\nOne posting does it.", ref: "crates:grit:2:check" }) as Slip;
+    c.emit(EV.pin, { who: "you", id: `goals.slip.${cs.id}` });
+    const yr = yoursRow(c, openBox(c));
+    ok(typeof cs !== "string" && !!yr && yr.head === `${mate2.name}'s slip, 2 grit for the attic: ${Math.min(2, c.held("you", "grit"))} of 2 grit in store` && (yr.head.match(/:/g) ?? []).length === 1, `a pinned slip's head has one label and one colon (${yr?.head ?? (typeof cs === "string" ? cs : c.pinOf("you"))})`);
+    leaveSlip(c, cs.id, "you");
+    c.emit(EV.pin, { who: "you", id: "" });
+  }
   c.emit(EV.pin, { who: "you", id: `goals.slip.${inSlip.id}` });
   answerSlip(c, inSlip.id, "you");
   ok(pins(c).met.you === 4, "answering it meets the want");

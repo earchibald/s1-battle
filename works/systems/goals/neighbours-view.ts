@@ -2,14 +2,14 @@
  * The neighbours' paper on the docket and the card: the day sheet and its offers, slips (FROM forms and the slip book),
  * the crew's lamps, the peg board, the carriage clock, the return report, and what is sent from a resident's card.
  */
-import { GOODS, GOOD_LABEL, HOLD, type Ctx, type DocketLine, type Good, type Want } from "../../core/types";
+import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, type Ctx, type DocketLine, type Good, type Want } from "../../core/types";
 import { postHomeWant, postOffer } from "../../places/trade/rules";
 import { askForCrates, pinYours, placeWords, progressText, setPin, wantsOf, yoursRow } from "./pin";
 import { button, h, note, toast } from "../../ui/kit";
 import {
   ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
   dayHour, dayOnly, doorShut, hangPeg, lampOutSince, leaveSlip, nameOf, nb, nowAbs, offerClock, openFrom, openTo, pegBoard, refuseClock,
-  sendAsk, setDoor, setPlate, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
+  sendAsk, setDoor, setPlate, slipLines, spanWords, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
 } from "./neighbours";
 import { boxHead, callPlace, noteOffers, offers, openBox, ordinal, sheetRows, takeOffer, type Offer } from "./sheet";
 import { putStamp, slice, stampFault } from "./rules";
@@ -34,7 +34,7 @@ const fromLine = (ctx: Ctx, id: string) => {
 export function slipForm(ctx: Ctx, sl: Slip, nm: Names): HTMLElement {
   const st = ctx.state;
   const why = cannotAnswer(ctx, sl, "you");
-  const lines = sl.text.split("\n");
+  const lines = slipLines(ctx, sl);
   return h("div.n-slip",
     h("div.n-slip-head", h("b", "FROM"), h("span", ...nm(fromLine(ctx, sl.from))), h("span.n-slip-until", `open to ${dayHour(st, sl.until)}`)),
     lines.map((t) => h("div.n-slip-t", ...nm(t))),
@@ -115,6 +115,8 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
     toast(f ?? `Want posted: ${HOLD} ${GOOD_LABEL[g]} carried home. No box taken.`, f ? "bad" : "good");
     ctx.redraw();
   }, { tone });
+  // A pinned slip that is ready is answered here, with the slip's own press: the YOURS row is on the docket already.
+  const slip = row.ready && row.want.id.startsWith("goals.slip.") ? nb(ctx).slips.find((s) => `goals.slip.${s.id}` === row!.want.id && s.status === "open") : undefined;
   const act = row.postWant && !row.ready ? wantPress(row.postWant, "go")
     : canPost
       ? button(row.anyPaid ? `Post the best for ${boxHead(ctx, at!)}` : `Post it for ${boxHead(ctx, at!)}`, () => {
@@ -122,7 +124,8 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
         if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
         ctx.redraw();
       }, { tone: "go" })
-      : row.ready && row.want.go ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
+      : slip ? button(PRESS[slip.kind], () => { const f = answerSlip(ctx, slip.id, "you"); toast(f ?? "Done.", f ? "bad" : "good"); ctx.redraw(); }, { tone: "go", disabled: !!cannotAnswer(ctx, slip, "you") })
+        : row.ready && row.want.go && row.want.go.place !== "goals" ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
   // R8: the other ways to the same crates, each one press: a carry in the open box, a want posted, or a slip to the
   // neighbour who holds them.
   const take = (w: NonNullable<typeof row.ways>[number]) => () => {
@@ -238,7 +241,8 @@ export function returnReport(ctx: Ctx, nm: Names): HTMLElement | null {
         note("The lamp is lit again by the first thing you do in person: a posting, a stamp, a spend. Reading the docket does not light it.")));
   }
   const sec = h("section.g-report.n-return",
-    h("div.g-report-head", h("b", `WHILE YOUR LAMP WAS OUT | ${dayOnly(st, r.from)} to ${dayOnly(st, r.to)}`)),
+    // From the whistle the lamp went out (a week after the last press) to the press that lit it again.
+    h("div.g-report-head", h("b", `WHILE YOUR LAMP WAS OUT | ${spanWords(Math.min(r.to, r.from + LAMP_WHISTLES), r.to)}`)),
     h("div.g-report-body",
       r.lines.length ? r.lines.map((d) => h("div.g-row", h("div.g-row-t", ...nm(d.text)), h("div.g-stamps", stampBtn(ctx, { key: d.key, who: d.by }, "OBLIGED"))))
         : note("Nobody did anything for you or your crew while you were away. Nothing was taken either."),

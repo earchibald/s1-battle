@@ -4,7 +4,7 @@
  * Touches the DOM; the rules are in model.ts and night.ts.
  */
 import { EV } from "../../core/keys";
-import { SHIFT_WAGE, type Ctx } from "../../core/types";
+import { SHIFT_WAGE, possessive, type Ctx } from "../../core/types";
 import { button, fold, h, note, panel, table, tag, toast } from "../../ui/kit";
 import * as E from "./model";
 import type { Act, Art, BotAct, Box, Machine, Person, Room, Visit } from "./model";
@@ -744,7 +744,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     h("div.ofc-scroll", h("table", h("tbody", N.floors(ctx).map((f) => h("tr",
       h("td", f.open ? button(`${f.floor}: ${f.dept.name}`, () => { briefDept = f.dept.id; ctx.redraw(); }, { tone: f.dept.id === dept.id ? "go" : "plain" }) : `${f.floor}: ${f.dept.name}`),
       h("td", f.open ? tag("open", "good") : tag("shut", "bad")),
-      h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` ${f.dept.name}'s articles are valued at ${N.valuedAt(f.dept)} for each 100 on the ground floor.`)),
+      h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` ${possessive(f.dept.name, true)} articles are valued at ${N.valuedAt(f.dept)} for each 100 on the ground floor.`)),
       h("td", f.cause)))))));
   if (!short) el.append(doors);
   // Two signatures: a neighbour booked by slip to sign with you, now or later, and what their name does in the rooms.

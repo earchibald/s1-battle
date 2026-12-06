@@ -19,7 +19,7 @@
  *  - a flag `ticket.<id>` in `state.flags`, for the privileges no place reads yet (see `wants` on each ticket).
  */
 import { EV, MOD, TICKET } from "../../core/keys";
-import { SHIFTS_PER_WEEK, type Ctx, type DocketLine, type Grade, type KitPiece, type Resident, type Want, type WantNeed, type WorldState } from "../../core/types";
+import { SHIFTS_PER_WEEK, possessive, type Ctx, type DocketLine, type Grade, type KitPiece, type Resident, type Want, type WantNeed, type WorldState } from "../../core/types";
 
 export const ID = "progress";
 /** Operator trades carried on the book at one time. */
@@ -778,7 +778,7 @@ export function wants(ctx: Ctx, who: string): Want[] {
       if (!entered && t.fee.brass) needs.push({ of: "brass", have: Math.min(purse.brass, t.fee.brass), need: t.fee.brass });
       if (!entered && t.fee.tape) needs.push({ of: "tape", have: Math.min(purse.tape, t.fee.tape), need: t.fee.tape });
       needs.push({ of: "count", have: 0, need: 1, label: "practical passed" });
-      return { id: wantId(t.id), title: `${short(t)}'s practical`, needs, go: entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
+      return { id: wantId(t.id), title: `${possessive(short(t), true)} practical`, needs, go: entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
     });
   }
   const p = ctx.state.player;
@@ -788,7 +788,7 @@ export function wants(ctx: Ctx, who: string): Want[] {
     if (!nr.entered && t.fee.tape) needs.push({ of: "tape", have: Math.min(p.punchTape, t.fee.tape), need: t.fee.tape });
     for (const c of nr.counts) needs.push({ of: "count", have: c.have, need: c.need, label: c.of });
     if (!nr.counts.length) needs.push({ of: "count", have: nr.met, need: nr.of, label: `conditions met${nr.entered ? " at the nearest attempt" : ""}` });
-    return { id: wantId(t.id), title: `${short(t)}'s practical`, needs, go: nr.entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
+    return { id: wantId(t.id), title: `${possessive(short(t), true)} practical`, needs, go: nr.entered ? { place: placeOf(t) } : { place: ID, sub: t.trade } };
   });
 }
 

@@ -260,8 +260,17 @@ function fillSheet(): void {
       if (o && o.for === "wall" && TW.postTown(ctx, "you", at, o.good, "wall") === null) { wallStage = 1; wallGood = o.good; ok("wall"); continue; }
     }
     if (trainStage === 0 && wallStage >= 2 && P().credits >= 120) {
-      const o = TW.townOffer(ctx, "you", "train");
-      if (o && o.for === "train" && TW.postTown(ctx, "you", at, o.good, "train") === null) { trainStage = 1; trainId = String(o.ref); trainGood = o.good; ok("train"); continue; }
+      const o = TW.townOffer(ctx, "you", "train", at);
+      const ord = o?.for === "train" ? TW.town(ctx).orders.find((x) => x.id === String(o.ref)) : undefined;
+      // A posting for the train loads it at its whistle, so the good is one the train will still take then: what is
+      // left on the order after the holds other residents have posted for it at earlier whistles.
+      const shift0 = ctx.now() - S().clock.shift;
+      const posted = (g: Good) => S().residents.reduce((a, r) => a + ctx.boxes().filter((b) => b <= at && b - shift0 <= (ord?.leaves ?? -1)).reduce((k, b) => { const p = ctx.posting(r.id, b); return k + (p?.by === "town" && p.data?.for === "train" && p.data?.good === g ? HOLD : 0); }, 0), 0);
+      const g = ord?.goods.map((x) => ({ g: x.g, room: x.need - x.loaded - posted(x.g) })).filter((x) => x.room >= HOLD).sort((a, b) => b.room - a.room)[0]?.g;
+      if (o && ord && g) {
+        const l0 = ord.loaders.you?.[g] ?? 0, s0 = store(g);
+        if (TW.postTown(ctx, "you", at, g, "train") === null) { trainStage = 1; trainId = ord.id; trainGood = g; trainPosted = { at, l0, s0 }; ok("train"); continue; }
+      }
     }
     // Otherwise the Company's best ticket.
     const co = TR.companyOffers(ctx)[0];
@@ -292,15 +301,15 @@ function tryWall(): void {
 }
 
 const loads: Record<string, Partial<Record<Good, number>>> = {};
+/** Keeper four: a town posting for the train loads it from the gate at its whistle and brings nothing home. */
+let trainPosted: { at: number; l0: number; s0: number } | null = null;
 function tryTrain(): void {
-  if (trainStage !== 1 || store(trainGood) < 1) return;
+  if (trainStage !== 1 || !trainPosted || ctx.now() < trainPosted.at) return;
   const o = TW.town(ctx).orders.find((x) => x.id === trainId);
   if (!o) { trainStage = 0; return; }
-  const n = Math.min(HOLD, store(trainGood)), s0 = store(trainGood), l0 = o.goods.find((x) => x.g === trainGood)?.loaded ?? 0;
-  const err = TW.playerLoad(ctx, o.id, trainGood, n);
-  if (err) { trainStage = 0; return; }
-  const took = s0 - store(trainGood);
-  if (took <= 0 || o.goods.find((x) => x.g === trainGood)!.loaded !== l0 + took || (o.loaders.you?.[trainGood] ?? 0) < took) { join("train", false, "the load was not booked on the order"); return; }
+  const took = (o.loaders.you?.[trainGood] ?? 0) - trainPosted.l0;
+  if (took <= 0) { trainStage = 0; return; }
+  if (store(trainGood) > trainPosted.s0) { join("train", false, `the posting for the train brought ${store(trainGood) - trainPosted.s0} ${trainGood} home`); return; }
   (loads[o.id] ??= {})[trainGood] = (loads[o.id]![trainGood] ?? 0) + took;
   trainStage = 2;
 }

@@ -8,7 +8,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { World, newWorld } from "../works/core/world";
 import { EV, MOD, TICKET } from "../works/core/keys";
-import { GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Fixture } from "../works/core/types";
+import { GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, possessive, type Ctx, type Fixture } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
 import * as P from "../works/systems/progress/rules";
 import * as G from "../works/systems/goals/rules";
@@ -383,6 +383,8 @@ head("Keeper three: what may be pinned, how near a practical is, the plate form,
   const ws = P.wants(ctx, "you"), ids = ws.map((x) => x.id);
   check(["lampman.1", "fitter.1", "shotfirer.1", "signalman.1", "foreman.bench.1"].every((id) => ids.includes(P.wantId(id))) && !ids.includes(P.wantId("lampman.2")),
     `R1b: wants are each practical the resident could sit (${ws.length}), not one whose prerequisite is unheld`);
+  check(ws.every((x) => !/s's\b/.test(x.title)) && possessive("gus") === "gus's" && possessive("Accounts", true) === "Accounts'" && possessive("Registry", true) === "Registry's",
+    `a possessive is formed by the helper: a plural name ending in s takes the apostrophe alone, a resident's name 's (${ws.map((x) => x.title).filter((t) => /Trials/.test(t)).join(", ")})`);
   const l1 = () => P.wants(ctx, "you").find((x) => x.id === P.wantId("lampman.1"))!;
   check(l1().title === "Lampman I's practical" && l1().needs.some((n) => n.of === "brass" && n.have === 0 && n.need === 2) && l1().needs.some((n) => n.of === "count" && n.need === 10 && /chambers/.test(n.label ?? "")),
     `the want states the fee and what the practical asks: ${l1().needs.map((n) => `${n.have} of ${n.need} ${n.label ?? n.of}`).join(", ")}`);

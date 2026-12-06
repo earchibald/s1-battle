@@ -15,8 +15,9 @@ import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type WorldState } from "../w
 import { SYSTEMS } from "../works/systems";
 import { FIRST_PAY, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, PARTY_NAME, settingDef, type KnockonState } from "../works/systems/knockon/model";
 import {
-  EV_TURN, canTurn, countRows, digest, digestFolded, docket, effective, giveTurn, liveRows, mainCause, setupDemo, strayRows, tally,
+  EV_TURN, canTurn, countRows, digest, digestFolded, docket, effective, giveTurn, hatchRows, liveRows, mainCause, setupDemo, strayRows, tally,
 } from "../works/systems/knockon/rules";
+import { OLD_HANDS } from "../works/places/deep/data";
 
 import { MARCH_FROM, VOTE_FROM, giveVote, leading, postAt, tally as resolutionTally, turnsGiven, type AuditState } from "../works/systems/audit/rules";
 import { STAND_CHARGE, auditClaims, auditLine, canStand, standFor, type Slice as YardSlice } from "../works/places/lines/rules";
@@ -659,6 +660,17 @@ if (!only) {
     ok(ss.notices.some((x) => x.kind === "hooter" && new RegExp(`The Audit, Line ${line.id}: .*${ss.player.name}'s`).test(x.text)), "the result is on the hooter with the resident's name");
     ok(!(ss.places.lines as YardSlice).stands?.[target.id], "the stand is struck off once heard");
   }
+}
+
+// The old hands' hatches on the board: every one the Deep can open reads as a hatch and what it does, never its one
+// sentence printed twice.
+{
+  const wh = new World(newWorld(1961)); wh.use(SYSTEMS);
+  for (const h of OLD_HANDS) wh.ctx.emit(EV.oldHand, { who: "you", id: h.id });
+  const rows = hatchRows(wh.ctx);
+  const what = (x: { what: string }) => x.what.split(":").slice(1).join(":").trim() || x.what;
+  ok(rows.length === OLD_HANDS.length && rows.every((x) => x.name !== what(x) && !what(x).startsWith(x.name) && what(x).length > 0),
+    `every old hand's hatch row names the hatch once and says what it does (${rows.map((x) => `${x.name} | ${what(x)}`).join("; ")})`);
 }
 
 console.log(failures ? `FAILED: ${failures} of ${checks} checks` : `ok: ${checks} checks`);

@@ -11,6 +11,12 @@ export const GOODS: Good[] = ["grit", "coolant", "plate", "windings", "cells", "
 export const GOOD_LABEL: Record<Good, string> = {
   grit: "grit", coolant: "coolant", plate: "plate", windings: "windings", cells: "cells", lenses: "lenses", toolsteel: "tool steel",
 };
+/**
+ * A name's possessive in the Company's style. A resident's name always takes 's ("len's", "gus's"). The name of a thing
+ * that is a plural (a department, a scheme, a ticket's trade) takes the apostrophe alone when it ends in s ("Accounts'",
+ * "Enquiries'", "the Baths'"): pass `plural` for those. Never build "'s" by hand on a name that may end in s.
+ */
+export function possessive(name: string, plural = false): string { return plural && /s$/.test(name) ? `${name}'` : `${name}'s`; }
 
 /** Three whistles a day, seven days a week, eight weeks an era. `shift` counts from 0 at Monday 06.00 of week 1. */
 export interface Clock { era: number; shift: number }
