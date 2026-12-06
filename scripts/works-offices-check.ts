@@ -11,12 +11,13 @@
  *    (python3 scripts/works-models/offices6_sim.py 200, competent, alone).
  * 5. The place in the town: clock in, a scripted visit, the docket, credits, the whistle, the other callers.
  */
-import { World, newWorld } from "../works/core/world";
+import { World, looksIn, newWorld } from "../works/core/world";
 import { EV } from "../works/core/keys";
 import * as E from "../works/places/offices/model";
 import * as N from "../works/places/offices/night";
 import { offices } from "../works/places/offices/index";
 import { scriptedVisit } from "../works/places/offices/policy";
+import { SHIFT_WAGE, STARTING_PURSE } from "../works/core/types";
 
 let failures = 0;
 function ok(cond: unknown, what: string): void { if (!cond) { failures++; console.error("FAILED: " + what); } }
@@ -220,7 +221,7 @@ for (const tender of Object.keys(PAPER)) {
   ctx.on(EV.memo, (p) => seen.push(`memo:${p.kind}`));
   ok(N.openTonight(ctx).length === 1 && N.openTonight(ctx)[0]!.id === "enquiries", "week 1 opens Enquiries");
   ok(N.docket(ctx).length >= 2 && N.docket(ctx).every((l) => !!l.pay), "every docket line says what it pays");
-  let visitsDone = 0, strongrooms = 0, paid = 0, spent = 0;
+  let visitsDone = 0, strongrooms = 0, paid = 0, spent = 0, credited = 0;
   for (let shift = 0; shift < 63; shift++) {
     if (shift % 2 === 0) {
       const credits = st.player.credits, charge = st.player.charge;
@@ -247,7 +248,11 @@ for (const tender of Object.keys(PAPER)) {
       ok(db !== null && !S.inside, "a debrief after the visit");
       ok(st.player.credits === credits + db.credits, "the debrief's credits are what was paid");
       ok(db.pay === db.items.reduce((a2, x) => a2 + x.value, 0) + db.wages, "pay is everything brought out plus wages");
-      visitsDone++; paid += db.pay; spent += db.charge;
+      ok(db.credits === db.wages + db.items.filter((x) => x.fate === "sold").reduce((a2, x) => a2 + x.value, 0), "only paper, small things and wage packets are credited");
+      // One visit a box: the box this visit took is spent, and a second clock-in this shift is refused.
+      const again = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+      ok(!again.ok && /One visit a box/.test(again.text[0] ?? "") && !S.inside && st.player.credits === credits + db.credits, `a second visit on the same box is refused (${again.text[0]})`);
+      visitsDone++; paid += db.pay; spent += db.charge; credited += db.credits;
     }
     world.soundWhistle();
     ok(JSON.stringify(JSON.parse(JSON.stringify(st))) === JSON.stringify(st), "state does not survive JSON at shift " + shift);
@@ -306,9 +311,14 @@ for (const tender of Object.keys(PAPER)) {
   console.log("pending files after 3 weeks of ground-floor visits: " + N.fileStatus(ctx).map((f) => `${f.file.ref} ${f.closed ? "closed" : f.needs.filter((n) => n.have).length + "/" + f.needs.length}`).join(", "));
   ok(S.debrief !== null && Array.isArray(S.debrief.advice) && S.debrief.advice.length <= 3, "the docket carries up to three lines of advice");
   const before = st.player.articles.length;
-  if (before) { const c = st.player.credits, a = st.player.articles[0]!; N.sell(ctx, a.id); ok(st.player.credits === c + a.worth && st.player.articles.length === before - 1, "an article sells at the hatch for its valuation"); }
-  console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 3 weeks: ${(paid / spent).toFixed(1)} cr a charge, ${Math.round(paid / visitsDone)} cr and ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
-    + ` punch tape ${st.player.punchTape}, articles carried home ${before}, register entries ${st.register.length}, callers' notices ${callers.length}, state ${Math.round(JSON.stringify(st.places.offices).length / 1024)} KB.`);
+  ok(before > 0 && st.player.articles.every((a) => a.kept === st.clock.era), "every article carried home from the Offices is on the mantelpiece, in the kept column");
+  if (before) { const c = st.player.credits, a = st.player.articles[0]!; ok(!N.sell(ctx, a.id) && st.player.credits === c && st.player.articles.length === before, "the hatch does not buy an article (visit.md: nothing moves from the kept column into credits)"); }
+  const perVisit = credited / visitsDone;
+  console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 3 weeks: ${Math.round(paid / visitsDone)} cr a visit at the hatch's tenth of everything brought out, of which ${perVisit.toFixed(1)} cr credited, ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
+    + ` punch tape ${st.player.punchTape} (${(st.player.punchTape / visitsDone).toFixed(1)} a visit), articles kept ${before}, register entries ${st.register.length}, callers' notices ${callers.length}, state ${Math.round(JSON.stringify(st.places.offices).length / 1024)} KB.`);
+  // visit.md: an evening in person turns time into tape and articles, and pays about a posting or less in credits.
+  ok(perVisit <= SHIFT_WAGE && perVisit >= 15, `a careful visit is credited about a posting or less (${perVisit.toFixed(1)} cr against ${SHIFT_WAGE} cr a shift)`);
+  ok(st.player.punchTape / visitsDone >= 0.5 && before / visitsDone >= 1, `a careful visit pays in the kept column: ${(st.player.punchTape / visitsDone).toFixed(1)} punch tape and ${(before / visitsDone).toFixed(1)} articles a visit`);
 }
 
 // A visit played through the place's own calls, as the screen plays it: charge is taken as it is spent.
@@ -444,7 +454,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
 // The callers: over an unattended era they close some pending files, bring out some of the Minutes and stamp some memos,
 // all by name. A name is a person: every caller is a resident of an occupied house, and calls only at a whistle it looks in.
 {
-  let memos = 0, closed = 0, folios = 0, visits = 0, absent = 0, strangers = 0, frames = 0, boxless = 0;
+  let memos = 0, closed = 0, folios = 0, visits = 0, absent = 0, strangers = 0, frames = 0, boxless = 0, callerPay = 0;
   const TOWNS = 6;
   for (let seed = 1; seed <= TOWNS; seed++) {
     const world = new World(newWorld(seed * 13, "you", people));
@@ -460,12 +470,16 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
       posted.set(key, (posted.get(key) ?? 0) + 1);
       if (posted.get(key)! > 1) frames++;
     });
+    let credited = 0;
     ctx.on(EV.visit, (q) => {
-      visits++; acted(q.who);
+      visits++; acted(q.who); credited += Number(q.pay); callerPay += Number(q.pay);
       if (q.who !== "you" && ctx.posting(String(q.who), ctx.boxes()[0]!)?.kind !== "offices") boxless++;
     });
     ctx.on(EV.strongroom, (q) => acted(q.who));
     for (let sh = 0; sh < 21 * 8 - 1; sh++) world.soundWhistle();
+    // Every credit a caller was paid went into that caller's own purse, and nowhere else (only the Offices are in play here).
+    const purses = st.residents.filter((r) => !r.isPlayer).reduce((n, r) => n + ctx.purse(r.id), 0);
+    ok(purses === STARTING_PURSE * (st.residents.length - 1) + credited && st.player.credits === STARTING_PURSE, `callers' pay goes into their own purses: ${purses - STARTING_PURSE * (st.residents.length - 1)} cr in purses against ${credited} cr announced`);
     closed += S.filesClosed.length; folios += Object.keys(S.minutes).length;
     ok(Object.values(S.minutes).every((w) => names.has(w)), "every folio the callers brought out has a resident's name on it");
     ok(Object.values(S.fileBy).every((w) => names.has(w)), "everything the callers put on a file has a resident's name on it");
@@ -473,7 +487,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     ok((st.counts ? Object.values(st.counts).flat() : []).every((w) => ids.has(w)), "every strongroom counted is counted to a resident of the town");
     ok(st.notices.filter((x) => x.place === "offices" && /^MEMO/.test(x.text)).every((x) => / by .+ and posted by /.test(x.text)), "a caller's memo on the board names the caller and the crew");
   }
-  console.log(`\nCallers alone, ${TOWNS} unattended eras at ${people} people (ground floor every week, second floor from week 3, basement from week 6): ${(visits / TOWNS).toFixed(0)} visits, ${(memos / TOWNS).toFixed(1)} memos stamped, ${(closed / TOWNS).toFixed(1)} of ${N.FILES.length} pending files closed, ${(folios / TOWNS).toFixed(1)} of ${N.MINUTES.length} folios of the Minutes brought out, an era.`);
+  console.log(`\nCallers alone, ${TOWNS} unattended eras at ${people} people (ground floor every week, second floor from week 3, basement from week 6): ${(visits / TOWNS).toFixed(0)} visits, ${(callerPay / Math.max(1, visits)).toFixed(1)} cr credited a visit, ${(memos / TOWNS).toFixed(1)} memos stamped, ${(closed / TOWNS).toFixed(1)} of ${N.FILES.length} pending files closed, ${(folios / TOWNS).toFixed(1)} of ${N.MINUTES.length} folios of the Minutes brought out, an era.`);
   ok(strangers === 0, `no visit, memo or strongroom carries an id outside the town's residents (${strangers})`);
   ok(absent === 0, `an understudy calls only at a whistle it looks in (${absent} calls by one who was away)`);
   ok(frames === 0, `a Branch posts one memo a whistle, as the person's does (${frames} over)`);
@@ -498,28 +512,53 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
 // What each floor pays a careful caller and a greedy one, alone with the fixer. Careful keeps a box for the walk out and two for the watchman; greedy keeps none.
 {
   const NIGHTS = 150;
-  let memos = 0;
+  let memos = 0, creditedAll = 0;
   console.log(`\nBy floor, scripted fixer alone, ${NIGHTS} nights a department: cr a charge, strongroom opened and shown out, careful then greedy.`);
   for (const dept of [...N.ROTA, N.BASEMENT]) {
     const row = (greedy: boolean) => {
-      let pay = 0, charge = 0, shown = 0, sr = 0, n = 0;
+      let pay = 0, charge = 0, shown = 0, sr = 0, n = 0, cr = 0, tape = 0, safes = 0;
       for (let seed = 1; seed <= NIGHTS; seed++) {
         const [s, you] = nightOf(dept, seed);
         scriptedVisit(s, "you", { greedy });
         ok(you.out !== null, `${dept.name}: the scripted caller left (seed ${seed})`);
         n++; pay += E.pay(you); charge += you.charge; shown += Number(you.out === "shown out"); sr += Number(E.strongroomOf(s).open);
+        const home = N.takeHome(you); cr += home.credits; tape += home.tape + (E.strongroomOf(s).open ? 2 : 0);
+        safes += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open));
         if (!greedy) memos += E.broughtOut(you).filter((a) => a.memo && a.stamped).length;
       }
-      return { per: pay / charge, pay: pay / n, shown: shown / n, sr: sr / n };
+      return { per: pay / charge, pay: pay / n, shown: shown / n, sr: sr / n, cr: cr / n, tape: tape / n, safes };
     };
     const c = row(false), g = row(true), pc = (x: number) => `${Math.round(x * 100)}%`.padStart(4);
-    console.log(`  ${dept.name.padEnd(24)} ${dept.floor.padEnd(13)} ${N.FLOOR[dept.floor]!.ask.label.padEnd(23)} careful ${c.per.toFixed(1).padStart(4)} cr a charge (${Math.round(c.pay)} cr), strongroom ${pc(c.sr)}, shown out ${pc(c.shown)}   greedy ${g.per.toFixed(1).padStart(4)} (${Math.round(g.pay)} cr), strongroom ${pc(g.sr)}, shown out ${pc(g.shown)}`);
+    console.log(`  ${dept.name.padEnd(24)} ${dept.floor.padEnd(13)} ${N.FLOOR[dept.floor]!.ask.label.padEnd(23)} careful ${c.per.toFixed(1).padStart(4)} valued a charge (${Math.round(c.pay)} cr), credited ${c.cr.toFixed(0).padStart(2)} cr and ${c.tape.toFixed(1)} tape, strongroom ${pc(c.sr)}, shown out ${pc(c.shown)}   greedy ${g.per.toFixed(1).padStart(4)} (${Math.round(g.pay)} cr), strongroom ${pc(g.sr)}, shown out ${pc(g.shown)}`);
+    ok(c.safes === 0 && g.safes === 0, `${dept.name}: the head's safe never opens to a caller alone`);
+    // About a posting or less: a department whose strongroom a lone caller seldom opens sells more paper instead of keeping a prize.
+    ok(c.cr <= SHIFT_WAGE * 1.25, `${dept.name}: a careful visit is credited about a posting or less (${c.cr.toFixed(1)} cr against ${SHIFT_WAGE})`);
+    creditedAll += c.cr;
     // Every department, every floor: the band of 28 to 35 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
     ok(c.per >= 28 && c.per <= 35, `${dept.name}: a careful caller is paid inside the band of 28 to 35 cr a charge (${c.per.toFixed(1)})`);
     ok(c.shown <= 0.12, `${dept.name}: a careful caller is seldom shown out (${Math.round(c.shown * 100)}%)`);
     if (dept.id === "registry") ok(c.sr === 0, "Registry's press takes no saw, and a lone fixer with one stamp to hand does not open it");
   }
-  console.log(`  memos stamped at a head's desk and brought out by the careful caller: ${memos} in ${NIGHTS * 9} visits`);
+  console.log(`  memos stamped at a head's desk and brought out by the careful caller: ${memos} in ${NIGHTS * 9} visits; credited ${(creditedAll / 9).toFixed(1)} cr a visit across the nine departments`);
+  ok(creditedAll / 9 <= SHIFT_WAGE, `across the departments a careful visit is credited less than a posting pays (${(creditedAll / 9).toFixed(1)} cr)`);
+  // The same careful caller with a neighbour's signature on tonight's docket: the second signature on every seal that asks for two.
+  console.log(`\nThe careful fixer with a second signature on the docket, ${NIGHTS} nights a department: strongroom opened, head's safe opened, and the neighbour's share of the packets.`);
+  for (const id of ["enquiries", "personnel", "registry", "boiler"]) {
+    const dept = N.deptById(id);
+    let sr = 0, safe = 0, share = 0, sr1 = 0;
+    for (let seed = 1; seed <= NIGHTS; seed++) {
+      const [s1] = nightOf(dept, seed);
+      scriptedVisit(s1, "you"); sr1 += Number(E.strongroomOf(s1).open);
+      const [s] = nightOf(dept, seed);
+      E.cosign(s, "mara");
+      scriptedVisit(s, "you");
+      sr += Number(E.strongroomOf(s).open); safe += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open));
+      share += N.paidOf(s.people.find((q) => q.name === "mara")!.wages);
+    }
+    console.log(`  ${dept.name.padEnd(24)} strongroom ${Math.round((100 * sr) / NIGHTS)} in 100 (alone ${Math.round((100 * sr1) / NIGHTS)}), head's safe ${Math.round((100 * safe) / NIGHTS)} in 100, mara's share ${(share / NIGHTS).toFixed(1)} cr a night`);
+    if (id === "registry") ok(sr1 === 0 && sr >= NIGHTS / 10, `Registry's press opens to two signatures where a caller alone does not (${sr} against ${sr1} of ${NIGHTS})`);
+    ok(safe >= NIGHTS / 10, `${dept.name}: with two signatures the careful caller opens the head's safe (${safe} of ${NIGHTS})`);
+  }
   ok(memos > 0, "the scripted caller stamps a form into a memo at the head's desk when it has a stamp to spare");
 }
 
@@ -534,6 +573,103 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   }
   console.log(`  Personnel, 60 nights: strongroom cuts made quietly ${quiet}, aloud ${aloud}.`);
   ok(quiet > 0 && aloud === 0, "under the dictaphone a careful caller cuts the strongroom only with tread to spare");
+}
+
+// ---- two signatures (neighbours.md, "Ask, by name", slip 3: "A second signature wanted at the Offices tonight")
+{
+  /** A town, and a 22.00 whistle within the week at which the understudies wanted look in (or do not). */
+  const town = (seed: number) => { const w = new World(newWorld(seed, "you", people)); w.use([offices]); return w; };
+  const nights = [2, 5, 8, 11, 14, 17, 20];
+  const comes = (w: World, id: string, at: number) => looksIn(w.state, w.state.residents.find((r) => r.id === id)!, 1, at);
+  const until = (w: World, at: number) => { while (w.ctx.now() < at) w.soundWhistle(); };
+  /** Into the back office with the machines gone and the watchman at the far end of his round, as the memo checks do. */
+  const toBack = (w: World) => {
+    const S = N.sl(w.ctx), s = S.night!.visit, p = N.me(w.ctx)!;
+    for (const r of s.rooms) { r.door = null; for (const t of r.things) if (t.t === "machine") t.gone = true; }
+    p.room = 6; p.entered = [0, 1, 2, 3, 4, 5, 6]; s.watch = 0; s.rest = 2; s.dir = 1;
+    return { S, s, p };
+  };
+  const signSafe = (w: World) => N.playTurn(w.ctx, { me: [["sign", N.SAFE], ["search", N.SAFE], ["stay", null]], bot: null });
+  const safeOf = (s: E.Visit) => E.boxesOf(s.rooms[6]!).find((b) => b.name === N.SAFE)!;
+  const unders = (w: World) => w.state.residents.filter((r) => !r.isPlayer).map((r) => r.id);
+  const find = (w: World, want: boolean) => { for (const at of nights) for (const id of unders(w)) if (comes(w, id, at) === want) return { at, id }; return null; };
+
+  for (const asker of ["you", "them"] as const) {
+    // The person and an understudy who looks in that night: the person as the asker, then as the one who signs.
+    const w = town(41), ctx = w.ctx, hit = find(w, true)!;
+    ok(!!hit, "an understudy looks in on some night this week");
+    const name = ctx.resident(hit.id)!.name, purse0 = ctx.purse(hit.id);
+    ctx.emit(EV.answer, asker === "you" ? { id: "s1", who: hit.id, kind: "signature", ref: `sig:${hit.at}`, from: "you" } : { id: "s1", who: "you", kind: "signature", ref: `sig:${hit.at}`, from: hit.id });
+    ok(N.partnerOf(ctx, "you", hit.at) === hit.id && N.pairsAhead(ctx).length === 1, `${asker}: the answered slip books the two of them for that night`);
+    ok(N.docket(ctx).some((l) => l.text.includes(name) && /signatures/.test(l.text)), `${asker}: the docket names the night and the neighbour`);
+    until(w, hit.at);
+    ok(N.signedIn(ctx, hit.id) && ctx.posting(hit.id, ctx.boxes()[0]!)?.kind === "offices", `${asker}: ${name} signs the gatehouse docket at the whistle, and it takes their box`);
+    ok(!N.sl(ctx).callers.some((c) => c.shift === w.state.clock.shift && c.who === name && /brought|shown out|finished|opened/.test(c.text)), `${asker}: their visit is the signed one, not a second visit of their own`);
+    ok(ctx.purse(hit.id) === purse0, `${asker}: nothing is paid to ${name} for signing alone`);
+    const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+    ok(d.ok && N.sl(ctx).night!.partner?.id === hit.id && d.text.some((l) => l.includes(`${name} signed the gatehouse docket`)), `${asker}: clocking in that night finds ${name}'s signature on the docket`);
+    const { S, s } = toBack(w);
+    ok(E.strongroomOf(s).sigs.includes(name) && safeOf(s).sigs.includes(name), `${asker}: ${name}'s name stands as a signature on the strongroom and the head's safe`);
+    const tape0 = w.state.player.punchTape;
+    ok(signSafe(w).ok && safeOf(s).open, `${asker}: one signature of the person's own opens the head's safe`);
+    s.people.find((q) => q.you)!.room = 3;
+    ok(N.free(ctx, "leave").ok && N.me(ctx) === null, `${asker}: out by the second landing`);
+    const db = S.debrief!, share = db.partner?.share ?? 0;
+    ok(share > 0 && ctx.purse(hit.id) === purse0 + share, `${asker}: ${name} is paid a share of the safe's packet into their own purse (${share} cr)`);
+    ok(w.state.player.punchTape - tape0 >= 2 && w.state.register.some((e) => /head's safe/.test(e.what) && e.who.includes(name)), `${asker}: the safe's reels are punch tape, and the Register names both (${w.state.player.punchTape - tape0} tape)`);
+  }
+  {
+    // Alone: no stamp stands for the second signature and no tool opens the safe.
+    const w = town(42), ctx = w.ctx;
+    ok(N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok, "alone: clocking in");
+    const { s, p } = toBack(w);
+    p.pockets.push(E.art(E.mkRng(5), "stamp"), E.art(E.mkRng(6), "stamp"));
+    ok(N.playTurn(ctx, { me: [["sign", N.SAFE], ["stamp", N.SAFE], ["search", N.SAFE]], bot: null }).ok, "alone: the turn is played");
+    ok(!safeOf(s).open && safeOf(s).sigs.length === 1 && E.stampsOf(p) === 2, "alone: a signature and a stamp do not open the head's safe, and the stamp is kept");
+    ok(/two callers' signatures/.test(E.missing(s, 6, safeOf(s)).join(" ")), "alone: the safe says it wants a second caller");
+  }
+  {
+    // Booked, but the understudy does not look in that night: the person goes in alone, and nobody's box is taken for them.
+    const w = town(43), ctx = w.ctx, miss = find(w, false)!;
+    ctx.emit(EV.answer, { id: "s2", who: miss.id, kind: "signature", ref: `sig:${miss.at}`, from: "you" });
+    until(w, miss.at);
+    const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+    ok(d.ok && !N.sl(ctx).night!.partner && d.text.some((l) => /has not come in/.test(l)) && ctx.posting(miss.id, ctx.boxes()[0]!) === null, "a neighbour who does not look in that night does not sign, and their box is left alone");
+  }
+  {
+    // Two understudies who both come: one visit, the better of two dice, the head's safe, and what is credited split.
+    let tried = 0, pairs = 0, safes = 0, even = 0;
+    for (let seed = 50; seed < 90 && pairs < 12; seed++) {
+      const w = town(seed), ctx = w.ctx, ids = unders(w);
+      let found: { at: number; a: string; b: string } | null = null;
+      for (const at of nights) { const c = ids.filter((id) => comes(w, id, at)); if (c.length >= 2) { found = { at, a: c[0]!, b: c[1]! }; break; } }
+      if (!found) continue;
+      tried++;
+      ctx.emit(EV.answer, { id: "s3", who: found.b, kind: "signature", ref: `sig:${found.at}`, from: found.a });
+      until(w, found.at - 1);
+      const pa = ctx.purse(found.a), pb = ctx.purse(found.b);
+      const seen: string[] = [];
+      ctx.on(EV.visit, (q) => { if (ctx.now() === found!.at) seen.push(String(q.who)); });
+      until(w, found.at);
+      const box = (id: string) => ctx.posting(id, ctx.boxes()[0]!);
+      if (box(found.a)?.label.includes("two signatures") && box(found.b)?.label.includes("two signatures")) pairs++;
+      if (ctx.purse(found.a) - pa === ctx.purse(found.b) - pb && seen.filter((x) => x === found!.a || x === found!.b).length === 2) even++;
+      if (w.state.register.some((e) => /head's safe/.test(e.what))) safes++;
+    }
+    console.log(`  two signatures between understudies: ${pairs} of ${tried} booked pairs went in on one docket, ${even} split what was credited evenly, ${safes} opened the head's safe.`);
+    ok(tried > 0 && pairs === tried && even === tried, "two understudies who both come go in on one docket, each takes a box, and what is credited is split");
+    ok(safes > 0, "a pair of understudies opens the head's safe now and then");
+  }
+  {
+    // One visit a box: a posting in the next box is struck off by the visit and said so; a visit below or a hearing refuses it.
+    const w = town(44), ctx = w.ctx, at = ctx.boxes()[0]!;
+    ctx.post("you", at, { kind: "company", by: "trade", label: "Company, 7-C" });
+    const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+    ok(d.ok && ctx.posting("you", at)?.kind === "offices" && d.text.some((l) => /Company, 7-C.*struck off/.test(l)), "a visit strikes off the posting in the next box, and says which");
+    const w2 = town(45), c2 = w2.ctx;
+    c2.post("you", c2.boxes()[0]!, { kind: "below", by: "deep", label: "below, Level 2" }, { force: true });
+    ok(!N.clockIn(c2, N.openTonight(c2)[0]!.id).ok && w2.state.player.charge === 27, "no visit while the machine is below in that box, and no charge taken");
+  }
 }
 
 console.log(failures ? `\nFAILED: ${failures} checks` : "\nok");

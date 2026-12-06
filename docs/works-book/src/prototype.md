@@ -6,9 +6,9 @@ On 5 December 2026 the whole of this book was built as one browser page, in a mo
 
 ## What it is
 
-One page, `works.html`, with no server behind it. You are one resident of a town of 24. The other 23 are simulated: each has a name, a crew, a street and a habit, and each does a day's business at every whistle. The clock stands still until you press **Sound the whistle**, which passes one shift for the whole town. Three whistles make a day, 21 a week and 168 an era.
+One page, `works.html`, with no server behind it. You are one resident of a town of 24 houses in six streets of four, and a street is a crew. In the morning the other 23 were simulated residents who each did a day's business at every whistle. Since [Neighbours](#neighbours) was built {changed}, `?people=` sets how many houses are occupied, 3, 6, 12 or 24 (24 if not given), and the rest stand TO LET with no card. The others in the town are understudies for people. Each has a name, a street, a habit and a temper that says how often it looks in, and it acts only at a whistle when it does, under the rules a person's press would meet, from its own purse and store. Its lamp is lit while it has been seen in the last 21 whistles. The clock stands still until you press **Sound the whistle**, which passes one shift for the whole town. Three whistles make a day, 21 a week and 168 an era.
 
-Every place in the book is there and playable: the docket and the Shift Report, the yard with its twelve lines and weekly hearings, trade, the town and its wall, the Deep with fights at a face, the Offices at night, the Tote, and the State of the Works, which shows what one place has done to another. Fights are real. They run in the arena's simulator with the trained brain for the Company's units, and any fight can be watched again exactly as it was fought.
+Every place in the book is there and playable, nine of them: the docket with the day sheet at its head and the Shift Report, the yard with its twelve lines and weekly hearings, trade, the town and its wall, the Deep with fights at a face, the Offices at night, the Tote, the ticket office, and the State of the Works, which shows what one place has done to another. A machine does one job a shift. You post it to a box of the day sheet, the next three whistles ahead, and the town's postings are settled together at each whistle ([the visit](#visit)). Fights are real. They run in the arena's simulator with the trained brain for the Company's units, and any fight can be watched again exactly as it was fought.
 
 The game is saved in the browser. The footer exports and imports a save, and starts a new town.
 
@@ -20,16 +20,17 @@ The game is saved in the browser. The footer exports and imports a save, and sta
 | Start it | `npx vite --port 5273` and open `localhost:5273/works.html` |
 | A game that is not saved | add `?fresh=1` to the address |
 | Another town | add `?seed=7`, or any number |
-| Keys | `1` to `8` change place, `W` sounds the whistle, `Esc` shuts a sheet |
+| Fewer people | add `?people=6`, or 3 or 12; the New town sheet also asks |
+| Keys | `1` to `9` change place, `W` sounds the whistle, `?` opens the help sheet, `Esc` shuts a sheet |
 | Check it | `npx tsx scripts/works-check.ts` plays a whole era with every place running |
 
 A walkthrough in slides, with a first week laid out day by day, is at [the deck](https://claude.ai/artifact/VSMqSTRsC1HzFbfJo1y4cx).
 
 ## How it was built
 
-I wrote a small shared core first: the town's state, the clock, a seeded source of chance, a ledger, events, and a contract saying how a place plugs in. Eleven agents then built one place each against that contract, at the same time, and a twelfth joined them up. After that, scripted testers drove the page in a real browser: one played a new resident's first week, one went deep into the Deep and the Offices, one ran three weeks on end and measured the economy. Their findings were fixed the same morning and are listed in [Evidence](#evidence). Since then further rounds of agents, one to each place, have widened it with the bench, the Audit's fortnight, the Offices' upper floors, a slower wall and the Tote's public prices, and a round is at work as I write, building among other things a ticket office.
+I wrote a small shared core first: the town's state, the clock, a seeded source of chance, a ledger, events, and a contract saying how a place plugs in. Eleven agents then built one place each against that contract, at the same time, and a twelfth joined them up. After that, scripted testers drove the page in a real browser: one played a new resident's first week, one went deep into the Deep and the Offices, one ran three weeks on end and measured the economy. Their findings were fixed the same morning and are listed in [Evidence](#evidence). Since then further rounds of agents, one to each place, have widened it with the bench, the Audit's fortnight, the Offices' upper floors, a slower wall, the Tote's public prices and a ticket office. The last two rounds built the two design parts written in the afternoon into every place: [the visit](#visit), which gives a machine one posting a shift and sets pay at a tenth, and [Neighbours](#neighbours), which gives the town houses, lamps, purses, crews of four and understudies who act only as a person could.
 
-Each place has a check that plays it without a browser, and one check plays a scripted fortnight and asserts 29 joins between places, such as a claim filed in the yard opening a market at the Tote in the same shift.
+Each place has a check that plays it without a browser, and the era check runs at 3, 6, 12 and 24 people. One check plays a scripted fortnight and now asserts 41 joins between places, such as a claim filed in the yard opening a market at the Tote in the same shift, and a town posting bringing a hold home from the gate to be placed on the wall.
 
 ## How far to trust it
 
@@ -38,9 +39,9 @@ Each place has a check that plays it without a browser, and one check plays a sc
 | Fights | Real | The same |
 | Each place's rules | Real, carried over from the paper models where one existed | The same, tuned with people |
 | The clock | You press it | Three whistles a day, at 06.00, 14.00 and 22.00 |
-| Your neighbours | 23 simulated residents | People |
+| Your neighbours | 2 to 23 understudies, acting only when they look in and only as a person could | People |
 | Going in together | Alone | Crews in the Deep and pairs in the Offices |
-| How residents speak | Three stamps on a notice | The same |
+| How residents speak | Two stamps on a deed, and printed ask slips to one resident | The same |
 | The saved game | This browser | A server, as [Building it for real](#server) sets out |
 
 The page can tell us whether the design can be built, whether a week holds together, and where a resident's attention goes. It cannot tell us the thing the game is for, which is whether neighbours make it better. No person has played it yet. Every result from the morning came from a script or a simulation, and is tagged {model} wherever this book quotes one.

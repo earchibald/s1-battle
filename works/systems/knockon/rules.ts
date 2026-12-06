@@ -171,6 +171,8 @@ export function giveTurn(ctx: Ctx, who: string, main: MainId, setting: string): 
   if (!canTurn(ctx, who).ok || !s.mains[main]?.unlocked || !available(s, main).some((x) => x.id === setting)) return false;
   s.turns[who] = { main, setting };
   if (isYou(ctx, who)) {
+    // A turn given is a press that changes state: it lights the lamp (the core ignores this while a whistle is settled).
+    ctx.seen("you");
     ctx.emit(EV_TURN, { who: "you", main, setting });
     ctx.notice(`Your turn on the mains is given: ${lower(MAINS[main].name)} ${settingDef(main, setting)!.label}. The count closes Sunday 22.00.`, { cause: ctx.state.player.name, place: ID });
   }
@@ -434,7 +436,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
   if (share === "first" && isYou(ctx, who)) {
     ctx.addCredits(FIRST_IN_TOWN_CREDITS, "First in the town");
     say(ctx, `First in the town: ${label.toLowerCase()}. ${FIRST_IN_TOWN_CREDITS} cr on top of your own first.`, deedPlace(deed));
-  }
+  } else if (share === "first" && ctx.resident(who)) ctx.credit(who, FIRST_IN_TOWN_CREDITS, "First in the town");
 }
 
 export interface CountRow {
@@ -485,19 +487,33 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
   } else if (id === "official") {
     const him = name || "the pit official";
     p.articles.push({ id: `key-e${ctx.state.clock.era}-L${arg}`, name: `${cap(him)}'s key`, worth: FIRST_PAY.key, from: "the Deep", docket: `Taken from ${him} on Level ${arg}, ${ctx.when()}.` });
-    text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth 20 cr).`;
+    text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth ${FIRST_PAY.key} cr).`;
   } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the post"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
   else if (id === "strongroom") {
     p.punchTape += 2;
     ctx.state.flags[`knockon.files.${arg}`] = true;
     text = `Your first time into the ${arg} strongroom. 2 punch tape, and the department's files are yours to read for the era.`;
-  } else if (id === "line") { ctx.addCredits(FIRST_PAY.line, "First line taken"); text = `Your first line taken this era. The Company returns a tenth of its transfer fee: ${FIRST_PAY.line} cr.`; }
+  } else if (id === "line") { ctx.addCredits(FIRST_PAY.line, "First line taken"); text = `Your first line taken this era. The Company pays the new keeper's allowance: ${FIRST_PAY.line} cr.`; }
   // A resident's first run and first crates on the wall are on the Induction card, which pays them once in a life. The
   // era's allowance for them starts with the resident's second era, so the same deed is never paid twice.
   else if ((id === "run" || id === "wall") && inductionEra(ctx)) text = "";
-  else if (id === "run") { ctx.addCredits(FIRST_PAY.run, "First run sold"); text = `Your first run sold this era. A carman's first-load allowance: ${FIRST_PAY.run} cr.`; }
+  else if (id === "run") { ctx.addCredits(FIRST_PAY.run, "First hold carried"); text = `Your first hold carried on a posting this era. A carman's first-load allowance: ${FIRST_PAY.run} cr.`; }
   else if (id === "wall") { ctx.addCredits(FIRST_PAY.wall, "First crates on the wall"); text = `Your first crates on the wall this era. ${FIRST_PAY.wall} cr against the Clerk's receipt.`; }
   if (text) say(ctx, text, def.place);
+  return true;
+}
+/**
+ * An understudy's firsts, under the person's rule: the Company pays the same allowances into its own purse, once an era
+ * each, and the first hold and the first crates are paid from Era 2 as the person's are. Brass, tape and articles are
+ * not kept by the core for an understudy, so the firsts that pay in them pay it nothing here.
+ */
+export function payUnderstudyFirst(ctx: Ctx, who: string, id: "line" | "run" | "wall"): boolean {
+  if (!ctx.resident(who) || isYou(ctx, who)) return false;
+  const s = S(ctx), list = ((s.usFirsts ??= {})[who] ??= []);
+  if (list.includes(id)) return false;
+  list.push(id);
+  if (id !== "line" && inductionEra(ctx)) return true;
+  ctx.credit(who, FIRST_PAY[id], `First ${id}`);
   return true;
 }
 /** How many of a first the player has taken this era, for the screen. */
@@ -539,9 +555,11 @@ export function onStrayCleared(ctx: Ctx, p: { who?: string; name?: string }): vo
   const y = ctx.state.strays.find((x) => x.name === name), note = s.strays[name];
   if (y) {
     ctx.state.strays = ctx.state.strays.filter((x) => x !== y);
-    if (isYou(ctx, who)) {
-      ctx.addCredits(y.bounty ?? 0, `Bounty on ${name}`);
-      for (const g of GOODS) { const n = y.hoard?.[g] ?? 0; if (n > 0) ctx.addGoods(g, n); }
+    // Into the clearer's own purse and store, the person's or an understudy's alike.
+    const payee = isYou(ctx, who) ? "you" : ctx.resident(who) ? who : "";
+    if (payee) {
+      ctx.credit(payee, y.bounty ?? 0, `Bounty on ${name}`);
+      for (const g of GOODS) { const n = y.hoard?.[g] ?? 0; if (n > 0) ctx.stock(payee, g, n); }
     }
     ctx.notice(`${name} cleared by ${whoOf(ctx, who)}: ${y.bounty ?? 0} cr bounty and its hoard (${hoardText(y)}).`, { cause: whoOf(ctx, who), place: y.level > 0 ? "deep" : "lines", kind: "board" });
   }
@@ -712,23 +730,36 @@ export function leadingCrew(ctx: Ctx): { crewId: string; count: number; lines: W
   return top ? { crewId: top[0], count: top[1].length, lines: [...top[1]].sort((a, b) => (a.heldSince ?? 0) - (b.heldSince ?? 0)) } : null;
 }
 
-function holderFighter(ctx: Ctx, crewId: string): Fighter {
-  const p = ctx.state.player;
-  if (crewId === p.crewId) {
+/**
+ * The machine that keeps a crew's line, as the yard records it (state.places.lines.keptBy and machines, read
+ * defensively). A machine enters a hearing on its owner's press and no other way: keeping a line it took is that press,
+ * so the person's machine stands here only when the yard says it keeps the line. A line put in a crew's hands with no
+ * keeper recorded is kept by its first understudy, never the person, as the yard does; one whose keeper was stood down
+ * has no machine on it.
+ */
+function holderFighter(ctx: Ctx, line: WorksLine): Fighter {
+  const p = ctx.state.player, crewId = line.holder ?? "";
+  const yard = ctx.state.places.lines as { keptBy?: Record<string, unknown>; machines?: Record<string, { name?: unknown; kind?: unknown; build?: unknown }> } | undefined;
+  const members = (ctx.crew(crewId)?.members ?? []).filter((id) => !!ctx.resident(id));
+  const k = yard?.keptBy?.[line.id];
+  const keeper = typeof k === "string" && members.includes(k) ? k : k === "" ? null : members.find((id) => id !== "you") ?? null;
+  if (keeper === "you") {
     const kind = (KINDS as string[]).includes(p.bot.kind) ? (p.bot.kind as Kind) : "saw";
     const f = ctx.engine.stock(kind, { id: "you", name: p.bot.name, owner: "you" });
     if (p.bot.build !== undefined && p.bot.build !== null) f.build = p.bot.build;
     return f;
   }
-  // The crew's keeper as the yard keeps it, read defensively; it stands as last fitted, which needs nobody's press. Its
-  // owner is a resident of the crew's street, never a house standing empty.
-  const crew = ctx.crew(crewId), n = crew ? crew.branch : 0;
-  const yard = (ctx.state.places.lines as { keepers?: Record<string, { name?: unknown; kind?: unknown }> } | undefined)?.keepers?.[crewId];
-  const kind = typeof yard?.kind === "string" && (KINDS as string[]).includes(yard.kind) ? (yard.kind as Kind) : KINDS[n % KINDS.length]!;
-  const name = typeof yard?.name === "string" && yard.name ? yard.name : `${crewLabel(ctx, crewId).toUpperCase()} KEEPER`;
-  const members = (crew?.members ?? []).filter((id) => !!ctx.resident(id));
-  const owner = members.find((id) => ctx.resident(id)?.habit === "keeper") ?? members[0] ?? crewId;
-  return ctx.engine.stock(kind, { id: `keeper-${crewId}`, name, owner });
+  if (!keeper) {
+    const f = ctx.engine.stock(line.gang.kind, { id: `keeper-${crewId}`, name: "NO MACHINE STOOD" });
+    delete f.owner;
+    return f;
+  }
+  const m = yard?.machines?.[keeper];
+  const kind = typeof m?.kind === "string" && (KINDS as string[]).includes(m.kind) ? (m.kind as Kind) : "saw";
+  const name = typeof m?.name === "string" && m.name ? m.name : "STOCK NO. 1";
+  const f = ctx.engine.stock(kind, { id: `keeper-${crewId}`, name, owner: keeper });
+  if (m?.build !== undefined && m.build !== null) f.build = m.build;
+  return f;
 }
 
 function announceMark(ctx: Ctx, s: KnockonState, i: number): void {
@@ -763,7 +794,7 @@ function landMark(ctx: Ctx, s: KnockonState, i: number): void {
       try {
         const up = classAt(classIdx(line.gang.grade) + 1);
         const a = ctx.engine.company(line.gang.kind, up, { id: `head-office-${line.id}`, name: `HEAD OFFICE ${line.id}` });
-        const b = holderFighter(ctx, line.holder);
+        const b = holderFighter(ctx, line);
         const fx: Fixture = {
           id: `knockon-claim-e${st.clock.era}-s${shift}`, shift: shift + THREE_SHIFTS, title: `Head Office claim, Line ${line.id}`, by: ID, a, b,
           seed: ctx.seedFor("knockon.claim"), stake: `If the Class ${up} unit wins, the reward on ${crewLabel(ctx, line.holder)}'s lines doubles. If the holder wins, a Class ${up} kill plate.`,
@@ -846,8 +877,10 @@ function markReward(ctx: Ctx, s: KnockonState, p: { crewId?: string; fromCrewId?
   const mk = s.head.marks[1]!;
   if (mk.state !== "live" || !p.fromCrewId || p.fromCrewId !== mk.crewId || !p.crewId || p.crewId === mk.crewId || !ctx.crew(p.crewId)) return;
   const doubled = mk.outcome.includes("doubled"), reward = MARK2_REWARD * (doubled ? 2 : 1);
-  if (p.crewId === ctx.state.player.crewId) ctx.addCredits(reward, "Head Office reward");
-  hooter(ctx, `${crewLabel(ctx, p.crewId)} took Line ${p.lineId ?? ""} from ${crewLabel(ctx, mk.crewId)} and collects Head Office's reward: ${reward} cr.`, "Head Office, second mark", "lines");
+  // The reward is the resident's whose claim took the line, into their own purse: a crew-mate's win pays nobody else.
+  const who = String(p.who ?? ""), payee = isYou(ctx, who) ? "you" : ctx.resident(who) && crewOf(ctx, who) === p.crewId ? who : "";
+  if (payee) ctx.credit(payee, reward, "Head Office reward");
+  hooter(ctx, `${crewLabel(ctx, p.crewId)} took Line ${p.lineId ?? ""} from ${crewLabel(ctx, mk.crewId)}${payee ? `, and ${payee === "you" ? "you collect" : `${nameOf(ctx, payee)} collects`} Head Office's reward: ${reward} cr` : `. Head Office's reward of ${reward} cr goes to whoever filed the claim`}.`, "Head Office, second mark", "lines");
 }
 
 /* ------------------------------------------------------------------ old hands and the era card */
@@ -961,10 +994,10 @@ export function subscribe(ctx: Ctx): void {
     s.head.file += p?.fromCrewId ? FILE_POINTS.lineFromCrew : FILE_POINTS.lineFromCompany;
     if (line && crewId && !p?.fromCrewId) gangerBelow(ctx, s, line, crewId);
     markReward(ctx, s, p ?? {});
-    if (isYou(ctx, p?.who)) payFirst(ctx, "line");
+    if (isYou(ctx, p?.who)) payFirst(ctx, "line"); else payUnderstudyFirst(ctx, String(p?.who ?? ""), "line");
   });
-  ctx.on(EV.runSold, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "run"); });
-  ctx.on(EV.placed, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "wall"); });
+  ctx.on(EV.runSold, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "run"); else payUnderstudyFirst(ctx, String(p?.who ?? ""), "run"); });
+  ctx.on(EV.placed, (p) => { if (isYou(ctx, p?.who)) payFirst(ctx, "wall"); else payUnderstudyFirst(ctx, String(p?.who ?? ""), "wall"); });
   ctx.on(EV.oldHand, (p) => onOldHand(ctx, p ?? {}));
   ctx.on(EV.strayWoken, (p) => onStrayWoken(ctx, p ?? {}));
   ctx.on(EV.strayCleared, (p) => onStrayCleared(ctx, p ?? {}));

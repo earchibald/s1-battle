@@ -176,8 +176,8 @@ export const FIRSTS: FirstDef[] = [
   { id: "official", label: "Beat a pit official", pays: `his key, to carry home (worth ${FIRST_PAY.key} cr)`, per: "each level", place: "deep" },
   { id: "boss", label: "Beat the post at the foot of a horizon", pays: "3 brass, and your name on the main's house", per: "each horizon", place: "deep" },
   { id: "strongroom", label: "Open a department's strongroom", pays: "2 punch tape, and the files are yours to read", per: "each department", place: "offices" },
-  { id: "line", label: "Take a line at a hearing", pays: `${FIRST_PAY.line} cr, a tenth of the transfer fee returned by the Company`, per: "once", place: "lines" },
-  { id: "run", label: "Sell a run", pays: `${FIRST_PAY.run} cr, a carman's first-load allowance`, per: "once", place: "trade", card: true },
+  { id: "line", label: "Take a line at a hearing", pays: `${FIRST_PAY.line} cr, the new keeper's allowance from the Company`, per: "once", place: "lines" },
+  { id: "run", label: "Carry a hold on a posting", pays: `${FIRST_PAY.run} cr, a carman's first-load allowance`, per: "once", place: "trade", card: true },
   { id: "wall", label: "Place crates on the wall", pays: `${FIRST_PAY.wall} cr against the Clerk's receipt`, per: "once", place: "town", card: true },
 ];
 /** What a `card` first pays in the resident's first era: the Induction card has the row, and pays it once. */
@@ -311,6 +311,8 @@ export interface KnockonState {
   names: Record<string, string>;
   /** The player's firsts paid this era: "inset.3", "line". */
   firsts: string[];
+  /** An understudy's firsts paid this era, by resident id, under the person's rule (the credit ones; see payFirst). */
+  usFirsts?: Record<string, string[]>;
   /** The mains ambition: weeks in which the player gave a turn, and weeks on the winning side. */
   ambition: { weeks: number; won: number };
   strays: Record<string, StrayNote>;
@@ -336,7 +338,7 @@ export function freshState(era: number): KnockonState {
   return {
     era,
     mains: { conveyor: freshMain("conveyor"), pumps: freshMain("pumps"), dampers: freshMain("dampers"), shutters: freshMain("shutters") },
-    turns: {}, turnsWeek: 1, lastVote: {}, throws: {}, effects: [], names: {}, firsts: [], ambition: { weeks: 0, won: 0 },
+    turns: {}, turnsWeek: 1, lastVote: {}, throws: {}, effects: [], names: {}, firsts: [], usFirsts: {}, ambition: { weeks: 0, won: 0 },
     strays: {}, gangers: [], gangerWeek: {}, head: { file: 0, marks: [freshMark(), freshMark(), freshMark()], shuttersOpened: false },
     card: [], seq: 0, started: false, demo: false,
   };

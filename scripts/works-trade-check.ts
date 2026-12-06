@@ -4,11 +4,13 @@
  *
  * Asserts: crates are conserved through every whistle; every rate stays in 21..45; a box holds one posting (a second
  * post for the same whistle is refused) and nobody is credited more than one posting a shift; a contested ticket goes to
- * the earlier name on the call and the other is paid the next ticket; only a member whose lamp is lit carries from the
- * crew's dock; nobody owes more than two favours or holds more than five; a debt freezes while its debtor's lamp is out
- * and lapses at the Audit if it is still out; no stamp changes any trade figure; the Company's carters never take a want
- * younger than two whistles; a gift outside the crew is three holds a week and is docketed; the stocktake stands three
- * shifts. Prints what the Company's tickets pay a week.
+ * the earlier name on the call and the other is paid the next ticket; a posting whose ticket is gone takes the best
+ * ticket left; only a member whose lamp is lit carries from the crew's dock, the person included; an understudy buys
+ * from its own purse and puts up a want's credits from it; nobody owes more than two favours or holds more than five; a
+ * debt freezes while its debtor's lamp is out and lapses at the Audit if it is still out; no stamp changes any trade
+ * figure; the Company's carters never take a want younger than two whistles; a gift outside the crew is three holds a
+ * week, to a crew-mate unlimited, and is docketed; a crates slip answered moves the answerer's crates within that limit
+ * and enters a favour when asked for one; the stocktake stands three shifts. Prints what the Company's tickets pay.
  *
  *   npx tsx scripts/works-trade-check.ts [--seed N] [--people N]
  */
@@ -83,11 +85,14 @@ function era(n: number): { perWeek: number; tickets: number; wants: number; fill
 function orderOfCall(): string {
   const w = mk(), ctx = w.ctx, st = w.state;
   for (let i = 0; i < 4; i++) w.soundWhistle();
-  // Find a Company bin with a short ticket and a next one, and two names, one earlier on the call than the other.
+  // Find a Company dock with a first ticket and a next one (a dock the cart leaves alone: neither full nor nearly), and
+  // two names, one earlier on the call than the other.
   const at = ctx.now() + 1;
+  const pick = (ts: R.Ticket[]) => ts.find((x) => x.rank === 0 && x.key.startsWith("dock:") && R.slice(ctx).lines[x.key.slice(5)]!.dock <= R.DOCK_CAP - 4 && ts.some((y) => y.key === x.key && y.rank === 1));
+  if (!pick(R.companyTickets(ctx))) R.slice(ctx).lines[st.lines.find((l) => l.holder === null)!.id]!.dock = 3 * HOLD;
   const tickets = R.companyTickets(ctx);
-  const t = tickets.find((x) => x.short && x.key.startsWith("bin:") && tickets.some((y) => y.key === x.key && y.rank === 1));
-  if (!t) { check(false, "no bin printed a short ticket and a next one"); return ""; }
+  const t = pick(tickets);
+  if (!t) { check(false, "no dock printed a first ticket and a next one"); return ""; }
   const order = R.callOrder(ctx, at);
   const a = order.find((x) => x !== "you")!, b = "you";
   const first = order.indexOf(a) < order.indexOf(b) ? a : b, second = first === a ? b : a;
@@ -101,10 +106,10 @@ function orderOfCall(): string {
   const d1 = done.find((d) => d.who === first), d2 = done.find((d) => d.who === second);
   const next = tickets.find((y) => y.key === t.key && y.rank === 1)!;
   check(!!d1 && (d1.note === "the short ticket" || d1.note === "the first ticket"), `the earlier name (${first}, ${d1?.place}) did not get the first ticket: ${d1?.label} ${d1?.note}`);
-  check(!!d2 && (d2.note === "the next ticket" || d2.net === R.GATE_CARRIAGE), `the later name (${second}, ${d2?.place}) was not paid the next ticket: ${d2?.label} ${d2?.note}`);
+  check(!!d2 && d2.note === "the next ticket" && d2.net === next.pay, `the later name (${second}, ${d2?.place}) was not paid the next ticket: ${d2?.label} ${d2?.note}`);
   const c = R.callPlace(ctx, "you", ctx.now() + 1), c2 = R.callPlace(ctx, "you", ctx.now() + 2);
   check(c2.place === (c.place === 1 ? c.of : c.place - 1), `the roll did not start one name later the next whistle (${c.place} then ${c2.place})`);
-  return `Order of call: ${t.key} short ticket ${t.pay} cr to ${first === "you" ? "you" : R.nameOf(ctx, first)} (${R.ordinal(d1?.place ?? 0)} on the call), ${d2?.net} cr to the ${R.ordinal(d2?.place ?? 0)}, the next ticket printed at ${next.pay} cr`;
+  return `Order of call: ${t.key} ${t.short ? "short" : "first"} ticket ${t.pay} cr to ${first === "you" ? "you" : R.nameOf(ctx, first)} (${R.ordinal(d1?.place ?? 0)} on the call), ${d2?.net} cr to the ${R.ordinal(d2?.place ?? 0)}, the next ticket printed at ${next.pay} cr`;
 }
 
 // ---------------------------------------------------------------- the dock: lit lamps only
@@ -126,9 +131,101 @@ function dock(): string {
   const d0 = R.slice(ctx).lines["7-A"]!.dock;
   w.soundWhistle();
   const d = R.slice(ctx).done.find((x) => x.who === mate);
-  check(!!d && d.net === R.GATE_CARRIAGE && R.slice(ctx).lines["7-A"]!.dock >= d0, `the away mate's crew posting carried from the dock: ${d?.label}`);
+  check(!!d && d.kind === "company" && !d.label.includes("7-A dock") && R.slice(ctx).lines["7-A"]!.dock >= d0, `the away mate's crew posting carried from the dock: ${d?.label}`);
+  // The person is no exception: with their lamp out they are refused as a crew-mate is.
+  ctx.lampLit = (who: string) => (who === "you" ? false : lit(who));
+  const youOut = R.quoteRun(ctx, spec, "you");
+  check(!youOut.ok && /lamp is out/.test(youOut.why ?? ""), `the person carried from the dock with the lamp out: ${youOut.why}`);
   ctx.lampLit = lit;
-  return `Dock: a mate with the lamp out is refused ("${out.why}") and does gate carriage instead`;
+  return `Dock: a resident with the lamp out, the person too, is refused ("${out.why}") and the posting takes ${d?.note ? `"${d.note}"` : d?.label}`;
+}
+
+// ---------------------------------------------------------------- a posting whose ticket is gone
+function ticketGone(): string {
+  const w = mk(), ctx = w.ctx, st = w.state;
+  for (let i = 0; i < 4; i++) w.soundWhistle();
+  const at = ctx.now() + 1;
+  // A Company bin that prints a single ticket: one hold in it, room for one more (staged).
+  const l = st.lines.find((x) => x.holder === null && R.RECIPE[x.good].length === 1)!, g = R.RECIPE[l.good][0]!;
+  R.slice(ctx).lines[l.id]!.bin[g] = HOLD;
+  const tickets = R.companyTickets(ctx), key = `bin:${l.id}:${g}`;
+  if (tickets.filter((t) => t.key === key).length !== 1) { check(false, `the staged bin ${key} did not print a single ticket`); return ""; }
+  for (const r of st.residents) ctx.unpost(r.id, at);
+  const order = R.callOrder(ctx, at), two = order.slice(0, 2);
+  const p = R.companyOffers(ctx).find((o) => o.posting.ref === key)!;
+  for (const who of two) check(R.postOffer(ctx, who, at, p).ok, `${who} could not post ${key}`);
+  const best = tickets.filter((t) => t.key !== key).sort((a, b) => b.pay - a.pay)[0];
+  w.soundWhistle();
+  const d = R.slice(ctx).done.find((x) => x.who === two[1]);
+  check(!!d && d.net > R.GATE_CARRIAGE && /best ticket left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
+  return `A ticket gone: the second name on ${key} took the best ticket left, ${d?.net} cr (printed best ${best?.pay ?? 0} cr), not ${R.GATE_CARRIAGE} cr at the gate`;
+}
+
+// ---------------------------------------------------------------- purses: an understudy pays from its own
+function purses(): string {
+  const w = mk(), ctx = w.ctx, st = w.state;
+  holdOut(st);
+  const s = R.slice(ctx);
+  const mate = ctx.crew("crew1")!.members[0]!, line = R.lineById(st, "12-A")!;
+  const g = R.RECIPE[line.good][0]!;
+  s.lines[line.id]!.bin[g] = 0;
+  const spec: R.RunSpec = { from: "gate", good: g, crates: HOLD, to: `bin:${line.id}` };
+  st.purses[mate] = 0;
+  const broke = R.quoteRun(ctx, spec, mate);
+  check(!broke.ok && /Needs/.test(broke.why ?? ""), `an understudy with an empty purse could buy feed at the gate: ${broke.why}`);
+  st.purses[mate] = 200;
+  const q = R.quoteRun(ctx, spec, mate);
+  check(q.ok && q.buy > 0, `an understudy with 200 cr could not buy feed: ${q.why}`);
+  const at = ctx.now() + 1;
+  for (const r of st.residents) ctx.unpost(r.id, at);
+  ctx.post(mate, at, { kind: "crew", by: "trade", label: "feed", ref: line.id, data: { from: "gate", good: g, to: `bin:${line.id}` } });
+  w.soundWhistle();
+  check(ctx.purse(mate) === 200 - q.buy - q.toll, `the understudy's purse was not charged the gate's price: ${ctx.purse(mate)} of 200 less ${q.buy + q.toll}`);
+  // A want's credits are put up from the asker's own purse, and come back when it lapses.
+  const w2 = mk(), c2 = w2.ctx, s2 = w2.state;
+  holdOut(s2);
+  for (const m of c2.crew("crew1")!.members) s2.purses[m] = 0;
+  const t2 = R.slice(c2);
+  for (const l of s2.lines.filter((x) => x.holder === "crew1")) for (const gg of R.RECIPE[l.good]) t2.lines[l.id]!.bin[gg] = 0;
+  c2.present = () => true;
+  R.postWants(c2);
+  const broke2 = t2.wants.filter((x) => x.by === "crew1" && !x.favour);
+  check(broke2.length === 0, `a crew whose members' purses are empty posted ${broke2.length} wants for credits`);
+  for (const m of c2.crew("crew1")!.members) s2.purses[m] = 500;
+  t2.wants = t2.wants.filter((x) => x.by !== "crew1");
+  R.postWants(c2);
+  const paid = t2.wants.filter((x) => x.by === "crew1" && !x.favour);
+  const out = c2.crew("crew1")!.members.reduce((a, m) => a + 500 - c2.purse(m), 0);
+  check(paid.length > 0 && out === paid.reduce((a, x) => a + (x.escrow ?? 0), 0) && paid.every((x) => !!x.who), `wants for credits were not put up from a member's purse (${paid.length} wants, ${out} cr out)`);
+  for (const x of paid) x.until = s2.clock.shift;
+  R.postWants(c2);
+  const back = c2.crew("crew1")!.members.reduce((a, m) => a + 500 - c2.purse(m), 0);
+  check(back === t2.wants.filter((x) => x.by === "crew1" && !x.favour).reduce((a, x) => a + (x.escrow ?? 0), 0), `a lapsed want's credits did not come back (${back} cr still out)`);
+  return `Purses: an understudy with nothing is refused feed at the gate; with 200 cr it pays ${q.buy + q.toll} cr; ${paid.length} wants put up ${out} cr from members' purses, returned on lapsing`;
+}
+
+// ---------------------------------------------------------------- the crates ask
+function cratesAsk(): string {
+  const w = mk(), ctx = w.ctx, st = w.state, s = R.slice(ctx);
+  const mate = ctx.crew("crew0")!.members.find((m) => m !== "you")!;
+  const outside = st.residents.find((r) => r.crewId !== "crew0")!.id;
+  ctx.stock(outside, "plate", 10);
+  st.places.goals = { nb: { slips: [{ id: "s1", text: "Crates wanted: 4 plate at the sidings by Friday, for a favour." }, { id: "s2", text: "Crates wanted: 4 plate at the sidings by Friday, for nothing." }] } };
+  const n1 = R.answerCrates(ctx, { id: "s1", who: outside, from: "you", ref: "crates:plate:4:sidings" });
+  check(n1 === 4 && ctx.held("you", "plate") === 4 && ctx.held(outside, "plate") === 6, `a crates slip did not move 4 plate from the answerer to the asker (${n1})`);
+  check(s.favours.some((f) => f.owedBy === "you" && f.heldBy === outside && R.open(f)), "a crates slip for a favour did not leave the asker owing one");
+  check(st.notices.some((n) => /^Given: 4 plate from .*on a slip/.test(n.text)), "the crates slip's gift was not docketed with who gave it");
+  // Outside the crew the gift limit holds: 6 a week, 4 already given.
+  const n2 = R.answerCrates(ctx, { id: "s2", who: outside, from: "you", ref: "crates:plate:4:sidings" });
+  check(n2 === 2, `the gift limit outside the crew was not kept on a second slip (${n2} moved, wants 2)`);
+  check(s.favours.filter((f) => f.owedBy === "you").length === 1, "a slip for nothing left a favour owed");
+  // A crew-mate is not limited, and an answerer moves only what they hold.
+  ctx.stock(mate, "grit", 3);
+  const n3 = R.answerCrates(ctx, { id: "s3", who: mate, from: "you", ref: "crates:grit:4:sidings" });
+  check(n3 === 3 && ctx.held(mate, "grit") === 0, `a crew-mate's answer did not move what they held (${n3})`);
+  const n4 = R.answerCrates(ctx, { id: "s4", who: mate, from: "you", ref: "crates:grit:4:sidings" });
+  check(n4 === 0, "an answerer with none sent crates");
+  return `Crates ask: 4 plate sent on a slip for a favour (owed), then 2 within the week's limit outside the crew; a crew-mate sent the 3 grit they held`;
 }
 
 // ---------------------------------------------------------------- favours: frozen and lapsed
@@ -179,17 +276,19 @@ function stamps(): string {
 // ---------------------------------------------------------------- gifts
 function gifts(): string {
   const w = mk(), ctx = w.ctx, st = w.state;
-  ctx.addGoods("plate", 10);
+  ctx.addGoods("plate", 20);
   const mate = ctx.crew("crew0")!.members.find((m) => m !== "you")!;
   const out = st.residents.find((r) => r.crewId !== "crew0")!.id;
-  check(R.giveCrates(ctx, "you", mate, "plate", 2) !== null, "a gift went to a crew-mate");
+  check(R.giveCrates(ctx, "you", mate, "plate", 8) === null && ctx.held(mate, "plate") === 8, "eight crates could not be given to a crew-mate (no limit inside the crew)");
   check(R.giveCrates(ctx, "you", out, "plate", 2) === null && R.giveCrates(ctx, "you", out, "plate", 4) === null, "three holds could not be given outside the crew");
-  check(R.giveCrates(ctx, "you", out, "plate", 2) !== null, "more than three holds were given in a week");
+  check(R.giveCrates(ctx, "you", out, "plate", 2) !== null, "more than three holds were given outside the crew in a week");
+  check(ctx.held(out, "plate") === 6 && st.player.store.plate === 6, `crates not where the gifts put them (${ctx.held(out, "plate")} with the neighbour, ${st.player.store.plate} kept)`);
+  check(R.giveCrates(ctx, out, "you", "coolant", 2) !== null, "a resident gave crates they did not hold");
   const g = R.slice(ctx).gifts;
-  check(g.length === 2 && g.every((x) => x.from === "you" && x.to === out) && st.notices.some((n) => /^Given: .* docket/.test(n.text)), "a gift was not docketed with who gave it");
+  check(g.length === 3 && g.every((x) => x.from === "you") && st.notices.filter((n) => /^Given: .* docket/.test(n.text)).length === 3, "a gift was not docketed with who gave it");
   for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
   check(R.giveCrates(ctx, "you", out, "plate", 2) === null, "a gift was refused the next week");
-  return `Gifts: ${R.GIFT_WEEK} crates a week outside the crew, refused to a crew-mate and past the limit, docketed`;
+  return `Gifts: ${R.GIFT_WEEK} crates a week outside the crew and refused past it, any number to a crew-mate, from the giver's own store only, docketed`;
 }
 
 // ---------------------------------------------------------------- the stocktake
@@ -211,6 +310,6 @@ for (const n of people === 24 ? [24, 6] : [people]) {
   console.log(`${String(n).padStart(2)} people: the Company's tickets pay you ${r.perWeek} cr a week (${r.tickets} postings); wants ${r.wants} posted, ${r.filled} filled, ${r.carts} by the Company's carters in the last part of the era; favours ${r.favours} in the ledger, ${r.paid} paid`);
   // The band on a week of tickets is the economy check's, with every place in play; trade alone has no other work for anyone.
 }
-for (const f of [orderOfCall, dock, favours, stamps, gifts, stocktake]) console.log(f());
+for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake]) console.log(f());
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

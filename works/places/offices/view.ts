@@ -3,7 +3,7 @@
  * timetable of three beats, the time card, what you carry, the turn's actions), and a debrief after.
  * Touches the DOM; the rules are in model.ts and night.ts.
  */
-import type { Ctx } from "../../core/types";
+import { SHIFT_WAGE, type Ctx } from "../../core/types";
 import { button, h, note, panel, table, tag, toast } from "../../ui/kit";
 import * as E from "./model";
 import type { Act, Art, BotAct, Box, Machine, Person, Room, Visit } from "./model";
@@ -300,8 +300,8 @@ function personOptions(s: Visit, p: Person): Opt[] {
     if (t.t === "box") {
       const left = t.layers.length - t.searched;
       if (!t.open) {
-        if (t.wants.includes("two") && !t.sigs.includes(p.name) && t.sigs.length < 2) add(`sign ${t.name}`, ["sign", t.name], "your signature on the seal");
-        const stampUse = (t.wants.includes("stamp") && !t.stamped) || (t.wants.includes("two") && t.sigs.length < 2 && !t.sigs.includes("a counter-stamp"));
+        if (t.wants.includes("two") && !t.sigs.includes(p.name) && t.sigs.length < 2) add(`sign ${t.name}`, ["sign", t.name], t.pair ? (t.sigs.length ? `${t.sigs[0]}'s signature is on it: yours opens it` : "it wants a second caller's signature as well") : "your signature on the seal");
+        const stampUse = (t.wants.includes("stamp") && !t.stamped) || (t.wants.includes("two") && !t.pair && t.sigs.length < 2 && !t.sigs.includes("a counter-stamp"));
         if (stampUse) add(`stamp ${t.name}`, ["stamp", t.name], E.stampsOf(p) ? "uses a stamp" : "you have no stamp yet");
       }
       if (left > 0) add(`search ${t.name}`, ["search", t.name], t.open ? E.num(left, "drawer") : "sealed: opens only if the seal is finished first");
@@ -415,7 +415,7 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
           const need = E.missing(s, idx, t).map((m) => (m.startsWith("this room") ? "clock" : m.startsWith("two") ? `signatures ${t.sigs.length}/2` : "stamp"));
           for (const l of wrap(`SEALED: needs ${need.join(", ")}`)) lines.push([l, "ofc-amb"]);
           const alt = [t.brute.cut !== undefined ? `saw ${t.cuts}/${t.brute.cut}` : "", t.brute.force !== undefined ? `force ${t.brute.force}` : ""].filter(Boolean).join(", ");
-          for (const l of wrap(`${t.wage ? `wage packet ${t.wage}; ` : ""}or ${alt}`)) lines.push([l, "ofc-s"]);
+          for (const l of wrap(`${t.wage ? `wage packet ${t.wage}; ` : ""}${t.pair ? "two callers only" : alt ? `or ${alt}` : "no tool opens it"}`)) lines.push([l, "ofc-s"]);
         } else lines.push([left > 0 ? `${E.num(left, "drawer")} to search` : "empty", left > 0 ? "ofc-good" : "ofc-s"]);
         const act: Act = !t.open && t.wants.includes("two") && !t.sigs.includes(p.name) ? ["sign", t.name] : ["search", t.name];
         item(lines, () => pick(act), ic, `${act[0]} the ${t.name}`);
@@ -521,8 +521,8 @@ function carryPanel(ctx: Ctx, s: Visit, p: Person, doFree: (what: N.FreeAct, id?
     slots("Hands", p.hands, E.HANDS, "hand"), slots("Pockets", p.pockets, E.POCKETS, "pocket"), slots(`Tender (${t.name})`, t.load, t.frame, "tender"),
     h("div.ofc-lab", "Tender"), h("div", `force ${t.motors}, lamp ${t.lamp}, tread ${t.silent}, plating ${t.plating - t.took} of ${t.plating}`), h("div", tool),
     h("div.ofc-lab", "Ring"), h("div", s.ring.length ? s.ring.map((k) => `far door of room ${k.door}`).join(", ") : "no keys", s.passkeys ? `; ${E.num(s.passkeys, "pass key")}` : ""),
-    h("div.ofc-lab", "Safe whatever happens"), h("div", `${safe + p.wages} cr valued: ${safe} cr up the tube (${p.sent.length} sent), ${p.wages} cr in wage packets. The hatch pays ${N.paidOf(safe + p.wages)} cr.`),
-    h("div.ofc-lab", "If you walk out now"), h("div", `${E.pay({ ...p, out: "walked out" })} cr valued, ${N.paidOf(E.pay({ ...p, out: "walked out" }))} cr paid, for ${p.charge} charge`));
+    h("div.ofc-lab", "Safe whatever happens"), h("div", `${N.homeText(N.takeHome(p, false))}: ${safe} cr valued up the tube (${p.sent.length} sent), ${p.wages} cr in wage packets. The hatch pays a tenth of a valuation.`),
+    h("div.ofc-lab", "If you walk out now"), h("div", `${N.homeText(N.takeHome(p, true))}, for ${p.charge} charge`));
 }
 function logPanel(lines: string[]): HTMLElement {
   const box = h("div.ofc-log", lines.slice(-40).map((l) => {
@@ -557,6 +557,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     h("div.ofc-sub", h("b", "WATCHMAN  "), wmHere ? h("span.bad", "HERE, in this room") : `${E.wmWhere(s)}, ${E.num(d, "room")} from you`, `, ${E.watchText(s)}. A tick is any turn played or room walked.`),
     h("div.ofc-sub", h("b", `${N.KNOWN[dept.id]?.label ?? "FILED HERE"}  `), N.KNOWN[dept.id]?.text ?? dept.filed,
       dept.floor === "Ground floor" ? null : [h("br"), h("b", `${dept.floor.toUpperCase()}: ${N.FLOOR[dept.floor]!.ask.label}  `), N.FLOOR[dept.floor]!.ask.text]));
+  if (S.night!.partner) el.append(h("div.ofc-sub", h("b", "TWO SIGNATURES  "), `${S.night!.partner.name} signed the gatehouse docket. Their name stands second on every seal that asks for two tonight, and they share its wage packet. The ${N.SAFE} in room 6 opens to the two of you.`));
   if (p.over) el.append(h("div.ofc-banner.bad", `CARD FULL: ON OVERTIME. You can walk and do free things, but not play a turn. The watchman needs ${E.num(d, "tick")} to reach you; the nearest lift is ${E.num(E.walksOut(s, p.room), "walk")} away. Reach it first and you keep everything.`));
   else if (wmHere) el.append(h("div.ofc-banner.bad", "THE NIGHT WATCHMAN IS IN THE ROOM. Nobody walks out until a turn has been played here. Anyone on the spot his torch falls on, and not in cover, is shown out. A turn of only hiding or standing costs no charge, and fills a box."));
   else if (hunt === null && E.projectWatch(s, 1)[0] === p.room && p.room !== 0) el.append(h("div.ofc-banner", "The watchman walks into this room on the next tick. If you are still here he will stand over the turn after this one."));
@@ -652,7 +653,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
       h("div.row", button("T  Tube the dearest that will go", () => doFree("tubeBest"), { disabled: tubeLeft <= 0 || !E.carried(p).some((a) => a.tube && a.hands === 1) }), h("span.ofc-cost", `${tubeLeft} of ${E.tubeOf(s)} left here; paper (p) and small things (t) only`)),
       p.room === 3 ? h("div.row", button(`C  Punch the clock: ${E.clockAddsOf(s)} more boxes`, () => doFree("clock"), { disabled: p.clocked.includes(3) || p.boxes <= 0, tone: "go" }), h("span.ofc-cost", p.clocked.includes(3) ? "punched" : "once")) : null,
       room.shelf && room.shelf.length ? h("div", h("div.ofc-lab", `Shelf  ${room.shelf.length} of ${E.SHELF}`), room.shelf.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, E.worth(a)), button("take", () => doFree("offShelf", `#${a.id}`))))) : null,
-      E.liftsOf(s).includes(p.room) ? h("div.row", button("L  Leave by the lift", () => doFree("leave"), { disabled: wmHere, tone: "go" }), h("span.ofc-cost", `you keep all you carry: ${E.pay({ ...p, out: "walked out" })} cr`))
+      E.liftsOf(s).includes(p.room) ? h("div.row", button("L  Leave by the lift", () => doFree("leave"), { disabled: wmHere, tone: "go" }), h("span.ofc-cost", `you keep all you carry: ${N.homeText(N.takeHome(p, true))}`))
         : h("div.row", h("span.ofc-cost", `No lift on this landing. The lift is ${E.num(E.walksOut(s, p.room), "walk")} back, at room 0.`)));
   }
   const dirRows = E.directory(s).map((r) => [String(r.room), r.name, r.note]);
@@ -713,7 +714,15 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
       h("td", f.open ? tag("open", "good") : tag("shut", "bad")),
       h("td", h("div", f.why), h("div", h("b", `${f.ask.label}. `), f.ask.text, f.floor === "Ground floor" ? "" : ` ${f.dept.name}'s articles are valued at ${N.valuedAt(f.dept)} for each 100 on the ground floor.`)),
       h("td", f.cause))))))));
-  const again = S.night !== null && S.night.shift === ctx.state.clock.shift && S.night.dept === dept.id;
+  // Two signatures: a neighbour booked by slip to sign with you, tonight or later.
+  const ahead = N.pairsAhead(ctx)[0];
+  if (ahead) {
+    const tonight = ahead.at === ctx.now(), mate = N.partnerOf(ctx, "you", ahead.at), came = tonight && !!mate && N.signedIn(ctx, mate);
+    el.append(h(`div.ofc-banner${tonight && !came ? ".bad" : ""}`, h("b", "TWO SIGNATURES. "), tonight
+      ? (came ? `${ahead.with} signed the gatehouse docket at the whistle and waits on yours. Clock in tonight and it is one visit with two signatures: ${ahead.with}'s name stands second on every seal that asks for two, the ${N.SAFE} in the back office opens to the two of you, and ${ahead.with} shares the wage packets on those seals.`
+        : `${ahead.with} was booked to sign with you tonight and has not come in. The docket will have your name alone.`)
+      : `${ahead.with} is booked to sign with you on ${N.nightName(ctx, ahead.at)}. If they come in, that night is one visit with two signatures.`));
+  }
   const sheet = h("div.ofc-sheet");
   const known = N.KNOWN[dept.id];
   sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", "TONIGHT")),
@@ -725,9 +734,10 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   const out9 = E.walksOut(s, 6) + 6, short = !!s.roundFrom;
   // A caller who has never been in gets the three things that matter and the plan, with the rest folded under "The full sheet".
   const firstVisit = S.history.length === 0;
-  const short2 = pl.charge < E.CH_IN;
-  const clockRow = () => h("div.row", { style: { marginTop: "12px" } }, button(again ? `Clock in again at ${dept.name}: ${E.CH_IN} charge` : `Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 }),
-    h("span", short2 ? `You have ${pl.charge} charge.` : again ? "The rooms are as you left them this shift; a new card is issued." : `You have ${pl.charge} charge. With the ${S.tender}${firstVisit ? ", the pattern issued to you: the others are on the full sheet" : ""}.`));
+  const short2 = pl.charge < E.CH_IN, box = N.nextBoxFree(ctx, "you");
+  const clockRow = () => h("div.row", { style: { marginTop: "12px" } }, button(`Clock in at ${dept.name}: ${E.CH_IN} charge`, () => { const d = N.clockIn(ctx, dept.id); if (!d.ok) toast(d.text[0]!, "bad"); ctx.redraw(); }, { tone: "go", disabled: short2 || !box.ok }),
+    h("span", !box.ok ? box.why : short2 ? `You have ${pl.charge} charge.` : `You have ${pl.charge} charge. With the ${S.tender}${firstVisit ? ", the pattern issued to you: the others are on the full sheet" : ""}. `
+      + (box.displaces ? `The visit takes the next box on your day sheet, and strikes off what is posted there: ${box.displaces}.` : "The visit takes the next box on your day sheet.")));
   const plan = () => { const d = h("div"); d.append(deptPlan(s, null)); return d; };
   let full: HTMLElement = sheet;
   if (firstVisit) {
@@ -736,7 +746,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     full = h("details.ofc-full", { open: fullOpen || undefined, ontoggle: (e: Event) => { fullOpen = (e.currentTarget as HTMLDetailsElement).open; } }, h("summary", "The full sheet"));
     sheet.append(h("h4", "Three things for a first visit"),
       h("table.ofc-three", h("tbody",
-        h("tr", h("td", "What you are after"), h("td", `${dept.filed} The directory lists about ${listed} cr in the rooms, the most of it (about ${s.rooms[rich]!.listed}) in room ${rich}, the ${s.rooms[rich]!.name}. The Company's hatch pays a tenth of a valuation. You keep what you walk out with by a lift or send up a tube, and a first visit brings out little of the whole.`)),
+        h("tr", h("td", "What you are after"), h("td", `${dept.filed} The directory values the rooms at about ${listed} cr, the most of it (about ${s.rooms[rich]!.listed}) in room ${rich}, the ${s.rooms[rich]!.name}. The hatch pays a tenth of a valuation for paper and small things; punch tape is kept, and furniture and the prize go on your mantelpiece. You keep what you walk out with by a lift or send up a tube, and a first visit brings out little of the whole.`)),
         h("tr", h("td", "Your time card"), h("td", `${N.cardOf(dept)} boxes, and ${E.clockAddsOf(s)} more from the clock on the second landing, once. A turn played fills one and so does each room walked into. Keep enough to walk back to a lift: on a full card the watchman comes for you, and shown out you keep nothing you carry.`)),
         h("tr", h("td", "The watchman"), h("td", `He starts ${w === 0 ? "in his cubby by the lift" : `in room ${w}, the ${s.rooms[w]!.name}`}${w === 0 ? "" : `, ${E.num(away, "room")} from the lift landing where you come in`}, and walks his round a room a tick${short ? ", turning at the second landing" : ""}. Under each room the plan below says, in blue, in how many ticks he is due there.`)))),
       plan(), clockRow(), full);
@@ -746,7 +756,8 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   if (!firstVisit) full.append(h("h4", "The department"), plan());
   full.append(h("h4", "Directory"), h("table", h("tbody", E.directory(s).map((r) => h("tr", h("td", `Room ${r.room}`), h("td", r.name), h("td", r.note))))),
     h("div", sr.open ? "The strongroom is open already." : `Strongroom, room 6. Its seal needs the room's time clock punched, a stamp, and two signatures; alone, a second stamp stands for the second signature. Wage packet ${sr.wage} cr to the names on the finished seal. ${sr.brute.cut === undefined ? "It is sealed with the Company press and no saw will open it." : `Otherwise saw it, ${E.num(sr.brute.cut - sr.cuts, "cut")}, and the packet pays nobody.`}`,
-      prize ? ` The prize, the ${prize.name}, is valued at ${prize.value} cr: both hands, and it has to be walked out.` : ""));
+      prize ? ` The prize, the ${prize.name}, is valued at ${prize.value} cr: both hands, and it has to be walked out.` : ""),
+    h("div", `The ${N.SAFE}, room 6, by the window. Its seal wants two callers' signatures on tonight's docket: no stamp stands for one and no tool opens it, so a caller alone cannot open it. It holds two reels of punch tape and a wage packet for the two names. A neighbour's signature is asked for by slip, from their card: "A second signature wanted at the Offices tonight."`));
   const rounds: HTMLElement[] = [];
   s.rooms.forEach((r, j) => { for (const m of E.liveMachines(r)) rounds.push(h("tr", h("td", `Room ${j}`), h("td", m.name), h("td", M_DOES[m.kind]), h("td", E.knownRound(s, j, m).map((k, c) => `${c + 1} ${k === null ? "?" : r.spots[k]}`).join(", ")))); });
   const posted = rounds.length > 0 && s.rooms.some((r, j) => E.liveMachines(r).some((m) => E.knownRound(s, j, m).some((k) => k !== null)));
@@ -758,7 +769,7 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   full.append(h("h4", "Your time card"), h("div", `${N.cardOf(dept)} boxes. Every turn you play fills one, and so does every room you walk into. The clock on the second landing adds ${E.clockAddsOf(s)}, once. Straight to the back office and out by the ${out9 === 9 ? "second landing" : "one lift"} is ${out9} walks, which leaves ${N.cardOf(dept) + E.clockAddsOf(s) - out9} turns: every detour comes out of those. On a full card the watchman leaves his round and comes for you, a room a tick. Shown out, you keep wage packets and what you sent up a tube, and nothing you carry. The whistle shows out anyone still inside.`));
   full.append(h("h4", "What it costs, and what it pays"),
     h("div", `${E.CH_IN} charge to clock in, ${E.CH_ROOM} for each room you have not been in, ${E.CH_AGAIN} for each turn after the first in a room: about ${N.TYPICAL.charge} charge for a visit to the back office. Walking and hiding from the watchman cost no charge.`),
-    h("div", `The directory values everything in the building; the Company's hatch pays a tenth of a valuation, and a wage packet is drawn at a tenth of the figure on it. A careful visit alone brings out ${N.TYPICAL.valued} to 700 cr valued, which is ${N.TYPICAL.pay} to ${N.TYPICAL.most} cr paid${firstVisit ? ", and a first visit a good deal less" : ""}. Each reel of punch tape brought out is 1 punch tape. A strongroom opened is 2 punch tape and your name in the Register, once a department an era. Furniture and the prize are carried home, or sold at the hatch for a tenth of their valuation.`));
+    h("div", `The visit takes your machine with you, and with it the next box on your day sheet: an evening here is a shift's posting not made, about ${SHIFT_WAGE} cr. What it pays is mostly what you keep. Each reel of punch tape brought out is 1 punch tape, and a strongroom opened is 2 more and your name in the Register, once a department an era. Furniture and the prize go on your mantelpiece; the hatch does not buy them. Paper and small things are bought at the hatch for a tenth of the directory's valuation, and a wage packet is drawn at a tenth of the figure on it. A careful visit alone is credited ${N.TYPICAL.credits[0]} to ${N.TYPICAL.credits[1]} cr${firstVisit ? ", and a first visit less" : ""}.`));
   const tRows = Object.entries(E.TENDERS).map(([name, t]) => {
     const on = S.tender === name;
     return h("tr", h("td", button(on ? `${name}: yours` : name, () => { S.tender = name; ctx.redraw(); }, { tone: on ? "go" : "plain" })), h("td", String(t.frame)), h("td", String(t.plating)), h("td", String(t.motors)), h("td", String(t.lamp)), h("td", String(t.tread)), h("td", t.tool ? `${t.tool}, ${t.fitting}` : "none"), h("td", N.TENDER_NOTE[name] ?? ""));
@@ -787,16 +798,17 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
       return h("div", { style: { font: "12.5px var(--mono)" } }, `${got ? "[x]" : "[ ]"} ${d.name}, ${d.floor.toLowerCase()}${got ? `: ${got.who === pl.name ? "yours" : got.who}` : open.some((o) => o.id === id) ? ": open tonight" : ""}`); }),
     h("div", { style: { font: "12.5px var(--mono)", marginTop: "6px" } }, bf.open ? `The Board floor is open. ${N.resolutionLine(ctx)}` : `${mn.have.length} of ${N.MINUTES.length} in. The Board floor is shut.`)));
   const mine = pl.articles.filter((a) => a.id.startsWith("ofc-"));
-  if (mine.length) side.push(panel("Carried home from the Offices", mine.map((a) => h("div.row", h("span", { style: { font: "12.5px var(--mono)" } }, a.docket), a.kept ? h("span", { style: { font: "12.5px var(--mono)" } }, `Kept through the Audit of Era ${a.kept}. The hatch does not buy it.`) : button(`Sell at the hatch: ${a.worth} cr`, () => { N.sell(ctx, a.id); ctx.redraw(); })))));
+  if (mine.length) side.push(panel("On the mantelpiece, from the Offices", note("Articles are kept, through the Audit as well. The hatch buys paper, not articles."),
+    mine.slice(-8).map((a) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "3px" } }, a.docket))));
   side.push(panel("Other callers", S.callers.length ? S.callers.slice(-6).reverse().map((c) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${ctx.when(c.shift).split(", ").slice(1).join(", ")}: ${c.text}`)) : note("Nobody else has called yet. A neighbour who looks in at night may call, a clerk most times, and each visit is listed here.")));
-  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Pay", "Charge", "A charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.pay} cr`, String(v.charge), (v.pay / Math.max(1, v.charge)).toFixed(1), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
+  if (S.history.length) side.push(panel("Your visits", table(["When", "Department", "Credited", "Tape", "Kept", "Charge", ""], S.history.slice(-6).reverse().map((v) => [ctx.when(v.shift).split(", ").slice(1).join(", "), N.deptById(v.dept).name, `${v.credits ?? 0} cr`, String(v.tape ?? 0), String(v.kept ?? 0), String(v.charge), v.shownOut ? tag("shown out", "bad") : tag("walked out", "good")]))));
   el.append(h("div.grid", side));
 }
 
 // ---- after: the debrief
 
 function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
-  const S = N.sl(ctx), dept = N.deptById(d.dept), per = d.pay / Math.max(1, d.charge);
+  const S = N.sl(ctx), dept = N.deptById(d.dept), kept = d.items.filter((it) => it.fate === "kept").length;
   el.append(h("h2", "The Offices"));
   // The Offices open on this until it is signed: say what it is, and give the one way on.
   const when = d.shift === ctx.state.clock.shift ? "the visit you have just made" : `your visit of ${ctx.when(d.shift).split(", ").slice(1).join(", ")}`;
@@ -806,18 +818,18 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   const sheet = h("div.ofc-sheet");
   sheet.append(h("h3", `Gatehouse docket: ${dept.name}`, h("span.stamp", d.shownOut ? "SHOWN OUT" : "PASSED OUT")),
     h("div", `${ctx.when(d.shift)}. You ${d.shownOut ? "were " : ""}${d.how}. ${d.shownOut ? "Wage packets and what went up the tube are yours. What you carried stayed in the building." : "Everything you carried is yours."}`));
-  const rows = d.items.map((it) => h("tr", h("td", it.name), h("td", it.via === "tube" ? "up the tube" : "walked out"), h("td", it.fate === "sold" ? "bought in at the hatch" : it.fate === "kept" ? "carried home" : "to your out-tray"), h("td.num", String(it.value))));
+  const rows = d.items.map((it) => h("tr", h("td", it.name), h("td", it.via === "tube" ? "up the tube" : "walked out"), h("td", it.fate === "sold" ? "bought in at the hatch" : it.fate === "kept" ? "to your mantelpiece" : "to your out-tray"), h("td.num", it.fate === "sold" ? String(it.value) : "")));
   if (d.wages) rows.push(h("tr", h("td", "wage packets"), h("td", "paid on the seal"), h("td", "credited"), h("td.num", String(d.wages))));
-  sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Valued"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.pay} cr`)))) : h("div", "Nothing."));
+  sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Credited"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.credits} cr`)))) : h("div", "Nothing."));
   if (d.advice?.length) sheet.append(h("h4", "Another time"), ...d.advice.map((a, i) => h("div", `${i + 1}. ${a}`)));
   if (d.files?.length) sheet.append(h("h4", "The town's papers: pending files, the Minutes, the resolution"), ...d.files.map((a) => h("div", a)));
   if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${a.value})`).join(", ") + `: ${d.fell.reduce((n, a) => n + a.value, 0)} cr that stayed behind.`));
   sheet.append(h("h4", "What it paid"),
-    h("div", `${d.credits} cr credited` + (d.pay - d.credits > 0 ? `, and ${d.pay - d.credits} cr of articles held (carried home, or in the out-tray).` : ".") + (d.tape ? ` Punch tape: ${d.tape}.` : "")),
+    h("div", `${N.homeText({ credits: d.credits, tape: d.tape, kept })}.` + (d.memos.length ? ` ${E.num(d.memos.length, "stamped form")} in the out-tray.` : "")),
     ...d.register.map((r) => h("div", `Entered in the Register: ${r}.`)),
     ...d.memos.map((k) => h("div", `${E.FORMS[k]} is in your out-tray. ${N.MEMO[k].title}: ${N.MEMO[k].does} ${N.MEMO_WHERE[k]} Post it from the out-tray on the briefing sheet: it goes on every board under your Branch, once.`)),
     h("h4", "What it cost"),
-    h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. ${per.toFixed(1)} cr a charge, paid at the hatch's tenth.`),
+    h("div", `${d.charge} charge: ${E.CH_IN} to clock in, the rest on rooms and further turns. Your machine came in with you, so the box on your day sheet for the next whistle went with the visit.`),
     h("div", `Time card: ${E.num(d.turns, "box")} on turns, ${d.walks} on walking, ${d.boxesLeft} unused.`));
   el.append(sheet, panel("The night book", logPanel(S.log)));
 }

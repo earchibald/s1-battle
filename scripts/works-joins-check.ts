@@ -189,11 +189,13 @@ function tryClaim(): void {
   const pick = cands.find((c) => c.p >= 0.7) ?? [...cands].sort((a, b) => b.p - a.p)[0];
   if (!pick || pick.p < 0.5) return;
   const had = ind().claim !== undefined;
-  const d = deed("a claim", () => L.fileClaim(ctx, pick.l.id), (r) => (r.ok ? -L.CLAIM_FEE : 0));
+  // A crew with no line files one claim a week free of the fee (neighbours.md); the card refunds what was paid.
+  const fee = L.feeFor(ctx, me);
+  const d = deed("a claim", () => L.fileClaim(ctx, pick.l.id), (r) => (r.ok ? -fee : 0));
   if (!d.out.ok) return;
   claimsFiled++;
   if (!had) {
-    join("claim", ind().claim !== undefined && d.card === G.CLAIM_FEE_REFUND && d.extra === d.card + d.firsts, `Line ${pick.l.id} (form ${Math.round(pick.p * 100)}%), heard ${L.hourLabel(ctx, pick.H)}; ${d.card} cr back from the card on filing`);
+    join("claim", ind().claim !== undefined && d.card === fee && d.extra === d.card + d.firsts, `Line ${pick.l.id} (form ${Math.round(pick.p * 100)}%), heard ${L.hourLabel(ctx, pick.H)}; fee ${fee} cr${fee ? "" : " (the crew's free claim)"}, ${d.card} cr back from the card on filing`);
     join("claimDocket", world.docket().some((l) => l.from === "lines" && l.go?.place === "lines" && l.go.sub === "board" && l.text.includes(`Line ${pick.l.id}`)));
   } else {
     once.claim = d.extra === 0;
@@ -339,6 +341,9 @@ function tryStray(): void {
   if (strayStage === 0 && l && result.output && !L.burning(ctx, l.id) && S().clock.shift % SHIFTS_PER_WEEK < SHIFTS_PER_WEEK - 4) {
     // Staged: a Class A stray denned beside the line, as knockon leaves one when it has walked up from the Deep.
     S().strays.push({ name: STRAY, kind: "ram", grade: "A", wokenBy: me, level: 0, lineId: l.id, hoard: {}, bounty: 400 });
+    // Staged too: the line's bins topped up, so it is fed and makes 2, of which the stray's half is 1.
+    const ls = TR.slice(ctx).lines[l.id]!;
+    for (const g of TR.RECIPE[l.good]) { TR.slice(ctx).ledger.in += TR.BIN_CAP - (ls.bin[g] ?? 0); ls.bin[g] = TR.BIN_CAP; }
     strayLine = l.id; strayStage = 1;
     return;
   }
@@ -422,7 +427,8 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
     const dockOk = ls.dock === (before.dock[id] ?? 0) + ev.toDock - carried;
     if (!ev.stray) join("output", ev.crates > 0 && ev.toStore === 0 && ev.toMates === 0 && ev.toDock === ev.crates && dockOk && ls.lastMade === ev.crates,
       `Line ${id} made ${ev.crates} ${line.good}, all onto its dock (${before.dock[id]} before, ${carried} carried off, ${ls.dock} of ${TR.DOCK_CAP} there now); none to anyone's store`);
-    if (strayStage === 1 && id === strayLine) {
+    // An unfed line makes 1 a shift, half of which rounds to nothing: judge the stray on a shift the line makes 2.
+    if (strayStage === 1 && id === strayLine && ev.crates >= 2) {
       const y = S().strays.find((x) => x.name === STRAY);
       const ate = (y?.hoard[line.good] ?? 0) - before.strayHoard;
       join("strayHalf", !!y && ev.stray > 0 && ate === ev.stray && ev.stray >= Math.floor(ev.crates / 2),
@@ -434,8 +440,9 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
   if (haulStage === 1 && haulAt === at) {
     const done = TR.slice(ctx).done.find((d) => d.who === "you");
     const gained = store(haulGood) - (before.store[haulGood] ?? 0);
-    join("haul", gained === HOLD && P().credits === before.credits && !!done && done.kind === "crew" && done.net === 0,
-      `${HOLD} ${haulGood} off the ${haulLine} dock into the store at ${ctx.when(now)}; ${P().credits - before.credits} cr moved; the report: "${done?.label ?? "nothing"}"`);
+    // The haul itself moves no credits (done.net); other places may pay the person at the same whistle (a train, a share).
+    join("haul", gained === HOLD && !!done && done.kind === "crew" && done.net === 0 && /to your store/.test(done.label),
+      `${HOLD} ${haulGood} off the ${haulLine} dock into the store at ${ctx.when(now)}, nothing paid for it (${P().credits - before.credits} cr moved at that whistle from elsewhere); the report: "${done?.label ?? "nothing"}"`);
     haulStage = 2;
   }
   // The want, settled at its whistle.

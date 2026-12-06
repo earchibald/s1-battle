@@ -7,7 +7,7 @@
  */
 import { EV } from "../../core/keys";
 import type { System } from "../../core/types";
-import { ID, badge, closeWhistle, docket, onAudit, onRetimed, onWhistle, openMarkets, postCard, rollWeek, slice, stampAll } from "./model";
+import { ID, badge, closeWhistle, docket, onAudit, onPress, onRetimed, onWhistle, openMarkets, postCard, rollWeek, slice, stampAll } from "./model";
 import { scheduleStrip } from "./strip";
 import { mountTote } from "./view";
 
@@ -16,15 +16,18 @@ export const tote: System = {
   title: "The Tote",
   nav: true,
   order: 60,
-  blurb: "Read the form and back a machine: an early fixed price or the pool. Credits only.",
+  blurb: "Read the form and back a machine: an early fixed price or the pool. Enter your own machine in Saturday's open challenge. Credits only.",
   init(ctx) {
     const t = slice(ctx);
     if (t.week.n !== ctx.week()) t.week.n = ctx.week();
     if (t.era.n !== ctx.state.clock.era) t.era.n = ctx.state.clock.era;
     ctx.on(EV.audit, (_p, c) => onAudit(c));
     ctx.on(EV.monday, (_p, c) => rollWeek(c));
-    // A hearing the yard posts as a claim is filed is priced at once and takes its seed from the tape.
-    ctx.on("lines.filed", (_p, c) => { openMarkets(c); stampAll(c); });
+    // A hearing the yard posts as a claim is filed is priced at once and takes its seed from the tape. The filing is the
+    // person's press when it is theirs, and a standing bet rides on it.
+    ctx.on("lines.filed", (p, c) => { openMarkets(c); stampAll(c); onPress(c, p); });
+    // So is pressing Stand on a crew-mate's slip: the yard puts the machine in first, then the bet may go on.
+    ctx.on(EV.answer, (p, c) => { if (p?.kind === "stand") { openMarkets(c); onPress(c, p); } });
     // A hearing re-timed by a stamped form: the slips on it carry its new time.
     ctx.on("lines.retimed", (p, c) => onRetimed(c, p));
     // After every system's turn: late results, late postings, the town into the tape, new seeds for every fight to come.

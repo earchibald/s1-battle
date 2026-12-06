@@ -13,7 +13,7 @@ import {
   hatchOpen, isOpen, lend, nameOf, nextMeeting, openSlots, orderAmount, orderFull, orderOptions, orderRoom, owed, pickPrize, playerLoad, playerPlace, postBounty,
   raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, voteBylaw, whenShort,
   plural, qty, whoOf, agenda, demoWallDone, monumentCourses, placeMonument, stampArticles, march, monumentOpen,
-  townOffer, postTown, charterFee, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
+  townOffer, postTown, charterFee, openWeek, weekOpen, boutsOnGround, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
 } from "./rules";
 import { colourOf, drawPlaque, drawSchemeGrid, drawWall, svg } from "./wall";
 
@@ -190,7 +190,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         h("div.row", has.length ? has.flatMap((g) => [
           button(`Put in ${qty(1, g)}`, () => done(ctx, placeMonument(ctx, "you", g, 1)), { tone: "go" }),
           (st[g] ?? 0) > 1 ? button(`All ${st[g]} ${goodName(g)}`, () => done(ctx, placeMonument(ctx, "you", g, st[g] ?? 0))) : null,
-        ]) : [note("Your store is empty. Crates reach it by a run in Trade.")]),
+        ]) : [note("Your store is empty. Crates reach it by a posting: a hold carried home from the gate for the town, or off your crew's dock.")]),
         monumentPlaque(ctx),
       ));
     } else el.append(footingsPanel(ctx));
@@ -461,7 +461,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     note("A resident holds one chair at a time, and never the same chair two terms running."),
     (() => {
       const mineChair = (["clerk", "treasurer", "marshal", "mayor"] as ChairKey[]).find((k) => s.chairs[k]?.holder === "you" && s.chairs[k]!.until > now);
-      const where: Record<ChairKey, string> = { clerk: "You pick the next scheme on the scheme tab when this one tops out.", treasurer: "You set Monday's commission on the chest tab, and the bond issue opens in your name.", marshal: "You post the week's bounty on the chest tab.", mayor: "You pick the term's benefit below." };
+      const where: Record<ChairKey, string> = { clerk: "You pick the next scheme on the scheme tab when this one tops out.", treasurer: "You open the week's bond issue and commission on the chest tab, by your own press.", marshal: "You post the week's bounty on the chest tab.", mayor: "You pick the term's benefit below." };
       return mineChair ? para(h("b", `You hold the ${CHAIR_NAME[mineChair]}'s chair. `), where[mineChair]) : note("You hold no chair. The Clerk's goes by shares in a scheme, the Treasurer's by crates on full trains, the Marshal's by hearings won, the Mayor's by the streets' vote.");
     })(),
   ));
@@ -527,6 +527,32 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     ),
     panel("The Minutes", s.minutes.length ? h("ul", s.minutes.slice(-12).reverse().map((m) => h("li", h("span.note", `${ctx.when(m.shift)}  `), m.text))) : note("Nothing minuted yet.")),
   ));
+  el.append(groundPanel(ctx));
+}
+
+/**
+ * The town ground's board: the last few bouts, by the two residents' names. Nothing rides on a bout and the Tote takes
+ * nothing on it. Its result is on the two residents' cards, where only they see it, so the board gives it only to them.
+ */
+function groundPanel(ctx: Ctx): HTMLElement {
+  const bouts = boutsOnGround(ctx);
+  const whose = (id: string, m: string) => (id === "you" ? `your ${m}` : `${nameOf(ctx, id)}'s ${m}`);
+  const rows = bouts.map((b) => {
+    const when = `${whenShort(ctx, b.shift)}${b.era !== ctx.state.clock.era ? `, Era ${b.era}` : ""}`;
+    const mine = b.a === "you" || b.b === "you";
+    let result = "Nothing on it. The result is on their two cards.";
+    if (mine) {
+      const me = b.a === "you" ? "a" : "b", them = me === "a" ? b.b : b.a, theirs = me === "a" ? b.bm : b.am, ours = me === "a" ? b.am : b.bm;
+      result = b.winner === null ? `Yours: your ${ours} and ${nameOf(ctx, them)}'s ${theirs} drew.` : b.winner === me
+        ? `Yours: your ${ours} beat ${nameOf(ctx, them)}'s ${theirs}${b.seconds ? ` in ${b.seconds} s` : ""}.`
+        : `Yours: ${nameOf(ctx, them)}'s ${theirs} beat your ${ours}${b.seconds ? ` in ${b.seconds} s` : ""}.`;
+    }
+    return h("li", h("span.note", `${when}  `), `${whose(b.a, b.am)} and ${whose(b.b, b.bm)}. `, mine ? h("b", result) : result);
+  });
+  return panel("The town ground",
+    para("A bout between two residents is fought here when one sends the other a slip for it and the slip is accepted. Nothing rides on it and the Tote takes no money on it."),
+    rows.length ? h("ul", rows) : note("No bout has been fought on the ground yet."),
+  );
 }
 
 /** The era's by-law: the three drafts and how each street stands while the vote is open, then the by-law in force. */
@@ -562,7 +588,7 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
   const iss = s.issue;
   const mine = s.bonds.filter((b) => b.who === "you");
   const L = s.ledger;
-  const word: Record<string, string> = { train: "the train", takings: "takings", works: "residents' pay", gate: "sales at the gate", charter: "charter fees", company: "bought from the Company", bounty: "bounties", hatch: "the Stores hatch", house: "houses", start: "purses at the start", audit: "the Audit", townworks: "town works" };
+  const word: Record<string, string> = { train: "the train", takings: "takings", works: "residents' pay", gate: "holds bought at the gate", charter: "charter fees", company: "bought from the Company", bounty: "bounties", hatch: "the Stores hatch", house: "houses", start: "purses at the start", audit: "the Audit", townworks: "town works" };
   el.append(h("div.grid",
     panel("The chest",
       facts([
@@ -595,8 +621,11 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
   // Chairs the player may hold that act on the chest.
   if (s.chairs.treasurer?.holder === "you") {
     el.append(panel("You are Treasurer",
-      para(`On Monday you commission crates for the wall from the chest, at the gate price, in the town's name. Set this week's: now ${plural(s.commission, "crate")}.`),
+      para(`Once a week you open a bond issue on the scheme under scaffold and commission crates for the wall from the chest, at the gate price, in the town's name: never more than a hand's share. Nothing is done in your name until you press. Crates to commission: ${plural(s.commission, "crate")}.`),
       h("div.row", [0, 6, T.commissionMax].map((n) => button(`${n} crates`, () => { s.commission = n; ctx.redraw(); }, { tone: s.commission === n ? "go" : "plain" }))),
+      h("div.row", weekOpen(ctx)
+        ? button("Open this week's issue and commission", () => done(ctx, openWeek(ctx), "The week's issue is open."), { tone: "go" })
+        : note("This week's issue and commission are done.")),
       h("h4", "Town works"),
       para(`You may also commission a town work from the chest, up to half its balance (${Math.floor(ctx.state.town.chest / 2)} cr now), keeping what the bonds are owed. It stands for good.`),
       table(["Work", "Cost", "Does", ""], WORKS.map((w) => [w.name, `${w.price} cr`, w.does, s.works?.[w.key] ? tag("stands", "good")
@@ -635,7 +664,7 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
       kitchen && rest.length ? drawShelf(rest.slice(0, SHELF), "THE BACK KITCHEN, THE DRESSER") : null,
       rest.length && !kitchen ? note(`${plural(rest.length, "thing")} more than the mantelpiece holds ${rest.length === 1 ? "is" : "are"} in a box under the stairs, where nobody who knocks will see ${rest.length === 1 ? "it" : "them"}. A back kitchen has a dresser.`) : null,
       groupList(items),
-      !items.length ? note("The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the way bill of a run, a slip the Tote paid, stars and plates from the wall.") : null,
+      !items.length ? note("The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the way bill of a hold carried, a slip the Tote paid, stars and plates from the wall.") : null,
       note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
     ),
     panel("Rooms",

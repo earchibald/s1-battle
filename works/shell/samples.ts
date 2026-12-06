@@ -36,7 +36,7 @@ export function drawKitSamples(el: HTMLElement): void {
 
     sample("Buttons", "button(label, fn, {tone: 'go' | 'warn' | 'plain', disabled, title})",
       row(
-        button("Same again", () => toast("Run repeated.")),
+        button("Post it", () => toast("Posted for 14.00.")),
         button("Sound the whistle", () => toast("Not from here."), { tone: "go" }),
         button("Throw the main", () => toast("Main thrown.", "bad"), { tone: "warn" }),
         button("Seal entry", () => {}, { disabled: true, title: "Needs 6 charge" }),
@@ -52,10 +52,10 @@ export function drawKitSamples(el: HTMLElement): void {
         ["17-A", "Branch 12", "cells", "Sunday 22.00", button("Watch", () => {})],
       ]),
       table(["Shift", "Entry", "Credits"], [
-        ["Mon 06.00", "Run: coolant to 17-A, 6 crates", h("span.num.good-text", "+240")],
-        ["Mon 14.00", "Toll at Junction 3", h("span.num.warn-text", "-30")],
+        ["Mon 06.00", "Posting: 2 coolant to the 17-A bin", h("span.num.good-text", "+54")],
+        ["Mon 14.00", "Toll at Junction 3", h("span.num.warn-text", "-4")],
         ["Mon 22.00", "Bet settled, Line 9, 8/13", h("span.num", "+34")],
-        ["Tue 06.00", "Balance carried", h("b.num", "544")],
+        ["Tue 06.00", "Balance carried", h("b.num", "184")],
       ], { class: "ledger" }),
     ),
 
@@ -72,7 +72,7 @@ export function drawKitSamples(el: HTMLElement): void {
         "├─────────┼──────────┼────────┤",
         "│ 16-B    │ coolant  │      6 │",
         "└─────────┴──────────┴────────┘",
-      ], { title: "Run book, Monday 14.00" }),
+      ], { title: "Way bill, Monday 14.00" }),
     ),
 
     sample("Paper: a docket slip, and a board of them", "h('div.paper', ...)  h('div.board', paper, paper, ...)",
@@ -80,7 +80,7 @@ export function drawKitSamples(el: HTMLElement): void {
       h("div.board",
         h("div.paper", "FROM THE CHIEF CLERK. Entry to the Drawing Office after 17.30 requires Form 12-C countersigned in ink. Pencil is not ink."),
         h("div.paper", "COOLANT MAIN, BAY 11. A flange has gone on the overhead return. No claim will be entertained for wet windings.\n", tag("hooter", "bad")),
-        h("div.paper", "WANTED by Branch 12: 6 plate by Friday 22.00.\nPays 180 cr and a favour.\n", button("Fill", () => {}, { tone: "go" })),
+        h("div.paper", "WANTED by Branch 12: 2 plate at the 12-B bin by Friday 22.00.\nPays 86 cr.\n", button("Fill", () => {}, { tone: "go" })),
       ),
     ),
 
@@ -99,7 +99,7 @@ export function drawKitSamples(el: HTMLElement): void {
     sample("Plain elements", "h2 h3 h4 p ul ol label input select textarea details",
       h("h4", "A form heading"),
       para("A paragraph in the body face, with ", h("a", { href: "#goals" }, "a link"), " and ", h("code", "a code word"), "."),
-      h("ul", h("li", "Three or four runs a shift"), h("li", "A claim and a watch"), h("li", "One descent of a few faces")),
+      h("ul", h("li", "One posting a shift"), h("li", "A claim and a watch"), h("li", "One descent of a few faces")),
       row(h("label", "Stake", h("input", { type: "number", value: "20", style: { width: "8ch" } })),
         h("label", "Good", h("select", h("option", "plate"), h("option", "windings"), h("option", "coolant"))),
         h("label", h("input", { type: "checkbox", checked: true }), "Same again"),

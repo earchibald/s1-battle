@@ -15,7 +15,7 @@ export const offices: System = {
   nav: true,
   order: 50,
   blurb: "Bring out what the Company filed, past the night watchman, before your time card is full.",
-  init(ctx) { N.sl(ctx); },
+  init(ctx) { N.init(ctx); },
   mount(el, ctx, sub) { return mountOffices(el, ctx, sub); },
   onWhistle(ctx) { N.whistle(ctx); },
   docket(ctx) { return N.docket(ctx); },

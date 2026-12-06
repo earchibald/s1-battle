@@ -281,27 +281,19 @@ export const TICKETS: TicketDef[] = [
   // ---- Foreman: runs. The branch is withdrawn whole (visit.md): the day sheet's three boxes do the work Same run and
   // Conditions did, and an order may never fill a box unseen. Its third ticket, Schedules, went earlier for that reason.
 
-  // ---- Foreman: the bench
+  // ---- Foreman: the bench. Its second ticket, the Keeper list, is withdrawn: a machine enters a hearing on its owner's
+  // press and no other way (neighbours.md), so no order may choose what is sealed. Entries by rule follows Trials.
   { id: "foreman.bench.1", trade: "foreman", rung: 1, branch: "bench", name: "Trials", kind: "an order", works: "The yard", fee: P1,
-    opens: `When a claim stands against a line you hold, one trial bout is run against the claimant the next time you look in, at the ${TRIAL_CHARGE} charge it costs by hand, and its result is on the Shift Report.`,
-    fitted: "Carried out by the ticket office when you next look in, from a tape reader. Charge is spent only in person, so a trial waits for you.",
+    opens: `When a claim stands against a line you hold, one trial bout is run against the claimant on the first thing you do in person after it is filed, at the ${TRIAL_CHARGE} charge it costs by hand, and its result is on the Shift Report.`,
+    fitted: "Carried out by the ticket office from a tape reader, riding on the first press of yours once a claim stands. Charge is spent only in person, so a trial never runs while you are away.",
     order: { charge: `${TRIAL_CHARGE} charge a trial`, runs: true },
     practical: { where: "The yard", task: "Run a bout at the bench by hand, then have your keeper hold a line of yours at its hearing.", on: ["hearing"], auto: true, marks: ["trial"],
       conds: [{ say: "A bout run at the bench since you entered", ok: (f) => N(f, "mark.trial") >= 1, got: (f) => many(N(f, "mark.trial"), "bout") },
         { say: "Your keeper stood for a line your crew holds", ok: (f) => B(f, "defence"), got: (f) => (B(f, "defence") ? `Line ${f.line}` : "it stood as claimant") },
         { say: "It held the line", ok: (f) => B(f, "won"), got: (f) => (B(f, "won") ? "held" : "lost") }] },
     sim: { deeds: ["hearing"] } },
-  { id: "foreman.bench.2", trade: "foreman", rung: 2, branch: "bench", name: "Keeper list", kind: "an order", works: "The yard", fee: P2,
-    opens: "Your keeper is sealed with your second sheet against the kinds of challenger on a list you write, and with the first against the rest. The machine is the same 60 points either way, and the shed machine never stands in a hearing.",
-    wants: { place: "the yard", read: `works/places/lines/rules.ts, where a hearing's entry for the person's line is sealed: when ctx.state.flags["${TICKET.order("foreman.bench.2")}"] is set and the claimant's kind is among ctx.state.flags["${TICKET.setting("foreman.bench.2", "shed")}"], seal the bench machine with its second sheet. Never the shed machine (visit.md).` },
-    order: { charge: "None: the keeper stands either way", settings: [{ name: "shed", label: "The second sheet is sealed against", options: ["saw", "hammer", "grabber", "flipper", "spinner", "torch", "ram"] }] },
-    practical: { where: "The yard", task: "Run two bouts at the bench by hand, then hold a line of yours against a Company claim of Class C or better.", on: ["hearing"], auto: true, marks: ["trial"],
-      conds: [{ say: "Two bouts run at the bench since you entered", ok: (f) => N(f, "mark.trial") >= 2, got: (f) => many(N(f, "mark.trial"), "bout") },
-        { say: "Your keeper held a line your crew holds", ok: (f) => B(f, "defence") && B(f, "won"), got: (f) => (B(f, "defence") ? (B(f, "won") ? "held" : "lost") : "it stood as claimant") },
-        { say: "Against a Company claim of Class C or better", ok: (f) => N(f, "cls") >= 2, got: (f) => (N(f, "cls") >= 0 ? `Class ${CLASSES[N(f, "cls")]}` : "no class posted") }] },
-    sim: { deeds: ["hearing"] } },
-  { id: "foreman.bench.3", trade: "foreman", rung: 3, branch: "bench", name: "Entries by rule", kind: "an order", works: "The yard", fee: P3,
-    opens: "A claim is filed for you on any line whose posted class is at or under one you name, until the docket closes.",
+  { id: "foreman.bench.3", trade: "foreman", rung: 2, branch: "bench", name: "Entries by rule", kind: "an order", works: "The yard", fee: P3,
+    opens: "One press in the yard files a claim with your own machine on the first line whose posted class is at or under one you name, until the docket closes.",
     fitted: "In the yard: one press files a claim for you on the first line at or under the class you set, at the usual charge and fee. It is a press and never runs on its own, so that it spends no charge unseen.",
     order: { charge: "12 charge and the transfer fee, as by hand", settings: [{ name: "class", label: "File at or under Class", options: ["A", "B", "C", "D", "E"] }] },
     practical: { where: "The yard", task: "File a claim by hand and take the line at its hearing from a gang or keeper of Class C or better.", on: ["taken"], auto: true,
@@ -311,8 +303,8 @@ export const TICKETS: TicketDef[] = [
 
   // ---- Foreman: the town
   { id: "foreman.town.1", trade: "foreman", rung: 1, branch: "town", name: "Standing bet", kind: "an order", works: "The Tote", fee: P1,
-    opens: "A stake you set goes on your own keeper at every hearing it stands in, inside the Tote's limit. Every other bet stays in your hands.",
-    fitted: "At the Tote: the stake you set goes on your own keeper at each hearing it stands in, inside the Tote's limit.",
+    opens: "A stake you set goes on your own machine, once a fight, when you press something of yours or a box of yours settles: never by itself. Inside the Tote's limit of 100 cr. Every other bet stays in your hands.",
+    fitted: "At the Tote: the stake rides on a press of yours (a claim filed, a Stand, an entry, a slip) or on a box of yours settled at the whistle, and then goes on every fight of your machine still taking money. It never goes on by itself.",
     order: { charge: "None: a slip costs no charge", settings: [{ name: "stake", label: "Stake", options: STANDING_STAKES, unit: "cr" }] },
     practical: { where: "The Tote", task: "Put a slip on by hand and be paid more than you staked.", on: ["bet"], auto: true, marks: ["slip"],
       conds: [{ say: "A slip put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "slip") },
@@ -320,15 +312,15 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["bet"] } },
   { id: "foreman.town.2", trade: "foreman", rung: 2, branch: "town", name: "Wall order", kind: "an order", works: "The town", fee: P2,
     opens: "When you put the town's posting in a box yourself, up to four spare crates of a good you choose go on the wall with the hold. The order never fills a box.",
-    wants: { place: "the town", read: `works/places/town/rules.ts, where a "town" posting of the person's is settled at its whistle: when ctx.state.flags["${TICKET.order("foreman.town.2")}"] is set, also place up to four of the person's crates of ctx.state.flags["${TICKET.setting("foreman.town.2", "good")}"] under their name. Never at a whistle with no posting of theirs.` },
+    fitted: "In the town: at a whistle where you posted for the town, up to four of your crates of the good you set go on the wall under your name, within your shares, or on the footings or the monument when the wall takes none. Never at a whistle with no posting of yours.",
     order: { charge: "None: it rides on a posting of yours", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }] },
     practical: { where: "The wall", task: `By hand, place crates on the wall at ${WALL_PRACTICAL} whistles since entering.`, on: ["placed"], eased: `${WALL_PRACTICAL - 1} will do.`, marks: ["placed"],
       conds: [{ say: `Crates placed by hand at ${WALL_PRACTICAL} whistles`, ok: (f, e) => N(f, "mark.placed") >= (e ? WALL_PRACTICAL - 1 : WALL_PRACTICAL), got: (f) => many(N(f, "mark.placed"), "whistle") }] },
     sim: { deeds: ["placed"] } },
   { id: "foreman.town.3", trade: "foreman", rung: 3, branch: "town", name: "Train order", kind: "an order", works: "The town", fee: P3,
     opens: "When you put the train's posting in a box yourself, your crates of a good you choose above a number you set are loaded with the hold. The order never fills a box.",
-    wants: { place: "the town", read: `works/places/town/rules.ts, where a "town" posting of the person's for the train is settled: when ctx.state.flags["${TICKET.order("foreman.town.3")}"] is set, also load their crates of ctx.state.flags["${TICKET.setting("foreman.town.3", "good")}"] above ctx.state.flags["${TICKET.setting("foreman.town.3", "keep")}"]. Never at a whistle with no posting of theirs.` },
-    order: { charge: "None: it rides on a posting of yours", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }, { name: "keep", label: "Keep back", options: [0, 10, 20, 40], unit: "crates" }] },
+    fitted: "At the sidings: at a whistle where you posted for the train, your crates of the good you set above the number kept back are loaded on the next train that wants them. Never at a whistle with no posting of yours.",
+    order: { charge: "None: it rides on a posting of yours", settings: [{ name: "good", label: "Good", options: GOOD_OPTIONS }, { name: "keep", label: "Keep back", options: [0, 2, 4, 8], unit: "crates" }] },
     practical: { where: "The sidings", task: "Load the goods train by hand and be its largest loader when it leaves full.", on: ["train"], auto: true, marks: ["loaded"],
       conds: [{ say: "Crates loaded by hand since you entered", ok: (f) => N(f, "mark.loaded") >= 1, got: (f) => (N(f, "mark.loaded") >= 1 ? "loaded" : "none loaded") },
         { say: "The train left full", ok: (f) => B(f, "full"), got: (f) => (B(f, "full") ? "full" : "short") },
@@ -1385,13 +1377,25 @@ export function claimsAgainst(st: WorldState): WorldState["fixtures"] {
 /**
  * Trials (the Foreman's first bench ticket): one trial bout against each new claimant, at the charge it costs by hand.
  * The trial has its own seed, so it tells the resident what a bench bout would and not how the hearing will go.
- * Charge is spent only in person (visit.md), so this runs when the person looks in: at a draw of the game, never at a
- * whistle. The shell draws the badge at every draw; a headless script calls it itself.
+ * Charge is spent only in person (visit.md), and a standing order rides only on a press of the person's at that whistle
+ * (the coordinator's ruling), so this runs at a draw of the game once the person has pressed something at this whistle,
+ * which the lamp records, and never at a whistle or on a mere visit to a screen. The shell draws the badge at every
+ * draw; a headless script calls it itself.
  */
+export function pressedNow(ctx: Ctx): boolean {
+  const at = ctx.lastSeen("you");
+  return !!at && at.era === ctx.state.clock.era && at.shift === ctx.state.clock.shift;
+}
+/** Claims against your lines that the Trials order has not yet run a bout against. */
+export function trialsWaiting(ctx: Ctx): WorldState["fixtures"] {
+  const st = ctx.state, s = slice(ctx), id = "foreman.bench.1";
+  if (!s.readers.includes(id) || !holds(st, id)) return [];
+  return claimsAgainst(st).filter((f) => s.trialled[f.id] === undefined);
+}
 export function visitTrials(ctx: Ctx): void {
   const st = ctx.state, s = slice(ctx), id = "foreman.bench.1";
   for (const k of Object.keys(s.trialled)) if (!st.fixtures.some((f) => f.id === k)) delete s.trialled[k];
-  if (!s.readers.includes(id) || !holds(st, id)) return;
+  if (!s.readers.includes(id) || !holds(st, id) || !pressedNow(ctx)) return;
   let ran = 0;
   for (const fx of claimsAgainst(st)) {
     if (s.trialled[fx.id] !== undefined || ran >= 2) continue;
@@ -1443,6 +1447,8 @@ const firstSentence = (x: string): string => { const i = x.indexOf(". "); return
 export function docket(ctx: Ctx): DocketLine[] {
   poll(ctx);
   const st = ctx.state, s = slice(ctx), out: DocketLine[] = [];
+  const waiting = trialsWaiting(ctx).length;
+  if (waiting) out.push({ span: "yours", text: `Trials on tape: ${many(waiting, "claim stands", "claims stand")} against your lines. A trial bout runs on the first thing you do in person`, pay: `What a bench bout says of the claimant, ${TRIAL_CHARGE} charge a trial`, charge: TRIAL_CHARGE, go: { place: ID, sub: "orders" } });
   for (const e of s.slots) {
     const t = e && ticket(e.id);
     if (!e || !t) continue;

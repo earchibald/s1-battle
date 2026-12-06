@@ -74,7 +74,7 @@ export interface Claim {
   fixtureId?: string;
   /** Charge the player paid, refunded if the claim falls void. */
   paid?: number;
-  /** Credits the player paid as the transfer fee, refunded with the charge. */
+  /** Credits the filer (person or understudy) paid from their own purse as the transfer fee, 0 on the free claim; refunded to them if the claim falls void. */
   fee?: number;
 }
 
@@ -135,6 +135,8 @@ export interface Slice {
   oneSide?: number;
   /** Hearings re-timed by a stamped form T-4, by line id: the weekly hearing at `from` is heard at `to`. */
   retimed?: Record<string, { from: number; to: number; by: string }>;
+  /** The week (era.week) each crew with no line last filed its free claim, by crew id. */
+  free?: Record<string, string>;
   demo?: boolean;
   graded?: boolean;
 }
@@ -396,11 +398,47 @@ export function mayFile(ctx: Ctx, crewId: string, line: WorksLine, you = false):
   return { ok: true, why: "", hearing: H, reply };
 }
 
+/**
+ * The free claim (neighbours.md and visit.md keep the first reader's rule): a crew that holds no line may file one claim a
+ * week with the Company's fee waived. The filer still spends the charge in person. An understudy files under the same rule.
+ */
+export function freeClaim(ctx: Ctx, crewId: string): boolean {
+  return linesHeld(ctx, crewId) === 0 && slice(ctx).free?.[crewId] !== weekKey(ctx, ctx.state.clock.shift);
+}
+/** What a claim filed now would cost the crew's filer in credits: the fee, or nothing on the free claim. */
+export function feeFor(ctx: Ctx, crewId: string): number { return freeClaim(ctx, crewId) ? 0 : CLAIM_FEE; }
+/** "Your crew holds no line: this week's claim is free of the fee." for the screens, or "". */
+export function freeText(ctx: Ctx): string { return freeClaim(ctx, ctx.state.player.crewId) ? "Your crew holds no line: this week's claim is free of the fee." : ""; }
+/** What a claim costs the person now, in a docket line's words. */
+export function costWords(ctx: Ctx): string { return freeClaim(ctx, ctx.state.player.crewId) ? `${CLAIM_CHARGE} charge and no fee, your crew's free claim this week` : `${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`; }
+
+/**
+ * A machine does one job a shift (visit.md): the line whose hearing at shift H a resident's machine is already entered
+ * at, as claimant, as keeper facing a claim, or stood for a line against the Audit; or null.
+ */
+export function busyAt(ctx: Ctx, who: string, H: number, except?: string): string | null {
+  const sl = slice(ctx);
+  for (const c of sl.claims) if (c.hearing === H && c.crewId !== "company" && (c.entrant ?? c.who) === who && c.lineId !== except) return c.lineId;
+  for (const c of sl.claims) {
+    if (c.hearing !== H || c.lineId === except) continue;
+    const line = ctx.state.lines.find((l) => l.id === c.lineId);
+    if (line?.holder && keeperOf(ctx, line) === who) return line.id;
+  }
+  for (const fx of ctx.state.fixtures) {
+    if (fx.by !== "audit" || fx.result || fx.shift !== H || fx.b.owner !== who) continue;
+    const id = lineOfFixture(fx);
+    if (id !== except) return id;
+  }
+  return null;
+}
+
 export function canFile(ctx: Ctx, line: WorksLine): { ok: boolean; why: string; hearing: number | null; reply?: boolean } {
   const may = mayFile(ctx, ctx.state.player.crewId, line, true);
   if (!may.ok) return may;
+  const busy = may.hearing !== null ? busyAt(ctx, "you", may.hearing, line.id) : null;
+  if (busy) return { ...may, ok: false, why: `${residentMachine(ctx, "you").name} is entered at Line ${busy} at that whistle. A machine does one job a shift.` };
   if (ctx.state.player.charge < CLAIM_CHARGE) return { ...may, ok: false, why: `Needs ${CLAIM_CHARGE} charge.` };
-  if (ctx.state.player.credits < CLAIM_FEE) return { ...may, ok: false, why: `Needs ${CLAIM_FEE} cr for the transfer fee.` };
+  if (ctx.state.player.credits < feeFor(ctx, ctx.state.player.crewId)) return { ...may, ok: false, why: `Needs ${CLAIM_FEE} cr for the transfer fee.` };
   return may;
 }
 
@@ -414,20 +452,28 @@ export function fileClaim(ctx: Ctx, lineId: string, machine: Machine = "bench", 
   if (machine === "shed") return { ok: false, why: "The shed's machine works below and on the floors. It cannot file a claim." };
   const can = canFile(ctx, line);
   if (!can.ok && !(opts.free && can.why.startsWith("Needs"))) return { ok: false, why: can.why };
+  const crew = ctx.state.player.crewId, waived = !opts.free && freeClaim(ctx, crew);
+  const fee = opts.free || waived ? 0 : CLAIM_FEE;
   if (!opts.free && !ctx.spendCharge(CLAIM_CHARGE, `Claim on Line ${line.id}`)) return { ok: false, why: `Needs ${CLAIM_CHARGE} charge.` };
-  if (!opts.free) ctx.spendCredits(CLAIM_FEE, `Transfer fee, Line ${line.id}`);
+  if (fee && !ctx.spendCredits(fee, `Transfer fee, Line ${line.id}`)) {
+    ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + CLAIM_CHARGE);
+    return { ok: false, why: `Needs ${CLAIM_FEE} cr for the transfer fee.` };
+  }
   const sl = slice(ctx);
+  if (waived) (sl.free ??= {})[crew] = weekKey(ctx, ctx.state.clock.shift);
   const c: Claim = {
-    id: `c${ctx.state.clock.era}.${line.id}.${can.hearing}.${ctx.state.player.crewId}`, lineId: line.id, crewId: ctx.state.player.crewId,
-    who: "you", entrant: "you", hearing: can.hearing!, filed: ctx.state.clock.shift, paid: opts.free ? 0 : CLAIM_CHARGE, fee: opts.free ? 0 : CLAIM_FEE,
+    id: `c${ctx.state.clock.era}.${line.id}.${can.hearing}.${crew}`, lineId: line.id, crewId: crew,
+    who: "you", entrant: "you", hearing: can.hearing!, filed: ctx.state.clock.shift, paid: opts.free ? 0 : CLAIM_CHARGE, fee,
   };
   sl.claims.push(c);
   sl.stats.filed++;
   postReady(ctx);
-  // The Induction card listens for this, so its row ticks and pays as the claim is sealed and not a whistle later.
-  ctx.emit(EV_CLAIM, { who: "you", lineId: line.id, hearing: can.hearing });
+  // The Induction card listens for this, so its row ticks and pays as the claim is sealed and not a whistle later. `fee` is
+  // what was paid (0 on the free claim), which is what the card refunds.
+  ctx.emit(EV_CLAIM, { who: "you", lineId: line.id, hearing: can.hearing, fee });
   const asked = opts.ask ? askStand(ctx, c.id, opts.ask) : null;
-  ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}) with ${residentMachine(ctx, "you").name}, heard ${hourLabel(ctx, can.hearing!)}.${can.reply ? " A reply for a line lost at its last hearing." : ""}${opts.free ? "" : ` ${CLAIM_CHARGE} charge and the ${CLAIM_FEE} cr transfer fee.`}${asked?.ok ? ` ${whoName(ctx, opts.ask!)} is asked to stand ${residentMachine(ctx, opts.ask!).name} in its place.` : ""}`, { cause: ctx.state.player.name, place: ID });
+  const cost = opts.free ? "" : waived ? ` ${CLAIM_CHARGE} charge. The crew holds no line, so this week's claim is free of the fee.` : ` ${CLAIM_CHARGE} charge and the ${CLAIM_FEE} cr transfer fee.`;
+  ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}) with ${residentMachine(ctx, "you").name}, heard ${hourLabel(ctx, can.hearing!)}.${can.reply ? " A reply for a line lost at its last hearing." : ""}${cost}${asked?.ok ? ` ${whoName(ctx, opts.ask!)} is asked to stand ${residentMachine(ctx, opts.ask!).name} in its place.` : ""}`, { cause: ctx.state.player.name, place: ID });
   return { ok: true, why: asked && !asked.ok ? `Filed. The ask was not sent: ${asked.why}` : "" };
 }
 
@@ -513,6 +559,10 @@ export function relieve(ctx: Ctx, lineId: string, who = "you"): { ok: boolean; w
   if (!line?.holder || line.holder !== crewOf(ctx, who)) return { ok: false, why: "Not your crew's line." };
   const was = keeperOf(ctx, line);
   if (was === who) return { ok: false, why: `${residentMachine(ctx, who).name} keeps it already.` };
+  // A machine does one job a shift: not where the line's next hearing falls at a whistle it is entered elsewhere.
+  const due = [...slice(ctx).claims.filter((c) => c.lineId === line.id).map((c) => c.hearing), ...auditClaims(ctx).filter((f) => lineOfFixture(f) === line.id).map((f) => f.shift)];
+  const busy = due.map((H) => busyAt(ctx, who, H, line.id)).find((x) => !!x);
+  if (busy) return { ok: false, why: `${residentMachine(ctx, who).name} is entered at Line ${busy} at the whistle this line is heard. A machine does one job a shift.` };
   slice(ctx).keptBy[line.id] = who;
   refreshOpen(ctx);
   const me = whoName(ctx, who);
@@ -586,7 +636,7 @@ export function postReady(ctx: Ctx): void {
       // The claimant holds the line by now: the claim falls void.
       sl.claims = sl.claims.filter((x) => x !== c);
       if (c.paid) { ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + c.paid); }
-      if (c.fee) ctx.addCredits(c.fee, "Transfer fee returned");
+      if (c.fee) ctx.credit(c.who, c.fee, "Transfer fee returned");
       continue;
     }
     const fx: Fixture = {
@@ -738,9 +788,17 @@ export function understudyFile(ctx: Ctx, who: string, lineId: string, mate: stri
   const crewId = crewOf(ctx, who), line = ctx.state.lines.find((l) => l.id === lineId);
   if (!crewId || !line || who === "you" || !mayFile(ctx, crewId, line).ok) return null;
   const H = fileableHearing(ctx, line)!;
-  const c: Claim = { id: `c${ctx.state.clock.era}.${line.id}.${H}.${crewId}`, lineId: line.id, crewId, who, entrant: who, hearing: H, filed: ctx.state.clock.shift };
-  slice(ctx).claims.push(c);
+  if (busyAt(ctx, who, H, line.id)) return null;
+  // The fee comes out of the filer's own purse, as the person's does, or the claim is not filed. A crew with no line has
+  // its free claim of the week.
+  const waived = freeClaim(ctx, crewId), fee = waived ? 0 : CLAIM_FEE;
+  if (fee && !ctx.debit(who, fee, `Transfer fee, Line ${line.id}`)) return null;
+  const sl = slice(ctx);
+  if (waived) (sl.free ??= {})[crewId] = weekKey(ctx, ctx.state.clock.shift);
+  const c: Claim = { id: `c${ctx.state.clock.era}.${line.id}.${H}.${crewId}`, lineId: line.id, crewId, who, entrant: who, hearing: H, filed: ctx.state.clock.shift, fee };
+  sl.claims.push(c);
   postReady(ctx);
+  ctx.emit(EV_CLAIM, { who, lineId: line.id, hearing: H, fee });
   const asked = mate ? askStand(ctx, c.id, mate).ok : false;
   if (crewId === ctx.state.player.crewId) {
     ctx.notice(`${whoName(ctx, who)} filed a claim for your crew on Line ${line.id} (${GOOD_LABEL[line.good]}) with ${residentMachine(ctx, who).name}, heard ${hourLabel(ctx, H)}.${asked ? ` ${mate === "you" ? "You are" : `${whoName(ctx, mate!)} is`} asked to stand ${residentMachine(ctx, mate!).name} in its place.` : ""}`,
@@ -1192,6 +1250,9 @@ export function canStand(ctx: Ctx, fx: Fixture, m: Machine, quick = false): { ok
   if (auditSealed(ctx, fx)) return { ok: false, why: "Sealed: the entry for this claim was fixed a whistle before it is heard.", charge };
   if (m === "shed") return { ok: false, why: "The shed's machine works below and on the floors. It cannot stand for a line.", charge };
   if (own && keeperOf(ctx, line) === "you") return { ok: false, why: `${residentMachine(ctx, "you").name} keeps it already.`, charge };
+  // A machine does one job a shift: not two hearings at one whistle.
+  const busy = busyAt(ctx, "you", fx.shift, line.id);
+  if (busy) return { ok: false, why: `${residentMachine(ctx, "you").name} is entered at Line ${busy} at that whistle. A machine does one job a shift.`, charge };
   if (!own) {
     const keeper = holderEntry(ctx, line), me = playerFighter(ctx, "bench");
     const theirs = unkept(keeper) ? 0 : quick ? cachedChance(ctx, keeper, fx.a) : chance(ctx, keeper, fx.a);
@@ -1234,7 +1295,7 @@ function strikeCrewClaims(ctx: Ctx): void {
     sl.claims = sl.claims.filter((c) => !struck.includes(c));
     for (const c of struck) {
       if (c.paid) ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + c.paid);
-      if (c.fee) ctx.addCredits(c.fee, "Transfer fee returned");
+      if (c.fee) ctx.credit(c.who, c.fee, "Transfer fee returned");
       const line = ctx.state.lines.find((l) => l.id === c.lineId)!;
       if (c.crewId === ctx.state.player.crewId) ctx.notice(`Your crew's claim on Line ${c.lineId} is struck off: ${crewName(ctx, line.holder)} took the line back for the town.${c.paid || c.fee ? " Charge and fee returned." : ""}`, { cause: crewName(ctx, line.holder), place: ID, kind: "board" });
     }
@@ -1246,7 +1307,7 @@ function strikeCrewClaims(ctx: Ctx): void {
   sl.claims = sl.claims.filter((c) => !struck.includes(c));
   for (const c of struck) {
     if (c.paid) ctx.state.player.charge = Math.min(ctx.state.player.chargeMax, ctx.state.player.charge + c.paid);
-    if (c.fee) ctx.addCredits(c.fee, "Transfer fee returned");
+    if (c.fee) ctx.credit(c.who, c.fee, "Transfer fee returned");
   }
   ctx.notice(`The Audit is up from No. 1 Gate. ${struck.length ? `${struck.length} ${struck.length === 1 ? "claim" : "claims"} against held lines ${struck.length === 1 ? "is" : "are"} struck off, charge and fee returned. ` : ""}Until the gates no crew files against another, and the gangs' weekly claims stand down. A line the Company holds may still be claimed.`,
     { cause: "The town's crews", place: ID, kind: "board" });
@@ -1294,7 +1355,7 @@ function auditDocket(ctx: Ctx): DocketLine[] {
     const k = keeperOf(ctx, line), sealed = auditSealed(ctx, own);
     // Keeping: where a crew-mate's machine stands and yours does better against the unit, put yours in its place.
     const mine = k !== "you" && !sealed ? chance(ctx, playerFighter(ctx), own.a) : 0;
-    const better = k !== "you" && !sealed && mine - p >= 0.05;
+    const better = k !== "you" && !sealed && mine - p >= 0.05 && !busyAt(ctx, "you", own.shift, line.id);
     const stands = unkept(own.b) ? "no machine stands for the line" : `${k && k !== "you" ? `${whoName(ctx, k)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
     ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: put it in its place` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
     if ((p < 0.5 || better) && !sealed) { out.push(ownLine); ownLine = null; }
@@ -1304,9 +1365,9 @@ function auditDocket(ctx: Ctx): DocketLine[] {
   if (ctx.state.player.charge >= STAND_CHARGE) {
     for (const fx of open) {
       const line = auditLine(ctx, fx);
-      if (!line?.holder || line.holder === crew || sl.stands?.[fx.id] || fx.shift - now > SHIFTS_PER_DAY || auditSealed(ctx, fx)) continue;
+      if (!line?.holder || line.holder === crew || sl.stands?.[fx.id] || fx.shift - now > SHIFTS_PER_DAY || auditSealed(ctx, fx) || busyAt(ctx, "you", fx.shift, line.id)) continue;
       const form = standForm(ctx, fx, line);
-      if (form.yours - form.theirs >= 0.05 && (!best || form.yours - form.theirs > best.form.yours - best.form.theirs)) best = { fx, line, form };
+      if (form.yours > form.theirs && (!best || form.yours - form.theirs > best.form.yours - best.form.theirs)) best = { fx, line, form };
     }
   }
   if (best) {
@@ -1329,7 +1390,7 @@ function auditDocket(ctx: Ctx): DocketLine[] {
       const lost = lostAt.get(l.id);
       out.push({
         span: H - CLOSE - now < SHIFTS_PER_DAY ? "tonight" : "week", mark: true, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" }, from: AUDIT,
-        text: `Take Line ${l.id} back for the town. ${lost !== undefined ? `The Audit took it ${hourLabel(ctx, lost)}` : "The Company holds it"}, and it can be claimed in the ordinary way at its hearing, ${hourLabel(ctx, H)}: ${me.name} against the ${holderLabel(ctx, l)}, form ${Math.round(p * 100)}%. A claim costs ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`,
+        text: `Take Line ${l.id} back for the town. ${lost !== undefined ? `The Audit took it ${hourLabel(ctx, lost)}` : "The Company holds it"}, and it can be claimed in the ordinary way at its hearing, ${hourLabel(ctx, H)}: ${me.name} against the ${holderLabel(ctx, l)}, form ${Math.round(p * 100)}%. A claim costs ${costWords(ctx)}`,
         pay: `Line ${l.id} (${GOOD_LABEL[l.good]}) the town's again. Held at the gates, it is entered in the Register with your crew`,
       });
       break;
@@ -1418,7 +1479,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   const rule = byRuleLine(ctx);
   if (rule) {
     const H = fileableHearing(ctx, rule)!;
-    out.push({ span: span(H), mark: true, text: `Entries by rule: Line ${rule.id}, ${holderLabel(ctx, rule)}, is at or under Class ${byRuleClass(ctx)}. Heard ${hourLabel(ctx, H)}; one press at the yard files the claim for ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`, pay: `Line ${rule.id} makes ${GOOD_LABEL[rule.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
+    out.push({ span: span(H), mark: true, text: `Entries by rule: Line ${rule.id}, ${holderLabel(ctx, rule)}, is at or under Class ${byRuleClass(ctx)}. Heard ${hourLabel(ctx, H)}; one press at the yard files the claim for ${costWords(ctx)}`, pay: `Line ${rule.id} makes ${GOOD_LABEL[rule.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
   }
   // In the march the Audit's line above offers the claim on a Company line, as taking it back for the town.
   if (!rule && !yourClaims(ctx).length && !march(ctx)) {
@@ -1430,7 +1491,7 @@ export function docket(ctx: Ctx): DocketLine[] {
       const p = chance(ctx, playerFighter(ctx), holderEntry(ctx, l));
       if (p < 0.4) continue;
       const H = fileableHearing(ctx, l)!;
-      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
+      out.push({ span: span(H), text: `Line ${l.id} hearing ${hourLabel(ctx, H)}: ${holderLabel(ctx, l)}. Form guide ${Math.round(p * 100)}%; a claim costs ${costWords(ctx)}`, pay: `Line ${l.id} makes ${GOOD_LABEL[l.good]}`, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" } });
       break;
     }
   }

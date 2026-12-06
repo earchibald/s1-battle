@@ -180,6 +180,7 @@ function tradePanel(ctx: Ctx, tr: TradeDef): HTMLElement {
     for (const b of R.BRANCHES) {
       const list = tickets.filter((t) => t.branch === b.id);
       body.push(h("h4", { style: { margin: "12px 0 2px" } }, `${b.name}  `, h("span.pg-dim", b.place)), h("div", list.map((t) => ticketBlock(ctx, t))));
+      if (b.id === "bench") body.push(h("p.pg-dim", "The Keeper list is withdrawn. A machine enters a hearing on its owner's press and no other way, so no order chooses what is sealed."));
     }
     if (tickets.length) body.push(note("The Runs branch is withdrawn. Your day sheet's three boxes do what Same run and Conditions did, and an order never fills a box you have not seen."));
   } else body.push(h("div", tickets.map((t) => ticketBlock(ctx, t))));
@@ -244,7 +245,7 @@ function readersTab(ctx: Ctx): HTMLElement[] {
   });
   return [
     panel(`Three tape readers (${R.readersUsed(ctx)} of ${R.READERS} turning)`,
-      note(`Every yard has ${R.READERS} readers, reissued empty at each Audit, and nothing buys a fourth. An order costs the charge the task costs by hand, spends it only when you look in, and never fills a box on your day sheet.`),
+      note(`Every yard has ${R.READERS} readers, reissued empty at each Audit, and nothing buys a fourth. An order costs the charge the task costs by hand. It rides only on a press or a posting of yours at that whistle, never runs while you are away, and never fills a box on your day sheet.`),
       h("div.pg-readers", slots)),
     panel("Orders", h("div.pg-scroll", table(["Order", "What it does", ""], rows))),
     panel("Kept in your hands",

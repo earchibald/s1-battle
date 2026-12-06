@@ -47,6 +47,7 @@ head("The catalogue");
 {
   for (const tr of P.OPERATOR) check(P.ladder(tr).length >= 3, `${P.trade(tr).name}: ${P.ladder(tr).length} tickets`);
   check(!P.TICKETS.some((t) => t.branch === "runs") && !P.BRANCHES.some((b) => b.id === "runs"), "the Runs branch is withdrawn whole: the day sheet's boxes do its work (visit.md)");
+  check(!P.ticket("foreman.bench.2") && P.before(P.ticket("foreman.bench.3")!)?.id === "foreman.bench.1", "the Keeper list is withdrawn: a machine enters a hearing on its owner's press only; Entries by rule follows Trials");
   check(P.TICKETS.every((t) => !!t.fitted || !!t.wants), "every ticket says how it works today or which place must read it");
   const viaMod = P.TICKETS.filter((t) => (t.mods ?? []).length), viaKit = P.TICKETS.filter((t) => t.kit);
   check(viaMod.length >= 3, `tickets wired through a modifier a place already reads: ${viaMod.map((t) => t.id).join(", ")}`);
@@ -186,7 +187,7 @@ head("Three tape readers, the run book's order among them");
 {
   const w = mk(); w.soundWhistle(); const ctx = w.ctx, s = P.slice(ctx);
   hand(w, ["foreman.bench.1", "foreman.town.1", "foreman.town.2", "foreman.deep.1"]);
-  check(P.canLoad(ctx, "foreman.bench.2").ok === false, "an order whose ticket is not held cannot be loaded");
+  check(P.canLoad(ctx, "foreman.bench.3").ok === false, "an order whose ticket is not held cannot be loaded");
   for (const id of ["foreman.bench.1", "foreman.town.1", "foreman.town.2"]) P.loadOrder(ctx, id);
   check(s.readers.length === 3 && P.loadOrder(ctx, "foreman.deep.1") !== null, "three load; a fourth is refused");
   check(flags(w)[TICKET.order("foreman.town.2")] === true && flags(w)[TICKET.setting("foreman.town.2", "good")] === "grit", "a loaded order sets its flag and its setting's flag");
@@ -214,6 +215,10 @@ head("Trials on standing order");
   p.charge = 30;
   P.onWhistle(ctx);
   check(p.charge === 30 && ran.length === 0, "at the whistle, with nobody there, no trial runs and no charge is spent");
+  check(P.docket(ctx).some((l) => l.text.startsWith("Trials on tape")), "the docket says a trial waits for a press");
+  P.visitTrials(ctx);
+  check(p.charge === 30 && ran.length === 0, "a look at a screen with no press runs no trial and spends no charge");
+  ctx.seen("you");
   P.visitTrials(ctx);
   check(p.charge === 27 && ran.length === 1 && s.orderLog.length === 1, `when the person looks in, one trial runs for ${P.TRIAL_CHARGE} charge: "${s.orderLog[0]?.text.slice(0, 90)}..."`);
   P.visitTrials(ctx);

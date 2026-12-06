@@ -5,7 +5,7 @@
 import { GOODS, GOOD_LABEL, type Ctx, type DocketLine, type Good } from "../../core/types";
 import { button, h, note, toast } from "../../ui/kit";
 import {
-  ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, cannotAnswer, cannotSend, clockEligible,
+  ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
   dayHour, dayOnly, doorShut, hangPeg, lampOutSince, leaveSlip, nameOf, nb, nowAbs, offerClock, openFrom, openTo, pegBoard, refuseClock,
   sendAsk, setDoor, setPlate, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
 } from "./neighbours";
@@ -63,7 +63,7 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
       r.cells.map((c) => {
         if (!r.you) return h("span.n-sheet-cell", c.label ?? ".");
         if (!c.label) return h(`span.n-sheet-cell.open${c.at === at ? ".on" : ""}`, "[ open ]");
-        return h("span.n-sheet-cell.mine", c.label, c.kind && c.kind !== "hearing" ? h("button.n-x", { type: "button", title: "Take it out of the box", onclick: () => { ctx.unpost("you", c.at); ctx.redraw(); } }, "clear") : null);
+        return h("span.n-sheet-cell.mine", c.label, c.kind && c.kind !== "hearing" ? h("button.n-x", { type: "button", title: "Take it out of the box", onclick: () => { ctx.unpost("you", c.at); ctx.seen("you"); ctx.redraw(); } }, "clear") : null);
       }),
     ]));
   const body = h("div.n-offers");
@@ -77,7 +77,7 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
       h("button.g-name", { type: "button", onclick: () => ctx.go("offices") }, "the Offices"))));
   }
   return h("section.n-sheet",
-    h("div.n-sheet-top", h("b", `DAY SHEET | ${dayOnly(st, nowAbs(st))}`), call ? h("span.n-call", `You are ${ordinal(call.n)} of ${call.of} on the call at ${boxHead(ctx, at!)}`) : null),
+    h("div.n-sheet-top", h("b", `DAY SHEET | ${dayOnly(st, nowAbs(st) + 1)}`), call ? h("span.n-call", `You are ${ordinal(call.n)} of ${call.of} on the call at ${boxHead(ctx, at!)}`) : null),
     grid, body,
     h("div.n-sheet-foot", "A machine does one job a shift. A posting costs no charge. Your crew sees these rows, and nobody else until the whistle."));
 }
@@ -145,8 +145,11 @@ export function crewLamps(ctx: Ctx): { summary: string; rows: { id: string; name
   const rows = mates.map((r) => { const out = lampOutSince(ctx, r.id); return { id: r.id, name: r.name, text: out === null ? "lamp lit" : out ? `lamp out since ${out}` : "lamp out" }; });
   const lit = rows.filter((x) => x.text === "lamp lit").map((x) => x.name), outs = rows.filter((x) => x.text !== "lamp lit");
   const crew = st.crews.find((c) => c.id === st.player.crewId)?.name ?? "Your crew";
-  const summary = !mates.length ? `${crew}: nobody else in your street. Three houses to let.`
-    : `${crew}: ${lit.length ? `${lit.join(", ")} ${lit.length === 1 ? "has a lamp" : "have lamps"} lit` : "no other lamp lit"}${outs.length ? `; ${outs.map((x) => `${x.name}'s ${x.text}`).join("; ")}` : ""}.`;
+  // Your own lamp leads: it is lit by a press that changes state, not by reading this.
+  const own = lampOutSince(ctx, "you");
+  const yours = own === null ? "Your lamp is lit." : `Your lamp is out${own ? ` since ${own}` : ""}; the first thing you do in person lights it.`;
+  const summary = `${yours} ${!mates.length ? `${crew}: nobody else in your street. Three houses to let.`
+    : `${crew}: ${lit.length ? `${lit.join(", ")} ${lit.length === 1 ? "has a lamp" : "have lamps"} lit` : "no other lamp lit"}${outs.length ? `; ${outs.map((x) => `${x.name}'s ${x.text}`).join("; ")}` : ""}.`}`;
   return { summary, rows };
 }
 
@@ -155,7 +158,18 @@ export function crewLamps(ctx: Ctx): { summary: string; rows: { id: string; name
 
 export function returnReport(ctx: Ctx, nm: Names): HTMLElement | null {
   const st = ctx.state, n = nb(ctx), r = n.returned;
-  if (!r) return null;
+  if (!r) {
+    // The lamp is out and the person is reading: what has been done for them so far. Reading does not light it.
+    const so = awaySoFar(ctx);
+    if (!so) return null;
+    const since = lampOutSince(ctx, "you");
+    return h("section.g-report.n-return",
+      h("div.g-report-head", h("b", `YOUR LAMP IS OUT${since ? ` | since ${since}` : ""}`)),
+      h("div.g-report-body",
+        so.lines.length ? so.lines.map((d) => h("div.g-row", h("div.g-row-t", ...nm(d.text)), h("div.g-stamps", stampBtn(ctx, { key: d.key, who: d.by }, "OBLIGED"))))
+          : note("Nobody has done anything for you or your crew since it went out. Nothing was taken either."),
+        note("The lamp is lit again by the first thing you do in person: a posting, a stamp, a spend. Reading the docket does not light it.")));
+  }
   const sec = h("section.g-report.n-return",
     h("div.g-report-head", h("b", `WHILE YOUR LAMP WAS OUT | ${dayOnly(st, r.from)} to ${dayOnly(st, r.to)}`)),
     h("div.g-report-body",

@@ -76,7 +76,8 @@ function sealNeed(s: Visit, idx: number, bx: Box, p: Person, spare: number): [nu
   let need = bx.wants.includes("stamp") && !bx.stamped ? 1 : 0;
   if (bx.wants.includes("two")) {
     const short = 2 - bx.sigs.length - (bx.sigs.includes(p.name) ? 0 : 1);
-    if (short > 1 || (short === 1 && bx.sigs.includes("a counter-stamp"))) return [9, false];
+    // A seal for two callers takes no counter-stamp: a second name on tonight's docket, or nothing.
+    if (short > 1 || (short === 1 && (bx.sigs.includes("a counter-stamp") || bx.pair))) return [9, false];
     need += Math.max(0, short);
   }
   if (bx.wants.includes("clock") && E.clockOf(s.rooms[idx]!) === null) return [9, false];

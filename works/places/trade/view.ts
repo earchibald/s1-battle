@@ -2,11 +2,11 @@
  * The Trade screen under the day sheet: the sheet with your row and your crew's, three offers for the open box, the
  * whole board one press away, what your last postings did, the works plan, wants, favours and gifts, the schedule.
  */
-import { GOODS, GOOD_LABEL, type Ctx, type Good, type WorksLine } from "../../core/types";
+import { GOODS, GOOD_LABEL, SHIFTS_PER_ERA, type Ctx, type Good, type WorksLine } from "../../core/types";
 import { button, facts, grid, h, note, panel, table, tag, toast } from "../../ui/kit";
 import {
-  BIN_CAP, CARTER_WAIT, DOCK_CAP, FAVOURS_HELD_MAX, FAVOURS_OWED_MAX, FEED_ADDS, GATE_CARRIAGE, GIFT_WEEK, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, STEP, TOLL, WELLS_CAP,
-  boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, givenThisWeek, giveCrates, guardOffers,
+  BIN_CAP, CARTER_WAIT, DOCK_CAP, EAT_EVERY, FAVOURS_HELD_MAX, FAVOURS_OWED_MAX, FEED, FEED_ADDS, NTH, OUT_FED, OUT_UNFED, GATE_CARRIAGE, GIFT_WEEK, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SHORT_PREMIUMS, STEP, TOLL, WELLS_CAP,
+  boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, giftRoom, givenThisWeek, giveCrates, guardOffers,
   heldBy, homeDistrict, junctions, mayCarry, nameOf, open, ordinal, owedBy, postOffer, postWant, rate, ratesEarly, setupDemo, sheetRows, slice, standingBy, stocktakeOn, stockText,
   storeCap, storeTotal, threeOffers, townOffer, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
   type Offer, type Service, type TradeSlice,
@@ -100,7 +100,8 @@ export function mountTrade(el: HTMLElement, ctx: Ctx, sub?: string): void {
 
 function daySheet(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const st = ctx.state, boxes = ctx.boxes(), at = box!;
-  const day = ctx.when(st.clock.shift).split(", ");
+  // The sheet is headed by the day of its first box (at 22.00 that is tomorrow), so the bare times under it read right.
+  const day = ctx.when(Math.min(st.clock.shift + 1, SHIFTS_PER_ERA - 1)).split(", ");
   const c = callPlace(ctx, "you", at);
   const rows = sheetRows(ctx, "you").map((r) => h("tr",
     h("td.who", r.name),
@@ -160,7 +161,7 @@ function worksPlan(ctx: Ctx, s: TradeSlice): HTMLElement {
       st.lines.filter((l) => l.district === d).map((l) => lineCard(ctx, s, l)),
       d === wellsDistrict(st) ? h("div.tr-line", h("div.hd", h("span", "Brine wells"), tag("Company", "dim")), mini("coolant", s.wells, WELLS_CAP)) : null));
   });
-  return h("div", h("div.tr-map", cols), note(`A line makes ${2} crates a shift fed and 1 unfed, and eats a crate of each input every second shift: a hold of feed keeps it fed four shifts and adds ${FEED_ADDS} crates. A dock holds ${DOCK_CAP} and a full dock stops its line; a bin holds ${BIN_CAP}. A crate on your crew's dock is whoever's machine carries it off, and only a member whose lamp is lit carries from it.`));
+  return h("div", h("div.tr-map", cols), note(`A line makes ${OUT_FED} crates a shift fed and ${OUT_UNFED} unfed, and eats a crate of each input every ${NTH[EAT_EVERY] ? `${NTH[EAT_EVERY]} ` : ""}shift fed: a hold of feed keeps it fed ${(EAT_EVERY * HOLD) / FEED} shifts and adds ${FEED_ADDS} crates. A dock holds ${DOCK_CAP} and a full dock stops its line; a bin holds ${BIN_CAP}. A crate on your crew's dock is whoever's machine carries it off, and only a member whose lamp is lit carries from it.`));
 }
 function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine): HTMLElement {
   const st = ctx.state, me = st.player.crewId, ls = s.lines[l.id]!, mine = l.holder === me;
@@ -192,12 +193,13 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const ask = holding.flatMap((l) => RECIPE[l.good].map((g) => h("div", `${l.id} ${GOOD_LABEL[g]} (bin ${s.lines[l.id]!.bin[g] ?? 0} of ${BIN_CAP}): `,
     button("for a favour", () => { const e = postWant(ctx, l.id, g, true); toast(e ?? "Posted at the gate. Whoever carries it, you owe a posting.", e ? "bad" : "good"); redo(); }),
     " ", button(`for ${wantPriceFor(s, l, g)} cr`, () => { const e = postWant(ctx, l.id, g, false); toast(e ?? "Posted. The credits are put up with the Company and come back if it lapses.", e ? "bad" : "good"); redo(); }))));
-  // A gift: up to three holds a week to a resident outside your crew.
-  const outside = st.residents.filter((r) => !r.isPlayer && r.crewId !== me);
+  // A gift: up to three holds a week to residents outside your crew, and no limit to a crew-mate.
+  const outside = st.residents.filter((r) => !r.isPlayer);
   const goods = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0);
-  const room = GIFT_WEEK - givenThisWeek(ctx, "you");
-  if (!giftTo.who || !outside.some((r) => r.id === giftTo.who)) giftTo.who = outside[0]?.id;
+  const left = GIFT_WEEK - givenThisWeek(ctx, "you");
+  if (!giftTo.who || !outside.some((r) => r.id === giftTo.who)) giftTo.who = outside.find((r) => r.crewId !== me)?.id ?? outside[0]?.id;
   if (!giftTo.good || !goods.includes(giftTo.good)) giftTo.good = goods[0];
+  const room = giftTo.who ? Math.min(giftRoom(ctx, "you", giftTo.who), st.player.store[giftTo.good ?? "grit"] ?? 0) : 0;
   const gifts = s.gifts.slice(-6).reverse().map((x) => h("div", { style: { font: "12px var(--mono)" } }, `${x.from === "you" ? st.player.name : nameOf(ctx, x.from)} gave ${x.to === "you" ? st.player.name : nameOf(ctx, x.to)} ${x.n} ${GOOD_LABEL[x.good]}`));
   const ledger = s.favours.slice(-10).reverse().map((f) => h(`div${!open(f) ? ".tr-strike" : f.red ? ".tr-red" : ""}`, { style: { font: "12px var(--mono)" } },
     `${f.owedBy === "you" ? st.player.name : nameOf(ctx, f.owedBy)} owes ${f.heldBy === "you" ? st.player.name : nameOf(ctx, f.heldBy)}: ${f.earned}${f.call ? `; called for ${callText(ctx, f)}` : ""}${f.paid ? `; paid by ${f.paidBy === "you" ? st.player.name : nameOf(ctx, f.paidBy ?? "")}${f.gift ? ", a gift" : ""}` : ""}${f.lapsed ? `; lapsed at the Audit of Era ${f.lapsed}` : ""}`));
@@ -210,9 +212,9 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     h("h4", "Give"),
     outside.length && goods.length ? h("div", sel(giftTo.who ?? "", outside.map((r) => [r.id, whoName(ctx, r.id)]), (v) => { giftTo.who = v; redo(); }), " ",
       sel(giftTo.good ?? "", goods.map((g) => [g, `${GOOD_LABEL[g]} (${st.player.store[g]})`]), (v) => { giftTo.good = v as Good; redo(); }), " ",
-      button(`Give ${Math.min(HOLD, room)}`, () => { const e = giveCrates(ctx, "you", giftTo.who!, giftTo.good!, Math.min(HOLD, room)); toast(e ?? "Given. The docket records it.", e ? "bad" : "good"); redo(); }, { disabled: room <= 0 }))
-      : note(goods.length ? "Nobody lives outside your crew." : "Your store is empty."),
-    note(`You may give ${GIFT_WEEK} crates a week, three holds, to residents outside your crew; ${room} left this week. Credits are never given.`),
+      button(`Give ${Math.max(1, Math.min(HOLD, room))}`, () => { const e = giveCrates(ctx, "you", giftTo.who!, giftTo.good!, Math.min(HOLD, room)); toast(e ?? "Given. The docket records it.", e ? "bad" : "good"); redo(); }, { disabled: room <= 0 }))
+      : note(goods.length ? "Nobody else lives in town." : "Your store is empty."),
+    note(`You may give ${GIFT_WEEK} crates a week, three holds, to residents outside your crew, ${Math.max(0, left)} left this week, and any number to a crew-mate. A crates slip answered is a gift by the same rule. Credits are never given.`),
     gifts.length ? h("div", gifts) : null,
     h("h4", "The ledger"), ledger.length ? h("div", ledger) : note("Empty."),
     note(`A favour is a posting owed by the resident who asked for the help. You owe ${FAVOURS_OWED_MAX} at most, open asks counted, and hold ${FAVOURS_HELD_MAX}. A called favour is due within a week; a missed one stands in red and its debtor may ask no favour until it is paid. While a debtor's lamp is out the debt is frozen, and it lapses at the Audit if the lamp is still out. A debt is never signed over to a third resident. A stamp is thanks and buys nothing. The Company's carters fill a want for credits that has stood ${CARTER_WAIT} whistles untaken, never sooner.`),
@@ -240,7 +242,7 @@ function ratesTable(ctx: Ctx, s: TradeSlice): HTMLElement {
   }), h("span", `${gatePay(st, s, g)}/${gateBuy(st, s, g)}`)]);
   const early = s.rates.early;
   return h("div", table(["Good", ...ds, "Gate"], rows, { class: "tr-rates" }),
-    note(`A crate's rate in each district this week, then next week's where it moves. A Company ticket pays a hold's rate at its bin and the premium, ${s.premium} cr a crate (${s.premiumWhy}), less what the Company reckons the crates cost where they are taken from; a bin with less than a hold in it prints a short ticket at three premiums. The gate column is what it pays, then what it sells at.`),
+    note(`A crate's rate in each district this week, then next week's where it moves. A Company ticket pays a hold's rate at its bin and the premium, ${s.premium} cr a crate (${s.premiumWhy}), less what the Company reckons the crates cost where they are taken from; a bin with less than a hold in it prints a short ticket at ${SHORT_PREMIUMS === 2 ? "two" : SHORT_PREMIUMS} premiums. The gate column is what it pays, then what it sells at.`),
     early ? note(`In force: ${standingBy(st, "Reading Room")}. Week ${early.week}'s rates were posted a day early: ${early.moves.length ? early.moves.join("; ") : "no moves"}.`) : ratesEarly(st) ? note(`In force: ${standingBy(st, "Reading Room")}. The Clerk of Works posts the week after next's rates on Sunday at 06.00.`) : null,
     note(`A rate moves one step (${STEP} cr) at most once a fortnight, between ${RATE_MIN} and ${RATE_MAX} cr. Premium from ${PREMIUM_START} cr at the start of the era.`));
 }

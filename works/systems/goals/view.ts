@@ -5,9 +5,9 @@ import { applyDemo } from "./demo";
 import { letter } from "./letter";
 import {
   AMB_PAY_TAPE, INDUCTION, STAMPS, rowPay, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
-  SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, pending, pickAmbition, putStamp,
+  SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, notePress, pending, pickAmbition, putStamp,
   registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
-  brief, machineWords, neighbours, reportView, residentCard, tonightCards, weekStrip,
+  brief, machineWords, neighbours, reportView, residentCard, weekStrip,
   weekWhen, whose, auditJob, auditOn, type GLine, type Group, type PersonNews, type Report, type ReportItem, type Stamp, type TonightCard,
 } from "./rules";
 import { nb, openTo, watchLamp } from "./neighbours";
@@ -91,6 +91,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const after = !lead && !!lv && !lv.dull;
   // The person back after their lamp went out: who did what for them, with OBLIGED beside each line.
   watchLamp(ctx);
+  notePress(ctx);
   const back = returnReport(ctx, (t) => names(ctx, t));
   if (back) el.append(back);
   // In weeks 7 and 8 the Audit's most urgent job comes before the sheet.

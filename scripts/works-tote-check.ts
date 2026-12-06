@@ -24,11 +24,11 @@ import { engine, garage } from "../works/engine/index";
 import { tote } from "../works/places/tote/index";
 import { fightReport, noteFight, readChance } from "../works/places/tote/form";
 import {
-  ERA_END, auditCard, backers, barredWhy, board, docket, fileRead, follow, mySlips, neighbourSlips, openMarkets, placeSlip, publicChance, quoteSlip, rowOf,
-  settleAll, slice, stripLine, type Row,
+  ERA_END, auditCard, backers, barredWhy, board, docket, enterChallenge, fileRead, follow, mySlips, neighbourSlips, openChallenges, openMarkets, placeSlip,
+  publicChance, quoteSlip, rowOf, settleAll, slice, standingBets, stripLine, type Row,
 } from "../works/places/tote/model";
 import {
-  RULES, decimal, earlyOpen, formKey, hash, isSealed, mostAt, newTote, poolOpen, offer, openMarket, place, quote, residentMachine, returnAt, seedOf, settlePool,
+  RULES, decimal, earlyOpen, formKey, hash, isSealed, mostAt, net, newTote, poolOpen, offer, openMarket, place, quote, residentMachine, returnAt, seedOf, settlePool,
   type Desk, type Frac, type Purse, type Side, type ToteState,
 } from "../works/places/tote/rules";
 
@@ -45,7 +45,9 @@ function ok(cond: unknown, what: string): void {
   checks++;
   if (!cond) { failed++; console.error(`  FAIL: ${what}`); }
 }
-const sumBank = (t: ToteState) => t.bank.escrow + t.bank.house + t.bank.punters + t.bank.chest;
+const sumBank = (t: ToteState) => t.bank.escrow + t.bank.house + t.bank.chest;
+/** Every understudy's purse in the core: the Tote keeps none of its own. */
+const purses = (w: World) => Object.values(w.state.purses ?? {}).reduce((n, x) => n + x, 0);
 const residentStakes = (t: ToteState) => Object.entries(t.era.tally).filter(([w]) => w !== "you").reduce((n, [, x]) => n + x.staked, 0);
 const openStakes = (t: ToteState) => t.slips.filter((s) => s.status === "open").reduce((n, s) => n + s.stake, 0);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -166,6 +168,19 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   ok(q.returns === returnAt(20, [before]), "the quoted return is the return at the struck price");
   ok(ctx.state.player.credits === credits0 - 20 && t.bank.escrow === openStakes(t), "the stake goes into escrow");
   ok(RULES.fightLimit === 100 && RULES.weekLimit === 300, "the limits are 100 cr a fight and 300 cr a week, after the visit's reset");
+  ok(RULES.maxReturn === 300 && RULES.liabilityCap === 3000, `no slip returns more than 300 cr and the book stands to lose at most 3,000 cr a side (${RULES.maxReturn}, ${RULES.liabilityCap})`);
+  {
+    // The most a slip may return binds a single: 100 cr goes on at 2/1, a longer price takes less, and the book never
+    // offers a price a slip at the fight's limit could not carry to more than 300 cr.
+    const tl = newTote(), fl: Fixture = { ...f, id: "long" };
+    tl.markets.long = openMarket("long", 0.85);
+    const long = offer(tl.markets.long!, "b")!;
+    const most = mostAt([long]);
+    const over = quote(tl, deskOf([fl]), { who: "you", legs: [{ fid: "long", side: "b" }], stake: RULES.fightLimit });
+    ok(decimal(long) > 3 && !over.ok && new RegExp(`at most ${most} cr|${RULES.maxReturn} cr`).test(over.why ?? ""), `${RULES.fightLimit} cr at ${long.join("/")} is refused: it would return ${returnAt(RULES.fightLimit, [long])} cr (${over.why})`);
+    ok(most < RULES.fightLimit && quote(tl, deskOf([fl]), { who: "you", legs: [{ fid: "long", side: "b" }], stake: most }).ok && returnAt(most, [long]) <= RULES.maxReturn, `${most} cr at ${long.join("/")} is taken and returns ${returnAt(most, [long])} cr`);
+    ok(returnAt(RULES.fightLimit, [[2, 1]]) === RULES.maxReturn, "the fight's limit at 2/1 returns exactly the most a slip may");
+  }
   ok(!placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side: "b", pool: true }], stake: RULES.fightLimit - 19 }).ok, "the limit a fight counts every slip on it");
   ctx.addCredits(1000, "test");
   const upTo = placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side: "b", pool: true }], stake: RULES.fightLimit - 20 });
@@ -191,9 +206,8 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
     ok(RULES.maxLegs === 1, "the slip carries one selection");
     const treble = quote(t3, deskOf(fs), { who: "you", legs, stake: 5 }), double = quote(t3, deskOf(fs), { who: "you", legs: legs.slice(0, 2), stake: 5 });
     ok(!treble.ok && !double.ok && /singles only/.test(treble.why ?? ""), `a treble and a double are refused (${treble.why})`);
-    ok(quote(t3, deskOf(fs), { who: "you", legs: legs.slice(0, 1), stake: 50 }).ok, "a single at the same price is taken");
-    // At 500 cr a fight no single can reach the most a slip may return; the cap stands for the arithmetic.
-    ok(returnAt(RULES.fightLimit, [prices[0]!]) <= RULES.maxReturn && returnAt(mostAt([[50, 1]]), [[50, 1]]) <= RULES.maxReturn, `no single returns more than ${RULES.maxReturn} cr`);
+    ok(quote(t3, deskOf(fs), { who: "you", legs: legs.slice(0, 1), stake: mostAt([prices[0]!]) }).ok, "a single at the same price is taken, up to the most it may return");
+    ok(returnAt(mostAt([prices[0]!]), [prices[0]!]) <= RULES.maxReturn && returnAt(mostAt([[50, 1]]), [[50, 1]]) <= RULES.maxReturn, `no single returns more than ${RULES.maxReturn} cr`);
   }
   // Money piles in on one side: the price there shortens.
   {
@@ -212,14 +226,31 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   ok(!d.ok && ctx.state.player.credits === cd, `a double is refused and the purse untouched (${d.why})`);
   ok(!placeSlip(ctx, { who: "you", legs: [{ fid: d1!.id, side: "a", pool: true }, { fid: d2!.id, side: "b" }], stake: 5 }).ok, "the pool takes singles only");
 
-  // Own machine: the Saturday open challenge.
-  let own: Fixture | undefined;
-  for (let i = 0; i < 18 && !own; i++) {
+  // Own machine: the Saturday open challenge, which the resident enters by their own press and in no other way.
+  let own: Fixture | undefined, onCardUnpressed = 0, offered = 0, lampBefore = -1, lampAfter = -1, docketLine = false, enteredBy: string | null = null;
+  for (let i = 0; i < 70 && !own; i++) {
     w.soundWhistle();
-    own = board(ctx).find((x) => (x.a.owner === "you" || x.b.owner === "you") && earlyOpen(x, ctx.state.clock.shift + 2));
+    if (ctx.state.fixtures.some((x) => x.by === "tote" && (x.a.owner === "you" || x.b.owner === "you"))) onCardUnpressed++;
+    const ch = openChallenges(ctx)[0];
+    if (!ch) continue;
+    offered++;
+    const line = docket(ctx).find((l) => l.go?.sub === `fixture:${ch.fid}`);
+    docketLine = !!line && /open challenge/.test(line.text) && /no purse/.test(line.pay ?? "") && line.charge === 0;
+    // Pressed at the first whistle the challenge stands open after a whistle: by then a neighbour may have taken it.
+    if (offered < 2) continue;
+    lampBefore = ctx.state.lamps.you ?? -1;
+    const r = enterChallenge(ctx, ch.fid, "you");
+    lampAfter = ctx.state.lamps.you ?? -1;
+    if (!r.ok) continue;
+    own = r.fixture;
+    enteredBy = slice(ctx).challenges!.find((c) => c.fid === ch.fid)?.who ?? null;
   }
-  ok(!!own, "the Saturday card enters the resident's machine in the open challenge");
+  ok(onCardUnpressed === 0, `the resident's machine is never on the card without their press (${onCardUnpressed} whistles it was)`);
+  ok(docketLine, "the docket offers the open challenge as an entry, with what it pays and at no charge");
+  ok(!!own && enteredBy === "you" && board(ctx).some((x) => x.id === own!.id) && !!t.markets[own.id], "pressing Enter puts the resident's machine on the board in the open challenge, priced at once");
+  ok(lampAfter === ctx.now() && lampBefore !== lampAfter, `the entry is an act in person and lights the lamp (${lampBefore} to ${lampAfter})`);
   if (own) {
+    ok(!!own.b.grade && own.b.owner !== "you" && !enterChallenge(ctx, own.id, "you").ok, "the Company's unit takes the other side, and the challenge takes one machine");
     const mySide: Side = own.a.owner === "you" ? "a" : "b";
     const theirs: Side = mySide === "a" ? "b" : "a";
     ok(!quoteSlip(ctx, { who: "you", legs: [{ fid: own.id, side: theirs }], stake: 5 }).ok, "you may not bet against your own machine");
@@ -286,9 +317,12 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
     const pool = (f: Fixture) => quoteSlip(ctx, { who: "you", legs: [{ fid: f.id, side: "a", pool: true }], stake: 5 });
     ok(!isSealed(near, n0) && pool(near).ok && earlyOpen(near, n0), "a hearing takes money while its docket is open");
     ok(!isSealed(claim, n0) && pool(claim).ok, "an Audit claim takes pool money two whistles before its bell");
+    // A 1 cr pool slip on any Tote bout that takes one (a side of the person's own crew may be barred to them).
     const nudge = () => {
-      const other = board(ctx).find((f) => f.by === "tote" && poolOpen(f, ctx.state.clock.shift));
-      return !!other && placeSlip(ctx, { who: "you", legs: [{ fid: other.id, side: "a", pool: true }], stake: 1 }).ok;
+      for (const other of board(ctx).filter((f) => f.by === "tote" && poolOpen(f, ctx.state.clock.shift))) {
+        for (const side of ["a", "b"] as Side[]) if (placeSlip(ctx, { who: "you", legs: [{ fid: other.id, side, pool: true }], stake: 1 }).ok) return true;
+      }
+      return false;
     };
     const before = near.seed;
     ok(nudge() && near.seed !== before, "before the seal a 1 cr slip elsewhere moves the hearing's seed");
@@ -411,24 +445,47 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   ok(t.bank.house === house0 && t.bank.chest === chest0, "the book and the chest kept nothing of the void claim");
   ok(!auditCard(ctx)?.fixtures.some((f) => f.id === claim.id), "a settled claim leaves the Audit's card");
 
-  // The standing bet (the Foreman's first town ticket): a stake on your own keeper wherever it stands.
+  // The standing bet (the Foreman's first town ticket): a stake on your own keeper, riding only on a press or a box of
+  // the person's at that whistle, never on its own.
   ctx.state.flags["order.foreman.town.1"] = true;
-  ctx.state.flags["order.foreman.town.1.stake"] = 100;
+  ctx.state.flags["order.foreman.town.1.stake"] = 60;
   let byHand = 0;
   ctx.on(EV.totePlaced, () => { byHand++; });
-  const mine: Fixture = {
-    id: `au1.${ctx.state.lines[4]!.id}.${at + 1}`, shift: at + 1, title: `The Audit, Line ${ctx.state.lines[4]!.id}`, by: "audit",
-    a: engine.company("ram", "C", { id: "audit-mine", name: "AUDIT UNIT 2" }), b: engine.stock(ctx.state.player.bot.kind as Kind, { id: "m-you", name: ctx.state.player.bot.name, owner: "you" }),
+  const keeperFight = (k: number, shift: number): Fixture => ({
+    id: `au1.${ctx.state.lines[k]!.id}.${shift}`, shift, title: `The Audit, Line ${ctx.state.lines[k]!.id}`, by: "audit",
+    a: engine.company("ram", "C", { id: `audit-mine-${k}`, name: "AUDIT UNIT 2" }), b: engine.stock(ctx.state.player.bot.kind as Kind, { id: "m-you", name: ctx.state.player.bot.name, owner: "you" }),
     seed: 0, stake: "your crew's line",
-  };
+  });
+  const onIt = (fid: string) => t.slips.filter((s) => s.who === "you" && s.legs[0]!.fid === fid);
+  const mine = keeperFight(4, ctx.state.clock.shift + 6);
   ctx.state.fixtures.push(mine);
   const c1 = ctx.state.player.credits;
   openMarkets(ctx);
-  const standing = t.slips.filter((s) => s.who === "you" && s.legs[0]!.fid === mine.id);
-  ok(standing.length === 1 && standing[0]!.stake === 100 && standing[0]!.legs[0]!.side === "b", "the standing bet puts its stake on your own keeper when the claim is priced");
-  ok(ctx.state.player.credits === c1 - 100 && byHand === 0, "it is paid from the purse and is not counted as a slip put on by hand");
+  ok(onIt(mine.id).length === 0, "pricing a fight of your keeper puts nothing on it by itself");
+  w.soundWhistle();
+  ok(onIt(mine.id).length === 0 && ctx.state.player.credits === c1, "nor does a whistle at which you have no box of your own");
+  // A box of the person's settled at the whistle: the bet rides on it.
+  const at1 = ctx.boxes()[0]!;
+  ok(ctx.post("you", at1, { kind: "company", by: "trade", label: "Company, a test ticket" }).ok, "a box is filled on the person's sheet");
+  w.soundWhistle();
+  const standing = onIt(mine.id);
+  ok(standing.length === 1 && standing[0]!.stake === 60 && standing[0]!.legs[0]!.side === "b", "the standing bet rides on a box of yours at its whistle, on your own keeper");
+  ok(ctx.state.player.credits === c1 - 60 && byHand === 0, "it is paid from the purse and is not counted as a slip put on by hand");
+  ok(ctx.state.lamps.you !== ctx.now(), "a bet riding on a box at the whistle does not light the lamp");
+  w.soundWhistle();
   openMarkets(ctx);
-  ok(t.slips.filter((s) => s.who === "you" && s.legs[0]!.fid === mine.id).length === 1, "the standing bet goes on once a fight");
+  standingBets(ctx);
+  ok(onIt(mine.id).length === 1, "the standing bet goes on once a fight");
+  // A press of the person's: filing a claim (the yard's event) carries it onto a fight just priced.
+  const next = keeperFight(6, ctx.state.clock.shift + 5);
+  ctx.state.fixtures.push(next);
+  ctx.addCredits(200, "wages");
+  openMarkets(ctx);
+  ok(onIt(next.id).length === 0, "a second fight of your keeper waits for a press");
+  ctx.emit(EV.lineFiled, { who: ctx.state.residents.find((r) => !r.isPlayer)!.id, lineId: "x" });
+  ok(onIt(next.id).length === 0, "a neighbour's filing is not your press");
+  ctx.emit(EV.lineFiled, { who: "you", lineId: "x" });
+  ok(onIt(next.id).length === 1, `your own filing is, and the standing bet goes on with it (${[...ctx.state.notices].reverse().find((x) => x.cause === "Your standing bet")?.text})`);
   delete ctx.state.flags["order.foreman.town.1"];
 }
 
@@ -438,7 +495,10 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   w.use([tote]);
   const ctx = w.ctx, t = slice(ctx);
   let injected = 0;
-  const inv0 = ctx.state.player.credits + sumBank(t);
+  // Every credit the Tote touches is in a resident's own purse or in its bank: the person's, every understudy's, escrow, house, chest.
+  const inv = () => ctx.state.player.credits + purses(w) + sumBank(t);
+  const inv0 = inv();
+  let mineOnCard = 0, overdrawn = 0, challengesEntered = 0;
   const credits0 = ctx.state.player.credits;
   let staked = 0, returned = 0, settledMine = 0, minReturn = 0, betEvents = 0, conserved = true, escrowOk = true, negative = false, limitsKept = true;
   // A name is a person: every slip, stake in a pool and machine on the card is a resident's of an occupied house, and an
@@ -455,9 +515,12 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
     }
     for (const r of t.results) for (const side of ["a", "b"] as Side[]) for (const [who] of r.on[side]) if (!ids.has(who)) strangers++;
     for (const who of [...Object.keys(t.week.tally), ...Object.keys(t.era.tally)]) if (!ids.has(who)) strangers++;
+    for (const v of Object.values(ctx.state.purses ?? {})) if (v < 0) overdrawn++;
     for (const f of ctx.state.fixtures) {
       if (f.by !== "tote" || seenFixtures.has(f.id)) continue;
       seenFixtures.add(f.id); bouts++;
+      if (f.a.owner === "you" || f.b.owner === "you") mineOnCard++;
+      if (/open challenge/.test(f.title)) challengesEntered++;
       const owners = [f.a.owner, f.b.owner].filter((o) => o && o !== "company");
       if (!owners.length) companyBouts++;
       for (const o of owners) { if (!ids.has(o!)) strangers++; else if (o !== "you" && !ctx.present(o!)) absent++; }
@@ -501,7 +564,7 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
     }
     w.soundWhistle();
     audit();
-    if (ctx.state.player.credits + sumBank(t) !== inv0 + injected) conserved = false;
+    if (inv() !== inv0 + injected) conserved = false;
     if (t.bank.escrow !== openStakes(t)) escrowOk = false;
     if (ctx.state.player.credits < 0) negative = true;
     for (const [who, x] of Object.entries(t.week.tally)) if (x.staked - x.back > RULES.weekLimit && who) limitsKept = false;
@@ -513,11 +576,15 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   }
   const open = t.slips.filter((s) => s.who === "you" && s.status === "open").reduce((n, s) => n + s.stake, 0);
   console.log(`era: player staked ${staked} cr, ${settledMine} of the player's slips settled, returned ${returned} cr, ${open} cr still open; ${t.next - 1} slips in all`);
-  console.log(`era: house ${t.bank.house} cr, residents' purse ${t.bank.punters} cr, rake to the chest ${t.bank.chest} cr, ${t.results.length} results kept, ${betEvents} slips settled`);
-  console.log(`era at ${people} people: ${residentSlips} slips struck by understudies who looked in; ${bouts} bouts on the town ground's card, ${companyBouts} of them the Company's units alone`);
+  const neighbours = Object.entries(t.era.tally).filter(([x]) => x !== "you").reduce((n, [, x]) => n + net(x), 0);
+  console.log(`era: house ${t.bank.house} cr, the understudies ${neighbours} cr between them from their own purses (${purses(w)} cr in their purses), rake to the chest ${t.bank.chest} cr, ${t.results.length} results kept, ${betEvents} slips settled`);
+  console.log(`era at ${people} people: ${residentSlips} slips struck by understudies who looked in; ${bouts} bouts on the town ground's card, ${companyBouts} of them the Company's units alone; ${challengesEntered} open challenges entered by understudies`);
   ok(strangers === 0, `no slip, pool stake, tally or machine on the card carries an id outside the town's residents (${strangers})`);
   ok(absent === 0, `an understudy strikes a slip or enters a machine only at a whistle it looks in (${absent} by one who was away)`);
   ok(residentSlips > 0, "understudies who look in strike slips of their own");
+  ok(mineOnCard === 0, `the person's machine never went on the card without their press (${mineOnCard} bouts)`);
+  ok(overdrawn === 0, `no understudy staked what it had not got: no purse went below nothing (${overdrawn})`);
+  ok(!("punters" in t.bank), "the Tote keeps no purse of its own for the understudies");
   ok(conserved, "credits are conserved across escrow and settlement at every whistle");
   ok(escrowOk, "escrow always equals the open stakes");
   ok(!negative, "the resident's credits never go below zero");
@@ -537,7 +604,7 @@ const deskOf = (fixtures: Fixture[], now = 0): Desk => ({ fixtures, now, eraEnd:
   // The Audit: every slip still open comes back void, before the purse is cleared. Nothing is written off.
   const mineOpen = t.slips.filter((s) => s.who === "you" && s.status === "open");
   let atAudit = NaN, injectedAt = 0;
-  ctx.on(EV.audit, () => { atAudit = ctx.state.player.credits + sumBank(t); injectedAt = injected; });
+  ctx.on(EV.audit, () => { atAudit = inv(); injectedAt = injected; });
   w.soundWhistle(); // the last shift of the era
   w.soundWhistle(); // the Audit
   ok(ctx.state.clock.era === 2, "a new era");

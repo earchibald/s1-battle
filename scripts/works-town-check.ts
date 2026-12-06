@@ -21,7 +21,7 @@ import { audit as auditSystem } from "../works/systems/audit/index";
 import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
   agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument,
-  charterRoom, filledCount, slotCount, stillNeeds, released,
+  charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
 } from "../works/places/town/rules";
 import { POSTING, SHARES, T } from "../works/places/town/model";
 
@@ -317,6 +317,43 @@ for (const people of [3, 12]) {
   check(ctx.state.player.articles.length - n0 >= 3, "a run sold, a slip paid and a hearing won each leave an article on the mantelpiece");
   while (ctx.state.clock.shift < 21) w.soundWhistle();
   check(!!s.bylaw && !s.bylawVote, "the by-law is adopted at the end of the first week");
+}
+
+// ---------------------------------------------------------------- sized to hands, the offer, nothing in the person's name
+
+{
+  // A scheme: twelve crates for three hands or more (cut to the plan), four a hand below that.
+  check(schemeSize(72, 1) === 4 && schemeSize(72, 2) === 8 && schemeSize(72, 3) === 12 && schemeSize(72, 12) === 36 && schemeSize(48, 24) === 48,
+    `a scheme is cut to its hands, four crates a hand under three (1: ${schemeSize(72, 1)}, 2: ${schemeSize(72, 2)}, 3: ${schemeSize(72, 3)}, 12: ${schemeSize(72, 12)})`);
+  // A train: whole holds, a hold a good at least, fewer goods for fewer hands.
+  const plans = [32, 30, 16];
+  const cuts = [1, 2, 3, 6, 24].map((n) => cutTrain(plans, n));
+  console.log(`Train orders cut to hands (plan ${plans.join("/")}): ${[1, 2, 3, 6, 24].map((n, i) => `${n} hands ${cuts[i]!.join("/")}`).join(", ")}`);
+  check(cuts.every((c) => c.every((x) => x % HOLD === 0)) && cuts[0]!.reduce((a, b) => a + b, 0) === 4 && cuts[4]!.reduce((a, b) => a + b, 0) === 78 && cuts[0]![2] === 0,
+    "a train order is cut in whole holds, about a hold and a half a hand, and a small one drops the scarce good");
+
+  const w = new World(newWorld(seed0, "you", 24)).use([townSystem]);
+  const ctx = w.ctx, s = town(ctx);
+  check(!!s.offer, "the town's offer is published when the town opens, not only at a whistle");
+  // The Treasurer's week and the Mayor's benefit are never done in the person's name without their press.
+  s.founded.treasurer = { shift: 0, era: 1, raisedBy: "you", founders: [] };
+  s.chairs.treasurer = { holder: "you", from: 0, until: 4 * SHIFTS_PER_WEEK };
+  ctx.state.town.chest += 4000; s.ledger.src.check = (s.ledger.src.check ?? 0) + 4000;
+  while (ctx.week() < 2) w.soundWhistle();
+  w.soundWhistle();
+  check(!s.issue && weekOpen(ctx), "the person's Treasurer week waits for their press");
+  check(openWeek(ctx) === null && !!s.issue && !weekOpen(ctx) && openWeek(ctx) !== null, "the person opens the week's issue once, by a press");
+  s.chairs.mayor = { holder: "you", from: ctx.state.clock.shift, until: ctx.state.clock.shift + 2 * SHIFTS_PER_WEEK };
+  s.prizeDraw = ["wallMoney", "trainBonus", "fares"]; s.prize = null;
+  for (let i = 0; i < 7; i++) w.soundWhistle();
+  const prize = town(ctx).prize as { by?: string } | null;
+  check(prize?.by === "lot", `a benefit the Mayor did not name is drawn by the lot, in its own name (${prize?.by ?? "none"})`);
+  // The town ground reads goals' bouts defensively.
+  (ctx.state.places as Record<string, unknown>).goals = { nb: { bouts: [{ era: 1, shift: 3, a: "you", b: "r4", am: "TIN OPENER", bm: "DOORSTOP", winner: "a", seconds: 41 }, null, { a: 3 }] } };
+  const g = boutsOnGround(ctx);
+  check(g.length === 1 && g[0]!.b === "r4", "the town ground's board lists the bouts goals keeps, and skips what it cannot read");
+  (ctx.state.places as Record<string, unknown>).goals = undefined;
+  check(boutsOnGround(ctx).length === 0, "the town ground's board stands empty without goals");
 }
 
 // ---------------------------------------------------------------- the demo, and every system

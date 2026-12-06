@@ -2,11 +2,13 @@
  * The Tote's rules: pricing, the pool's arithmetic, slips and their settlement, limits, the tape that seeds fights,
  * and the punters. DOM-free and deterministic, so the browser and scripts/works-tote-check.ts run the same code.
  *
- * MONEY   Whole credits. Every credit the Tote touches sits in one of the accounts in `ToteState.bank` or in a purse
- *         (the resident's credits, or the punters' account for the simulated residents), so
- *         `player.credits + sum(bank)` never changes by the Tote's doing. A stake leaves the purse into escrow when the
- *         slip is struck and leaves escrow only at settlement: paid, lost to the house, or returned on a void.
- *         Nothing is ever written off. A fight not fought returns its stakes, at the Audit as at any other whistle.
+ * MONEY   Whole credits. Every credit the Tote touches sits in one of the accounts in `ToteState.bank` or in a
+ *         resident's own purse (the person's credits, or an understudy's purse in the core, `ctx.purse`), so the purses
+ *         plus `sum(bank)` never change by the Tote's doing. The Tote keeps no purse for anyone: an understudy stakes from
+ *         what it has earned and is paid into the same purse, and one who is short does not bet. A stake leaves the purse
+ *         into escrow when the slip is struck and leaves escrow only at settlement: paid, lost to the house, or returned
+ *         on a void. Nothing is ever written off. A fight not fought returns its stakes, at the Audit as at any other
+ *         whistle.
  *
  * PRICES  The early price is a fraction on a bookmaker's ladder, made from what the public can know and nothing else:
  *         trial fights between each machine as it last fought in public (a Company unit as its plate says; a machine
@@ -23,8 +25,16 @@
  *
  * LIMITS  Betting is a reason to watch other crews. It is not a way to get rich or to be ruined. Set after the visit
  *         (visit.md) cut what the Company pays to a tenth: one account may stake 100 cr on one fight and 300 cr in a
- *         week (about a third of an ordinary week's pay), no slip returns more than 2,000 cr, and the book stands to
- *         lose at most 3,000 cr on one side of one fight.
+ *         week (about a third of an ordinary week's pay), for the person and every understudy alike. No slip returns
+ *         more than 300 cr, the week's limit: 100 cr goes on at up to 2/1, and a longer price takes less. The old ratio
+ *         (20 times the fight's limit) never bound a single, since the book offers nothing longer than 10/1, and so
+ *         did nothing against the red team's "Tote by reload". At 300 cr the red team's reloader, who keeps only the
+ *         slips that came in, took 237 cr a week on seed 7 and 236 cr on seed 1961 (376 and 236 cr at the old 2,000 cr,
+ *         two weeks each). One who also cuts its stake to what the cap lets a slip carry took about 650 cr a week on
+ *         seed 7: the cap is a slip's and the week's limit is on stakes, so only a server closes it. The book stands
+ *         to lose at most 3,000 cr on one side of one fight, 30 times the fight's
+ *         limit as before: that is set by the town and not by the slip, since 24 residents at the limit on one side at
+ *         evens owe 2,400 cr.
  *
  * OWN     A resident may back a machine of their own crew and may never bet against one. A slip on a machine of
  *         your own crew is a slip on the machine the public has seen: it is refused if the machine has been refitted
@@ -68,8 +78,8 @@ export const RULES = {
   fightLimit: 100,
   /** The most one account may stake in a week, across every slip. Stakes returned on a void do not count. */
   weekLimit: 300,
-  /** The most any slip at a fixed price may return: twenty times the fight's limit, as it was before the visit's reset. */
-  maxReturn: 2000,
+  /** The most any slip at a fixed price may return: the week's limit (see LIMITS above). */
+  maxReturn: 300,
   /** The most the book stands to lose on one side of one fight at fixed odds: thirty times the fight's limit, as before. */
   liabilityCap: 3000,
   /** At the liability cap a side's odds are cut by this share. */
@@ -242,10 +252,13 @@ export interface ToteState {
   next: number;
   /**
    * Where the Tote's credits are. escrow: open stakes; house: the book's and the rake's takings (may be negative);
-   * punters: the residents' combined purse (it falls as they stake and rises as they are paid); chest: rake passed to
-   * the town chest.
+   * chest: rake passed to the town chest. The residents' credits are in their own purses, never here.
    */
-  bank: { escrow: number; house: number; punters: number; chest: number };
+  bank: { escrow: number; house: number; chest: number };
+  /** Saturday's open challenge on each card: open until a resident enters a machine by their own press. */
+  challenges?: Challenge[];
+  /** Fights the person's standing bet has already gone on, or tried to (so it goes on once a fight). */
+  standing?: string[];
   week: { n: number; tally: Record<string, Tally> };
   lastWeek: { n: number; tally: Record<string, Tally> } | null;
   era: { n: number; tally: Record<string, Tally> };
@@ -261,14 +274,20 @@ export interface ToteState {
   follow: string | null;
   demo?: boolean;
 }
+/**
+ * The open challenge: the last bout of Saturday's card. The Company sends a unit down to the town ground against the
+ * first machine a resident enters, by the owner's own press (an understudy's when it looks in). Until then there is no
+ * fight on the board and nobody's machine is on the card. `fid` is the fixture the entry posts.
+ */
+export interface Challenge { fid: string; shift: number; who: string | null }
 export const SHAPE = 3;
 
 export function newTote(): ToteState {
   return {
     v: SHAPE, markets: {}, slips: [], done: {}, skip: [], next: 1,
-    bank: { escrow: 0, house: 0, punters: 0, chest: 0 },
+    bank: { escrow: 0, house: 0, chest: 0 },
     week: { n: 1, tally: {} }, lastWeek: null, era: { n: 1, tally: {} }, form: {}, results: [], best: null, cards: [],
-    tape: 0x70_7e_19_61, follow: null,
+    tape: 0x70_7e_19_61, follow: null, challenges: [], standing: [],
   };
 }
 
@@ -382,8 +401,8 @@ export function settlePool(stakes: { key: string; side: Side; stake: number }[],
 
 // ---------------------------------------------------------------- slips
 
-/** Credits in and out of a purse: the player's (through ctx) or the punters' account. */
-export interface Purse { take(who: string, n: number): boolean; give(who: string, n: number): void }
+/** Credits in and out of a resident's own purse (through ctx). `held` is what is in it, when the world can say. */
+export interface Purse { take(who: string, n: number): boolean; give(who: string, n: number): void; held?(who: string): number }
 /** What the rules need from the world. model.ts builds one from ctx; the check builds its own. */
 export interface Desk {
   fixtures: Fixture[];
@@ -635,7 +654,16 @@ export const PUNTER = {
   keen: 0.9, keenMin: 2, keenMore: 4, other: 0.55, keeper: 0.8,
   /** Stakes, under the limits of 100 cr a fight and 300 cr a week: a keeper 20 to 60 cr, a punter 10 to 50, anyone else 5 to 25. */
   keeperStake: 20, keenStake: 10, otherStake: 5, step: 5,
+  /** Nobody stakes the last of their purse: an understudy keeps this much back for fees and the gate. */
+  keepBack: 40,
+  /**
+   * The chance, at a whistle it looks in, that an understudy enters its machine in an open challenge still open: a
+   * keeper now and then, anyone else seldom. Low enough that a person who looks in once a day usually finds it open.
+   */
+  enter: { keeper: 0.03, punter: 0.01, other: 0.004 } as Record<string, number>,
 };
+/** What an understudy may stake from its own purse now. */
+const spare = (d: Desk, who: string) => (d.purse.held ? Math.max(0, d.purse.held(who) - PUNTER.keepBack) : Infinity);
 
 /**
  * The residents' bets for one shift, by name. The caller passes only the understudies who look in at this whistle, and
@@ -654,7 +682,8 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const mine = open.find((f) => (f.a.owner === r.id || f.b.owner === r.id) && barredSide(d, f, r.id) !== "both");
       if (mine && rnd() < PUNTER.keeper && stakedOn(t, r.id, mine.id) === 0) {
         const side: Side = mine.a.owner === r.id ? "a" : "b";
-        const stake = PUNTER.keeperStake + PUNTER.step * Math.floor(rnd() * 9);
+        const stake = Math.min(spare(d, r.id), PUNTER.keeperStake + PUNTER.step * Math.floor(rnd() * 9));
+        if (stake < PUNTER.step) continue;
         if (!(earlyOpen(mine, d.now) && tryPlace({ who: r.id, legs: [{ fid: mine.id, side }], stake }))) tryPlace({ who: r.id, legs: [{ fid: mine.id, side, pool: true }], stake });
       }
       continue;
@@ -676,7 +705,9 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const fr = earlyOpen(f, d.now) ? offer(m, side) : null;
       const usePool = !fr || pv * decimal(fr) < 1.03 || rnd() < 0.3;
       const room = RULES.fightLimit - stakedOn(t, r.id, f.id);
-      const stake = Math.min(room, keen ? PUNTER.keenStake + PUNTER.step * Math.floor(rnd() * 9) : PUNTER.otherStake + PUNTER.step * Math.floor(rnd() * 5));
+      let stake = Math.min(room, spare(d, r.id), keen ? PUNTER.keenStake + PUNTER.step * Math.floor(rnd() * 9) : PUNTER.otherStake + PUNTER.step * Math.floor(rnd() * 5));
+      // A slip at a long price takes no more than the most a slip may return.
+      if (!usePool && fr) stake = Math.min(stake, mostAt([fr]));
       if (stake < 1) continue;
       tryPlace({ who: r.id, legs: [{ fid: f.id, side, pool: usePool }], stake });
     }

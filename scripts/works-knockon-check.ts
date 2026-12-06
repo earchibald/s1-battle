@@ -393,6 +393,11 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   ok(!st.strays.some((x) => x.name === "SHORT WEIGHT"), "a cleared stray is gone");
   eq(st.player.credits, cr + bounty, "the bounty is paid");
   eq(st.player.store.plate, plate + 6, "with everything it had eaten");
+  // An understudy who clears one is paid into its own purse and store, as the person is.
+  st.strays.push({ name: "DOUBLE SHIFT", kind: "saw", grade: "C", wokenBy: lead, level: 0, lineId: st.lines[0]!.id, hoard: { cells: 4 }, bounty: 9 });
+  const pa = ctx.purse(A.id), ca = ctx.held(A.id, "cells"), pc = st.player.credits;
+  ctx.emit(EV.strayCleared, { who: A.id, name: "DOUBLE SHIFT" });
+  ok(ctx.purse(A.id) === pa + 9 && ctx.held(A.id, "cells") === ca + 4 && st.player.credits === pc, "an understudy who clears a stray takes its bounty and hoard into its own purse and store, and the person nothing");
   // A stray announced by event alone is put on the list at the next whistle.
   ctx.emit(EV.strayWoken, { who: A.id, name: "KNOCK OFF", classLetter: "E", crewId: lead, level: 5 });
   world.soundWhistle();
@@ -445,9 +450,17 @@ function nameOfFirst(st: WorldState, deed: string): string { return st.residents
   while (st.clock.shift < m2.landsAt) world.soundWhistle();
   eq(m2.state, "live", "the reward is posted");
   ok(st.fixtures.some((f) => f.id === m2.fixtureId && f.by === "knockon"), "the Company's own claim is on the calendar");
+  const hf = st.fixtures.find((f) => f.id === m2.fixtureId);
+  ok(!hf || (hf.b.owner !== "you" && (!hf.b.owner || st.residents.find((r) => r.id === hf.b.owner)?.crewId === m2.crewId)), "the line's keeper stands against Head Office's claim, never the person's machine without their press");
   const cr2 = st.player.credits;
   ctx.emit(EV.lineTaken, { lineId: st.lines[1]!.id, crewId: mine, fromCrewId: lead, who: "you" });
   ok(st.player.credits >= cr2 + MARK2_REWARD && MARK2_REWARD === 80, `a line taken from the leading crew pays the reward, at the Company's tenth (${MARK2_REWARD} cr)`);
+  const taker = others.find((r) => r.crewId !== lead && r.crewId !== mine);
+  if (taker) {
+    const pt = ctx.purse(taker.id), cr3 = st.player.credits;
+    ctx.emit(EV.lineTaken, { lineId: st.lines[0]!.id, crewId: taker.crewId, fromCrewId: lead, who: taker.id });
+    ok(ctx.purse(taker.id) >= pt + MARK2_REWARD && st.player.credits === cr3, "an understudy who takes a line from the leading crew is paid the reward into its own purse");
+  }
   for (let n = 0; n < 4; n++) world.soundWhistle();
   ok(st.fixtures.find((f) => f.id === m2.fixtureId)?.result, "the claim is heard and its result filed");
   s.head.file = MARK_AT[2]!;

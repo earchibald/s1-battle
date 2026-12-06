@@ -10,7 +10,7 @@ import {
   playerFighter, postedClass, scoutReport, setBench, setShed, setupDemo, slice, strayFighter, withdraw,
   whoName, yourClaims, type Bout, type Machine,
   STAND_CHARGE, auditClaims, auditLine, auditSealed, canStand, march, refreshAudit, standFor, byRuleClass, byRuleLine, fileByRule,
-  askStand, claimantFighter, freeToStand, keeperOf, matesOf, relieve, residentFighter, residentMachine, scoutedBy, standDown, unkept, strayPay,
+  askStand, claimantFighter, feeFor, freeText, freeToStand, keeperOf, matesOf, relieve, residentFighter, residentMachine, scoutedBy, standDown, unkept, strayPay,
 } from "./rules";
 import { drawWorkbench, whenIdle } from "./bench-view";
 
@@ -153,7 +153,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       para(h("b", "Entries by rule"), `, at or under Class ${cap}. `, rl
         ? `First on the board: Line ${rl.id} (${GOOD_LABEL[rl.good]}), ${holderLabel(ctx, rl)}, heard ${hourLabel(ctx, canFile(ctx, rl).hearing!)}.`
         : `No Company line at or under Class ${cap} has an open docket you can file on.`),
-      rl ? row(button(`File on Line ${rl.id} (${CLAIM_CHARGE} charge, ${CLAIM_FEE} cr)`, () => {
+      rl ? row(button(`File on Line ${rl.id} (${costText(ctx)})`, () => {
         const r = fileByRule(ctx);
         toast(r.ok ? `Claim on Line ${r.lineId} filed and sealed, by rule.` : r.why, r.ok ? "good" : "bad");
         ctx.redraw();
@@ -188,7 +188,8 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     fireStation(ctx) ? note(`In force: ${fireStationCause(ctx)}. A fire at a line is out by the next whistle and does not spread.`)
       : st.lines.some((l) => burning(ctx, l.id)) ? note("A line alight makes half its output, and with no Fire Station on the wall a fire may spread to the next line in its district.") : null,
     table(["Line", "Makes", "Held by", "Gang's unit", "Hearing", "Claims", "Form", ""], rows),
-    note(`A claim costs ${CLAIM_CHARGE} charge and the Company's transfer fee of ${CLAIM_FEE} cr, and is filed with your own machine. You may ask one crew-mate to stand theirs in its place. One claim a crew at a hearing, and none against a crew that holds fewer lines than yours, save a reply for a line your crew lost at its last hearing. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line, and the machine that took it keeps it. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. The Company's gangs file against anyone, a class stronger the longer a line is held.`),
+    freeText(ctx) ? note(freeText(ctx)) : null,
+    note(`A claim costs ${CLAIM_CHARGE} charge and the Company's transfer fee of ${CLAIM_FEE} cr, and is filed with your own machine. A crew that holds no line files one claim a week free of the fee. You may ask one crew-mate to stand theirs in its place. One claim a crew at a hearing, and none against a crew that holds fewer lines than yours, save a reply for a line your crew lost at its last hearing. Each claimant fights the holder one against one at the hearing's whistle; the fastest winner takes the line, and the machine that took it keeps it. The docket closes ${CLOSE} shifts before the whistle and entries are sealed then. The Company's gangs file against anyone, a class stronger the longer a line is held.`),
   ));
 
   // Posted hearings.
@@ -260,7 +261,7 @@ function auditPanel(ctx: Ctx, claims: Fixture[]): HTMLElement {
     const can = canFile(ctx, l), form = h("b", "");
     lazyChance(ctx, playerFighter(ctx), holderEntry(ctx, l), form);
     return [h("b", l.id), GOOD_LABEL[l.good], lostAt.has(l.id) ? `the Audit, ${hourLabel(ctx, lostAt.get(l.id)!)}` : "held all era", hourLabel(ctx, can.hearing!), h("span", `${holderLabel(ctx, l)}, form `, form),
-      can.ok ? button("Take it back", () => claimForm(ctx, l), { tone: "go", title: `A claim: ${CLAIM_CHARGE} charge and ${CLAIM_FEE} cr` }) : h("span.dim", can.why)];
+      can.ok ? button("Take it back", () => claimForm(ctx, l), { tone: "go", title: `A claim: ${costText(ctx)}` }) : h("span.dim", can.why)];
   });
   return panel(`The Audit: the town holds ${heldN} of ${st.lines.length} lines`,
     para("Company units are up from No. 1 Gate and file against held lines at every whistle. Each claim is heard a day on and is one fight: the unit against whatever stands for the line. Lose it and the line goes back to the Company. Until the gates no crew files against another, and the gangs' weekly claims stand down."),
@@ -373,6 +374,9 @@ function mateRows(ctx: Ctx, holder: Fighter, H: number | null, pick: string | nu
   );
 }
 
+/** "12 charge, 300 cr", or "12 charge, no fee" on the crew's free claim of the week. */
+function costText(ctx: Ctx): string { return `${CLAIM_CHARGE} charge, ${feeFor(ctx, ctx.state.player.crewId) ? `${CLAIM_FEE} cr` : "no fee"}`; }
+
 function claimForm(ctx: Ctx, line: WorksLine): void {
   const can = canFile(ctx, line);
   const holder = holderEntry(ctx, line);
@@ -383,6 +387,7 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
     body.replaceChildren();
     const f = playerFighter(ctx, "bench");
     const form = h("b", "");
+    const fee = feeFor(ctx, ctx.state.player.crewId);
     body.append(
       screen([
         `CLAIM FORM               Line ${line.id}  (${GOOD_LABEL[line.good]})`,
@@ -393,13 +398,14 @@ function claimForm(ctx: Ctx, line: WorksLine): void {
         `Filed with               ${f.name}, ${f.kind}, ${ctx.engine.describe(f).points} of 60 points`,
         `Asked to stand           ${ask ? `${whoName(ctx, ask)}, ${residentMachine(ctx, ask).name}` : "nobody"}`,
         `Charge                   ${CLAIM_CHARGE}`,
-        `Transfer fee             ${CLAIM_FEE} cr`,
+        `Transfer fee             ${fee ? `${CLAIM_FEE} cr` : "waived, the crew's free claim this week"}`,
         ...(can.reply ? ["Filed as                 a reply: your crew lost this line at its last hearing"] : []),
       ], { title: "THE COMPANY: CLAIM TO A LINE" }),
+      ...(fee ? [] : [note(freeText(ctx))]),
       para("Form guide for your machine, from trial fights against the holder's present unit: ", form),
       mateRows(ctx, holder, can.hearing, ask, (who) => { ask = who; draw(); }),
       para(`Won, the line is your crew's and the machine that won it keeps it. Its dock fills with ${GOOD_LABEL[line.good]} every shift.`),
-      row(button(`Seal and file (${CLAIM_CHARGE} charge, ${CLAIM_FEE} cr)`, () => {
+      row(button(`Seal and file (${costText(ctx)})`, () => {
         const r = fileClaim(ctx, line.id, "bench", ask ? { ask } : {});
         if (!r.ok) { toast(r.why, "bad"); return; }
         toast(r.why || `Claim on Line ${line.id} filed and sealed.${ask ? ` ${whoName(ctx, ask)} is asked to stand.` : ""}`, r.why ? "bad" : "good");
@@ -452,7 +458,6 @@ function drawBench(el: HTMLElement, ctx: Ctx, demo = false): () => void {
       facts([["Machine", `${bench.name}, ${bench.kind}`], ["Points", `${desc.points} of 60${desc.legal ? ", legal for a hearing" : ", NOT legal for a hearing"}`], ["Certificate", certText(ctx, "bench")]]),
       wrapped(screen(desc.lines, { title: "BUILD SHEET" })),
       row(h("label", "Name ", nameIn), button("Rename", () => { setBench(ctx, bench.kind as Kind, nameIn.value); ctx.redraw(); })),
-      st.flags?.["order.foreman.bench.2"] ? note("The Keeper list is loaded on a tape reader, and it has nothing to switch: the shed's machine cannot keep a line, so the yard sets the order aside.") : null,
     ),
     sl.shed ? shedPanel(ctx) : panel("The shed", para(`Empty. A second machine costs ${SHED_BRASS} brass (below).`)),
   ));

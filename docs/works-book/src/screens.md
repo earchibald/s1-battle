@@ -6,59 +6,62 @@ Now that the Deep is drawn and played in turns, the rest of the game has to look
 
 ## One pattern
 
-Every place in the game works the same way: you commit a small decision, the game plays it out in front of you, and the screen shows what you caused. In the concept only fights worked like this, while a run ended in a receipt and a gift to the town in a changed number.
+Every place in the game works the same way: you commit a small decision, the game plays it out in front of you, and the screen shows what you caused. In the concept only fights worked like this, while a run ended in a receipt and a gift to the town in a changed number. Runs have since gone: the machine does one job a shift, chosen on the day sheet ([the visit](#visit)), and the pattern below has a row for the posting in their place.
 
 | Place | Decision committed | Played back as | Outcome shown |
 |---|---|---|---|
 | The bench | One changed rule | Fifty trial fights, as a bar filling | The win count moving |
 | A hearing | A sealed entry, before the docket closes | The fight, at the bell, in the arena view | The result, with the line that says which rule lost it |
-| A run | The next hall, or a sale at a bin | The machine moving along the works plan | A line of log |
+| A posting | One box on the day sheet, given to one of three askers | Nothing until the whistle, when the town's postings settle in the order of call | YOURS and PASSED at the head of the Shift Report |
 | The Deep | The next chamber; in a fight, where the lamp points and one item of plant, tool or call per beat | The cab moving on the level plan; a beat of the fight | What is now stowed, what is still unsent and what has been spent |
 | An Offices turn | Three beats for you, one for your tender | The three beats, on the room's plan | Who was where when the polisher came through |
 | The wall | One crate on one slot | The crate dropping into the drawing | Your name on it, and the bonds it made |
 | The Tote | A stake, from the docket | Nothing until the bell | The bet moving down the slip's rows |
 
-The same screens serve both sizes of visit. Two minutes on a phone is enough for one or two decisions (repeating a run, placing a crate, backing a fight, sealing an entry), and an evening goes on a descent or a visit to the Offices, on a larger screen if you have one, with friends on voice.
+The same screens serve both sizes of visit. Two minutes on a phone is enough for one or two decisions (filling a box on the day sheet, placing a crate, backing a fight, sealing an entry), and an evening goes on a descent or a visit to the Offices, on a larger screen if you have one, with friends on voice.
 
 ## The frame
 
 :::html
-<div class="mock"><svg viewBox="0 0 720 300" role="img" aria-label="Wireframe of the frame every screen sits in, showing the yard">
+<div class="mock"><svg viewBox="0 0 720 392" role="img" aria-label="Wireframe of the frame every screen sits in, showing the docket open on the day sheet">
 <rect class="m-en" x="0" y="0" width="720" height="34"/>
-<text class="t-en" x="14" y="22">BRANCH 07 | SHIFT 112</text>
-<text class="t-en" x="290" y="22">WHISTLE 3h 41m</text>
-<rect class="m-hi" x="520" y="8" width="186" height="18" rx="3"/><text class="t-lamp" x="530" y="21">CHARGE 62/81</text>
-<rect class="m-bar" x="0" y="34" width="720" height="30"/>
-<rect class="m-paper s-ink" x="10" y="38" width="70" height="26"/><text class="t-b" x="28" y="55">YARD</text>
-<text class="t" x="104" y="55">WORKS PLAN</text><text class="t" x="214" y="55">THE DEEP</text><text class="t" x="300" y="55">OFFICES</text><text class="t" x="380" y="55">TOWN</text><text class="t" x="440" y="55">GRANDSTAND</text>
-<line class="s-ink" x1="0" y1="64" x2="720" y2="64"/>
-<rect class="m-paper s-ink" x="14" y="78" width="420" height="96" rx="4"/>
-<text class="t-h" x="26" y="100">DOCKET</text>
-<text class="t" x="26" y="120">Line 9 hearing, 14.00 today | Company (Class D saw)</text>
-<text class="t" x="26" y="138">Keeper: TIN OPENER</text>
-<rect class="m-rule" x="170" y="128" width="150" height="12"/><rect class="m-en" x="170" y="128" width="93" height="12"/>
-<text class="t-dim" x="328" y="138">31/50</text>
-<rect class="m-none s-ink" x="26" y="148" width="64" height="20" rx="3"/><text class="t-b" x="38" y="162">BENCH</text>
-<rect class="m-none s-ink" x="98" y="148" width="118" height="20" rx="3"/><text class="t-b" x="108" y="162">CHANGE KEEPER</text>
-<rect class="m-paper s-ink" x="448" y="78" width="258" height="96" rx="4"/>
-<text class="t-h" x="460" y="100">RACK</text>
-<rect class="m-ink" x="460" y="112" width="34" height="22" rx="3"/><text class="t" x="502" y="127">TEA BREAK | hauler, ready</text>
-<rect class="m-rule" x="460" y="142" width="34" height="22" rx="3"/><text class="t" x="502" y="157">STOCK NO. 3 | issue, ready</text>
-<rect class="m-paper s-ink" x="14" y="186" width="420" height="62" rx="4"/>
-<text class="t-h" x="26" y="208">BOARD</text>
-<text class="t" x="26" y="228">3 changes | Line 9 bin: plate for 1 more shift</text>
-<text class="t-dim" x="26" y="242">run book: coolant to 17-A cells, 240 to 300</text>
-<rect class="m-paper s-ink" x="448" y="186" width="258" height="62" rx="4"/>
-<text class="t-h" x="460" y="208">WALL</text>
-<text class="t" x="460" y="228">Tram Shed | 41/72 crates</text><text class="t-dim" x="460" y="242">wanted: plate, windings</text>
-<rect class="m-dark" x="0" y="262" width="720" height="38"/>
-<text class="t-term-hi" x="14" y="286">SLIP ▲</text>
-<text class="t-term" x="74" y="286">14.00 Line 9 | TIN OPENER 8/13, 20 on</text>
-<text class="t-term-dim" x="360" y="286">│ 3 open</text>
-</svg><p class="cap">The frame, shown with the yard open: the whistle and your charge along the top, the places as tabs, the slip along the bottom.</p></div>
+<text class="t-en" x="14" y="22">Era 1, Week 2, Tuesday 06.00</text>
+<rect class="m-hi" x="210" y="8" width="104" height="18" rx="3"/><text class="t-lamp" x="218" y="21">CHARGE 62/81</text>
+<text class="t-en" x="326" y="22">100 cr | brass 1 | tape 0 | Branch 07</text>
+<rect class="m-hi s-ink" x="588" y="6" width="124" height="22" rx="3"/><text class="t-lamp" x="596" y="21">SOUND THE WHISTLE</text>
+<rect class="m-hi" x="0" y="34" width="720" height="22"/>
+<text class="t-b" x="14" y="49">HOOTER</text><text class="t" x="70" y="49">Level 1 inset thrown by ox of Branch 07, the first in the town.</text>
+<rect class="m-bar" x="0" y="56" width="720" height="30"/>
+<rect class="m-paper s-ink" x="8" y="60" width="62" height="26"/><text class="t-b" x="16" y="77">DOCKET</text>
+<text class="t" x="84" y="77">YARD</text><text class="t" x="124" y="77">TRADE</text><text class="t" x="172" y="77">TOWN</text><text class="t" x="212" y="77">DEEP</text><text class="t" x="252" y="77">OFFICES</text><text class="t" x="312" y="77">TOTE</text><text class="t" x="352" y="77">TICKETS</text><text class="t" x="412" y="77">STATE OF THE WORKS</text>
+<line class="s-ink" x1="0" y1="86" x2="720" y2="86"/>
+<rect class="m-dark" x="14" y="98" width="692" height="212" rx="4"/>
+<text class="t-term-hi" x="26" y="118">DAY SHEET | Tuesday</text>
+<text class="t-term-dim" x="450" y="118">You are 19th of 24 on the call at 14.00</text>
+<text class="t-term-dim" x="110" y="138">14.00</text><text class="t-term-dim" x="310" y="138">22.00</text><text class="t-term-dim" x="510" y="138">WED 06.00</text>
+<text class="t-term-hi" x="26" y="156">YOU</text><text class="t-term-hi" x="110" y="156">[ open ]</text><text class="t-term" x="310" y="156">HEARING, Line 7-B</text><text class="t-term" x="510" y="156">[ open ]</text>
+<text class="t-term" x="26" y="172">mara</text><text class="t-term" x="110" y="172">Company, 7-C</text><text class="t-term" x="310" y="172">Company, 7-C</text><text class="t-term-dim" x="510" y="172">.</text>
+<text class="t-term" x="26" y="188">ox</text><text class="t-term" x="110" y="188">below, Level 2</text><text class="t-term-dim" x="310" y="188">.</text><text class="t-term-dim" x="510" y="188">.</text>
+<text class="t-term" x="26" y="204">len</text><text class="t-term" x="110" y="204">the train, plate</text><text class="t-term-dim" x="310" y="204">.</text><text class="t-term-dim" x="510" y="204">.</text>
+<text class="t-term-hi" x="26" y="226">FOR 14.00, ONE OF</text>
+<text class="t-term-dim" x="26" y="246">THE COMPANY</text><text class="t-term" x="120" y="246">2 coolant from the gate to the 7-C bin. Short ticket 54 cr.</text>
+<rect class="m-hi" x="620" y="234" width="76" height="17" rx="3"/><text class="t-lamp" x="630" y="247">POST IT</text>
+<text class="t-term-dim" x="26" y="266">THE TOWN</text><text class="t-term" x="120" y="266">Tuesday's train, 14 of 20 plate. Carry 2 home from the gate, 54 cr out.</text>
+<rect class="m-hi" x="620" y="254" width="76" height="17" rx="3"/><text class="t-lamp" x="630" y="267">POST IT</text>
+<text class="t-term-dim" x="26" y="286">YOUR CREW</text><text class="t-term" x="120" y="286">len asks: Stand TIN OPENER for the claim on Line 12-A.</text>
+<rect class="m-hi" x="620" y="274" width="76" height="17" rx="3"/><text class="t-lamp" x="636" y="287">STAND</text>
+<text class="t-term-dim" x="26" y="302">OR</text><text class="t-term" x="120" y="302">the whole board | go below | the Offices</text>
+<rect class="m-paper s-ink" x="14" y="318" width="692" height="40" rx="4"/>
+<text class="t-b" x="26" y="334">SHIFT REPORT | Tuesday 06.00</text>
+<text class="t-dim" x="26" y="350">YOURS</text><text class="t" x="80" y="350">TIN OPENER carried 2 coolant from the gate to the 7-C bin. 54 cr paid out.</text>
+<rect class="m-dark" x="0" y="364" width="720" height="28"/>
+<text class="t-term-hi" x="14" y="382">SLIP ▲</text>
+<text class="t-term" x="74" y="382">22.00 Line 7-B | TIN OPENER 8/13, 100 on</text>
+<text class="t-term-dim" x="360" y="382">│ 1 open</text>
+</svg><p class="cap">The frame as built, with the docket open: the hour, charge, purse and whistle along the top, the hooter, nine places as tabs, the day sheet leading the docket, and the Tote's slip along the bottom while a fight of yours is near.</p></div>
 :::
 
-The top strip shows time to the next whistle and your charge, and the tabs beneath it are the places. The slip runs along the bottom, showing a price on screens where a fight is being decided and a count of open bets elsewhere (see [The Tote](#tote)). On a phone the tabs become a row of six icons above the slip, and each panel stacks. The frame as built differs in its clock, its tabs and its slip (see What the prototype drew).
+The top strip shows the hour, your charge and purse, and the button that sounds the whistle, and the tabs beneath it are the places. There is nothing on the strip to press for its own sake: the warning that charge was about to spill went with the runs ([the visit](#visit)), since a posting costs no charge. The docket opens on the day sheet, with your row and your crew's above the three offers for the next open box. The slip runs along the bottom, showing a price on the yard and the docket while a fight of your machine's is posted and a count of open slips elsewhere (see [The Tote](#tote)). On a phone the tabs become a bar of nine marks along the foot of the screen, the strip keeps to a few thin rows, and each panel stacks. An earlier version of this mock drew a countdown clock, six tabs and a run book on the board; the prototype drew none of them (see What the prototype drew).
 
 ## The drawing for each place
 
@@ -154,7 +157,7 @@ In the real screen the arena's 3D view fills the dark panel. The row beneath it 
 
 :::html
 <div class="mock"><svg viewBox="0 0 720 230" role="img" aria-label="Wireframe of the wall: a building's front drawn as three rows of slots, filled in three street colours">
-<text class="t-h" x="14" y="24">TRAM SHED | SCHEME 6</text><text class="t-dim" x="250" y="23">41/72 crates | raising Saturday</text>
+<text class="t-h" x="14" y="24">TRAM SHED | SCHEME 6</text><text class="t-dim" x="250" y="23">41 of 72 | cut for 24 hands, 3 a share | yours held to Thursday 22.00</text>
 <path class="m-none s-dim s-dash" d="M 40 62 L 360 34 L 680 62"/>
 <g id="w">
 <text class="t-dim" x="14" y="86">FIT-OUT</text><text class="t-dim" x="14" y="118">FRAME</text><text class="t-dim" x="14" y="150">FOOTINGS</text>
@@ -169,7 +172,7 @@ In the real screen the arena's 3D view fills the dark panel. The row beneath it 
 <rect class="m-hi" x="190" y="190" width="14" height="14"/><text class="t" x="210" y="202">Branch 12</text>
 <rect class="m-sig" x="300" y="190" width="14" height="14"/><text class="t" x="320" y="202">Branch 31</text>
 <text class="t-dim" x="430" y="202">ON HAND 4 plate, 2 windings, 6 coolant</text>
-</svg><p class="cap">On the wall, each filled slot is one resident's crate in their street's colour. A slot opens when the one under it is filled, and tapping an open slot shows the bonds a crate there would make.</p></div>
+</svg><p class="cap">On the wall, each filled slot is one resident's crate in their street's colour. A slot opens when the one under it is filled, and tapping an open slot shows the bonds a crate there would make. The scheme is cut to the town's hands on Monday, and each hand's share is held to Thursday 22.00 (see [Neighbours](#neighbours)).</p></div>
 :::
 
 ## An Offices turn
@@ -213,59 +216,61 @@ In the real screen the arena's 3D view fills the dark panel. The row beneath it 
 <div class="mock"><svg viewBox="0 0 720 220" role="img" aria-label="Wireframe of the betting slip, shut as a one-line strip and opened out into four rows">
 <text class="t-dim" x="14" y="18">SHUT, ON THE YARD: YOUR NEXT HEARING AND ITS PRICE</text>
 <rect class="m-dark" x="0" y="26" width="720" height="30"/>
-<text class="t-term-hi" x="14" y="46">SLIP ▲</text><text class="t-term" x="74" y="46">14.00 Line 9 | TIN OPENER 8/13, 200 on</text><text class="t-term-dim" x="360" y="46">│ 3 open</text>
-<text class="t-dim" x="14" y="80">OPEN: A BET MOVES DOWN THE ROWS</text>
+<text class="t-term-hi" x="14" y="46">SLIP ▲</text><text class="t-term" x="74" y="46">22.00 Line 7-B | TIN OPENER 8/13, 100 on</text><text class="t-term-dim" x="360" y="46">│ 3 open</text>
+<text class="t-dim" x="14" y="80">OPEN: A SLIP MOVES DOWN THE ROWS</text>
 <rect class="m-dark" x="0" y="88" width="720" height="132"/>
 <text class="t-term-hi" x="14" y="110">OPEN</text>
-<rect class="m-none s-term" x="110" y="96" width="250" height="22" rx="3"/><text class="t-term" x="118" y="111">Thu 14.00 Line 4 | Br. 12 v 31 | 10/11, 11/10</text>
-<rect class="m-none s-term" x="370" y="96" width="150" height="22" rx="3"/><text class="t-term" x="378" y="111">Sat bout | class F</text>
+<rect class="m-none s-term" x="110" y="96" width="250" height="22" rx="3"/><text class="t-term" x="118" y="111">Thu 22.00 Line 12-B | Br. 12 10/11</text>
+<rect class="m-none s-term" x="370" y="96" width="150" height="22" rx="3"/><text class="t-term" x="378" y="111">Sat challenge | pool</text>
 <rect class="m-hi" x="630" y="96" width="76" height="22" rx="3"/><text class="t-lamp" x="644" y="111">BACK</text>
 <text class="t-term-hi" x="14" y="140">CLOSED</text>
-<rect class="m-none s-term" x="110" y="126" width="250" height="22" rx="3"/><text class="t-term" x="118" y="141">14.00 Line 9 | TIN OPENER 8/13, 200 on</text>
-<text class="t-term-hi" x="14" y="170">RUNNING</text>
-<rect class="m-sig" x="110" y="156" width="250" height="22" rx="3"/><text class="t-term" x="118" y="171">06.00 Line 2 | playing now</text>
-<text class="t-term-dim" x="372" y="171">watch | the sweep is open to those present</text>
-<text class="t-term-hi" x="14" y="200">SETTLED</text>
-<rect class="m-none s-term" x="110" y="186" width="250" height="22" rx="3"/><text class="t-term" x="118" y="201">06.00 Line 2 | paid 8/13 | +123</text>
-<text class="t-term-dim" x="372" y="201">replay | sealed-entry price was 2/5</text>
-</svg><p class="cap">The slip is a single line when shut. Opened, it has four rows, and a bet moves down them.</p></div>
+<rect class="m-none s-term" x="110" y="126" width="250" height="22" rx="3"/><text class="t-term" x="118" y="141">22.00 Line 7-B | TIN OPENER 8/13, 100 on</text>
+<text class="t-term-hi" x="14" y="170">FOUGHT</text>
+<rect class="m-sig" x="110" y="156" width="250" height="22" rx="3"/><text class="t-term" x="118" y="171">14.00 Line 12-A | paid 161, +61</text>
+<text class="t-term-dim" x="372" y="171">to read | replay</text>
+<text class="t-term-hi" x="14" y="200">PAID</text>
+<rect class="m-none s-term" x="110" y="186" width="250" height="22" rx="3"/><text class="t-term" x="118" y="201">Sun 22.00 Line 7-A | lost 40</text>
+<text class="t-term-dim" x="372" y="201">the last three</text>
+</svg><p class="cap">The slip is a single line when shut. Opened, it has four rows, open, closed, fought and paid, and a slip moves down them. Every slip is a single: one selection a fight, 100 cr a fight and 300 cr a week at most.</p></div>
 :::
 
 ## What the prototype drew
 
-Every screen in this part now exists in the prototype, built to these mock-ups by the agents who built the rules and looked at only in screenshots and by scripted testers {new}. Nobody has used one. The mock-ups above are left as drawn, except that their hours, charge and stakes now read as the prototype's do {changed}: whistles at 06.00, 14.00 and 22.00, a charge bank of 81, and a stake of 200 cr where the slip showed 20 before prices were raised tenfold. This table says where the built screen departs from them.
+Every screen in this part now exists in the prototype, built to these mock-ups by the agents who built the rules and looked at only in screenshots and by scripted testers {new}. Nobody has used one. The mock-ups above are left as drawn, except that their hours, charge and stakes now read as the prototype's do {changed}: whistles at 06.00, 14.00 and 22.00, a charge bank of 81, and a stake of 100 cr, the Tote's limit for one fight. The frame and the slip were redrawn this evening to match the built screens {changed}, since the day sheet and the end of runs changed both. This table says where the built screen departs from the others.
 
 | Screen | Built as mocked | Departs |
 |---|---|---|
-| The frame | A top strip, the places as tabs, a panel for the place | There is no clock to count down. The resident sounds the whistle from a button on the strip and one press is one shift, so the strip shows the day's three whistles as lamps, the week as pips, the charge, the purse and the crew. There are eight tabs, not six: the docket and the State of the Works each have one. The slip was at first a panel on the Tote's screen only, and since this afternoon it runs along the bottom of every other screen as drawn {changed}. |
-| The yard | The lines board, the hearings and their results | The docket is a tab of its own, and each whistle lands the resident on it with the Shift Report. |
-| The bench {new} | A sheet of ten parts and the techniques within 60 points, the rule tree edited one rule at a time, fifty unwatched trials that give a figure out of 100 beside the fitted build's | It was fitted after the morning's tests, on the yard as the book has it. One watched trial plays as a bout and lists which rules fired. Fitting a changed sheet costs 6 charge, and the fifty trials cost none. The mock in this part shows the bar and no sheet. |
-| The docket {new} | No mock. The book drew it as four blocks of text. | Three sizes of thing. Tonight's two or three jobs are cards, each with its charge, its pay and a button to the place. Under them are one-line rows that open: YOURS, AMBITION, INDUCTION, and MORE for every other line. A strip of the week's dated things runs between. In weeks 7 and 8 the first card is the Audit's. |
-| The Shift Report {new} | No mock | Read as news about people. What touches the resident leads, then the hooter, then up to three neighbours with a row each, then one line of town news, with the rest folded. A quiet shift is one line. A neighbour's name opens a card: their trade, their machine, what they are known for this era, and what stands between the two of you in stamps, favours and fights. On Mondays it carries the week in the town in three or four lines. |
+| The frame | A top strip, the places as tabs, a panel for the place, drawn above as built | There is no clock to count down. The resident sounds the whistle from a button on the strip and one press is one shift, so the strip shows the day's three whistles as lamps, the week as pips, the charge, the purse, brass, tape and the crew. There are nine tabs: the docket, the yard, trade, the town, the Deep, the Offices, the Tote, Tickets and the State of the Works, keyed 1 to 9. On a phone they are a bar of nine marks along the foot. After a whistle a ticket says what changed and lights the strip's figures that moved; on a phone it is held to about a third of the height. The strip has no warning of charge about to spill. The slip runs along the bottom of the other screens when there is something on it {changed}. |
+| The yard | The lines board, the hearings and their results | The docket is a tab of its own, and each whistle lands the resident on it with the Shift Report. The lines board says beside each line what a claim needs, and a crew with no line files one claim a week free of the fee. |
+| The bench {new} | A sheet of ten parts and the techniques within 60 points, the rule tree edited one rule at a time, fifty unwatched trials that give a figure out of 100 beside the fitted build's | It was fitted after the morning's tests, on the yard as the book has it. One watched trial plays as a bout and lists which rules fired. Fitting a changed sheet costs 6 charge, and the fifty trials cost none. The shed's machine has a sheet of its own. Patterns a neighbour gave are listed, to spar or run fifty trials against, never to field. The mock in this part shows the bar and no sheet. |
+| The docket {new} | No mock before the day sheet. The book drew it as four blocks of text. | It leads with the day sheet as drawn in the frame above: three boxes, your row and your crew's, the place on the call, and one offer each from the Company, the town and your crew or a neighbour, never sorted by pay, with the whole board, a descent and the Offices one press away ([the visit](#visit)). The Tonight cards are gone. In weeks 7 and 8 the Audit's most pressing job is a card above the sheet. While the resident's lamp is out a note above the sheet says so and says that reading does not light it. Under the sheet and the report are one-line rows that open: YOURS, AMBITION, INDUCTION, SLIPS, YOUR CREW, PEG BOARD and THE CLOCK, then a strip of the week's dated things, then MORE for every other line. |
+| The Shift Report {new} | No mock | It leads with YOURS, what the posting did, then PASSED, one plain line on each offer passed over, as [the visit](#visit) draws it. Then what touches the resident, the hooter, up to three neighbours with a row each and one line of town news, with the rest folded. A quiet shift is one line. On Mondays it carries the week in the town in three or four lines. |
+| A resident's card {new} | No mock | BETWEEN YOU leads, seen by the two of you and not cleared by the Audit: hearings, bouts, what was given and what is owed. Then the lamp, the machine in public form, what they are known for, crew, trade, the plate on their door, FIGHTS AND SLIPS, this era, and the slips you may send them. It follows [Neighbours](#neighbours): of absence it shows only the lamp. |
+| Tickets {new} | No mock | The ticket office: the book of practicals, the examiner's list, plates, patterns and entries for a named neighbour, and the town's book. |
 | The Audit {new} | No mock | A panel on the State of the Works tab: whistles to the gates, what each crew held going in and holds now, the Company's claims on the calendar, and the resolution with a button for the resident's turn. The town's picture, taken at the last whistle, is kept on the same tab for the two eras after: lines held, the wall, chairs, firsts, and every resident by name with their best deed. |
 | A hearing and a face | At a face: the floor, each machine's condition, the lamp's forecast, the orders and the log | Both fights are drawn from above on a flat canvas, each machine as a chassis with its weapon. Neither uses the arena's 3D view, and a face is not seen from the refuge. A beat is worked out at once and then shown at about twice life speed. |
-| The Deep | The section through twelve levels on the left with the cage's stops, the level's plan on the right, and the fork under it | Added: a pit top before the descent, with the cage, the lamp room, who is below and the kit locker. The cab does not travel on the plan; the plan redraws after each choice. |
-| A run | The works plan with junctions and who holds them | The run is a form that quotes charge, cost, tolls and pay before it is sent. Nothing moves along the plan. |
-| The wall | The scheme close up, slot by slot in street colours | Added: the whole wall as an elevation of three terraces, with built schemes drawn as buildings and unbuilt plots pegged out by name. A crate does not drop in. There is no town picture, no house to enter and no Grandstand showing the arena. |
-| An Offices turn | The department as a plan, the room's spots, a timetable of three beats, the time card | Added: a briefing sheet before clocking in, which a first visit folds down to a short strip after a scripted tester met it as a wall of text. |
-| The slip | A slip built from prices on the board, with doubles and trebles | A strip along the bottom that opens out, as drawn {changed}. It leads with your next fight and its price on the yard and the docket and is a count of open bets elsewhere. Its rows are named open, closed, fought and paid. |
+| The Deep | The section through twelve levels on the left with the cage's stops, the level's plan on the right, and the fork under it | Added: a pit top before the descent, with the cage, the lamp room, who is below, the kit locker, the winder's check of 40 cr, and the choice of which machine goes down, yours or the shed's. A descent takes the next box on the day sheet. The cab does not travel on the plan; the plan redraws after each choice. |
+| Trade {changed} | The works plan with the gate, four districts and who holds each line | The day sheet again at its head, then the plan with every line's dock and bins drawn as bars, wants, favours and gifts, your store, the gate and the schedule of rates. There are no runs to send and nothing moves along the plan ([the visit](#visit)). |
+| The wall | The scheme close up, slot by slot in street colours | Added: the whole wall as an elevation of three terraces, with built schemes drawn as buildings and unbuilt plots pegged out by name, the scheme's roll by name with each hand's share, the footings once it tops out, and the monument's list. A crate does not drop in. There is no town picture and no house to enter. Bouts on the town ground are posted in the meeting hall. |
+| An Offices turn | The department as a plan, the room's spots, a timetable of three beats, the time card | Added: a briefing sheet before clocking in, which a first visit folds down to a short strip after a scripted tester met it as a wall of text. A visit takes the next box on the day sheet, and a door that wants two signatures names the second signer. |
+| The slip | A slip built from prices on the board | A strip along the bottom that opens out, drawn above as built {changed}. It leads with your machine's next fight and its price on the yard and the docket and is a count of open slips elsewhere. Its rows are open, closed, fought and paid. The Tote takes singles only, so doubles and trebles are gone from the board. |
 
-The pattern in the first table of this part holds for the wall, the Offices and both fights. A run still ends in a line of text, which is the fault the pattern was written to remove.
+The pattern in the first table of this part holds for the wall, the Offices and both fights. The posting meets it halfway: nothing is played out in front of the resident, but the report at the next whistle names what the machine did and what went without.
 
 ## What changes for each element
 
 | Element | In the concept | Now |
 |---|---|---|
-| The yard | A text page: rack, sightings, docket, buttons | The frame above, in which the docket and the bench lead and a run's result is a machine moving on the plan |
+| The yard | A text page: rack, sightings, docket, buttons | The lines board, the hearings and the bench, with the docket and its day sheet on a tab of their own |
 | The bench | A page inside "the floor", for a long evening | A panel on the yard that opens to a full screen. You change one rule and watch fifty trial fights fill a bar. |
 | A hearing | A replay link in a report | Plays at the bell in the arena view for anyone present, with the sweep; a replay for everyone else, opening on the decisive second |
-| The works plan | A map with ageing sightings | A blueprint plan with pipes and belts as drawn lines. A run animates along it, and knowledge shows as a quantity filling in. |
-| A run | A form with three numbers, then a receipt | Steered a hall at a time on the plan, or repeated with one press |
+| The works plan | A map with ageing sightings | A blueprint plan with every line's dock and bins drawn as levels, read before filling a box |
+| A run | A form with three numbers, then a receipt | Gone. The machine does one posting a shift, chosen on the day sheet from three askers and settled at the whistle ([the visit](#visit)) |
 | The Deep | A scouting run that uncovered a hall | A section, a level plan and a fight view, played in turns with you present |
 | The town | A progress bar, a list and a chest | The wall as an elevation, a town picture that redraws, houses you can enter, the Grandstand showing the arena |
 | The Offices | A text room with a plan typed beside it | A room plan with spots, a grid of beats to fill, and the watchman's position on a strip of the department |
 | The Tote | A window by the gate, and a slip beside each docket fight | One-tap prices on the docket, a strip where fights are decided, and the Grandstand as the full board |
-| The Shift Report | Three posts a day to a channel | The same, shorter, with one moment from one fight quoted and a link that opens the right screen |
+| The Shift Report | Three posts a day to a channel | The same, shorter, led by what your posting did and what was passed over, with one moment from one fight quoted and a link that opens the right screen |
 
 ## What the client needs
 

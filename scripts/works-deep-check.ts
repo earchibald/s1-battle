@@ -10,7 +10,7 @@
  */
 import { World, looksIn, newWorld } from "../works/core/world";
 import { DEED, EV, MOD } from "../works/core/keys";
-import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
+import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type System } from "../works/core/types";
 import { deep } from "../works/places/deep/index";
 import { knockon } from "../works/systems/knockon/index";
 import { BOSSES, HORIZONS, KIT, OFFICIALS, OLD_HANDS, TUNE, horizonOf } from "../works/places/deep/data";
@@ -28,9 +28,19 @@ const origError = console.error;
 console.error = (...a: unknown[]) => { failures++; origError(...a); };
 function check(ok: boolean, what: string): void { if (ok) console.log(`  ok    ${what}`); else { failures++; console.log(`  FAIL  ${what}`); } }
 
-function world(seed: number, week = 1, people?: number): World {
+/**
+ * Stands in for the working floors, which this check does not load: an understudy who looks in and whose box at this
+ * whistle was not spent below is paid one Company posting into its own purse, as trade pays it.
+ */
+const wages: System = {
+  id: "wages", title: "Wages", order: 1,
+  onWhistle(ctx) {
+    for (const r of ctx.state.residents) if (!r.isPlayer && ctx.present(r.id) && ctx.posting(r.id, ctx.now())?.kind !== "below") ctx.credit(r.id, SHIFT_WAGE, "a Company posting");
+  },
+};
+function world(seed: number, week = 1, people?: number, paid = false): World {
   const w = new World(newWorld(seed, "you", people));
-  w.use([deep]);
+  w.use(paid ? [wages, deep] : [deep]);
   w.state.clock.shift = (week - 1) * SHIFTS_PER_WEEK;
   w.state.player.charge = w.state.player.chargeMax;
   return w;
@@ -293,7 +303,8 @@ function stepInto(ctx: Ctx, pred: (c: R.Chamber) => boolean): R.Chamber {
   const credits = w.state.player.credits;
   lose(ctx);
   check(s.descent === null && s.last?.how === "wrecked" && w.state.player.credits === credits + 155 && w.state.player.brass === 2 && s.last.lost.salvage === 70, "wrecked at a face: the cage brings up what was banked (155 cr, 2 brass) and the 70 cr carried is left below");
-  check(R.cageStops(ctx).includes(1) && R.startDescent(ctx, 1) === null && s.descent!.visit.at === plan.inset, "the next descent starts at the thrown inset");
+  w.soundWhistle(); w.state.player.charge = 81;
+  check(R.cageStops(ctx).includes(1) && R.startDescent(ctx, 1) === null && s.descent!.visit.at === plan.inset, "the next descent, a box later, starts at the thrown inset");
 }
 {
   // A named stray: met and left, then met again and cleared.
@@ -759,7 +770,7 @@ console.log("\nForms from the Offices, and the locker");
 
 console.log("\nThe town below, one era of whistles");
 {
-  const w = world(1961); const ctx = w.ctx; const s = R.slice(ctx); const got = listen(w);
+  const w = world(1961, 1, undefined, true); const ctx = w.ctx; const s = R.slice(ctx); const got = listen(w);
   let lines = 0, noPay = 0;
   for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
     w.soundWhistle();
@@ -786,7 +797,7 @@ console.log("\nThe town below, one era of whistles");
 
 console.log("\nA name is a person (neighbours.md): understudies below only when present");
 for (const people of [24, 12, 6, 3]) {
-  const w = world(1961, 1, people); const ctx = w.ctx; const s = R.slice(ctx);
+  const w = world(1961, 1, people, true); const ctx = w.ctx; const s = R.slice(ctx);
   const named: Record<string, number> = {}; let absent = 0, deeds = 0, listed = 0, unlisted = 0, noBox = 0, empty = 0;
   const ids = new Set(w.state.residents.map((r) => r.id));
   for (const ev of [EV.inset, EV.official, EV.boss, EV.strayWoken, EV.strayCleared, EV.oldHand, EV.mainThrown]) ctx.on(ev, (p) => {
@@ -827,20 +838,67 @@ for (const people of [24, 12, 6, 3]) {
   check(R.checkCredits(ctx, 1) === TUNE.checkCr, "the shared check is had once");
 }
 {
-  // The day sheet: a visit takes the next box; a hearing's box is not taken, unless the shed's machine goes below.
+  // The day sheet: a machine does one job a shift. A visit takes the next box, whatever was posted in it; one visit
+  // below a box; none over a box spent in the Offices or at a hearing; the shed's machine is an alternate that takes
+  // the box as the bench machine would, never a second posting.
   const w = world(77, 2); const ctx = w.ctx; const s = R.slice(ctx);
   const next = ctx.boxes()[0]!; w.state.player.credits = 1000;
   ctx.post("you", next, { kind: "company", by: "trade", label: "Company, 7-C" });
   R.startDescent(ctx, 1);
   const took = ctx.posting("you", next)?.kind === "below" && s.descent!.log.some((x) => x.includes("Company, 7-C is given up"));
   R.act(ctx, "ring");
+  const c0 = w.state.player.credits, ch0 = w.state.player.charge;
+  const again = R.startDescent(ctx, 1);
+  const once = !!again && /spent below already/.test(again) && !s.descent && w.state.player.credits === c0 && w.state.player.charge === ch0;
+  check(took && once, `a visit below takes the next box (the Company posting given up), and a second visit over the same box is refused with nothing spent ("${again}")`);
+  ctx.post("you", next, { kind: "offices", by: "offices", label: "THE OFFICES, Wages" }, { force: true });
+  const offices = R.startDescent(ctx, 1);
   ctx.post("you", next, { kind: "hearing", by: "lines", label: "HEARING, Line 7-B" }, { force: true });
   const refused = R.startDescent(ctx, 1);
   w.state.places.lines = { shed: { name: "STOCK NO. 2", kind: "ram" } };
-  const shedWent = R.startDescent(ctx, 1) === null && R.machineName(ctx) === "STOCK NO. 2" && R.playerFighter(ctx).name === "STOCK NO. 2" && ctx.posting("you", next)?.kind === "hearing";
-  check(took && !!refused && /hearing/.test(refused) && shedWent, `a visit below takes the next box (the Company posting given up); a hearing's box is not taken ("${refused}"); the shed's machine goes below in its place`);
+  const shedRefused = R.startDescent(ctx, 1, { shed: true });
+  check(!!offices && /Offices/.test(offices) && !!refused && /hearing/.test(refused) && !!shedRefused && /hearing/.test(shedRefused) && ctx.posting("you", next)?.kind === "hearing",
+    `a box spent in the Offices is refused ("${offices}"); a hearing's box is not taken, by the bench machine or the shed's ("${shedRefused}")`);
+  ctx.post("you", next, { kind: "company", by: "trade", label: "Company, 7-C" }, { force: true });
+  const shedWent = R.startDescent(ctx, 1, { shed: true }) === null && R.machineName(ctx) === "STOCK NO. 2" && R.playerFighter(ctx).name === "STOCK NO. 2";
+  const shedBox = ctx.posting("you", next);
+  check(shedWent && shedBox?.kind === "below" && s.descent!.log.some((x) => x.includes("Company, 7-C is given up")),
+    `the shed's machine goes below as the alternate: the box reads "${shedBox?.label}" and the Company posting is given up`);
   R.act(ctx, "ring");
+  check(!!R.startDescent(ctx, 1, { shed: true }) && !!R.startDescent(ctx, 1), "and once it is up, neither machine goes below again for that box");
+  w.state.places.lines = {};
+  check(R.canStart(ctx, 1, { shed: true }) === "There is no machine in the shed.", "no shed, no shed's machine");
   check(R.descentCost(ctx, 1) === TUNE.check && R.checkCredits(ctx, 1) === TUNE.checkCr, `a descent costs ${TUNE.check} charge for the ride and ${TUNE.checkCr} cr for the winder's check`);
+}
+{
+  // An understudy pays the winder's check from its own purse, does not go down without it, and what it brings up goes
+  // into its purse and store.
+  const w = world(1961, 2); const ctx = w.ctx; const s = R.slice(ctx);
+  const ids = w.state.residents.filter((r) => !r.isPlayer).map((r) => r.id);
+  let went = 0, paidChecks = 0, salvage = 0, broke = 0, wentBroke = 0, conserved = true;
+  // Half the town is a credit short of the check all fortnight and must stay up; the other half is flush.
+  const skint = new Set(ids.filter((_, k) => k % 2 === 0));
+  for (const id of ids) w.state.purses[id] = skint.has(id) ? TUNE.checkCr - 1 : 1000;
+  for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
+    for (const id of skint) w.state.purses[id] = Math.min(ctx.purse(id), TUNE.checkCr - 1);
+    const before = Object.fromEntries(ids.map((id) => [id, ctx.purse(id)]));
+    w.soundWhistle();
+    for (const b of s.belowNow) {
+      went++;
+      if (skint.has(b.who)) wentBroke++;
+      const booked = (s.cage ?? []).some((x) => x.at === R.absWhistle(ctx) && x.riders.includes(b.who));
+      const paid = R.understudyCheck(ctx, b.level, booked);
+      const delta = ctx.purse(b.who) - before[b.who]!;
+      if (paid > 0) paidChecks++;
+      if (delta + paid < 0) conserved = false;
+      salvage += Math.max(0, delta + paid);
+    }
+    for (const id of skint) if (!s.belowNow.some((b) => b.who === id) && ctx.present(id)) broke++;
+    for (const id of ids) if (!s.belowNow.some((b) => b.who === id) && ctx.purse(id) !== before[id]) conserved = false;
+  }
+  check(went > 10 && paidChecks > 0 && wentBroke === 0 && broke > 0 && conserved,
+    `understudies below: ${went} descents in a fortnight, ${paidChecks} winder's checks paid from their own purses, none went down short of the check (${broke} skint and present stayed up), and no purse moved but a rider's`);
+  check(salvage > 0 && salvage / went < 2 * TUNE.checkCr, `what they bring up goes into their own purses: ${salvage} cr in all, ${(salvage / went).toFixed(1)} cr a descent against the ${TUNE.checkCr} cr check`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

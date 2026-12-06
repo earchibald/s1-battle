@@ -6,7 +6,7 @@
  * Understudies act here only at a whistle they look in (ctx.present), and then under the rules a person does.
  */
 import { EV } from "../../core/keys";
-import { GOODS, GOOD_LABEL, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type WorldState } from "../../core/types";
+import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type WorldState } from "../../core/types";
 import type { Kind } from "../../engine/api";
 import { slice, type GoalsSlice } from "./rules";
 
@@ -19,8 +19,8 @@ export const ASK_WHISTLES = 6;
 export const ASKS_OPEN_MAX = 2;
 /** A peg goes against one of the next this-many whistles. */
 export const PEG_WHISTLES = 6;
-/** A hold of crates, the size of a crates-wanted slip. */
-export const CRATES_ASKED = 20;
+/** The size of a crates-wanted slip: a hold or two now, not a train's worth (trade moves them on the answer). */
+export const CRATES_ASKED = 2 * HOLD;
 /** Commended stamps a resident may put in a week. */
 export const COMMENDED_A_WEEK = 3;
 /** A handing-on of the clock stands open this many whistles, then it stays where it was. */
@@ -473,7 +473,9 @@ export function recordDone(ctx: Ctx, d: DoneFor): void {
 export function doneForOf(st: WorldState, n: Notice, causeId: string | undefined): string | undefined {
   if (!causeId || !HELP.test(n.text) || AGAINST.test(n.text)) return undefined;
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = n.text.replace(new RegExp(`^${esc(nameOf(st, causeId))} `), "");
+  // What a report says was passed over names others who did something else (keeper two: "The 23-B short ticket went
+  // to ox" made a Company ticket read as done for ox, and ox's crew stamped it OBLIGED).
+  const body = n.text.replace(new RegExp(`^${esc(nameOf(st, causeId))} `), "").replace(/\s*Passed:[\s\S]*$/, "");
   const hit = st.residents.filter((r) => r.id !== causeId && (r.id !== "you" || st.player.name !== "you") && new RegExp(`(?<![A-Za-z0-9])${esc(r.name)}(?![A-Za-z0-9])`, "i").test(body));
   if (hit.length === 1) return hit[0]!.id;
   if (/\byour crew\b/i.test(n.text)) return st.player.crewId;
@@ -507,8 +509,19 @@ export function lampOutSince(ctx: Ctx, id: string): string | null {
 const forYou = (st: WorldState, d: DoneFor) => d.by !== "you" && (d.for === "you" || d.for === st.player.crewId);
 /**
  * Watch the person's lamp. When it goes out, note when they were last seen; when they are back, put together the return
- * report: who did what for them or their crew while it was out.
+ * report: who did what for them or their crew while it was out. The lamp is lit only by a press of theirs that changes
+ * state (never by a visit to a screen, never by anything settled at a whistle), so "back" is their first act in person.
  */
+/**
+ * While the person's lamp is out: what neighbours have done for them or their crew since it went out, so far. Reading it
+ * is not a press, so it does not light the lamp; the first press does, and the return report is then made whole.
+ */
+export function awaySoFar(ctx: Ctx): ReturnReport | null {
+  const st = ctx.state, n = nb(ctx);
+  if (ctx.lampLit("you")) return null;
+  const from = Math.max(0, n.away ?? st.lamps?.you ?? 0);
+  return { from, to: abs(st), lines: n.done.filter((d) => d.abs >= from && forYou(st, d)).slice(-10) };
+}
 export function watchLamp(ctx: Ctx): ReturnReport | null {
   const st = ctx.state, n = nb(ctx);
   if (!ctx.lampLit("you")) {

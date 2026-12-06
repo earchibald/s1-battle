@@ -4,12 +4,12 @@ import { CLASSES, type Fighter } from "../../engine/api";
 import { button, facts, fmt, h, modal, note, panel, para, tag, toast } from "../../ui/kit";
 import { mmss } from "./form";
 import {
-  BIG_RETURN, ID, auditCard, backers, barredWhy, board, certOf, crewOf, dayName, desk, fileRead, follow, myBook, mySlips, neighbourSlips, now, placeSlip, quoteSlip,
-  rowOf, settleAll, slice, tipsters, when, whoName, wouldReturn, type Row,
+  BIG_RETURN, CHALLENGE_CLOSE, ID, STANDING, auditCard, backers, barredWhy, board, certOf, challengeBar, crewOf, dayName, desk, enterChallenge, fileRead, follow,
+  myBook, myMachine, mySlips, neighbourSlips, now, openChallenges, placeSlip, quoteSlip, rowOf, settleAll, slice, tipsters, when, whoName, wouldReturn, type Row,
 } from "./model";
 import { scheduleStrip } from "./strip";
 import {
-  RULES, earlyOpen, fairFrac, formKey, isSealed, fracText, legName, legTitle, net, offer, poolImplied, poolReturn, punterBets, returnAt, stakedOn,
+  RULES, earlyOpen, fairFrac, formKey, isSealed, fracText, ladderFloor, legName, legTitle, mostAt, net, offer, poolImplied, poolReturn, punterBets, returnAt, stakedOn,
   type FormRow, type Frac, type MachineForm, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState,
 } from "./rules";
 
@@ -139,10 +139,11 @@ function toggle(ctx: Ctx, sel: Sel): void {
   const i = draft.findIndex((s) => selKey(s) === k);
   if (i >= 0) draft.splice(i, 1);
   else {
-    // One selection a fight on the slip.
+    // One selection a fight on the slip; at a long price the stake starts at the most the slip may carry.
     draft = draft.filter((s) => s.fid !== sel.fid);
     draft.push(sel);
-    stakes[k] ??= 50;
+    const m = slice(ctx).markets[sel.fid], fr = !sel.pool && m ? offer(m, sel.side) : null;
+    stakes[k] ??= fr ? Math.min(50, mostAt([fr])) : 50;
   }
   lastError = "";
   ctx.redraw();
@@ -171,7 +172,7 @@ function fightBlock(ctx: Ctx, t: ToteState, f: Fixture, focus?: string): HTMLEle
     const onFixed = draft.some((s) => s.fid === f.id && s.side === side && !s.pool);
     const onPool = draft.some((s) => s.fid === f.id && s.side === side && s.pool);
     const priceBtn = fr
-      ? button(fracText(fr), () => toggle(ctx, { fid: f.id, side, pool: false }), { disabled: !!no, title: no ?? `Early price: 100 cr returns ${returnAt(100, [fr])} cr` })
+      ? button(fracText(fr), () => toggle(ctx, { fid: f.id, side, pool: false }), { disabled: !!no, title: no ?? `Early price: ${Math.min(RULES.fightLimit, mostAt([fr]))} cr returns ${returnAt(Math.min(RULES.fightLimit, mostAt([fr])), [fr])} cr` })
       : h("span.tote-sub", early ? "no early price" : "early price shut");
     if (onFixed) priceBtn.classList.add("tote-on");
     const imp = poolImplied(m, side);
@@ -210,6 +211,35 @@ function auditPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement | null 
       card.fixtures.length ? ` ${card.fixtures.length} stand${card.fixtures.length === 1 ? "s" : ""} on the calendar. At stake: ${lines.join("; ")}.` : " None stands on the calendar at this whistle."),
     card.fixtures.map((f) => fightBlock(ctx, t, f, focus)),
     note("A line lost at the Audit goes back to the Company. A claim on a line that has already gone back is not heard, and every stake on it is returned.")));
+}
+
+/** Saturday's open challenge while it waits for a machine: the one place on the board a resident enters their own. */
+function challengePanel(ctx: Ctx, focus?: string): HTMLElement | null {
+  const open = openChallenges(ctx);
+  if (!open.length) return null;
+  const bot = myMachine(ctx);
+  return h("section.panel", h("h3.panel-title", "The open challenge"), h("div.panel-body",
+    open.map((c) => {
+      const bar = challengeBar(ctx, c.fid, "you");
+      return h("div", { class: `tote-fight${focus === c.fid ? " tote-hl" : ""}`, "data-fid": c.fid },
+        h("div.tote-fhead",
+          h("span.tote-when", when(c.shift)),
+          h("span.tote-sub", `in ${c.shift - now(ctx)} whistles`),
+          h("span.tote-title", "Saturday card, the open challenge"),
+          h("span.tote-sub", "Waiting for a machine")),
+        h("div.tote-foot",
+          para(`The Company sends a unit down to the town ground against the first machine a resident enters, matched by its class to the machine entered. No line rides on it and there is no purse. Once a machine is entered the fight goes on the board and the Tote prices it. The owner may back it and may not bet against it.`),
+          para(h("strong", `${bot.name}, a ${bot.kind}`), `, as it stands at the bench. Until the early price shuts it fights as it stands at the bench, so a refit before then goes in with it; a slip of yours on it is void if it is refitted after the slip is struck. An entry cannot be taken back.`),
+          h("div.row",
+            button(`Enter ${bot.name}`, () => {
+              const r = enterChallenge(ctx, c.fid, "you");
+              if (r.ok) toast(`${bot.name} is entered in the open challenge, ${when(c.shift)}, against the Company's Class ${r.fixture!.b.grade} ${r.fixture!.b.kind}.`, "good");
+              else toast(r.why ?? "Not entered.", "bad");
+              ctx.go(ID, `fixture:${c.fid}`);
+              ctx.redraw();
+            }, { tone: "go", disabled: !!bar, title: bar ?? `Entries close ${when(c.shift - CHALLENGE_CLOSE)}` }),
+            h("span.tote-sub", bar ?? `Entries close ${when(c.shift - CHALLENGE_CLOSE)}. Nothing is entered unless you press.`))));
+    })));
 }
 
 function boardPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement {
@@ -309,15 +339,18 @@ function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
   if (rival) rows.push([`Against ${whoName(ctx, rival.who)}`, `${whoName(ctx, rival.who)} is ${signed(net(rival.era))} on the era over ${slipsN(rival.era.slips)}. You are ${signed(net(b.era))} over ${slipsN(b.era.slips)}.`]);
   return panel("Your book this week",
     facts(rows),
-    note(`Up or down counts every slip struck this week, with stakes still held by the Tote counted as down until their fights are fought. Over time the early price keeps about 5 cr in every 100 staked at random. Nothing else in the Works needs a bet.`));
+    note(`Up or down counts every slip struck this week, with stakes still held by the Tote counted as down until their fights are fought. Over time the early price keeps a few credits in every 100 staked at random. Nothing else in the Works needs a bet.`));
 }
 
-function howPanel(): HTMLElement {
+function howPanel(ctx: Ctx): HTMLElement {
+  const flags = ctx.state.flags ?? {};
+  const standing = flags[STANDING] ? Math.min(RULES.fightLimit, Math.floor(Number(flags[`${STANDING}.stake`]) || 0)) : 0;
   return panel("How the Tote works",
+    standing ? para(h("strong", `Your standing bet: ${standing} cr on your own machine in each fight it stands in.`), " It goes on only with something you do: a claim filed, Stand pressed, an entry in the open challenge, a slip struck here, or a box of yours on the day sheet when its whistle sounds. It never goes on by itself, and once a fight.") : null,
     para("A slip is struck ahead and settles at the whistle its fight is fought, whether you are here or not. The stake is held by the Tote until then. A fight not fought, or drawn, returns every stake on it, at the Audit as at any other whistle."),
     para(`The early price is the Company's book: the Company takes the other side of every slip struck at it, and the price is fixed when you take it. The pool is residents' stakes and nothing else, and its list names only those who staked. It pays out what is in it, less ${RULES.rakePct}% (a third of that to the town chest, and never more than the losing side put in); with money on one side only, every stake comes back.`),
     para("You may back a machine of your own crew and may never bet against one. A slip on your own crew's machine is a slip on the machine the public has seen: the Tote refuses it if the machine has been refitted since it last fought, and returns the stake if it is refitted before the bell."),
-    para(`Limits: ${fmt.credits(RULES.fightLimit)} a fight, ${fmt.credits(RULES.weekLimit)} a week, and no slip returns more than ${fmt.credits(RULES.maxReturn)}. The Tote is a reason to watch other crews' machines. It is not a living.`),
+    para(`Limits: ${fmt.credits(RULES.fightLimit)} a fight, ${fmt.credits(RULES.weekLimit)} a week, and no slip returns more than ${fmt.credits(RULES.maxReturn)}, so ${fmt.credits(RULES.fightLimit)} goes on at up to ${fracText(ladderFloor(RULES.maxReturn / RULES.fightLimit) ?? [1, 1])} and a longer price takes less. Every resident is held to the same limits and stakes from their own purse. The Tote is a reason to watch other crews' machines. It is not a living.`),
     para("Singles only. Doubles and trebles are off the slip until the Tote keeps its book away from the resident's own save."),
     para("The town ground's bouts have no seed until their bell. It is drawn at that whistle from the town as the whistle left it. Hearings and the Audit's claims take a new seed each time a slip is struck or a whistle sounds, until their entries are sealed: a hearing's when the yard's docket closes, three whistles before the bell, an Audit claim's a whistle before. The seal draws the last seed, and from then nothing moves it and the Tote takes no money on the fight. A fight already fought keeps its seed, so a replay is the fight."));
 }
@@ -470,7 +503,7 @@ function resultsTab(ctx: Ctx, t: ToteState): HTMLElement {
           ["Biggest return this era", t.best ? `${t.best.amount} cr, ${whoName(ctx, t.best.who)}, on ${t.best.what}` : `none of ${BIG_RETURN} cr or more yet`],
           ["The Company's book", `${signed(t.bank.house)} to the Company, on the early price and the rake`],
           ["Rake to the town chest", `${t.bank.chest} cr`],
-          ["Residents' purse", `${signed(t.bank.punters)} since the Tote opened`],
+          ["Your neighbours at the rail", `${signed(Object.entries(t.era.tally).filter(([w]) => w !== "you").reduce((n, [, x]) => n + net(x), 0))} between them this era, from their own purses`],
           ["Held by the Tote", `${t.bank.escrow} cr on ${t.slips.filter((s) => s.status === "open").length} open slips`],
         ]),
         note("Records of the era go into the Register."))));
@@ -508,11 +541,11 @@ export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
     return;
   }
   watchedFor = "";
-  if (tab === "slips") { el.append(h("div.tote-wrap", slipsTab(ctx, t), h("div", weekPanel(ctx, t), howPanel()))); return; }
+  if (tab === "slips") { el.append(h("div.tote-wrap", slipsTab(ctx, t), h("div", weekPanel(ctx, t), howPanel(ctx)))); return; }
   if (tab === "neighbours") { el.append(neighboursTab(ctx, t)); return; }
   if (tab === "records") { el.append(resultsTab(ctx, t)); return; }
   if (focus) formOpen = focus;
-  el.append(h("div.tote-wrap", h("div", auditPanel(ctx, t, focus), boardPanel(ctx, t, focus)), h("div", slipPanel(ctx, t), weekPanel(ctx, t), howPanel())));
+  el.append(h("div.tote-wrap", h("div", auditPanel(ctx, t, focus), challengePanel(ctx, focus), boardPanel(ctx, t, focus)), h("div", slipPanel(ctx, t), weekPanel(ctx, t), howPanel(ctx))));
   if (focus) requestAnimationFrame(() => el.querySelector(".tote-hl")?.scrollIntoView({ block: "center" }));
 }
 
@@ -534,7 +567,7 @@ function setupDemo(ctx: Ctx): void {
     const r = ctx.engine.runFight([f.a, f.b], f.seed);
     const side: Side = (r.winner === f.b.id) === (k === 0) ? "b" : "a";
     const seed = f.seed;
-    placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side }], stake: k === 0 ? 100 : 60 });
+    placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side }], stake: Math.min(k === 0 ? 100 : 60, mostAt([offer(t.markets[f.id]!, side) ?? [1, 1]])) });
     // Striking the slip moved the tape. For the showing the bout is fought on the seed it was tried on.
     f.seed = seed;
     f.result = { winner: r.winner, seconds: r.seconds, summary: r.summary.join(" ") };
@@ -546,7 +579,7 @@ function setupDemo(ctx: Ctx): void {
   if (soon) placeSlip(ctx, { who: "you", legs: [{ fid: soon.id, side: "a", pool: true }], stake: 40 });
   const rest = open();
   const under = (f: Fixture): Side => (t.markets[f.id]!.pA >= 0.5 ? "b" : "a");
-  if (rest[0]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[0].id, side: under(rest[0]) }], stake: 80 });
+  if (rest[0]) placeSlip(ctx, { who: "you", legs: [{ fid: rest[0].id, side: under(rest[0]) }], stake: Math.min(80, mostAt([offer(t.markets[rest[0].id]!, under(rest[0])) ?? [1, 1]])) });
   draft = [];
   if (rest[1]) draft.push({ fid: rest[1].id, side: "a", pool: false });
   if (rest[2]) draft.push({ fid: rest[2].id, side: "b", pool: false });

@@ -8,9 +8,9 @@ import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
 import {
-  RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isSealed, isUpcoming, legName, logit, markOf, net, newTote,
-  offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
-  type Desk, type How, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState, type Verdict,
+  PUNTER, RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isSealed, isUpcoming, legName, logit, markOf, mostAt, net,
+  newTote, offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
+  type Challenge, type Desk, type How, type Purse, type ResultRec, type Side, type Slip, type SlipRequest, type Tally, type ToteState, type Verdict,
 } from "./rules";
 
 export const ID = "tote";
@@ -18,6 +18,8 @@ export function slice(ctx: Ctx): ToteState {
   let t = ctx.place<ToteState>(ID, newTote);
   // A slice of another shape (an older save) is thrown away: the prototype protects no saves.
   if (t.v !== SHAPE) { t = newTote(); ctx.state.places[ID] = t; t.week.n = ctx.week(); t.era.n = ctx.state.clock.era; }
+  t.challenges ??= [];
+  t.standing ??= [];
   return t;
 }
 export const now = (ctx: Ctx) => ctx.state.clock.shift;
@@ -27,17 +29,12 @@ const WH = ["06.00", "14.00", "22.00"];
 export const dayName = (shift: number) => DAY_NAMES[Math.floor((shift % 21) / SHIFTS_PER_DAY)]!;
 export const when = (shift: number) => `${dayName(shift).slice(0, 3)} ${WH[shift % 3]}`;
 
-export function purse(ctx: Ctx, t: ToteState): Purse {
+/** Every resident's own purse, the person's and each understudy's alike: the Tote keeps none of its own. */
+export function purse(ctx: Ctx): Purse {
   return {
-    take(who, n) {
-      if (who === "you") return ctx.spendCredits(n, "Stake at the Tote");
-      t.bank.punters -= n;
-      return true;
-    },
-    give(who, n) {
-      if (who === "you") ctx.addCredits(n, "Return from the Tote");
-      else t.bank.punters += n;
-    },
+    take: (who, n) => ctx.debit(who, n, "Stake at the Tote"),
+    give: (who, n) => ctx.credit(who, n, "Return from the Tote"),
+    held: (who) => ctx.purse(who),
   };
 }
 export const crewOf = (ctx: Ctx, who: string): string | undefined => (who === "you" ? ctx.state.player.crewId : ctx.resident(who)?.crewId);
@@ -45,7 +42,7 @@ export const crewOf = (ctx: Ctx, who: string): string | undefined => (who === "y
 export function desk(ctx: Ctx): Desk {
   const t = slice(ctx);
   return {
-    fixtures: ctx.state.fixtures ?? [], now: now(ctx), eraEnd: ERA_END, purse: purse(ctx, t),
+    fixtures: ctx.state.fixtures ?? [], now: now(ctx), eraEnd: ERA_END, purse: purse(ctx),
     crewOf: (who) => crewOf(ctx, who),
     read: (f) => readChance(t.markets[f.id]?.pA ?? 0.5, t.form[formKey(f.a)], t.form[formKey(f.b)]),
   };
@@ -116,34 +113,50 @@ const basisOf = (ctx: Ctx, f: Fixture) => `${publicWords(ctx, f.a)} against ${pu
 /** Open a market on every fixture that has none, and keep every open market's public chance up with the public facts. */
 export function openMarkets(ctx: Ctx): void {
   const t = slice(ctx);
-  const opened: Fixture[] = [];
   for (const f of ctx.state.fixtures ?? []) {
     if (!isUpcoming(t, f, now(ctx), ERA_END)) continue;
     const p = publicChance(ctx, f), basis = basisOf(ctx, f);
     const m = t.markets[f.id];
-    if (!m) { t.markets[f.id] = openMarket(f.id, p, basis); opened.push(f); }
+    if (!m) t.markets[f.id] = openMarket(f.id, p, basis);
     else { m.pA = p; m.basis = basis; }
   }
-  standingBets(ctx, opened);
 }
 
-/** The Foreman's first town ticket loads a standing bet: a stake on the resident's own machine in every fight it stands in. */
+/**
+ * The Foreman's first town ticket loads a standing bet: a stake on the resident's own machine in each fight it stands in.
+ * It never goes on by itself. It rides on a press of the person's (a claim filed, a Stand pressed, an entry in the open
+ * challenge, a slip struck by hand) or on a box of theirs settled at the whistle, and at that moment goes on every fight
+ * of their machine that is priced and still taking money, once a fight.
+ */
 export const STANDING = "order.foreman.town.1";
-function standingBets(ctx: Ctx, opened: Fixture[]): void {
+export function standingBets(ctx: Ctx): Slip[] {
   const flags = ctx.state.flags ?? {};
-  if (!flags[STANDING] || !opened.length) return;
+  if (!flags[STANDING]) return [];
   const stake = Math.min(RULES.fightLimit, Math.floor(Number(flags[`${STANDING}.stake`]) || 0));
-  if (stake < 1) return;
-  for (const f of opened) {
+  if (stake < 1) return [];
+  const t = slice(ctx), n = now(ctx), out: Slip[] = [];
+  const tried = (t.standing ??= []);
+  for (const f of board(ctx)) {
     const side: Side | null = f.a.owner === "you" ? "a" : f.b.owner === "you" ? "b" : null;
-    if (!side || (f.a.owner === "you" && f.b.owner === "you")) continue;
-    const m = slice(ctx).markets[f.id]!;
-    const early = earlyOpen(f, now(ctx)) && !!offer(m, side);
+    if (!side || (f.a.owner === "you" && f.b.owner === "you") || tried.includes(f.id)) continue;
+    if (isSealed(f, n) || t.slips.some((s) => s.who === "you" && s.status === "open" && s.legs.some((l) => l.fid === f.id))) continue;
+    tried.push(f.id);
+    const m = t.markets[f.id]!;
+    const fr = earlyOpen(f, n) ? offer(m, side) : null;
+    const early = !!fr && returnAt(stake, [fr]) <= RULES.maxReturn;
     const res = placeSlip(ctx, { who: "you", legs: [{ fid: f.id, side, pool: !early }], stake }, true);
     const mine = side === "a" ? f.a.name : f.b.name;
-    if (res.ok) ctx.notice(`The Tote: your standing bet put ${stake} cr on ${mine}, ${f.title}, ${when(f.shift)}, at ${early ? fracText(res.slip!.legs[0]!.price!) : "the pool"}.`, { place: ID, cause: "Your standing bet" });
+    if (res.ok) { out.push(res.slip!); ctx.notice(`The Tote: your standing bet put ${stake} cr on ${mine}, ${f.title}, ${when(f.shift)}, at ${early ? fracText(res.slip!.legs[0]!.price!) : "the pool"}.`, { place: ID, cause: "Your standing bet" }); }
     else ctx.notice(`The Tote did not take your standing bet on ${mine}, ${f.title}. ${res.why ?? ""}`.trim(), { place: ID, cause: "Your standing bet" });
   }
+  if (tried.length > 40) tried.splice(0, tried.length - 40);
+  return out;
+}
+/** A box of the person's settled at this whistle, which a standing order may ride on. The yard's hearing box is the yard's doing, not theirs. */
+function postedNow(ctx: Ctx): boolean {
+  if (typeof ctx.posting !== "function" || typeof ctx.now !== "function") return false;
+  const p = ctx.posting("you", ctx.now());
+  return !!p && p.kind !== "hearing";
 }
 
 // ---------------------------------------------------------------- the tape
@@ -173,11 +186,99 @@ function machineFor(ctx: Ctx, residentId: string): Fighter {
   const idx = ctx.state.residents.findIndex((r) => r.id === residentId);
   const r = ctx.state.residents[idx]!;
   const m = residentMachine(r, idx, ctx.engine.kinds);
-  return ctx.engine.stock(m.kind as Kind, { id: `m-${r.id}`, name: m.name, owner: r.id, points: m.points });
+  // A resident has one machine: the one the yard keeps for them (keeper two; the town ground had its own names).
+  const own = (ctx.state.places.lines as { machines?: Record<string, { name?: unknown; kind?: unknown }> } | undefined)?.machines?.[r.id];
+  const name = typeof own?.name === "string" ? own.name : m.name, kind = typeof own?.kind === "string" && ctx.engine.kinds.includes(own.kind as Kind) ? own.kind : m.kind;
+  return ctx.engine.stock(kind as Kind, { id: `m-${r.id}`, name, owner: r.id, points: m.points });
 }
 /** How close two machines are to an even match by the catalogue. The matchmaker sees no more than the public does. */
 function gapOf(ctx: Ctx, a: Fighter, b: Fighter): number {
   try { return Math.abs(ctx.engine.winChance(catalogue(ctx, a), catalogue(ctx, b)) - 0.5); } catch { return 0.5; }
+}
+/** The Company's unit, of whichever of Classes C to F makes the closest bout against `a` by the catalogue. */
+function companyUnit(ctx: Ctx, rnd: () => number, a: Fighter, fid: string, avoidName = ""): Fighter {
+  const kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
+  const names = UNIT_NAMES.filter((x) => x !== avoidName);
+  const unitName = names[Math.floor(rnd() * names.length)]!;
+  let grade: ClassLetter = "D", best = Infinity;
+  for (const g of ["C", "D", "E", "F"] as ClassLetter[]) {
+    const gap = gapOf(ctx, a, ctx.engine.company(kind, g, { id: fid, name: unitName }));
+    if (gap < best) { best = gap; grade = g; }
+  }
+  return ctx.engine.company(kind, grade, { id: fid, name: unitName });
+}
+
+// ---------------------------------------------------------------- the open challenge
+
+/** Entries to the open challenge close this many whistles before its bell, so the early price is open at least a whistle. */
+export const CHALLENGE_CLOSE = 2;
+export const CHALLENGE_TITLE = "Saturday card, the open challenge";
+/** Saturday's open challenges still waiting for a machine, soonest first. */
+export function openChallenges(ctx: Ctx): Challenge[] {
+  const n = now(ctx);
+  return (slice(ctx).challenges ?? []).filter((c) => !c.who && c.shift - n >= CHALLENGE_CLOSE && c.shift < ERA_END).sort((a, b) => a.shift - b.shift);
+}
+/** The person's machine as it stands at the bench, by name and kind: what an entry would put on the card. */
+export const myMachine = (ctx: Ctx) => ctx.state.player.bot;
+/** Why `who` may not enter the open challenge `fid` now, or null when they may. */
+export function challengeBar(ctx: Ctx, fid: string, who: string): string | null {
+  const c = (slice(ctx).challenges ?? []).find((x) => x.fid === fid);
+  if (!c) return "There is no open challenge on the card.";
+  if (c.who) return `${whoName(ctx, c.who)} has entered already. The challenge takes one machine.`;
+  if (c.shift - now(ctx) < CHALLENGE_CLOSE) return "Entries are closed.";
+  if (!ctx.resident(who)) return "Only a resident of the town may enter.";
+  // A machine fights once a day on the town ground.
+  const day = Math.floor(c.shift / SHIFTS_PER_DAY);
+  if ((ctx.state.fixtures ?? []).some((f) => f.by === ID && Math.floor(f.shift / SHIFTS_PER_DAY) === day && (f.a.owner === who || f.b.owner === who))) return "That machine is on the same day's card already.";
+  return null;
+}
+/**
+ * A resident enters their own machine in the open challenge, by their own press (an understudy only at a whistle it
+ * looks in). The Company's unit is matched to it by the catalogue, the fight goes on the board and is priced at once.
+ */
+export function enterChallenge(ctx: Ctx, fid: string, who: string): { ok: boolean; why?: string; fixture?: Fixture } {
+  if (who !== "you" && !ctx.present(who)) return { ok: false, why: "Not here at this whistle." };
+  const bar = challengeBar(ctx, fid, who);
+  if (bar) return { ok: false, why: bar };
+  const t = slice(ctx), c = t.challenges!.find((x) => x.fid === fid)!;
+  const a = machineFor(ctx, who);
+  const b = companyUnit(ctx, ctx.rng(`tote.challenge.${fid}`), a, `co-${fid}`);
+  const name = whoName(ctx, who);
+  const fx: Fixture = {
+    id: fid, shift: c.shift, title: CHALLENGE_TITLE, by: ID, a, b, seed: 0,
+    stake: `No line rides on it and there is no purse. Entered by ${who === "you" ? "you" : name}; the Company sends a Class ${b.grade} unit. ${who === "you" ? "Your own machine: you may back it, never bet against it." : `${name} may back it and may not bet against it.`}`,
+  };
+  ctx.state.fixtures.push(fx);
+  c.who = who;
+  openMarkets(ctx);
+  stampAll(ctx);
+  if (who === "you") {
+    // An act in person: it lights the lamp, and a standing bet rides on it.
+    ctx.seen("you");
+    ctx.notice(`${name} entered ${a.name} in the open challenge, ${when(c.shift)}, against the Company's Class ${b.grade} ${b.kind}.`, { place: ID, cause: name });
+    standingBets(ctx);
+  } else {
+    ctx.notice(`${name} entered ${a.name} in the open challenge, ${when(c.shift)}, against the Company's Class ${b.grade} ${b.kind}.`, { place: ID, cause: name, kind: "board" });
+  }
+  return { ok: true, fixture: fx };
+}
+/** The understudies who look in at this whistle may enter an open challenge, each by its own temperament. Entries that closed empty are taken down. */
+function challengeWhistle(ctx: Ctx): void {
+  const t = slice(ctx), n = now(ctx);
+  for (const c of openChallenges(ctx)) {
+    const rnd = ctx.rng(`tote.enter.${c.fid}`);
+    for (const r of ctx.state.residents) {
+      if (r.isPlayer || !ctx.present(r.id)) continue;
+      const p = PUNTER.enter[r.habit] ?? PUNTER.enter.other!;
+      if (rnd() < p && enterChallenge(ctx, c.fid, r.id).ok) break;
+    }
+  }
+  for (const c of t.challenges!) {
+    if (!c.who && c.shift - n < CHALLENGE_CLOSE && c.shift >= n) {
+      ctx.notice(`Nobody entered a machine in the open challenge for ${when(c.shift)}. The Company's unit went back to the gate.`, { place: ID, kind: "board", cause: "The town ground" });
+    }
+  }
+  t.challenges = t.challenges!.filter((c) => c.who ? c.shift >= n - 21 : c.shift - n >= CHALLENGE_CLOSE);
 }
 
 /** Post the town ground's exhibition bouts for today and the next three days, once per day. */
@@ -194,7 +295,8 @@ export function postCard(ctx: Ctx): Fixture[] {
     const saturday = dow === 5;
     const rnd = ctx.rng(`tote.card.${d}`);
     // A neighbour's machine goes on the card only when its owner looks in at the whistle the card is drawn, which is
-    // when they enter it. The Company fills every place nobody entered, under its own name.
+    // when they enter it. The Company fills every place nobody entered, under its own name. The person's machine is
+    // never drawn: it goes on the card only by their own press, in the open challenge.
     const others = ctx.state.residents.filter((r) => !r.isPlayer && ctx.present(r.id));
     const keepers = others.filter((r) => r.habit === "keeper");
     // A machine fights once a day on the town ground.
@@ -204,18 +306,7 @@ export function postCard(ctx: Ctx): Fixture[] {
       const pool = rnd() < 0.6 && free(keepers).length ? free(keepers) : free(others);
       return pool.length ? pool[Math.floor(rnd() * pool.length)]!.id : null;
     };
-    /** The Company's unit, of whichever of Classes C to F makes the closest bout against `a`. */
-    const unit = (a: Fighter, fid: string, avoidName = ""): Fighter => {
-      const kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
-      const names = UNIT_NAMES.filter((x) => x !== avoidName);
-      const unitName = names[Math.floor(rnd() * names.length)]!;
-      let grade: ClassLetter = "D", best = Infinity;
-      for (const g of ["C", "D", "E", "F"] as ClassLetter[]) {
-        const gap = gapOf(ctx, a, ctx.engine.company(kind, g, { id: fid, name: unitName }));
-        if (gap < best) { best = gap; grade = g; }
-      }
-      return ctx.engine.company(kind, grade, { id: fid, name: unitName });
-    };
+    const unit = (a: Fighter, fid: string, avoidName = "") => companyUnit(ctx, rnd, a, fid, avoidName);
     // The matchmaker tries five opponents among the machines entered and takes the closest-matched by the catalogue, so
     // the card is worth a look. With none entered, the Company sends a unit.
     const closest = (a: Fighter, avoid: string[]): Fighter | null => {
@@ -237,16 +328,14 @@ export function postCard(ctx: Ctx): Fixture[] {
       if (shift <= n) return;
       const id = `tote-${era}-${shift}-${i}`;
       if (ctx.state.fixtures.some((f) => f.id === id)) return;
+      if (saturday && i === 2) {
+        // The open challenge is posted empty. It is a fight only once a resident enters a machine by their own press.
+        if (shift - n >= CHALLENGE_CLOSE && !t.challenges!.some((c) => c.fid === id)) t.challenges!.push({ fid: id, shift, who: null });
+        return;
+      }
       let a: Fighter, b: Fighter;
       let title: string, stake: string;
-      if (saturday && i === 2) {
-        // The open challenge: the player's own machine against a neighbour's who entered, or the Company's unit.
-        a = machineFor(ctx, "you");
-        const theirs = closest(a, []);
-        b = theirs ?? unit(a, `co-${id}`);
-        title = "Saturday card, the open challenge";
-        stake = `The Marshal's ribbon and the form book. Your own machine: you may back it, never bet against it.${theirs ? "" : ` No neighbour entered, so the Company sends a Class ${b.grade} unit.`}`;
-      } else {
+      {
         const aId = pick([]);
         if (aId) used.push(aId);
         if (!aId) {
@@ -416,6 +505,8 @@ function prune(ctx: Ctx): void {
   t.skip = t.skip.filter((id) => ids.has(id));
   // The Tote's own bouts are taken down a week after they are fought.
   ctx.state.fixtures = (ctx.state.fixtures ?? []).filter((f) => !(f.by === ID && f.result && f.shift < n - 21));
+  const live = new Set((ctx.state.fixtures ?? []).filter((f) => !f.result).map((f) => f.id));
+  t.standing = (t.standing ?? []).filter((id) => live.has(id));
 }
 
 export function onWhistle(ctx: Ctx): void {
@@ -427,19 +518,23 @@ export function onWhistle(ctx: Ctx): void {
   postCard(ctx);
   refreshEntries(ctx);
   openMarkets(ctx);
-  // Only the neighbours who look in at this whistle bet, each under the limits a person meets.
+  // An open challenge is entered only by an owner's press: an understudy's when it looks in at this whistle.
+  challengeWhistle(ctx);
+  // Only the neighbours who look in at this whistle bet, each under the limits a person meets and from their own purse.
   punterBets(t, desk(ctx), ctx.state.residents.filter((r) => !r.isPlayer && ctx.present(r.id)), ctx.rng("tote.punters"));
   prune(ctx);
 }
 
 /**
  * After every system has had its whistle: settle what was fought after the Tote's turn, price what was posted after
- * it, take the town as the whistle left it into the tape, and seed every fight not yet fought from the tape.
+ * it, let a standing bet ride on a box of the person's settled at this whistle, take the town as the whistle left it
+ * into the tape, and seed every fight not yet fought from the tape.
  */
 export function closeWhistle(ctx: Ctx): void {
   const t = slice(ctx);
   settleAll(ctx);
   openMarkets(ctx);
+  if (postedNow(ctx)) standingBets(ctx);
   advance(t, digest(ctx));
   stampAll(ctx, true);
 }
@@ -483,6 +578,8 @@ export function onAudit(ctx: Ctx): void {
   ctx.state.fixtures = (ctx.state.fixtures ?? []).filter((f) => f.by !== ID);
   t.markets = {};
   t.cards = [];
+  t.challenges = [];
+  t.standing = [];
   t.best = null;
   t.era = { n: ctx.state.clock.era + 1, tally: {} };
 }
@@ -497,9 +594,17 @@ export function placeSlip(ctx: Ctx, req: SlipRequest, standing = false) {
     stampAll(ctx);
     // The Induction card listens for this, so "Put on a slip" ticks and pays as the slip is taken. A standing bet is
     // not a slip put on by hand, so it says nothing.
-    if (req.who === "you" && !standing) ctx.emit(EV.totePlaced, { who: "you", stake: req.stake, slipId: res.slip!.id });
+    if (req.who === "you" && !standing) {
+      ctx.emit(EV.totePlaced, { who: "you", stake: req.stake, slipId: res.slip!.id });
+      // A slip struck by hand is a press of the person's: a standing bet rides on it.
+      standingBets(ctx);
+    }
   }
   return res;
+}
+/** The person pressed something that entered their machine in a fight elsewhere (a claim filed, a Stand pressed): a standing bet rides on it. */
+export function onPress(ctx: Ctx, p: { who?: string } | undefined): void {
+  if (p?.who === "you") standingBets(ctx);
 }
 export function quoteSlip(ctx: Ctx, req: SlipRequest) {
   return quote(slice(ctx), desk(ctx), req);
@@ -668,6 +773,30 @@ export function docket(ctx: Ctx): DocketLine[] {
     said.set(what, { line, rets: [ret] });
     out.push(line);
   }
+  // The open challenge: an entry only the resident can make, with what it pays said before they press.
+  const ch = openChallenges(ctx).find((c) => !challengeBar(ctx, c.fid, "you"));
+  if (ch) {
+    const bot = myMachine(ctx);
+    out.push({
+      span: ch.shift - n <= SHIFTS_PER_DAY ? "tonight" : "week",
+      text: `The open challenge, ${dayName(ch.shift)} ${WH[ch.shift % 3]} on the town ground: the Company sends a unit against the first machine a resident enters. Enter ${bot.name} at the Grandstand by ${when(ch.shift - CHALLENGE_CLOSE)}`,
+      pay: `no purse and no line; a fight on ${bot.name}'s public form, and you may back it to ${RULES.fightLimit} cr`,
+      go: { place: ID, sub: `fixture:${ch.fid}` }, charge: 0,
+    });
+  }
+  // Your machine in the open challenge, until it is fought.
+  const entered = board(ctx).find((f) => f.title === CHALLENGE_TITLE && (f.a.owner === "you" || f.b.owner === "you"));
+  if (entered && !mine.some((s) => s.legs.some((l) => l.fid === entered.id))) {
+    const side: Side = entered.a.owner === "you" ? "a" : "b", other = side === "a" ? entered.b : entered.a;
+    const fr = earlyOpen(entered, n) ? offer(t.markets[entered.id]!, side) : null;
+    const s = fr ? Math.min(RULES.fightLimit, mostAt([fr])) : 0;
+    out.push({
+      span: "yours",
+      text: `${(side === "a" ? entered.a : entered.b).name} is entered in the open challenge, ${when(entered.shift)}, against the Company's Class ${other.grade ?? "?"} ${other.kind}`,
+      pay: fr ? `${fracText(fr)} on the early price: ${s} cr returns ${returnAt(s, [fr])} cr if it wins` : "the early price has shut; the pool is open until the bell",
+      go: { place: ID, sub: `fixture:${entered.id}` }, charge: 0,
+    });
+  }
   // The neighbour you follow, on a fight now closed.
   if (t.follow) {
     const theirs = neighbourSlips(ctx, t.follow).find((x) => x.closed);
@@ -693,7 +822,7 @@ export function docket(ctx: Ctx): DocketLine[] {
       text: early
         ? `On the Tote: ${f.title}, ${dayName(f.shift)} ${WH[f.shift % 3]}. ${f.a.name} ${fracText(fa!)}, ${f.b.name} ${fracText(fb!)}`
         : `On the Tote: ${f.title}, ${f.a.name} against ${f.b.name}. Early price closed; the pool is open`,
-      pay: early && fr ? `${returnAt(100, [fr])} cr back on a 100 cr stake on ${fav === "a" ? f.a.name : f.b.name}`
+      pay: early && fr ? `${returnAt(Math.min(RULES.fightLimit, mostAt([fr])), [fr])} cr back on a ${Math.min(RULES.fightLimit, mostAt([fr]))} cr stake on ${fav === "a" ? f.a.name : f.b.name}`
         : m.pool.a + m.pool.b > 0 ? `a share of a ${m.pool.a + m.pool.b} cr pool` : "nothing staked yet",
       go: { place: ID, sub: `fixture:${f.id}` }, charge: 0,
     });

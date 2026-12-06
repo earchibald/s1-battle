@@ -152,6 +152,8 @@ function keeperOf(ctx: Ctx, line: WorksLine): Fighter {
   const yard = st.places.lines as { keptBy?: Record<string, string>; machines?: Record<string, { name: string; kind: Kind }> } | undefined;
   const members = st.residents.filter((r) => r.crewId === crewId);
   const k = yard?.keptBy?.[line.id];
+  // A keeper stood down by its owner is nobody's machine: no other is put in without its owner's press.
+  if (k === "") { const f = ctx.engine.stock(line.gang.kind, { id, name: "NO MACHINE STOOD" }); delete f.owner; return f; }
   const who = k !== undefined && members.some((r) => r.id === k) ? k : members.find((r) => !r.isPlayer)?.id;
   if (who === "you") return ctx.engine.stock(st.player.bot.kind as Kind, { id, name: st.player.bot.name, owner: "you" });
   const m = who ? yard?.machines?.[who] : undefined;
@@ -406,7 +408,7 @@ export function subscribe(ctx: Ctx): void {
   ctx.on(EV.toppedOut, (p) => { const name = String(p?.name ?? p?.schemeId ?? ""); if (name && !s().wall.topped.includes(name)) s().wall.topped.push(name); });
   ctx.on(EV.placed, (p) => { const n = Number(p?.crates) || 0; s().wall.crates += n; if (n > 0) deed(s(), p?.who, `Placed ${n} crates on the wall at one visit`, Math.min(27, 5 + n)); });
   ctx.on(EV.wantFilled, (p) => deed(s(), p?.who, "Filled a neighbour's want", 9));
-  ctx.on(EV.runSold, (p) => { const c = Number(p?.credits) || 0; deed(s(), p?.who, `Sold a run for ${c} cr`, Math.min(8, c / 100)); });
+  ctx.on(EV.runSold, (p) => { const c = Number(p?.credits) || 0; deed(s(), p?.who, `Carried a hold on a posting for ${c} cr`, Math.min(8, c / 10)); });
 }
 
 export function onWhistle(ctx: Ctx): void {

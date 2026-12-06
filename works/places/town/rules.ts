@@ -15,7 +15,7 @@ import {
 export function freshSlice(): TownSlice {
   return {
     v: 1, schemes: [], draw: [], pickBy: -1, named: null, marchTold: 0, orders: [], trains: [], founded: {}, charter: null, chairs: {}, chairLog: [],
-    election: null, prizeDraw: [], prize: null, bonds: [], bondNext: 1, issue: null, commission: 8, stock: {}, purse: {},
+    election: null, prizeDraw: [], prize: null, bonds: [], bondNext: 1, issue: null, commission: 8,
     ledger: { src: {}, sink: {}, gSrc: {}, gSink: {} },
     fort: { shares: {}, fullLoad: {}, wins: {}, placed: {} },
     totals: { placed: {}, stars: {}, loaded: {} },
@@ -86,39 +86,34 @@ function give(ctx: Ctx, who: string, n: number, src?: string): void {
   if (n <= 0) return;
   const s = town(ctx);
   if (src) bump(s.ledger.src, src, n);
-  if (who === "you") ctx.addCredits(n, "town");
-  else if (who === "chest") ctx.state.town.chest += n;
-  else bump(s.purse, who, n);
+  if (who === "chest") ctx.state.town.chest += n;
+  else ctx.credit(who, n, "town");
 }
 /** Credits out of a holder. A `sink` tag means they leave the town's books. */
 function take(ctx: Ctx, who: string, n: number, sink?: string): boolean {
   n = Math.round(n);
   if (n <= 0) return true;
   const s = town(ctx);
-  if (who === "you") { if (!ctx.spendCredits(n, "town")) return false; }
-  else if (who === "chest") { if (ctx.state.town.chest < n) return false; ctx.state.town.chest -= n; }
-  else { if ((s.purse[who] ?? 0) < n) return false; s.purse[who] = (s.purse[who] ?? 0) - n; }
+  if (who === "chest") { if (ctx.state.town.chest < n) return false; ctx.state.town.chest -= n; }
+  else if (!ctx.debit(who, n, "town")) return false;
   if (sink) bump(s.ledger.sink, sink, n);
   return true;
 }
-const have = (ctx: Ctx, who: string, g: Good) => who === "you" ? (ctx.state.player.store[g] ?? 0) : (town(ctx).stock[who]?.[g] ?? 0);
-/** Take crates from a holder into the town's works (the wall, the train, a charter). */
+/** Crates of a good in a resident's store: the core's store, the person's and every understudy's alike. */
+const have = (ctx: Ctx, who: string, g: Good) => ctx.held(who, g);
+/**
+ * Take crates from a resident's store into the town's works (the wall, the train, a charter). The town's ledger counts
+ * the understudies' stores among its holdings and the person's store outside them, so crates crossing the person's
+ * store are booked.
+ */
 function takeCrates(ctx: Ctx, who: string, g: Good, n: number): boolean {
-  const s = town(ctx);
-  if (who === "you") {
-    if (!ctx.takeGoods(g, n)) return false;
-    bump(s.ledger.gSrc, "player", n);
-    return true;
-  }
-  const st = (s.stock[who] ??= {});
-  if ((st[g] ?? 0) < n) return false;
-  st[g] = (st[g] ?? 0) - n;
+  if (!ctx.unstock(who, g, n)) return false;
+  if (who === "you") bump(town(ctx).ledger.gSrc, "player", n);
   return true;
 }
 function giveCrates(ctx: Ctx, who: string, g: Good, n: number): void {
-  const s = town(ctx);
-  if (who === "you") { ctx.addGoods(g, n); bump(s.ledger.gSink, "player", n); }
-  else { const st = (s.stock[who] ??= {}); st[g] = (st[g] ?? 0) + n; }
+  ctx.stock(who, g, n);
+  if (who === "you") bump(town(ctx).ledger.gSink, "player", n);
 }
 function minute(ctx: Ctx, text: string): void {
   const s = town(ctx);
@@ -241,8 +236,9 @@ export function planRows(ctx: Ctx, key: string): [number, number, number] {
   return [len, len, Math.max(def.width * 2, Math.round(len * ctx.mod(MOD.fitOut, 1)))];
 }
 export const planOf = (ctx: Ctx, key: string): number => planRows(ctx, key).reduce((a, b) => a + b, 0);
-/** A scheme's size for so many hands: never under twelve crates, never over its plan. */
-export const schemeSize = (plan: number, counted: number): number => Math.min(plan, Math.max(SHARES.schemeMin, sizeFor(plan, counted)));
+/** A scheme's size for so many hands: never under twelve crates, or four a hand where fewer than three are counted; never over its plan. */
+export const schemeSize = (plan: number, counted: number): number =>
+  Math.min(plan, Math.max(Math.min(SHARES.schemeMin, SHARES.schemeHand * Math.max(1, counted)), sizeFor(plan, counted)));
 /**
  * The wall's hands by name. In an era's first week, everyone whose lamp is lit. Otherwise whoever placed on the last
  * scheme topped out, or on this one if it carries over, or laid its footings.
@@ -416,6 +412,7 @@ export function layFootings(ctx: Ctx, who: string, g: Good, n: number): string |
   if (who === "you") s.placedWeek = ctx.week();
   const key = s.named?.key;
   ctx.emit(EV.placed, { who, crates: n, schemeId: key ?? "footings" });
+  if (who === "you") publishOffer(ctx);
   return null;
 }
 /** The footings laid go into the new scheme's footings row, under their layers' names, before anyone else places. */
@@ -495,6 +492,7 @@ export function playerPlace(ctx: Ctx, g: Good, n = 1, slot?: { r: number; i: num
     if (res.last) { last = true; break; }
   }
   if (crates) ctx.emit(EV.placed, { who: "you", crates, schemeId: sc!.key });
+  publishOffer(ctx);
   return { ok: true, shares, bonds, last, crates };
 }
 
@@ -760,6 +758,7 @@ export function placeMonument(ctx: Ctx, who: string, g: Good, n: number): string
   handOn(ctx, who, n);
   raiseMonument(ctx, who, n);
   ctx.emit(EV.placed, { who, crates: n, schemeId: "monument" });
+  if (who === "you") publishOffer(ctx);
   return null;
 }
 /**
@@ -801,7 +800,7 @@ const COMMON: Good[] = ["grit", "plate", "windings", "cells", "coolant"];
 export function postOrders(ctx: Ctx, start: number): void {
   const s = town(ctx);
   const fri = start + 4 * SHIFTS_PER_DAY + 2;
-  if (s.orders.some((o) => o.leaves === fri)) return;
+  if (s.orders.some((o) => o.leaves === fri) || exportsStopped(ctx, fri)) return;
   const rnd = ctx.rng("town.order");
   const pool = [...COMMON];
   const goods: Good[] = [pool.splice(Math.floor(rnd() * pool.length), 1)[0]!, pool.splice(Math.floor(rnd() * pool.length), 1)[0]!, SCARCE[Math.floor(rnd() * SCARCE.length)]!];
@@ -809,27 +808,67 @@ export function postOrders(ctx: Ctx, start: number): void {
     const n = T.orderBase + Math.floor(rnd() * T.orderSpread);
     return 2 * Math.round((SCARCE.includes(g) ? n * 0.5 : n) / 2);
   };
-  // The train is cut to its hands: who loaded the last train, or every lamp lit in an era's first week.
-  const named = ctx.week() === 1 ? ctx.lampsLit() : (s.lastLoaders ?? []).filter((w) => !!ctx.resident(w));
-  const hands = countHands(ctx, named.length || ctx.lampsLit().length);
-  const cutNeed = (n: number) => Math.max(SHARES.trainMinGood, sizeFor(n, hands));
+  const hands = trainHands(ctx);
   const plans = goods.map((g) => ({ g, plan: planNeed(g) }));
-  const order: TrainOrder = { id: `T${ctx.state.clock.era}-${fri}`, label: "Friday", leaves: fri, posted: ctx.state.clock.shift, goods: plans.map((x) => ({ g: x.g, need: cutNeed(x.plan), loaded: 0 })), loaders: {} };
+  const needs = cutTrain(plans.map((x) => x.plan), hands);
+  const order: TrainOrder = { id: `T${ctx.state.clock.era}-${fri}`, label: "Friday", leaves: fri, posted: ctx.state.clock.shift, loaders: {},
+    goods: plans.map((x, k) => ({ g: x.g, need: needs[k]!, loaded: 0 })).filter((x) => x.need > 0) };
   order.plan = plans.reduce((a, x) => a + x.plan, 0);
   order.hands = hands;
   order.share = shareOf(order.goods.reduce((a, x) => a + x.need, 0), hands);
   s.orders.push(order);
-  const lines = [`The Despatch Office posts the export order: ${order.goods.map((x) => `${x.need} ${goodName(x.g)}`).join(", ")}, cut for ${plural(hands, "hand")}, ${order.share} crates a share. Leaves ${whenShort(ctx, fri)}.`];
-  if (ctx.mod(MOD.secondExport, 0) >= 1) {
-    const tue = start + 1 * SHIFTS_PER_DAY + 2;
-    const g = COMMON[Math.floor(rnd() * COMMON.length)]!;
-    if (tue > ctx.state.clock.shift) {
-      const need = cutNeed(T.tuesdayNeed);
-      s.orders.push({ id: `T${ctx.state.clock.era}-${tue}`, label: "Tuesday", leaves: tue, posted: ctx.state.clock.shift, goods: [{ g, need, loaded: 0 }], loaders: {}, plan: T.tuesdayNeed, hands, share: shareOf(need, hands) });
-      lines.push(`A second order, ${need} ${goodName(g)}, leaves ${whenShort(ctx, tue)}.`);
-    }
-  }
-  ctx.notice(lines.join(" "), { place: "town", cause: "The Despatch Office", kind: "board" });
+  ctx.notice(`The Despatch Office posts the export order: ${order.goods.map((x) => `${x.need} ${goodName(x.g)}`).join(", ")}, cut for ${plural(hands, "hand")}, ${order.share} crates a share. Leaves ${whenShort(ctx, fri)}.`, { place: "town", cause: "The Despatch Office", kind: "board" });
+}
+/**
+ * No export order is posted for a train that would leave while the Company is up from the gate (the Audit's last
+ * fortnight): the town's crates go to the monument then, and its machines carry nothing for the town (town4's call).
+ * An order already standing when the Company marches still leaves.
+ */
+function exportsStopped(ctx: Ctx, leaves: number): boolean {
+  return march(ctx) || (auditInPlay(ctx) && leaves >= SHIFTS_PER_WEEK * WEEKS_PER_ERA - 2 * SHIFTS_PER_WEEK);
+}
+/** The train is cut to its hands: who loaded the last Friday train, or every lamp lit in an era's first week or when nobody did. */
+function trainHands(ctx: Ctx): number {
+  const s = town(ctx);
+  const named = ctx.week() === 1 ? ctx.lampsLit() : (s.lastLoaders ?? []).filter((w) => !!ctx.resident(w));
+  return countHands(ctx, named.length || ctx.lampsLit().length);
+}
+/**
+ * An order cut to its hands, in whole holds (a machine carries two crates): the plan times hands over 24, rounded up to
+ * a hold, at least one hold. A good gets at least a hold; an order of fewer holds than goods asks fewer goods, the last
+ * (the scarce good) going first. The rest is shared by the plan, largest remainder first.
+ */
+export function cutTrain(plans: number[], hands: number): number[] {
+  const planTotal = plans.reduce((a, b) => a + b, 0);
+  const holds = Math.max(1, Math.ceil(sizeFor(planTotal, hands) / HOLD));
+  const k = Math.min(plans.length, holds);
+  const out: number[] = plans.map((_, i) => (i < k ? 1 : 0));
+  const used = plans.slice(0, k), usedTotal = used.reduce((a, b) => a + b, 0) || 1;
+  const left = holds - k;
+  const exact = used.map((p) => (left * p) / usedTotal);
+  exact.forEach((x, i) => { out[i]! += Math.floor(x); });
+  let rest = holds - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let j = 0; rest > 0; j = (j + 1) % order.length, rest--) out[order[j]!.i]! += 1;
+  return out.map((h) => h * HOLD);
+}
+/**
+ * The Railway Halt's second order, on Tuesdays: one good, cut to hands, for the first Tuesday 22.00 at least two days
+ * off. Posted on the Monday it leaves, as it was, it gave five whistles to carry a hold home and come back to load it.
+ */
+function postTuesday(ctx: Ctx): void {
+  const s = town(ctx);
+  if (ctx.mod(MOD.secondExport, 0) < 1) return;
+  const now = ctx.state.clock.shift;
+  let tue = weekStart(ctx) + 1 * SHIFTS_PER_DAY + 2;
+  if (tue - now < 2 * SHIFTS_PER_DAY) tue += SHIFTS_PER_WEEK;
+  if (tue >= SHIFTS_PER_WEEK * WEEKS_PER_ERA || exportsStopped(ctx, tue) || s.orders.some((o) => o.leaves === tue)) return;
+  const rnd = ctx.rng("town.order.tuesday");
+  const g = COMMON[Math.floor(rnd() * COMMON.length)]!;
+  const hands = trainHands(ctx);
+  const need = cutTrain([T.tuesdayNeed], hands)[0]!;
+  s.orders.push({ id: `T${ctx.state.clock.era}-${tue}`, label: "Tuesday", leaves: tue, posted: now, goods: [{ g, need, loaded: 0 }], loaders: {}, plan: T.tuesdayNeed, hands, share: shareOf(need, hands) });
+  ctx.notice(`The Despatch Office posts a second order for the Railway Halt: ${need} ${goodName(g)}, cut for ${plural(hands, "hand")}. Leaves ${whenShort(ctx, tue)}.`, { place: "town", cause: "The Despatch Office", kind: "board" });
 }
 export function orderRoom(o: TrainOrder, g: Good): number {
   const x = o.goods.find((y) => y.g === g);
@@ -859,7 +898,9 @@ export function playerLoad(ctx: Ctx, orderId: string, g: Good, n: number): strin
   if (!trainRoom(ctx, o, "you")) return released(ctx)
     ? `You have loaded two shares on this train, ${plural(SHARES.week * (o.share ?? 0), "crate")}. Nobody loads more than two in a week.`
     : `You have loaded your share, ${plural(o.share ?? 0, "crate")}. The rest is held for the train's hands to Thursday 22.00; from Friday 06.00 any resident may load one share more.`;
-  return load(ctx, o, "you", g, n) ? null : "Nothing loaded.";
+  const n0 = load(ctx, o, "you", g, n);
+  publishOffer(ctx);
+  return n0 ? null : "Nothing loaded.";
 }
 // ---------------------------------------------------------------- the town posting (visit.md)
 
@@ -918,7 +959,16 @@ function wallOffer(ctx: Ctx, who: string): TownOffer | null {
 export function postTown(ctx: Ctx, who: string, at: number, good: Good, purpose: TownOffer["for"] = "wall"): string | null {
   if (!(GOODS as string[]).includes(good)) return "No such good.";
   const r = ctx.post(who, at, { kind: "town", by: "town", label: `the ${purpose === "train" ? "train" : purpose === "footings" ? "footings" : "wall"}, ${goodName(good)}`, ref: purpose, data: { good, for: purpose } });
+  if (who === "you") publishOffer(ctx);
   return r.ok ? null : (r.why ?? "The box is taken.");
+}
+/**
+ * The town's offer for the person's day sheet, published at `places.town.offer` for trade's sheet and the docket. It is
+ * refreshed whenever the town's state can change it: at the gates' opening, at every whistle, after any press in the
+ * town, and whenever the docket or the nav badge is drawn (a posting made on trade's board takes a box too).
+ */
+export function publishOffer(ctx: Ctx): void {
+  town(ctx).offer = townOffer(ctx, "you");
 }
 /** Settle the town postings at this whistle: each carries a hold home from the gate, paid from the carrier's purse. */
 function settleTown(ctx: Ctx): void {
@@ -931,16 +981,12 @@ function settleTown(ctx: Ctx): void {
       if (who === "you") ctx.notice(`Your machine went to the gate for ${qty(HOLD, g)} and came back empty: the hold costs ${cost} cr and your purse is short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
       continue;
     }
+    ctx.stock(who, g, HOLD);
     if (who === "you") {
-      ctx.addGoods(g, HOLD);
       (s.carried ??= []).push({ at: ctx.now(), who, good: g, n: HOLD, cost });
       if (s.carried.length > 12) s.carried.splice(0, s.carried.length - 12);
       ctx.notice(`${ctx.state.player.bot.name} carried ${qty(HOLD, g)} home from the gate. ${cost} cr paid out. They are in your store, for ${p.data?.for === "train" ? "the train" : p.data?.for === "footings" ? "the footings" : "the wall"}.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
-    } else {
-      const st = (s.stock[who] ??= {});
-      st[g] = (st[g] ?? 0) + HOLD;
-      bump(s.ledger.gSrc, "gate", HOLD);
-    }
+    } else bump(s.ledger.gSrc, "gate", HOLD);
   }
 }
 const tradeInPlay = (ctx: Ctx): boolean => ctx.systems().some((x) => x.id === "trade");
@@ -960,7 +1006,7 @@ function postForShare(ctx: Ctx, who: string): void {
   const holding = GOODS.reduce((a, g) => a + Math.min(inHand(ctx, who, g), wanted[g] ?? 0), 0);
   const boxes = ctx.boxes();
   let holds = Math.ceil(Math.max(0, wall + train - holding) / HOLD);
-  let purse = s.purse[who] ?? 0;
+  let purse = ctx.purse(who);
   for (const at of boxes) {
     if (holds <= 0) break;
     if (ctx.posting(who, at)) continue;
@@ -1298,6 +1344,18 @@ export function pickPrize(ctx: Ctx, key: string, who: string): string | null {
   minute(ctx, `Mayor ${nameOf(ctx, who)} picked ${PRIZE_BY_KEY[key]!.name}.`);
   return null;
 }
+/** The term's benefit drawn by lot when the Mayor has named none: the first of the three drawn, in the lot's name. */
+function drawPrize(ctx: Ctx): void {
+  const s = town(ctx);
+  const key = s.prizeDraw[0];
+  if (!key || s.prize || !s.chairs.mayor) return;
+  const until = s.chairs.mayor.until;
+  s.prize = { key, by: "lot", until };
+  if (key === "lampsLit") ctx.setMod(MOD.lamp, 1, "Mayor's lamps", until);
+  if (key === "fares") ctx.setMod(MOD.tram, 0.9, "Mayor's fares", until);
+  ctx.notice(`The Mayor named no benefit in two days. The lot draws ${PRIZE_BY_KEY[key]!.name} for the term: ${PRIZE_BY_KEY[key]!.does}`, { place: "town", cause: "The lot", kind: "board" });
+  minute(ctx, `No benefit named by the Mayor; the lot drew ${PRIZE_BY_KEY[key]!.name}.`);
+}
 
 // ---------------------------------------------------------------- the chest and bonds
 
@@ -1337,7 +1395,7 @@ export function commission(ctx: Ctx, crates: number): number {
   if (!sc) return 0;
   let n = 0;
   // The goods the residents hold least of go first: that is what holds a scheme up.
-  const held = (g: Good) => Object.values(s.stock).reduce((a, st) => a + (st[g] ?? 0), 0);
+  const held = (g: Good) => ctx.state.residents.reduce((a, r) => a + ctx.held(r.id, g), 0);
   while (n < crates) {
     const o = openSlots(sc).filter((x) => !SCARCE.includes(sc.rows[x.r]!.slots[x.i]!.g)).sort((a, b) => held(sc.rows[a.r]!.slots[a.i]!.g) - held(sc.rows[b.r]!.slots[b.i]!.g))[0];
     if (!o) break;
@@ -1638,16 +1696,19 @@ function keepArticle(ctx: Ctx, a: { id: string; name: string; worth: number; fro
   const i = arts.findIndex((x) => x.id === a.id);
   if (i >= 0) arts[i] = a; else arts.push(a);
 }
-/** A run sold: the first is kept as its way bill, and so is the best, rewritten each time it is beaten. */
+/**
+ * A hold carried on a posting (trade emits EV.runSold for each): the first is kept as its way bill, and so is the best
+ * paid, rewritten each time it is beaten. A hold is two crates and pays about a shift's wage, so 60 cr is a good one.
+ */
 export function onRunSold(ctx: Ctx, p: { who?: string; good?: Good; crates?: number; credits?: number; road?: string }): void {
   if (p?.who !== "you" || !p.good || !p.crates) return;
   const s = town(ctx);
   const rec = (s.records ??= {});
-  const line = `${qty(p.crates, p.good)}, ${p.road ?? "from the gate"}, sold for ${p.credits ?? 0} cr, ${ctx.when()}.`;
-  if (!ctx.state.player.articles.some((a) => a.id === "town-waybill-first")) keepArticle(ctx, { id: "town-waybill-first", name: "Way bill, your first run sold", worth: 5, from: "Trade", docket: `${line} Signed at the bin.` });
-  if ((p.credits ?? 0) > (rec.sale ?? 0) && (p.credits ?? 0) >= 200) {
+  const line = `${qty(p.crates, p.good)}, ${p.road ?? "from the gate"}, paid ${p.credits ?? 0} cr, ${ctx.when()}.`;
+  if (!ctx.state.player.articles.some((a) => a.id === "town-waybill-first")) keepArticle(ctx, { id: "town-waybill-first", name: "Way bill, your first hold carried", worth: 5, from: "Trade", docket: `${line} Signed at the bin.` });
+  if ((p.credits ?? 0) > (rec.sale ?? 0) && (p.credits ?? 0) >= 60) {
     rec.sale = p.credits ?? 0;
-    keepArticle(ctx, { id: "town-waybill-best", name: "Way bill, the best run you have sold", worth: 10, from: "Trade", docket: `${line} Framed while it stands.` });
+    keepArticle(ctx, { id: "town-waybill-best", name: "Way bill, the best paid hold you have carried", worth: 10, from: "Trade", docket: `${line} Framed while it stands.` });
   }
 }
 /** A slip settled at the Tote: the best paid slip is kept, framed, and replaced when a better one is paid. */
@@ -1674,7 +1735,7 @@ export function whistle(ctx: Ctx): void {
     s.marchTold = ctx.state.clock.era;
     monumentOf(ctx);
     const cur = current(s);
-    ctx.notice(`The Company is up from the gate. Schemes stop${cur ? `: the ${SCHEME_BY_KEY[cur.key]!.name} stands at ${filledCount(cur)} of ${slotCount(cur)} crates until the new era` : ""}. The monument course is open to the last whistle. Any crate adds to its height, ${T.course} to a course, and every hand goes on its plaque. What is left in a store at the gates goes back to the Company; what is in the monument stays.`,
+    ctx.notice(`The Company is up from the gate. Schemes stop${cur ? `: the ${SCHEME_BY_KEY[cur.key]!.name} stands at ${filledCount(cur)} of ${slotCount(cur)} crates until the new era` : ""}. The Despatch Office posts no export order until the new era. The monument course is open to the last whistle. Any crate adds to its height, ${T.course} to a course, and every hand goes on its plaque. What is left in a store at the gates goes back to the Company; what is in the monument stays.`,
       { kind: "hooter", place: "town", cause: "The Company" });
     minute(ctx, "Schemes stopped for the Audit. The monument course opened.");
   }
@@ -1694,6 +1755,7 @@ export function whistle(ctx: Ctx): void {
   if (day === 0 && wh === 0) monday(ctx);
   if (day === 6 && wh === 2 && built(s, "signalBox")) postOrders(ctx, now + 1);
   if (!s.orders.some((o) => o.leaves > now && o.label === "Friday") && ctx.week() <= WEEKS_PER_ERA && day <= 4) postOrders(ctx, weekStart(ctx));
+  postTuesday(ctx);
   openBylaw(ctx);
   fillChairs(ctx);
   chairWork(ctx);
@@ -1711,10 +1773,11 @@ export function whistle(ctx: Ctx): void {
   if (isMeeting(ctx)) meeting(ctx);
   if (s.prize && s.prize.until <= now) s.prize = null;
   if (s.chairs.mayor && s.chairs.mayor.until <= now && !s.election) delete s.chairs.mayor;
-  if (s.prizeDraw.length && !s.prize && s.chairs.mayor?.holder === "you" && now - s.chairs.mayor.from >= 6) pickPrize(ctx, s.prizeDraw[0]!, "you");
+  // A Mayor who names no benefit in two days has it drawn by the lot, under the lot's name and not theirs.
+  if (s.prizeDraw.length && !s.prize && s.chairs.mayor?.holder === "you" && now - s.chairs.mayor.from >= 6) drawPrize(ctx);
   if (s.dividends.length > 40) s.dividends.splice(0, s.dividends.length - 40);
   stampArticles(ctx);
-  s.offer = townOffer(ctx, "you");
+  publishOffer(ctx);
 }
 
 /** The mantelpiece keeps the shift each article was first seen at home. */
@@ -1778,6 +1841,19 @@ function treasurerWeek(ctx: Ctx, tre: string): void {
     const next = WORKS.filter((w) => !s.works?.[w.key]).sort((a, b) => a.price - b.price)[0];
     if (next && ctx.state.town.chest >= 2 * next.price + owed(s) && ctx.rng("town.works")() < 0.5) buyWork(ctx, tre, next.key);
   }
+}
+/** Whether the person, as Treasurer, may still open this week's business. */
+export const weekOpen = (ctx: Ctx): boolean => {
+  const s = town(ctx);
+  return !!s.founded.treasurer && s.chairs.treasurer?.holder === "you" && s.chairs.treasurer.until > ctx.state.clock.shift && (s.chairWeek?.treasurer ?? -1) !== weekIndex(ctx);
+};
+/** The person, as Treasurer, opens the week's bond issue and commissions the crates they set, by their own press. */
+export function openWeek(ctx: Ctx): string | null {
+  const s = town(ctx);
+  if (s.chairs.treasurer?.holder !== "you") return "You do not hold the Treasurer's chair.";
+  if (!weekOpen(ctx)) return "This week's issue and commission are done.";
+  treasurerWeek(ctx, "you");
+  return null;
 }
 /**
  * A resident chair holder's weekly business, done once a week at the first whistle they look in: the Treasurer's issue
@@ -1877,10 +1953,9 @@ function monday(ctx: Ctx): void {
   }
   s.weekHands = {};
   if (s.mayorOrder) s.mayorOrder = null;
-  // The Treasurer's week: a bond issue and a commission. The person's runs on Monday as they set it; a resident
-  // Treasurer's when they next look in (chairWork).
+  // The Treasurer's week: a bond issue and a commission. A resident Treasurer's is done when they next look in
+  // (chairWork); the person's only when they press for it on the chest tab (openWeek), never in their name at a whistle.
   s.issue = null;
-  if (s.founded.treasurer && s.chairs.treasurer?.holder === "you") treasurerWeek(ctx, "you");
   // The relief: feed for a crew with no line.
   if (s.founded.relief) {
     for (const crew of ctx.state.crews) {
@@ -1909,14 +1984,16 @@ function simulate(ctx: Ctx): void {
   const scarceOf = (crewId: string): Good[] => (ctx.state.lines ?? []).filter((l) => l.holder === crewId && SCARCE.includes(l.good)).map((l) => l.good);
   const habitOf = (m: Record<string, number>, h: string) => m[h] ?? m.other ?? 0;
   for (const r of order) {
-    const st = (s.stock[r.id] ??= {});
-    const si = Math.max(0, streetIdx(ctx, r.id));
-    const goods = (STREET_GOODS[si] ?? STREET_GOODS[0]!).filter((g) => !SCARCE.includes(g));
+    const held = (g: Good) => ctx.held(r.id, g);
     const sc = current(s);
-    // Crates reach an understudy's store only by a town posting, a hold at a time. Where trade draws the day sheets it
-    // fills the understudies' boxes (and reads the town's offer); in a town on its own the understudy posts one box here.
-    give(ctx, r.id, habitOf(VISIT.pay, r.habit), "works");
-    if (!tradeInPlay(ctx)) postForShare(ctx, r.id);
+    // Crates reach an understudy's store only by a town posting, a hold at a time, paid at the gate from its purse.
+    // Where trade draws the day sheets it fills the understudies' boxes and pays for the postings it settles. In a town
+    // on its own the understudy posts its boxes here, and the Company's day rate for the shifts it worked elsewhere
+    // stands in for trade's pay.
+    if (!tradeInPlay(ctx)) {
+      give(ctx, r.id, habitOf(VISIT.pay, r.habit), "works");
+      postForShare(ctx, r.id);
+    }
     // The train: its share, and one more from Friday 06.00.
     for (const o of s.orders) {
       if (o.leaves <= ctx.state.clock.shift - 0 && o.leaves < ctx.state.clock.shift) continue;
@@ -1933,10 +2010,9 @@ function simulate(ctx: Ctx): void {
       let room = go ? wallRoom(ctx, r.id) : 0;
       let n = 0;
       for (const g of [...SCARCE, ...GOODS.filter((x) => !SCARCE.includes(x))]) {
-        while (room > 0 && (st[g] ?? 0) > 0 && sc.toppedOut === undefined) {
+        while (room > 0 && held(g) > 0 && sc.toppedOut === undefined) {
           const at = bestSlot(ctx, sc, g, r.id);
-          if (!at) break;
-          st[g] = (st[g] ?? 0) - 1;
+          if (!at || !takeCrates(ctx, r.id, g, 1)) break;
           putCrate(ctx, sc, at.r, at.i, r.id);
           gaveWall(ctx, r.id, 1);
           n++; room--;
@@ -1947,7 +2023,7 @@ function simulate(ctx: Ctx): void {
       // Footings of the next scheme, one share, from what the footings row takes.
       let room = footingsRoom(ctx, r.id);
       for (const g of footGoods(s)) {
-        const n = Math.min(room, st[g] ?? 0);
+        const n = Math.min(room, held(g));
         if (n > 0 && layFootings(ctx, r.id, g, n) === null) room -= n;
       }
     }
@@ -1955,22 +2031,15 @@ function simulate(ctx: Ctx): void {
     // left at the gates; in a finished town it is the builders' weekly work.
     if (monOpen && (marching || !sc) && rnd() < (marching ? (r.habit === "builder" ? 0.8 : 0.4) : r.habit === "builder" ? 0.5 : 0.05)) {
       for (let k = 0; k < (marching ? 2 : 1); k++) {
-        const g = [...GOODS].sort((a, b) => (st[b] ?? 0) - (st[a] ?? 0))[0]!;
-        if ((st[g] ?? 0) > 0) placeMonument(ctx, r.id, g, 1);
+        const g = [...GOODS].sort((a, b) => held(b) - held(a))[0]!;
+        if (held(g) > 0) placeMonument(ctx, r.id, g, 1);
       }
     }
     // The monument's list, open all era: in the Audit's fortnight a purse the Audit will cancel goes on it.
-    const spare = (s.purse[r.id] ?? 0) - STARTING_PURSE;
+    const spare = ctx.purse(r.id) - STARTING_PURSE;
     if (marching && spare >= POSTING.crateWorth && rnd() < VISIT.list) giveMonument(ctx, r.id, spare);
-    // Surplus goes to the gate. Lenses and tool steel are too dear to keep for a scheme not yet drawn: one the wall has
-    // no slot for is sold within a day or two, so the town never has a pile of them waiting on a Monday.
-    const now = current(s);
-    for (const g of GOODS) {
-      const rare = SCARCE.includes(g);
-      let over = (st[g] ?? 0) - (rare ? T.scarceCap : T.stockCap);
-      if (rare && over <= 0 && (st[g] ?? 0) > 0 && !(now && !marching && now.rows.some((row) => row.slots.some((x) => !x.by && x.g === g))) && rnd() < T.scarceSell) over = 1;
-      if (over > 0) { st[g] = (st[g] ?? 0) - over; bump(s.ledger.gSink, "gate", over); give(ctx, r.id, over * gate(ctx, g) * 0.5, "gate"); }
-    }
+    // Nothing is sold from an understudy's store behind its back: a crate the town cannot take waits in the store, as
+    // the person's does, for the next scheme, the footings, a train or the monument.
     // The meeting hall: raise the next charter, subscribe a share.
     if (!s.charter && !isMeeting(ctx) && (r.habit === "builder" || r.habit === "clerk") && rnd() < VISIT.raise) {
       const avail = available(s, ctx);
@@ -1978,10 +2047,10 @@ function simulate(ctx: Ctx): void {
     }
     if (s.charter && rnd() < habitOf(VISIT.subscribe, r.habit)) {
       const share = s.charter.share ?? 0;
-      if ((s.purse[r.id] ?? 0) >= share) subscribe(ctx, r.id, share);
+      if (ctx.purse(r.id) >= share) subscribe(ctx, r.id, share);
     }
     // Bonds, from a clerk with credits to spare.
-    if (s.issue && s.issue.left > 0 && r.habit === "clerk" && (s.purse[r.id] ?? 0) >= 1500 && rnd() < 0.3) lend(ctx, r.id, T.bondUnit);
+    if (s.issue && s.issue.left > 0 && r.habit === "clerk" && ctx.purse(r.id) >= 1500 && rnd() < 0.3) lend(ctx, r.id, T.bondUnit);
     // The by-law: a vote by what the resident's habit likes.
     const v = s.bylawVote;
     if (v && !v.votes[r.id]) {
@@ -2039,9 +2108,13 @@ export function audit(ctx: Ctx): void {
     m.eraCrates = 0; m.eraHands = {};
   }
   ctx.state.mods.forEach((m) => { if (m.cause.startsWith("Mayor") && m.untilShift !== undefined) m.untilShift = Math.max(1, m.untilShift - per); });
-  for (const [id, st] of Object.entries(s.stock)) { bump(s.ledger.gSink, "audit", sum(st)); s.stock[id] = {}; }
-  for (const id of Object.keys(s.purse)) { const d = (s.purse[id] ?? 0) - STARTING_PURSE; if (d > 0) bump(s.ledger.sink, "audit", d); else bump(s.ledger.src, "audit", -d); s.purse[id] = STARTING_PURSE; }
-  // The core sets the player's credits to STARTING_PURSE right after this event.
+  // The core empties every understudy's store and sets every purse to STARTING_PURSE right after this event: the
+  // ledger books what goes back to the Company.
+  for (const r of sims(ctx)) {
+    bump(s.ledger.gSink, "audit", GOODS.reduce((a, g) => a + ctx.held(r.id, g), 0));
+    const d = ctx.purse(r.id) - STARTING_PURSE;
+    if (d > 0) bump(s.ledger.sink, "audit", d); else bump(s.ledger.src, "audit", -d);
+  }
   const pd = ctx.state.player.credits - STARTING_PURSE;
   if (pd > 0) bump(s.ledger.sink, "audit", pd); else bump(s.ledger.src, "audit", -pd);
   s.prize = null;
@@ -2074,17 +2147,18 @@ export function onHearing(ctx: Ctx, p: { lineId?: string; loser?: string; winner
 
 export function setup(ctx: Ctx): void {
   const s = town(ctx);
-  for (const r of sims(ctx)) { if (s.purse[r.id] === undefined) { s.purse[r.id] = STARTING_PURSE; bump(s.ledger.src, "start", STARTING_PURSE); } s.stock[r.id] ??= {}; }
   // A new town's first scheme is drawn and goes up at once: the gates open on a Monday.
   if (!s.schemes.length && !s.draw.length) { drawNext(ctx); if (s.named) openScheme(ctx, s.named.key, s.named.by); }
   if (!s.orders.length && ctx.day() <= 4) postOrders(ctx, weekStart(ctx));
   openBylaw(ctx);
+  publishOffer(ctx);
 }
 
 // ---------------------------------------------------------------- the docket and the badge
 
 export function docket(ctx: Ctx): DocketLine[] {
   const s = town(ctx);
+  publishOffer(ctx);
   const out: DocketLine[] = [];
   const now = ctx.state.clock.shift;
   const store = ctx.state.player.store;
@@ -2096,6 +2170,9 @@ export function docket(ctx: Ctx): DocketLine[] {
   }
   if (s.chairs.mayor?.holder === "you" && !(s.mayorOrder && s.mayorOrder.week === ctx.week()) && orderAmount(ctx) >= 50 && orderOptions(ctx).length) {
     out.push({ span: "yours", text: `As Mayor, give this week's order: up to ${orderAmount(ctx)} cr from the chest toward ${orderOptions(ctx).map((o) => o.kind === "wall" ? "the wall" : o.kind === "train" ? "the train" : "a crew with no line").join(", ")}.`, pay: "Paid from the chest in public, with your reason in the Minutes", mark: true, go: { place: "town", sub: "hall" } });
+  }
+  if (weekOpen(ctx)) {
+    out.push({ span: "yours", text: `As Treasurer, open this week's bond issue on the scheme under scaffold and commission up to ${plural(s.commission, "crate")} from the chest.`, pay: "Done in your name when you press it, and not otherwise", mark: true, go: { place: "town", sub: "chest" } });
   }
   if (s.bylawVote) {
     const v = s.bylawVote;
@@ -2147,6 +2224,7 @@ export function docket(ctx: Ctx): DocketLine[] {
 }
 export function badge(ctx: Ctx): string | undefined {
   const s = town(ctx);
+  publishOffer(ctx);
   if ((s.draw.length && !current(s) && s.chairs.clerk?.holder === "you") || (s.chairs.mayor?.holder === "you" && !s.prize && s.prizeDraw.length)) return "your pick";
   if ((s.election && !s.election.votes.you) || (s.bylawVote && !s.bylawVote.votes.you)) return "vote";
   const sc = march(ctx) ? undefined : current(s);
@@ -2207,8 +2285,7 @@ export function demo(ctx: Ctx): boolean {
   for (const o of s.orders) for (const x of o.goods) {
     const n = Math.floor(x.need * 0.45);
     const who = people[Math.floor(rnd() * people.length)]!.id;
-    const st = (s.stock[who] ??= {});
-    st[x.g] = (st[x.g] ?? 0) + n; bump(s.ledger.gSrc, "works", n);
+    ctx.stock(who, x.g, n); bump(s.ledger.gSrc, "works", n);
     load(ctx, o, who, x.g, n);
   }
   // The Treasurer's bond issue, with two residents already in.
@@ -2224,7 +2301,7 @@ export function demo(ctx: Ctx): boolean {
       { id: "demo-plate", name: "Kill plate, GANGER 7A", worth: 25, from: "lines", docket: "Hearing, Line 7-A. TIN OPENER beat GANGER 7A in 41 seconds." },
       { id: "demo-deep", name: "Overman's tally, brass", worth: 30, from: "the Deep", docket: "Taken from the overman on Level 2, Era 1, Week 1, Tuesday 14.00." },
       { id: "demo-file", name: "A pending file, Wages", worth: 20, from: "The Offices, pending files", docket: "Wages, ground floor. Carried out under the clerk's nose at 22.00." },
-      { id: "town-waybill-first", name: "Way bill, your first run sold", worth: 5, from: "Trade", docket: "8 plate, the gate to the 17-A bin, sold for 236 cr, Era 1, Week 1, Monday 14.00. Signed at the bin." },
+      { id: "town-waybill-first", name: "Way bill, your first hold carried", worth: 5, from: "Trade", docket: "2 plate, the gate to the 17-A bin, paid 54 cr, Era 1, Week 1, Monday 14.00. Signed at the bin." },
       { id: "town-slip-best", name: "A paid slip from the Tote, framed", worth: 5, from: "the Tote", docket: "100 cr staked and 260 cr paid, Era 1, Week 1, Monday 22.00. The best slip you have had paid." },
     );
   }
@@ -2258,14 +2335,36 @@ export function demoWallDone(ctx: Ctx): void {
   ctx.addGoods("plate", 4); ctx.addGoods("grit", 3);
 }
 
+// ---------------------------------------------------------------- the town ground
+
+/** A bout on the town ground as its board shows it: the two residents and their machines. Fought and kept by goals. */
+export interface GroundBout { era: number; shift: number; a: string; b: string; am: string; bm: string; winner: "a" | "b" | null; seconds: number }
+/**
+ * The last few bouts on the town ground, newest first, read defensively from goals (`places.goals.nb.bouts`). Nothing
+ * rides on a bout and the Tote takes nothing on it; the board names the two residents, and its result is for them.
+ */
+export function boutsOnGround(ctx: Ctx, n = 6): GroundBout[] {
+  const g = ctx.state.places.goals as { nb?: { bouts?: unknown } } | undefined;
+  const list = Array.isArray(g?.nb?.bouts) ? (g!.nb!.bouts as unknown[]) : [];
+  const out: GroundBout[] = [];
+  for (const x of list) {
+    const b = x as Partial<GroundBout> | null;
+    if (!b || typeof b.a !== "string" || typeof b.b !== "string") continue;
+    out.push({ era: Number(b.era) || ctx.state.clock.era, shift: Number(b.shift) || 0, a: b.a, b: b.b, am: String(b.am ?? "their machine"), bm: String(b.bm ?? "their machine"),
+      winner: b.winner === "a" || b.winner === "b" ? b.winner : null, seconds: Number(b.seconds) || 0 });
+  }
+  return out.sort((p, q) => q.era - p.era || q.shift - p.shift).slice(0, n);
+}
+
 /** Snapshot of everything the town holds, for the conservation check. */
 export function holdings(ctx: Ctx): { credits: number; crates: number } {
   const s = town(ctx);
-  const credits = ctx.state.town.chest + sum(s.purse) + ctx.state.player.credits + (s.charter ? cashOf(s.charter) : 0);
+  const others = sims(ctx);
+  const credits = ctx.state.town.chest + others.reduce((a, r) => a + ctx.purse(r.id), 0) + ctx.state.player.credits + (s.charter ? cashOf(s.charter) : 0);
   let crates = 0;
   for (const sc of s.schemes) crates += filledCount(sc);
   for (const o of s.orders) crates += o.goods.reduce((a, x) => a + x.loaded, 0);
-  for (const st of Object.values(s.stock)) crates += sum(st);
+  for (const r of others) crates += GOODS.reduce((a, g) => a + ctx.held(r.id, g), 0);
   if (s.charter) crates += s.charter.crateSubs.reduce((a, x) => a + x.n, 0);
   crates += (s.footings?.lays ?? []).reduce((a, l) => a + l.n, 0);
   return { credits, crates };

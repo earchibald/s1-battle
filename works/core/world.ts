@@ -143,6 +143,8 @@ export class World {
   systems: System[] = [];
   ctx: Ctx;
   private handlers = new Map<string, Handler[]>();
+  /** True while a whistle is being settled: the person is not acting, so their lamp is not lit by anything done then. */
+  settling = false;
   private streams = new Map<string, () => number>();
 
   constructor(state: WorldState, hooks: Hooks = {}) {
@@ -187,6 +189,7 @@ export class World {
         if (!(n >= 0) || Math.floor(n) !== n) return false;
         if ((self.state.player.store[g] ?? 0) < n) return false;
         self.state.player.store[g] -= n;
+        if (n > 0) self.ctx.seen("you");
         return true;
       },
       purse(who) {
@@ -271,6 +274,8 @@ export class World {
         self.state.mods = self.state.mods.filter((m) => !(m.key === key && (cause === undefined || m.cause === cause)));
       },
       seen(who) {
+        // A lamp is lit by an act in person: nothing done for the person while a whistle is settled lights theirs.
+        if (who === "you" && self.settling) return;
         if (!self.state.residents.some((r) => r.id === who)) return;
         (self.state.lamps ??= {})[who] = absShift(self.state.clock.era, self.state.clock.shift);
       },
@@ -313,7 +318,8 @@ export class World {
       week, day, whistle,
       docket() { return self.docket(); },
       systems() { return self.systems.map((x) => ({ id: x.id, title: x.title, blurb: x.blurb, nav: x.nav })); },
-      go(place, sub) { self.ctx.seen("you"); hooks.go?.(place, sub); },
+      // Going to a place is not a press that changes anything: it does not light the lamp.
+      go(place, sub) { hooks.go?.(place, sub); },
       redraw() { hooks.redraw?.(); },
       save() { hooks.save?.(); },
       headless: !hooks.redraw,
@@ -330,6 +336,10 @@ export class World {
 
   /** Advance one shift. */
   soundWhistle(): void {
+    this.settling = true;
+    try { this.settleWhistle(); } finally { this.settling = false; }
+  }
+  private settleWhistle(): void {
     const st = this.state;
     st.clock.shift += 1;
     this.streams.clear();

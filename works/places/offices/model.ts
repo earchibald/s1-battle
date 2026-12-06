@@ -65,6 +65,8 @@ export interface TimeClock { t: "clock"; name: string; spot: number; punched: st
 export interface Box {
   t: "box"; name: string; spot: number; layers: Art[][]; searched: number; wants: string[]; brute: { cut?: number; force?: number };
   open: boolean; sigs: string[]; stamped: string | null; by: string[]; cuts: number; wage: number; paid: boolean;
+  /** ADDED: a seal for two callers. Its two signatures are two names on tonight's docket: no stamp stands for one, and no tool opens it. */
+  pair?: boolean;
 }
 export type Thing = Machine | Record_ | TimeClock | Box;
 export type RoomKind = "landing" | "corridor" | "office" | "store" | "back office";
@@ -548,8 +550,25 @@ export function missing(s: Visit, idx: number, bx: Box): string[] {
   const m: string[] = [], ck = clockOf(s.rooms[idx]!);
   if (bx.wants.includes("clock") && !(ck && ck.punched.length)) m.push("this room's time clock punched");
   if (bx.wants.includes("stamp") && !bx.stamped) m.push("a stamp");
-  if (bx.wants.includes("two") && bx.sigs.length < 2) m.push(`two signatures (has ${bx.sigs.length}; a stamp can stand for one of the two)`);
+  if (bx.wants.includes("two") && bx.sigs.length < 2) m.push(bx.pair ? `two callers' signatures (has ${bx.sigs.length}; no stamp stands for one)` : `two signatures (has ${bx.sigs.length}; a stamp can stand for one of the two)`);
   return m;
+}
+/**
+ * ADDED: a second caller has signed tonight's docket. Their name stands as a signature on every seal that asks for two
+ * and has a place for it, and they share the wage packet of any such seal that is finished. They are entered as a
+ * caller who has already left, so the packet's share has somewhere to go.
+ */
+export function cosign(s: Visit, name: string, tender = "trolley"): void {
+  if (!s.people.some((q) => q.name === name)) {
+    const q = newPerson(name, tender);
+    q.out = "walked out";
+    s.people.push(q);
+  }
+  for (const r of s.rooms) for (const b of boxesOf(r)) {
+    if (b.open || !b.wants.includes("two") || b.sigs.includes(name) || b.sigs.length >= 2) continue;
+    b.sigs.push(name);
+    if (!b.by.includes(name)) b.by.push(name);
+  }
 }
 function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
   if (bx.open || missing(s, idx, bx).length) return;
@@ -800,12 +819,12 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
           if (!st) { out.push(say(p, "{N} {has} no stamp.")); continue; }
           if (bx.wants.includes("stamp") && !bx.stamped) {
             st[0].splice(st[0].indexOf(st[1]), 1); bx.stamped = p.name; out.push(say(p, `{N} stamped the seal on the ${target}.`));
-          } else if (bx.wants.includes("two") && bx.sigs.length < 2 && !bx.sigs.includes("a counter-stamp")) {
+          } else if (bx.wants.includes("two") && !bx.pair && bx.sigs.length < 2 && !bx.sigs.includes("a counter-stamp")) {
             st[0].splice(st[0].indexOf(st[1]), 1); bx.sigs.push("a counter-stamp"); out.push(say(p, `{N} counter-stamped the ${target} in place of a second signature.`));
           } else { out.push(say(p, `The seal on the ${target} has no use for a stamp now. {N} keep{s} it.`)); continue; }
         } else {
           if (!bx.wants.includes("two")) { out.push(`The seal on the ${target} does not ask for signatures.`); continue; }
-          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second person, or a stamp.`)); continue; }
+          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second ${bx.pair ? "caller's signature on tonight's docket" : "person, or a stamp"}.`)); continue; }
           if (bx.sigs.length >= 2) { out.push(`The ${target} has both its signatures.`); continue; }
           bx.sigs.push(p.name); out.push(say(p, `{N} signed for the ${target}.`));
         }

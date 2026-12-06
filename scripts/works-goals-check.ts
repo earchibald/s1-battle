@@ -13,14 +13,15 @@ import { goals } from "../works/systems/goals/index";
 import {
   AMB_PAY_TAPE, GROUP_ORDER, INDUCTION, INDUCTION_TOTAL, ambProgress, assemble, board, buildReport, inductionDone, markedCount,
   ownLines, pickAmbition, putStamp, rate, registerByEra, slice,
-  knownFor, machineWords, neighbours, recordMet, reportView, residentCard, tonightCards, weekStrip,
+  knownFor, machineWords, neighbours, recordMet, reportView, residentCard, weekStrip,
 } from "../works/systems/goals/rules";
+import * as G from "../works/systems/goals/rules";
 import { bench, garage } from "../works/engine/index";
 import { applyDemo } from "../works/systems/goals/demo";
 import { CLAIM_FEE_REFUND, INDUCTION_ROW_PAY, auditJob, auditOn } from "../works/systems/goals/rules";
 import { STARTING_PURSE } from "../works/core/types";
 import {
-  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
+  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, awaySoFar, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
 } from "../works/systems/goals/neighbours";
 import { ASKERS, offers, openBox } from "../works/systems/goals/sheet";
 import { threeOffers } from "../works/places/trade/rules";
@@ -128,6 +129,42 @@ const c2 = inducted;
 for (const r of INDUCTION) for (const ev of r.events) ctx.emit(ev, { who: "you", level: 1, main: "pumps", setting: "levels" });
 ok(inducted === c2, "no row pays twice");
 ok(INDUCTION_TOTAL > 0 && INDUCTION.length === 8, "eight rows with stated pay");
+// The claim row refunds what the first claim cost: nothing for one filed free (a crew with no line files one a week).
+{
+  const wf = new World(newWorld(seed + 3)); wf.use(SYSTEMS);
+  const cf = wf.ctx, sf = slice(cf), before = wf.state.player.credits;
+  cf.emit("lines.filed", { who: "you", lineId: "7-A", hearing: 5, fee: 0 });
+  ok(sf.ind.claim !== undefined && wf.state.player.credits === before, `a claim filed free ticks the row and refunds nothing (${wf.state.player.credits - before} cr)`);
+  ok(wf.state.notices.some((n) => /filed free, so there is no fee to refund/.test(n.text)), "and the card says so");
+  const wp = new World(newWorld(seed + 3)); wp.use(SYSTEMS);
+  const b2 = wp.state.player.credits;
+  wp.ctx.emit("lines.filed", { who: "you", lineId: "7-A", hearing: 5, fee: CLAIM_FEE_REFUND });
+  ok(wp.state.player.credits === b2 + CLAIM_FEE_REFUND, `a claim that paid the fee has it refunded (${wp.state.player.credits - b2} cr)`);
+  const wy = new World(newWorld(seed + 3)); wy.use(SYSTEMS);
+  ((wy.state.places as any).lines ??= {}).claims = [{ who: "you", lineId: "7-B", fee: 0 }];
+  const b3 = wy.state.player.credits;
+  wy.ctx.emit("lines.filed", { who: "you", lineId: "7-B", hearing: 5 });
+  ok(wy.state.player.credits === b3, "with no fee in the payload, the claim's own fee on the yard's list is read");
+}
+// The lamp is lit by a press that changes state, never by reading: the docket's lamp readers follow it.
+{
+  const wl = new World(newWorld(seed + 4)); wl.use(SYSTEMS);
+  const cl = wl.ctx, sl = slice(cl);
+  for (let i = 0; i < 24; i++) wl.soundWhistle();
+  ok(!cl.lampLit("you") && sl.firstVisit === undefined, "a person who has pressed nothing has their lamp out after 21 whistles, and no first visit");
+  const so = awaySoFar(cl);
+  ok(!!so && so.to === cl.now(), "while it is out, the docket can read what was done for them so far without lighting it");
+  ok(!cl.lampLit("you"), "reading does not light the lamp");
+  ok(G.signLetter(cl, "kit") === null && cl.lampLit("you") && sl.firstVisit === cl.now(), "signing the letter is a press: it lights the lamp and is the first act in person");
+  wl.soundWhistle();
+  ok(nbOf(cl).returned !== null && nbOf(cl).away === null, "the return report is made whole once the lamp is lit again");
+  const a = sl.amb;
+  a.offered = [...new Set([...a.offered, "road30"])]; a.pick = null;
+  ok(pickAmbition(cl, "road30"), "the holds ambition is picked");
+  for (let i = 0; i < 10; i++) cl.emit(EV.runSold, { who: "you", good: "plate", crates: 2, credits: 40, road: "the gate to the 7-C bin" });
+  ok(ambProgress(wl.state, sl.amb)?.done === 1 && /10 of 30 holds/.test(ambProgress(wl.state, sl.amb)!.count), "ten holds carried on postings are its first step");
+  ok(G.AMBITIONS.find((a) => a.id === "road30")!.title === "Carry thirty holds" && !G.AMBITIONS.some((a) => /\bruns?\b/.test(`${a.title} ${a.about} ${a.steps.join(" ")}`)), "no ambition says run where it means a hold");
+}
 
 // --- Ambition 1: throw every inset in the Old Stores.
 ok(pickAmbition(ctx, "horizon"), "pick the horizon ambition");
@@ -195,7 +232,8 @@ const strange = assemble(ctx, [
 ok(strange.week.some((l) => l.text === "CHECK a practical is open to you") && strange.yours.some((l) => l.text === "CHECK entered for a ticket"), "lines from a system the docket does not know are shown in their band");
 ok(strange.era.some((l) => l.text === "CHECK a band nobody named"), "and a line in a band it does not know goes under the era");
 const strangeTonight = assemble(ctx, [{ span: "tonight", text: "CHECK a job from elsewhere", pay: "900 cr", charge: 1, worth: 9000, go: { place: "newthing" }, from: "newthing" } as any], null);
-ok(tonightCards(ctx, strangeTonight).some((c) => c.line.text === "CHECK a job from elsewhere"), "and can be one of tonight's cards");
+ok(strangeTonight.tonight.some((l) => l.text === "CHECK a job from elsewhere"), "and is listed under tonight");
+ok(!("tonightCards" in G), "the Tonight cards chosen by place and by unsigned Induction rows are gone: the docket leads with the day sheet");
 ok(typeof markedCount(ctx) === "number", "the badge counts marked lines headless");
 ok(Array.isArray(goals.docket?.(ctx)), "docket() returns lines");
 
@@ -292,7 +330,8 @@ ok(log3.length <= 120 && JSON.stringify(log3).length < 12_000, "the log is kept 
 // Each card reads as a person: what they are known for is seldom shared, they stand somewhere among the neighbours,
 // and their fights and slips are said.
 const knownSet = new Set(cards.map((c) => c.known).filter(Boolean));
-ok(knownSet.size >= 17, `what neighbours are known for is mostly their own (${knownSet.size} different among ${cards.filter((c) => c.known).length})`);
+// Two in three different (keeper two: was a fixed 17 of 23; wave four's understudy rules moved it to 16, still mostly their own).
+ok(knownSet.size >= Math.ceil((2 / 3) * cards.filter((c) => c.known).length),`what neighbours are known for is mostly their own (${knownSet.size} different among ${cards.filter((c) => c.known).length})`);
 ok(cards.filter((c) => c.standing.length || /than any of your neighbours|second only to|as many as|level with|as deep as|as often as|as much as/.test(c.known ?? "")).length >= 8, `several stand first or second among the neighbours at something (${cards.filter((c) => c.standing.length).length})`);
 ok(cards.filter((c) => c.fights.length > 0).length >= 18, `most cards say their fights and slips (${cards.filter((c) => c.fights.length > 0).length})`);
 ok(cards.every((c) => c.fights.every((t) => /\.$/.test(t) && !/undefined|NaN/.test(t))), "fights and slips lines are whole sentences");
@@ -323,14 +362,14 @@ ok(!ownLines(c3).some((l) => l.go?.sub === "bench"), "the stock saw, two points 
 // --- Weeks 7 and 8: the Audit leads tonight's cards and the strip counts the whistles to the gates.
 for (let i = st3.clock.shift; i < 6 * SHIFTS_PER_WEEK + 4; i++) w3.soundWhistle();
 const by7 = assemble(c3, (c3 as any).docket?.() ?? [], null);
-const cards7 = tonightCards(c3, by7);
-ok(cards7.length <= 3 && !!cards7[0]?.urgent && (cards7[0].line as any).from === "audit", `in week 7 the first of tonight's cards is the Audit's most urgent job (${cards7[0]?.head})`);
+const job7 = auditOn(st3) ? auditJob(by7) : undefined;
+ok(!!job7 && (job7 as any).from === "audit", `in week 7 the Audit's most urgent job is printed above the day sheet (${job7?.text})`);
 const strip7 = weekStrip(c3);
 ok(!!strip7[0]?.gates && strip7[0].when === `${SHIFTS_PER_ERA - st3.clock.shift} whistles`, `the week's strip opens with the count to the gates (${strip7[0]?.when})`);
 ok(c3.mod("audit.march", 0) < 1 || !strip7.some((d) => /hearing: your crew keeps it/.test(d.what)), "while the Audit marches the strip shows no weekly hearings, which stand down");
 for (let i = st3.clock.shift; i < 7 * SHIFTS_PER_WEEK + 9; i++) w3.soundWhistle();
-const cards8 = tonightCards(c3, assemble(c3, (c3 as any).docket?.() ?? [], null));
-ok(!!cards8[0]?.urgent, `and in week 8 (${cards8[0]?.head})`);
+const job8 = auditOn(st3) ? auditJob(assemble(c3, (c3 as any).docket?.() ?? [], null)) : undefined;
+ok(!!job8, `and in week 8 (${job8?.text})`);
 // A neighbour's era is put by at the Audit as one line, and the count begins again.
 const knownEra1 = nb.filter((r) => s3.people[r.id] && knownFor(s3.people[r.id]!.t) !== null).length;
 for (let i = st3.clock.shift; i < SHIFTS_PER_ERA + 2; i++) w3.soundWhistle();

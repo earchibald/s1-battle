@@ -10,6 +10,7 @@ import { button, grid, h, modal, note, panel, para, row, screen, table, tag, toa
 import {
   FIT_CHARGE, SERIES_N, againstLabel, benchDraft, demoDraft, draftFighter, entryWords, fitBuild, fittedBuild, formLine, inHand, keepFifty, keeperOf, lastFifty, lastTrial,
   recordOf, sameBuild, setDraft, sparringCrews, startFifty, takeInHand, tryOut, type Fifty, type Trial,
+  PATTERN_PREFIX, patternFighter, patternLabel, patternsGiven,
 } from "./bench";
 import { KIND_NOTE, PRACTICE_CHARGE, SHED_BRASS, hourLabel, machineOf, mmss, slice, type Machine } from "./rules";
 
@@ -173,14 +174,18 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
 
     // ---------------------------------------------------------------- trials
     const crews = sparringCrews(ctx);
+    const pats = patternsGiven(ctx);
     const oppSel = h("select", { onchange: (e: Event) => { against = (e.target as HTMLSelectElement).value; } },
       CLASSES.map((c) => h("option", { value: c, selected: c === against }, `Company Class ${c}`)),
+      pats.map((p) => h("option", { value: PATTERN_PREFIX + p.id, selected: PATTERN_PREFIX + p.id === against }, `Pattern: ${patternLabel(ctx, p)}`)),
       crews.map((c) => h("option", { value: c.id, selected: c.id === against }, c.label)));
     const kindSel = h("select", { onchange: (e: Event) => { againstKind = (e.target as HTMLSelectElement).value as Kind; } },
       eng.kinds.map((k) => h("option", { value: k, selected: k === againstKind }, k)));
-    const opponent = (): Fighter => (CLASSES as string[]).includes(against)
-      ? eng.company(againstKind, against as ClassLetter, { id: `trial-${againstKind}-${against}`, name: `Class ${against} ${againstKind}` })
-      : keeperOf(ctx, against);
+    const opponent = (): Fighter => {
+      if ((CLASSES as string[]).includes(against)) return eng.company(againstKind, against as ClassLetter, { id: `trial-${againstKind}-${against}`, name: `Class ${against} ${againstKind}` });
+      const p = against.startsWith(PATTERN_PREFIX) ? pats.find((x) => PATTERN_PREFIX + x.id === against) : undefined;
+      return p ? patternFighter(ctx, p) : keeperOf(ctx, against);
+    };
     const progress = h("p.note", "");
     progress.hidden = true;
     const fifty = lastFifty(ctx), one = lastTrial(ctx);
@@ -224,6 +229,22 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       note(`Both are fought by the build on the sheet, fitted or not, so a change can be tried before the charge is spent on fitting it. ${SERIES_N} unwatched trials give a figure and a table to set against the fitted build. One watched trial shows a single bout. A watched win over a Company class by the fitted build certifies the machine to that class.`),
       fifty && fifty.sheet === JSON.stringify(d) && (fifty.m ?? "bench") === m ? fiftyTable(d, fifty, changed) : fifty ? note("The last fifty trials were run on a different sheet. Run them again for this one.") : null,
       one && (one.m ?? "bench") === m ? trialTable(ctx, one) : null,
+    ));
+
+    // ---------------------------------------------------------------- patterns given to you
+    root.append(panel(`Patterns given to you (${pats.length})`,
+      pats.length
+        ? table(["From", "Machine", "Given", "Its build and card", ""], pats.map((p) => {
+          const f = patternFighter(ctx, p);
+          const desc = eng.describe(f);
+          return [
+            h("b", ctx.resident(p.from)?.name ?? p.from), `${p.name} (${p.kind})`, h("span", p.how, h("br"), h("span.dim", p.when)),
+            h("details", h("summary", `${desc.points} of 60 points${f.build ? "" : ", the stock pattern"}`), screen(desc.lines, { title: `PATTERN OF ${p.name}` })),
+            button("Spar against it", () => { against = PATTERN_PREFIX + p.id; paint(); }, { tone: PATTERN_PREFIX + p.id === against ? "go" : "plain", title: "Picks it as the opponent for the trials above" }),
+          ];
+        }))
+        : para("None. A neighbour cuts you their card when you ask on a slip (Cut me your card), or gives you their pattern for a punch tape at the ticket office."),
+      note("A pattern is a copy of a neighbour's machine and rule card as they stood when it was cut. It is read here and fought in trials on the bench. It is never fielded: no hearing, claim or stand takes it."),
     ));
   };
   paint();

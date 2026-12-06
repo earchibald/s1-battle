@@ -1,7 +1,7 @@
 # Building it for real
 
 :::lede
-The prototype is one browser page with one person in it, 23 simulated residents, and a clock that person presses. The game in the rest of this book is a town of about 24 people on a clock nobody presses, paid for out of one pocket and never sold. This part says how I would get from the first to the second: where the rules run, what has to happen at the same moment, what is stored, what it costs at 1, 40 and 400 towns, and the order to build it in. Nothing here is built. The timings were taken today from the prototype's code. The prices are from memory of published price lists and must be checked before anyone picks a host.
+The prototype is one browser page with one person in it, up to 23 understudies standing in for neighbours, and a clock that person presses. The game in the rest of this book is a town of about 24 people on a clock nobody presses, paid for out of one pocket and never sold. This part says how I would get from the first to the second: where the rules run, what has to happen at the same moment, what is stored, what it costs at 1, 40 and 400 towns, and the order to build it in. Nothing here is built. The timings were taken today from the prototype's code. The prices are from memory of published price lists and must be checked before anyone picks a host.
 :::
 
 ## What there is to start from
@@ -28,13 +28,13 @@ An era is 168 whistles, which at three a day is 56 days.
 
 ## Where authority lives
 
-The server runs the whistle. Each town has a row with a due time; a loop wakes at 06.00, 14.00 and 22.00, loads each town's document, calls `soundWhistle`, and writes it back. Between whistles a resident's page sends intents: claim this line, book this run, place this slip, lay this crate, stamp this form. The server applies each one to the town's document through the same rule function the prototype's button calls, one at a time per town in order of arrival, and answers with the result. The page may run the same function first so the screen does not wait.
+The server runs the whistle. Each town has a row with a due time; a loop wakes at 06.00, 14.00 and 22.00, loads each town's document, calls `soundWhistle`, and writes it back. Between whistles a resident's page sends intents: claim this line, post to this box, place this slip, lay this crate, stamp this deed. The server applies each one to the town's document through the same rule function the prototype's button calls, one at a time per town in order of arrival, and answers with the result. The page may run the same function first so the screen does not wait.
 
 The other option is for pages to compute and the server to check by replay. I would not do it for the whistle. A whistle costs 26 ms of processor a day for a town, so there is no saving, and 24 pages would have to agree which of them computes.
 
-What stops the cheating that matters is the charge meter kept on the server. A resident gets 27 charge a whistle and banks 81, every paid action is an intent that spends it, and the server refuses an intent the rules would refuse. A resident with developer tools can then do nothing a careful resident could not do in the same shifts, apart from seeing ahead, which the next two sections deal with.
+What stops the cheating that matters is the charge meter and the day sheet kept on the server. A resident gets 27 charge a whistle and banks 81, every action in person is an intent that spends it, a machine has one box a whistle, which a posting fills at no charge ([the visit](#visit)), and the server refuses an intent the rules would refuse. A resident with developer tools can then do nothing a careful resident could not do in the same shifts, apart from seeing ahead, which the next two sections deal with.
 
-The work this implies is in the rules, and it is the largest single job {mine}. The prototype has one `player` and 23 `residents` who act inside each place's `onWhistle`. The real town has 24 records of the same shape, every rule takes the resident it acts for, and the simulated behaviour moves out of the whistle into a relief policy that issues the same intents a person would.
+The work this implies is in the rules, and it is the largest single job {mine}. The prototype has gone part of the way {changed}. Every resident has a purse and a store, read through `ctx.purse` and `ctx.held`, a posting names whose machine it is, and an understudy acts only at a whistle when it looks in, under the rules a person's press would meet. The person is still a separate `player` record, and the understudies still act inside each place's `onWhistle`. The real town has 24 records of the same shape, every rule takes the resident it acts for, and there is no simulated behaviour to move anywhere: under [Neighbours](#neighbours) a house is a person or it is empty, and the understudies stay in the prototype.
 
 ## What must happen at the same moment
 
@@ -42,7 +42,7 @@ Very little does.
 
 | Thing | Same moment | How it runs |
 |---|---|---|
-| Claims, runs, slips, crates on the wall, votes, stamps | No | An intent over HTTP, settled at the whistle |
+| Claims, postings, slips, crates on the wall, votes, stamps | No | An intent over HTTP, settled at the whistle |
 | Hearings and Tote bouts | No | The server fights them at the whistle. Residents watch afterwards as a replay from the seed, which is 37 s of floor time |
 | A face fight alone, a descent alone | Only the resident and the beat | The page runs it. At the end it sends the setup and the order log; the server replays it and banks what the replay says |
 | An Offices visit alone | The same | The same |
@@ -56,12 +56,12 @@ One fault has to be fixed before replay can be trusted across browsers. A study 
 
 ## Seeds and foresight
 
-The prototype makes every die roll from `hash(town seed, era, shift, tag)`, and the town seed is in the save. Anyone who reads it can compute the whistle's dice, a descent's floors and a visit's rooms. Fights are now harder to foresee {changed}: the Tote keeps a tape, a running hash of the town at each whistle and of each slip, and draws its own bouts' seeds from it at the bell, while hearings and the Audit's claims take a fresh seed from it at every whistle and can be read from the save for the one whistle before they are fought (see [The Tote](#tote)). The rule I would hold to {mine}: anything that pays out of another resident's pocket, or enters the Register ahead of another resident, must be impossible to foresee. What the Company pays one resident for their own work may be open once the charge for it is spent.
+The prototype makes every die roll from `hash(town seed, era, shift, tag)`, and the town seed is in the save. Anyone who reads it can compute the whistle's dice, a descent's floors and a visit's rooms. Fights are now harder to foresee {changed}: the Tote keeps a tape, a running hash of the town at each whistle and of each slip, and draws its own bouts' seeds from it at the bell, while a hearing's seed is fixed when its docket closes, three whistles before the bell, and the price and pool shut with it, so a slip can no longer turn it. The Audit's claims are sealed in the same way before they are heard. A seed fixed early can still be read from the save from then until the fight (see [The Tote](#tote)). The rule I would hold to {mine}: anything that pays out of another resident's pocket, or enters the Register ahead of another resident, must be impossible to foresee. What the Company pays one resident for their own work may be open once the charge for it is spent.
 
 | Thing | In the prototype | In the real game |
 |---|---|---|
-| The whistle's dice: fires, strays, the relief's choices, the Tote's card | From the town seed in the save | From a secret for each town that never leaves the server, by the same derivation |
-| Seeds for hearings and Tote bouts | A Tote bout's is drawn at its bell from the Tote's tape. A hearing's is drawn again from the tape at every whistle, so it can be read one whistle ahead | The fixture is posted with a commitment. The seed is made when betting closes from the secret and the ledger's head hash, and shown with the result. This is the house's existing scheme |
+| The whistle's dice: fires, strays, the Company's carters, the Tote's card | From the town seed in the save, which also drives the understudies' choices | From a secret for each town that never leaves the server, by the same derivation |
+| Seeds for hearings and Tote bouts | A Tote bout's is drawn at its bell from the Tote's tape. A hearing's is fixed when its docket closes, so it can be read from then until the bell, with betting already shut | The fixture is posted with a commitment. The seed is made when betting closes from the secret and the ledger's head hash, and shown with the result. This is the house's existing scheme |
 | Entries for a hearing | Readable | Kept in a private row until the hearing. The book already asks for sealed entries |
 | A descent's or a visit's seed | Computable beforehand | Issued when the charge is spent, so it cannot be drawn again. After that the page knows it |
 | The bench and practice bouts | Open | Open |
@@ -86,16 +86,16 @@ A town is one document, stored as one row, with a single writer. The rules are w
 
 The Audit is one transaction: copy the document into `eras`, write the Register and the houses, call the whistle that clears balances, and cut the logs from two eras back. A snapshot, the secret and the intent log replay a whole era, so a dispute or a fault can be reproduced exactly. A kill plate on a mantelpiece can replay its hearing for ever from a quarter of a kilobyte.
 
-With 24 purses in place of one I expect a live document of 300 to 500 KB, the logs at about 10 MB a town an era, and the permanent record at about 0.1 MB a town an era {guess}.
+The prototype now keeps a purse and a store for every resident, and with 24 people's postings and slips in it I expect a live document of 300 to 500 KB, the logs at about 10 MB a town an era, and the permanent record at about 0.1 MB a town an era {guess}.
 
 ## Who lives in a town
 
 There is no staff and no money, so entry runs on invitations {mine}.
 
 - **Signing in.** Discord sign-in exists in the house and keeps only an id and a display name. I would add passkeys for everyone else. No email addresses and no passwords, so there is nothing to send and little to leak.
-- **Founding.** A person founds a town and names its time zone. The whistles sound at 06.00, 14.00 and 22.00 there. Every other house is held by the Company's relief, which is the prototype's simulated resident, marked as relief so that nobody takes it for a neighbour.
-- **Joining.** Each resident has two invitation slips an era. A slip gives its bearer an empty house. The newcomer takes over what the relief in that house held (its crew, lines and store) under their own name, so they arrive in the middle of an era with something to do. The relief's Register entries stay under its name.
-- **Absence.** A resident away for a week is covered by the relief, which works their habit at a plain standard and says so in the Shift Report. Nothing is taken from them.
+- **Founding.** A person founds a town and names its time zone. The whistles sound at 06.00, 14.00 and 22.00 there. Every other house stands empty with a board that says TO LET. I first had the Company's relief hold them; [Neighbours](#neighbours) removed it, because a name that is not a person makes every name suspect {changed}. The Company's gangs, docks, bins and carters, under its own name, give a small town its fights and its traffic.
+- **Joining.** Each resident has two invitation slips an era. A slip gives its bearer an empty house. The newcomer arrives with their own machine, a share of each town job open to them, whatever their street holds, and, if their crew holds no line, one claim a week free of the fee. Their card remembers who signed them on.
+- **Absence.** Nobody plays for a resident who is away. Their machine keeps their line as last fitted, their lamp goes out after 21 whistles unseen, and crew-mates may relieve the keeper with their own machine or fetch a dock share that has stood three whistles. When they come back, the return report says who did what. Nothing is taken from them.
 - **Leaving.** A house not visited for a whole era is listed as empty at the Audit and can be given by slip. Its front room stays in the record, and the person can come back to any empty house.
 - **Later.** A housing list for people with no invitation, filled oldest first into towns with empty houses.
 
@@ -104,7 +104,7 @@ There is no staff and no money, so entry runs on invitations {mine}.
 Stamps and printed forms leave nothing to moderate in ordinary play. Three things remain.
 
 1. **Names.** A resident's name, a machine's name and a town's name are the only text a person types. I would compose all three from the Company's lists, two words from a few hundred each {mine}, which leaves the operator no list of banned words to keep up.
-2. **Mechanical spite.** One resident can claim against the same neighbour every week or stamp them fifty times. Limits per shift deal with stamps. For the rest a town needs a way to part with someone without an operator: a motion at the weekly meeting to give a house up, carried by two thirds of residents seen that week. This is a design question I am raising here {mine}, and the book does not yet answer it.
+2. **Mechanical spite.** One resident can claim against the same neighbour every week or stamp them fifty times. Limits deal with stamps (OBLIGED only from the resident a deed was done for or their crew, COMMENDED three a week), and [Neighbours](#neighbours) limits a crew to one claim a hearing and none against a crew holding fewer lines. A shut door makes a neighbour's slips lapse. For the rest a town needs a way to part with someone without an operator: a motion at the weekly meeting to give a house up, carried by two thirds of residents seen that week. This is a design question I am raising here {mine}, and the book does not yet answer it.
 3. **The operator.** Deleting an account is a button. What cannot be a button is a town damaged by a fault, a restore from backup, and one mailbox for legal notices. I would budget an hour a week at 40 towns {guess}.
 
 ## Hosting and cost
@@ -135,10 +135,10 @@ I would take the VPS {mine}. The house runs there unchanged, three whistles a da
 
 Each step can be shipped and played before the next is started.
 
-1. **Three friends, five evenings.** One town on the house server. The `player` becomes 24 records, three held by people who open a link with a token in it, 21 by the relief. The server holds the document and sounds a whistle every 20 minutes from 19.00 to 21.00 {mine}, so an evening is two days of the town. Intents for the yard, trade and the Tote; faces run on the page and are replayed. Pages poll every 30 seconds. It proves whether neighbours make the game better, which is the book's largest untested claim, and whether the one-player rules survive becoming 24.
-2. **The real clock.** Whistles at 06.00, 14.00 and 22.00, late whistles caught up after an outage, the relief covering absence, the Shift Report read from `events`. It proves that people come back to an eight-hour clock.
+1. **Three friends, five evenings.** One town on the house server. The `player` becomes 24 records, three held by people who open a link with a token in it, and 21 houses to let. The server holds the document and sounds a whistle every 20 minutes from 19.00 to 21.00 {mine}, so an evening is two days of the town. Intents for the yard, trade and the Tote; faces run on the page and are replayed. Pages poll every 30 seconds. It proves whether neighbours make the game better, which is the book's largest untested claim, and whether the one-player rules survive becoming 24.
+2. **The real clock.** Whistles at 06.00, 14.00 and 22.00, late whistles caught up after an outage, the lamp and the return report for absence, the Shift Report read from `events`. It proves that people come back to an eight-hour clock.
 3. **Sealed seeds.** The town secret, commitments on fixtures, sealed entries, the arithmetic fix for other browsers. It proves the Tote and hearings cannot be foreseen and that an era replays from its log.
-4. **Identity and entry.** Sign-in, slips, handover from the relief, leaving. A second and a third town. It proves a town can fill and lose people with nobody administering it.
+4. **Identity and entry.** Sign-in, slips, a newcomer in an empty house, leaving. A second and a third town. It proves a town can fill and lose people with nobody administering it.
 5. **Together.** The party face and the Offices pair on the lockstep socket. It proves the five-second beat holds over a network and shows how often two residents are there at once.
 6. **The Audit and the record.** Era snapshots, the permanent Register and houses, a practised restore from backup, a page for the operator. It proves an era ends cleanly.
 7. **The housing list**, and growth towards 40 towns. It proves the cost table.
@@ -149,7 +149,7 @@ I would not build chat, friends lists, email, push notifications, a phone app, m
 
 Four things to measure before trusting this part:
 
-- A whistle on the actual server with 24 residents' intents in the document. My figures are a laptop and a single purse.
+- A whistle on the actual server with 24 residents' intents in the document. My figures are a laptop and one person's intents.
 - Replay agreement between Node and Safari on a few hundred faces, before and after the arithmetic fix.
 - How many requests a resident really makes in a day. The cost table moves with it, and 60 is a guess.
 - In step 1, whether a face win rate separates a resident who looks ahead from one who is good.

@@ -5,7 +5,7 @@
  * to whatever opened it when it closes.
  */
 import { DAYS, SAVE_KEY, WHISTLES, newWorld, type World } from "../core/world";
-import { PEOPLE_DEFAULT, PEOPLE_SIZES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
+import { PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
 import { button, fmt, h, modal, row, toast } from "../ui/kit";
 
 /** A save is usable if it has the bones every system relies on. */
@@ -41,10 +41,12 @@ export function howThisWorks(world: World): void {
     h("h4", "The clock"),
     h("p", `Nothing moves until you sound the whistle. Each press is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The lamps on the strip show the day's three shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built.`),
     h("p", "After each whistle a ticket comes out under the strip with what changed for you: what your posting did, charge in, credits, brass, tape and crates, and how many notices were posted. It goes by itself."),
+    h("h4", "The day sheet"),
+    h("p", `Your machine does one job a shift. The day sheet has a box for each of the next ${SHEET_BOXES} whistles, and a box holds one posting: a hold of two crates carried for the Company, your crew, a neighbour or the town, or a hearing, or a visit below or to the Offices that takes the machine with you. Every posting in the town is settled at its whistle, in the order of call. A posting costs no charge.`),
     h("h4", "Charge"),
-    h("p", `Most work in a place costs charge, and each place posts its price. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. Whatever would go over the bank at the whistle is lost, so spend it before you sound. Nothing is taken while you are away. The clock stops and the bank keeps what is in it.`),
+    h("p", `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. Nothing is taken while you are away. The clock stops and the bank keeps what is in it.`),
     h("h4", "The other residents"),
-    h("p", `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews. In this prototype the other ${others} are simulated. At each whistle they haul, build, go down, file claims and back fights according to their habits, and the Shift Report names them. They write only on printed forms and slips, and with two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.`),
+    h("p", `${st.town.name} has ${st.residents.length} residents in ${st.crews.length} crews, and ${st.houses.length - st.residents.length} houses to let. In this prototype the other ${others} are understudies for people: each looks in when its temper takes it and then acts under exactly the rules you do. A house's lamp is lit while its resident has done something in the last 21 whistles. Residents write only on printed forms and slips, and with two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.`),
     h("h4", "The docket"),
     h("p", "After every whistle you are shown the docket: what happened while you were on shift, and what you could aim at next. Each line states its pay and its charge."),
     h("h4", "Keys"),

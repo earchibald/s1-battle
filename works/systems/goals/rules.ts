@@ -51,7 +51,7 @@ export interface Exchanged { obliged: number; commended: number }
 export interface StampBook { given: Exchanged; got: Exchanged }
 /** One neighbour's era, counted from the events they cause. Reset when the era turns; `past` keeps a line of each. */
 export interface Tally {
-  runs: number; runCr: number; /** Runs by where they were sold: a district number, or "gate". */ roads: Record<string, number>; wants: number;
+  /** Holds carried on postings (EV.runSold, the old name), and what they paid. */ runs: number; runCr: number; /** Kept for old tallies; the day sheet has one road. */ roads: Record<string, number>; wants: number;
   crates: number; tops: string[];
   insets: number[]; officials: number; bosses: string[]; hands: number; woke: string[]; cleared: string[];
   visits: number; shown: number; paper: number; rooms: Record<string, number>; strong: string[];
@@ -121,7 +121,10 @@ export interface GoalsSlice {
   seen: string[];
   seenAt: number;
   demo?: boolean;
-  /** The absolute whistle of the person's first visit: the Induction card runs from it, not from the calendar. */
+  /**
+   * The absolute whistle of the person's first act in person: the first press that lit their lamp (signing the letter,
+   * a posting, a spend). The Induction card runs from it, not from the calendar. A look at a screen is not a visit.
+   */
   firstVisit?: number;
   /** What the day sheet offered for each box, kept until its whistle for the report's PASSED lines. */
   offers?: Record<string, OfferNote[]>;
@@ -170,6 +173,9 @@ export function signLetter(ctx: Ctx, raw: string): string | null {
   st.player.name = name;
   const me = st.residents.find((r) => r.id === "you");
   if (me) me.name = name;
+  // Signing is a press that changes state: it lights the lamp, and it is the first act in person.
+  ctx.seen("you");
+  notePress(ctx, true);
   return null;
 }
 /**
@@ -513,7 +519,7 @@ export const AMBITIONS: AmbDef[] = [
   {
     id: "topout", title: "Top out a scheme as its largest shareholder",
     about: "Hold more shares than anyone else in one scheme, crates and bonds together, and be leading when it tops out.",
-    steps: ["Place a crate on the scheme", "Place ten crates on one scheme", "Hold the largest share of it", "See it top out with the largest share"],
+    steps: ["Place a crate on the scheme", "Place six crates on one scheme", "Hold the largest share of it", "See it top out with the largest share"],
     go: { place: "town", sub: "scheme" }, days: "about two weeks",
     article: (st) => `Topping-out trowel, ${st.town.name}`,
     progress(st, a) {
@@ -532,7 +538,7 @@ export const AMBITIONS: AmbDef[] = [
         } else if (v > 0 && v > topOther(a, scheme)) leads = true;
       }
       const topped = num(a, "toppedLead") > 0;
-      const done = topped ? 4 : leads && best >= 10 ? 3 : best >= 10 ? 2 : best > 0 ? 1 : 0;
+      const done = topped ? 4 : leads && best >= 6 ? 3 : best >= 6 ? 2 : best > 0 ? 1 : 0;
       return { done, total: 4, count: best ? `${best} crates on one scheme${leads ? ", the largest share" : ""}.` : "No crate placed yet." };
     },
   },
@@ -548,14 +554,15 @@ export const AMBITIONS: AmbDef[] = [
     },
   },
   {
-    id: "crates60", title: "Place 60 crates on the wall",
-    about: "Sixty crates of any good, on any scheme, each with your name on it.",
-    steps: ["15 crates", "30 crates", "45 crates", "60 crates"],
+    // A hold is two crates and a share of a scheme about three, two shares a week at most: twenty crates is a month.
+    id: "crates60", title: "Place 20 crates on the wall",
+    about: "Twenty crates of any good, on any scheme, each with your name on it.",
+    steps: ["5 crates", "10 crates", "15 crates", "20 crates"],
     go: { place: "town" }, days: "about four weeks",
-    article: () => "Hod, sixty crates",
+    article: () => "Hod, twenty crates",
     progress(_st, a) {
       const n = num(a, "crates");
-      return { done: Math.min(4, Math.floor(n / 15)), total: 4, count: `${n} of 60 crates.` };
+      return { done: Math.min(4, Math.floor(n / 5)), total: 4, count: `${n} of 20 crates.` };
     },
   },
   {
@@ -570,15 +577,15 @@ export const AMBITIONS: AmbDef[] = [
     },
   },
   {
-    id: "road30", title: "Sell thirty runs on one road",
-    about: "Thirty runs sold on the same road on the working floors.",
-    steps: ["10 runs", "20 runs", "30 runs"],
-    go: { place: "trade" }, days: "about four weeks",
-    article: () => "Road plate, thirty runs",
+    // Trade emits EV.runSold for every hold carried on a posting: the old road is one road now, so the ambition counts holds.
+    id: "road30", title: "Carry thirty holds",
+    about: "Thirty holds carried on postings of your day sheet, for the Company, your crew, a neighbour or the town.",
+    steps: ["10 holds", "20 holds", "30 holds"],
+    go: { place: "trade" }, days: "about two weeks",
+    article: () => "Carman's badge, thirty holds",
     progress(_st, a) {
-      let best = 0;
-      for (const [k, v] of Object.entries(a.n)) if (k.startsWith("road.")) best = Math.max(best, v);
-      return { done: Math.min(3, Math.floor(best / 10)), total: 3, count: `${best} of 30 on your best road.` };
+      const n = num(a, "holds");
+      return { done: Math.min(3, Math.floor(n / 10)), total: 3, count: `${n} of 30 holds carried.` };
     },
   },
 ];
@@ -683,8 +690,9 @@ export function checkAmbition(ctx: Ctx): boolean {
 export interface InductionRow { id: string; title: string; place: string; /** The view of the place where the deed is done. */ sub?: string; pay: number; about: string; events: string[] }
 /**
  * The Induction card (visit.md, "A newcomer's week"): 40 cr for each of seven first deeds, and the fee of the first claim
- * refunded whenever it is filed. With the purse of 100 cr that is about 680 cr, an ordinary week's pay. It runs from the
- * resident's first visit, not from the calendar: nothing on it lapses.
+ * refunded whenever it is filed (a claim filed free, as a crew with no line may file one a week, refunds nothing and
+ * still ticks the row). With the purse of 100 cr that is about 680 cr, an ordinary week's pay. It runs from the
+ * resident's first act in person (`firstVisit`), not from the calendar: nothing on it lapses.
  */
 export const INDUCTION_ROW_PAY = 40;
 /** The claim fee the first claim's row refunds (the yard's fee, which a resident pays and which stands). */
@@ -709,18 +717,33 @@ export const INDUCTION: InductionRow[] = [
 ];
 export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
 /** What a row pays, as the card prints it: "40 cr, once", or for the first claim "its 300 cr fee refunded, once". */
-export const rowPay = (r: InductionRow) => (r.id === "claim" ? `its ${r.pay} cr fee refunded, once` : `${r.pay} cr, once`);
+/** The claim row refunds the fee paid; a crew with no line files its first claim free of it (neighbours.md). */
+export const rowPay = (r: InductionRow) => (r.id === "claim" ? `its ${r.pay} cr fee refunded, once, if you pay it; a crew with no line files one claim a week free` : `${r.pay} cr, once`);
 export function inductionDone(s: GoalsSlice): number { return INDUCTION.filter((r) => s.ind[r.id] !== undefined).length; }
 
-/** Tick an Induction row and pay it, once. Returns true if it was ticked now. */
-export function tickInduction(ctx: Ctx, id: string): boolean {
+/**
+ * Note the person's first act in person. `pressed` when the caller is that press; otherwise it is read off the lamp,
+ * which only a press lights (the house is seen on the first morning at whistle 0, so 0 is not taken for a press).
+ */
+export function notePress(ctx: Ctx, pressed = false): void {
+  const s = slice(ctx), at = ctx.state.lamps?.you;
+  if (s.firstVisit !== undefined) return;
+  if (pressed) s.firstVisit = absShift(ctx.state);
+  else if (typeof at === "number" && at > 0) s.firstVisit = at;
+}
+/**
+ * Tick an Induction row and pay it, once. Returns true if it was ticked now. For the claim row `feePaid` is the fee the
+ * first claim actually cost (0 for a claim filed free), and that is what is refunded; unknown, the usual fee.
+ */
+export function tickInduction(ctx: Ctx, id: string, feePaid?: number): boolean {
   const s = slice(ctx), st = ctx.state;
   const row = INDUCTION.find((r) => r.id === id);
   if (!row || s.ind[id] !== undefined) return false;
   s.ind[id] = absShift(st);
   s.firstVisit ??= absShift(st);
-  ctx.addCredits(row.pay, `Induction: ${row.title}`);
-  const paid = id === "claim" ? `Its ${row.pay} cr fee refunded.` : `${row.pay} cr paid.`;
+  const pay = id === "claim" && typeof feePaid === "number" && Number.isFinite(feePaid) ? Math.max(0, Math.min(row.pay, Math.round(feePaid))) : row.pay;
+  ctx.addCredits(pay, `Induction: ${row.title}`);
+  const paid = id === "claim" ? (pay > 0 ? `Its ${pay} cr fee refunded.` : "It was filed free, so there is no fee to refund.") : `${row.pay} cr paid.`;
   ctx.notice(`Induction card: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}, done. ${paid}`, { cause: st.player.name, place: "goals" });
   // Said at once, wherever the player is standing: the Shift Report repeats it at the whistle. (toast does nothing without a page.)
   if (!ctx.headless) toast(`Induction card, row ${inductionDone(s)} of ${INDUCTION.length} signed off: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}. ${paid}`, "good");
@@ -745,11 +768,17 @@ export function inductionFromState(ctx: Ctx): void {
   // A hearing with your machine in it is not proof: a crew-mate's claim is fought by your machine too. Only your own filing counts.
   if ((!lines && st.fixtures.some((f) => f.by === "lines" && (mine(f.a.owner) || mine(f.b.owner))))
     || (Array.isArray(lines?.claims) && lines.claims.some((c: any) => c?.who === "you"))
-    || (lines?.stats?.filed ?? 0) > 0) tickInduction(ctx, "claim");
+    || (lines?.stats?.filed ?? 0) > 0) tickInduction(ctx, "claim", claimFee(lines));
   if (has(st, "inset.1")) tickInduction(ctx, "inset");
   if (Array.isArray(tote?.slips) && tote.slips.some((x: any) => x?.who === "you")) tickInduction(ctx, "slip");
   // At a meeting you are counted present if your name is on a subscription list or a ballot.
   if (town && hasYouUnder(town, ["subs", "votes"], 3)) tickInduction(ctx, "meeting");
+}
+/** The fee the person's first claim on the yard's list cost (0 when filed free), or undefined when the yard does not say. */
+function claimFee(lines: any, lineId?: unknown): number | undefined {
+  const list: any[] = Array.isArray(lines?.claims) ? lines.claims.filter((c: any) => c?.who === "you") : [];
+  const c = (lineId !== undefined ? list.find((x) => x?.lineId === lineId) : undefined) ?? list[0];
+  return typeof c?.fee === "number" ? c.fee : undefined;
 }
 function hasYouUnder(o: unknown, keys: string[], depth: number): boolean {
   if (!o || typeof o !== "object" || depth < 0) return false;
@@ -771,6 +800,8 @@ export function subscribe(ctx: Ctx): void {
       ctx.on(ev, (p) => {
         if (!you(p)) return;
         if (row.id === "inset" && p?.level !== undefined && Number(p.level) !== 1) return;
+        // The claim row refunds what the claim cost: the payload's fee, else the claim's on the yard's list.
+        if (row.id === "claim") { tickInduction(ctx, row.id, typeof p?.fee === "number" ? p.fee : claimFee((ctx.state.places as Record<string, any>).lines, p?.lineId)); return; }
         tickInduction(ctx, row.id);
       });
     }
@@ -803,7 +834,7 @@ export function subscribe(ctx: Ctx): void {
     const l = setOf(amb(), "wantCrews"); if (!l.includes(String(p.crewId))) l.push(String(p.crewId));
     checkAmbition(ctx);
   });
-  ctx.on(EV.runSold, (p) => { if (you(p)) { const k = `road.${p?.road ?? "?"}`; amb().n[k] = (amb().n[k] ?? 0) + 1; checkAmbition(ctx); } });
+  ctx.on(EV.runSold, (p) => { if (you(p)) { amb().n.holds = (amb().n.holds ?? 0) + 1; checkAmbition(ctx); } });
   // Mains: a turn given (by vote or by a hand on the main) is remembered for its week, and carried when the main is set that way.
   const turn = (p: any) => {
     if (!you(p) || !p?.main) return;
@@ -852,6 +883,7 @@ export function subscribe(ctx: Ctx): void {
     buildReport(ctx);
     understudiesAct(ctx, yourRecentDeeds(ctx), (to, from, kind, key, text) => understudyStamp(ctx, to, from, kind, key, text));
     watchLamp(ctx);
+    notePress(ctx);
     // The offers for the next open box are noted now, as the sheet will show them, for the next report's PASSED lines.
     noteOffers(ctx, offers(ctx));
   });
@@ -944,8 +976,8 @@ export function ownLines(ctx: Ctx): GLine[] {
 
 /** The usual charge and rough worth of a piece of play in each place, for lines this system writes from shared state. */
 export const USUAL: Record<string, { charge: number; worth: number }> = {
-  // A sealed claim costs 12 charge at the yard; town business costs none.
-  lines: { charge: 12, worth: 60 }, trade: { charge: 7, worth: 45 }, town: { charge: 0, worth: 15 },
+  // A sealed claim costs 12 charge at the yard; a posting and town business cost none.
+  lines: { charge: 12, worth: 60 }, trade: { charge: 0, worth: 45 }, town: { charge: 0, worth: 15 },
   deep: { charge: 20, worth: 90 }, offices: { charge: 18, worth: 70 }, tote: { charge: 0, worth: 0 }, knockon: { charge: 0, worth: 0 },
 };
 
@@ -994,8 +1026,8 @@ export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   // Trade and the wall, from the store.
   const store = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).sort((a, b) => st.player.store[b] - st.player.store[a]);
   const n = crates(st);
-  if (store.length) L({ span: "tonight", text: `Haul your ${st.player.store[store[0]!]} ${st.player.store[store[0]!] === 1 ? "crate" : "crates"} of ${store[0]} to a bin that wants them.`, pay: "the posted rate at the bin", charge: USUAL.trade!.charge, about: true, go: { place: "trade" }, worth: 12 * st.player.store[store[0]!] });
-  else L({ span: "tonight", text: "Send a run on the working floors.", pay: "the posted rate for what it carries", charge: USUAL.trade!.charge, about: true, go: { place: "trade" }, worth: USUAL.trade!.worth });
+  // A posting costs no charge: the day sheet's box is the whole of it (visit.md).
+  L({ span: "tonight", text: "Put a posting in an open box of your day sheet: a hold of two crates for the Company, your crew, a neighbour or the town.", pay: "the printed price, about 45 cr a shift", charge: 0, go: { place: "trade" }, worth: USUAL.trade!.worth });
   if (n > 0) L({ span: "tonight", text: `Place a crate on the wall. You hold ${n} crates.`, pay: "a share in the scheme and your name on the crate", charge: USUAL.town!.charge, about: true, go: { place: "town" }, worth: USUAL.town!.worth });
 
   // The Deep: the shallowest inset you have not thrown.
@@ -1018,7 +1050,7 @@ export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
   const mainsOpen = ko?.mains ? Object.values(ko.mains as Record<string, any>).filter((m) => m?.unlocked).length : -1;
   if (mainsOpen === 0) L({ span: "week", text: "Mains: none is open to the town's turns yet. The stores conveyor opens when any resident throws the inset on Level 3.", pay: "a turn a week on the open mains, for every resident", go: { place: "knockon", sub: "mains" } });
   else if (!ko?.turns?.you) L({ span: "week", text: `Mains: give your turn before Sunday 22.00 (${6 - dayN === 0 ? "today" : `${6 - dayN} days`}). It sets next week's rates and rooms for everyone.`, pay: "a say in the town's week", go: { place: "knockon", sub: "mains" } });
-  if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. Crates on the sidings by then go for export.`, pay: "a quarter over the best bin on the schedule if it leaves full", go: { place: "town" } });
+  if (dayN <= 4) L({ span: "week", text: `The goods train leaves Friday 22.00. A town posting carries a hold home for it, to load by hand.`, pay: "what the train's order pays, more if it leaves full", go: { place: "town" } });
   return out;
 }
 
@@ -1247,9 +1279,9 @@ export function knownFor(t: Tally): string | null {
   if (t.crates >= 20) return `placed ${t.crates} crates on the wall`;
   if (t.bets >= 5 && t.back > t.staked) return `finished ${thousands(t.back - t.staked)} cr up at the Tote over ${plural(t.bets, "slip")}`;
   if (t.bets >= 20) return `finished ${thousands(t.staked - t.back)} cr down at the Tote over ${plural(t.bets, "slip")}`;
-  if (t.runs >= 30) return `sold ${plural(t.runs, "run")} for ${thousands(t.runCr)} cr`;
+  if (t.runs >= 30) return `carried ${plural(t.runs, "hold")} for ${thousands(t.runCr)} cr`;
   if (t.insets.length) return `threw the inset on Level ${Math.max(...t.insets)}`;
-  if (t.runs) return `sold ${plural(t.runs, "run")} on the working floors`;
+  if (t.runs) return `carried ${plural(t.runs, "hold")} on postings`;
   if (t.visits) return `clocked in at the Offices ${plural(t.visits, "night")}`;
   return null;
 }
@@ -1266,9 +1298,9 @@ const topKey = (m: Record<string, number>) => Object.entries(m).sort((a, b) => b
 /** Their trade in the Company's words: what the books have them down as, and what this era's count says they do. */
 function tradeWords(r: Resident, t: Tally): string {
   const at = mostly(t), noun = HABIT_NOUN[r.habit];
-  const road = topKey(t.roads), room = topKey(t.rooms);
+  const room = topKey(t.rooms);
   const doing: Record<string, string> = {
-    trade: road ? (road === "gate" ? "mostly carrying to the gate" : `mostly on the ${road} road`) : "mostly on the working floors",
+    trade: `${plural(t.runs, "hold")} carried on postings`,
     deep: t.insets.length ? `down to Level ${Math.max(...t.insets)}` : "below most evenings",
     offices: room ? `mostly in ${deptName(room)}` : "in the Offices after hours",
     tote: `${plural(t.bets, "slip")} at the Grandstand rail`,
@@ -1282,9 +1314,7 @@ function tradeWords(r: Resident, t: Tally): string {
 export function eraSentences(t: Tally): string[] {
   const out: [number, string][] = [];
   if (t.runs) {
-    const road = topKey(t.roads);
-    const most = t.runs >= 3 ? "most of them " : "";
-    out.push([t.runs * 7, `Sold ${plural(t.runs, "run")} for ${thousands(t.runCr)} cr${road ? (road === "gate" ? `, ${most}at the gate` : `, ${most}into District ${road}`) : ""}${t.wants ? `, and filled ${plural(t.wants, "want")}` : ""}.`]);
+    out.push([t.runs * 7, `Carried ${plural(t.runs, "hold")} on postings for ${thousands(t.runCr)} cr${t.wants ? `, and filled ${plural(t.wants, "want")}` : ""}.`]);
   }
   const deep: string[] = [];
   if (t.insets.length) deep.push(`threw the inset on ${levelsOf(t.insets)}`);
@@ -1399,7 +1429,7 @@ export function recordMet(ctx: Ctx): void {
 interface Metric { key: string; min: number; of: (t: Tally) => number; first: (n: number) => string; second?: (n: number, lead: string) => string; level: (n: number, with_: string) => string }
 const METRICS: Metric[] = [
   { key: "deep", min: 2, of: (t) => (t.insets.length ? Math.max(...t.insets) : 0), first: (n) => `went deeper than any of your neighbours this era, to Level ${n}`, second: (n, l) => `went down to Level ${n} this era, second only to ${l}`, level: (n, w) => `went down to Level ${n} this era, as deep as ${w}` },
-  { key: "runs", min: 5, of: (t) => t.runs, first: (n) => `sold more runs than any of your neighbours this era, ${n}`, second: (n, l) => `sold ${n} runs this era, second only to ${l}`, level: (n, w) => `sold ${n} runs this era, level with ${w} for the most` },
+  { key: "runs", min: 5, of: (t) => t.runs, first: (n) => `carried more holds than any of your neighbours this era, ${n}`, second: (n, l) => `carried ${n} holds this era, second only to ${l}`, level: (n, w) => `carried ${n} holds this era, level with ${w} for the most` },
   { key: "paper", min: 1000, of: (t) => t.paper, first: (n) => `brought more out of the Offices than any of your neighbours, ${thousands(n)} cr`, second: (n, l) => `brought ${thousands(n)} cr out of the Offices, second only to ${l}`, level: (n, w) => `brought ${thousands(n)} cr out of the Offices, level with ${w}` },
   { key: "visits", min: 4, of: (t) => t.visits, first: (n) => `clocked in at the Offices more nights than any of your neighbours, ${n}`, second: (n, l) => `clocked in at the Offices ${n} nights, second only to ${l}`, level: (n, w) => `clocked in at the Offices ${n} nights, as many as ${w}` },
   { key: "shown", min: 3, of: (t) => t.shown, first: (n) => `was shown out of the Offices more often than any of your neighbours, ${n} times`, level: (n, w) => `was shown out of the Offices ${n} times, as often as ${w}` },
@@ -1444,7 +1474,7 @@ function knownCands(t: Tally, mine: Standing[]): { key: string; tier: number; te
   if (t.woke.length) c.push({ key: `woke.${t.woke[0]}`, tier: 3, text: `woke the stray ${t.woke[0]} below` });
   if (t.insets.length) c.push({ key: `inset.${Math.max(...t.insets)}`, tier: 3, text: `threw the inset on Level ${Math.max(...t.insets)}` });
   if (t.bets >= 10) c.push({ key: "tote", tier: 3, text: `had ${plural(t.bets, "slip")} settled at the Tote, ${t.back >= t.staked ? `${thousands(t.back - t.staked)} cr up` : `${thousands(t.staked - t.back)} cr down`}` });
-  if (t.runs) c.push({ key: "runs", tier: 3, text: `sold ${plural(t.runs, "run")} for ${thousands(t.runCr)} cr` });
+  if (t.runs) c.push({ key: "runs", tier: 3, text: `carried ${plural(t.runs, "hold")} for ${thousands(t.runCr)} cr` });
   if (t.visits) c.push({ key: "visits", tier: 3, text: `clocked in at the Offices ${plural(t.visits, "night")}` });
   return c;
 }
@@ -1687,7 +1717,8 @@ const TOPICS = [/inset/i, /strongroom/i, /stray|woken|bounty/i, /official|deputy
 /** A hooter in the report is its head: sentences until there is enough to say who did what. The board keeps the whole of it. */
 export function brief(t: string, enough = 40): string {
   let acc = "";
-  for (const sn of t.split(/(?<=\.) /)) { acc = acc ? `${acc} ${sn}` : sn; if (acc.length >= enough) break; }
+  // "No. 3" and "Ref. 12" are not the end of a sentence.
+  for (const sn of t.split(/(?<!\b(?:No|Ref|Mr|Mrs|St)\.)(?<=\.) /)) { acc = acc ? `${acc} ${sn}` : sn; if (acc.length >= enough) break; }
   return acc;
 }
 /**
@@ -1761,8 +1792,10 @@ export function weekInTown(st: WorldState): { t: string; who?: string }[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The docket's first screen: tonight's two or three jobs, and the dated things of the week
+// The docket's first screen leads with the day sheet (visit.md). The Tonight cards chosen by place and by unsigned
+// Induction rows are gone; in weeks 7 and 8 the Audit's most urgent job is the one card printed above the sheet.
 
+/** The one card the docket prints above the day sheet: the Audit's most urgent job in weeks 7 and 8. */
 export interface TonightCard { line: GLine; head: string; more: string; induction?: InductionRow; /** Printed over the card in place of the place's name. */ kicker?: string; urgent?: boolean }
 const fromOf = (l: DocketLine) => (l as { from?: string }).from;
 /** Weeks 7 and 8: the Company is up from the gate. */
@@ -1776,43 +1809,6 @@ export function auditJob(by: Record<DocketLine["span"], GLine[]>): GLine | undef
   const urgency = (l: GLine) => (l.span === "tonight" ? 3 : /turn is unspent/i.test(l.text) ? 2 : l.span === "week" ? 1 : 0);
   return lines.sort((a, b) => urgency(b) - urgency(a))[0];
 }
-/**
- * Two or three jobs for tonight's charge. In weeks 7 and 8 the first is the most urgent Audit job. Points unspent on
- * the bench are a job. The rest: within the charge in hand, one to a place, a place whose Induction row is not signed
- * off before one that is, then best pay for the charge. When the charge is spent, what costs none.
- */
-export function tonightCards(ctx: Ctx, by: Record<DocketLine["span"], GLine[]>, max = 3): TonightCard[] {
-  const st = ctx.state, s = slice(ctx), have = st.player.charge;
-  const undone = (place?: string) => INDUCTION.find((r) => r.place === place && s.ind[r.id] === undefined);
-  const key = (l: GLine) => (fromOf(l) === "audit" ? "audit" : `${l.go!.place}${l.go!.sub === "bench" ? "/bench" : ""}`);
-  const audit = auditOn(st) ? auditJob(by) : undefined;
-  const bench = by.tonight.find((l) => l.src === "goals" && l.go?.sub === "bench");
-  const jobs = by.tonight.filter((l) => l.go && !(l.go.place === "goals" && !l.go.sub) && !l.text.startsWith("Induction,") && l !== audit && l !== bench && fromOf(l) !== "audit");
-  const can = jobs.filter((l) => l.charge === undefined || l.charge <= have);
-  const score = (l: GLine) => (undone(l.go!.place) ? 1000 : 0) + (l.charge ? 200 : 0) + (l.mark ? 50 : 0) + Math.max(-2, rate(l));
-  const picked: GLine[] = audit ? [audit] : [];
-  const room = max - (bench ? 1 : 0);
-  for (const l of [...can].sort((a, b) => score(b) - score(a))) {
-    if (picked.length >= room) break;
-    if (!picked.some((p) => key(p) === key(l))) picked.push(l);
-  }
-  if (bench) picked.push(bench);
-  return picked.map((line) => {
-    // The card's headline is the line's first sentence (two, when the first is only a name); the rest goes under in small type.
-    const parts = line.text.split(/(?<=\.) /);
-    let n = 1;
-    if (parts[0]!.length < 14 && parts.length > 1) n = 2;
-    const head = parts.slice(0, n).join(" ").replace(/\.$/, "");
-    const ok = head.length <= 96 && parts.length > n;
-    const isAudit = line === audit, isBench = line === bench;
-    return {
-      line, head: ok ? head : line.text.replace(/\.$/, ""), more: ok ? parts.slice(n).join(" ") : "",
-      induction: isAudit || isBench ? undefined : undone(line.go!.place),
-      ...(isAudit ? { kicker: "THE AUDIT", urgent: true } : isBench ? { kicker: "THE BENCH" } : {}),
-    };
-  });
-}
-
 export interface Dated2 { shift: number; when: string; what: string; go?: { place: string; sub?: string }; yours?: boolean; /** The countdown to the gates, which leads the strip. */ gates?: boolean }
 /**
  * The dated things of the week ahead, in time order: your crew's fights, your lines' hearings, the train, the mains,

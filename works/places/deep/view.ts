@@ -11,6 +11,8 @@ import * as R from "./rules";
 
 let tab: "top" | "locker" = "top";
 let picked = 0;
+/** The shed's machine rides in the cab in place of the bench machine (the person's choice at the pit top). */
+let rideShed = false;
 let faceToken = 0;
 let lastSub: string | undefined;
 
@@ -453,8 +455,10 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
   const st = R.slice(ctx); const p = ctx.state.player; const stops = R.cageStops(ctx);
   if (!stops.includes(picked)) picked = stops[stops.length - 1] ?? 1;
   const issue = R.lampRoom(ctx);
-  const H = horizonOf(picked); const cost = R.descentCost(ctx, picked); const why = R.canStart(ctx, picked);
-  const cr = R.checkCredits(ctx, picked); const shared = R.sharedRide(ctx); const box = R.belowPlan(ctx);
+  const shedM = R.shedMachine(ctx);
+  if (!shedM) rideShed = false;
+  const H = horizonOf(picked); const cost = R.descentCost(ctx, picked); const why = R.canStart(ctx, picked, { shed: rideShed });
+  const cr = R.checkCredits(ctx, picked); const shared = R.sharedRide(ctx); const box = R.belowPlan(ctx, { shed: rideShed });
   const boxAt = ctx.when(box.at - R.absWhistle(ctx, 0)).replace(/^Era \d+, Week \d+, /, "");
   const bonus = R.lampBonus(ctx);
 
@@ -468,13 +472,17 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       ...holdsNotice(ctx, picked),
       ["The winder wants", cost === 0 ? "Nothing: the cage rides to this level free, by notice. The notice is good for one ride a shift." : `${cr} cr for the winder's check${shared ? `, half of it: one check for you and ${shared.name}` : ""}, and ${cost} charge for the ride.${R.freeRideUsed(ctx) && R.freeCageLevels(ctx).includes(picked) ? " You have had this shift's free ride." : ""} A shaft on foot is ${TUNE.shaft} charge more a level.`],
       ["You have", `${p.charge} charge and ${p.credits} cr`],
-      ["Day sheet", box.shed ? `${p.bot.name} keeps its ${boxAt} posting (${box.held?.label ?? "posted"}). The shed's ${box.machine.name} goes below in its place.` : box.why ? box.why : box.held && box.held.kind !== "below" ? `A visit below takes your ${boxAt} box: ${box.held.label} would be given up.` : `A visit below takes your ${boxAt} box.`],
+      ["Day sheet", box.why ? box.why : box.held && box.held.kind !== "below" ? `A visit below takes your ${boxAt} box: ${box.held.label} would be given up. A machine does one job a shift.` : `A visit below takes your ${boxAt} box.`],
+      ...(shedM ? [["In the cab", box.shed ? `The shed's ${box.machine.name}, ${box.machine.kind}. ${p.bot.name} stands idle in the yard: the box is spent below either way.` : `${p.bot.name}, your bench machine. The shed's ${shedM.name} may ride in its place; the box is spent below either way.`] as [string, string]] : []),
       ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "Low all week (the pumps are on the levels): the low galleries are open." : "Low this shift: the low galleries are open.") : `In this shift: the low galleries and the sump store are under water unless you work the sluice. Low water on Level ${picked} ${R.nextLowTide(ctx, picked) === 1 ? "next shift" : `in ${R.nextLowTide(ctx, picked)} shifts`}.`] as [string, string]] : []),
       ...(H.n === 4 && R.planKept(ctx) ? [["Plan", "The survey office is keeping a plan this week: what you chart stays charted."] as [string, string]] : []),
       // Until the first inset of the era is thrown, say what a descent is for and how it ends.
       ...(st.insets.length ? [] : [["Below", `A face won pays brass and a little salvage; a cache pays crates and brass. An evening below turns your time into brass, not credits. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
     ]),
-    row(button(`Go down to Level ${picked}`, () => { const w = R.startDescent(ctx, picked); if (w) toast(w, "bad"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }), why ? h("span.note", why) : null),
+    shedM ? row(h("span.note", "Machine in the cab:"),
+      button(p.bot.name, () => { rideShed = false; ctx.redraw(); }, { tone: rideShed ? "plain" : "go" }),
+      button(`${shedM.name} (shed)`, () => { rideShed = true; ctx.redraw(); }, { tone: rideShed ? "go" : "plain" })) : null,
+    row(button(`Go down to Level ${picked}`, () => { const w = R.startDescent(ctx, picked, { shed: rideShed }); if (w) toast(w, "bad"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }), why ? h("span.note", why) : null),
     inForceLines(ctx),
     note("Throw a level's inset switch and the cage starts you there until the Audit. Wrecked at a face, you come up with only what you banked at a refuge or sent up in the bucket."));
 
@@ -486,7 +494,7 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       ["Tools", `weld gun charges ${issue.weld}, fusees ${issue.fusee}`],
       ["Cab", `${issue.cells} cells: one for each chamber entered`],
       ["Fitted", fitted.length ? fitted.map((k) => k.name).join(", ") : "nothing"],
-      ["Machine", box.shed ? `The shed's ${box.machine.name}, ${box.machine.kind}, while ${p.bot.name} keeps its posting` : `${p.bot.name}, ${p.bot.kind}, on its own rule tree at the face`],
+      ["Machine", box.shed ? `The shed's ${box.machine.name}, ${box.machine.kind}, on its own rule tree at the face` : `${p.bot.name}, ${p.bot.kind}, on its own rule tree at the face`],
     ]),
     row(button(`Kit locker (${p.kit.length}/${LOCKER_HOLDS})`, () => { tab = "locker"; ctx.redraw(); }), h("span.note", `brass ${p.brass}`)));
 

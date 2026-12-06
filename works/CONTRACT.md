@@ -126,7 +126,14 @@ type free text: they speak through printed forms, the ask slips and two stamps (
 - **Houses and people.** `state.houses` (six streets of four; a crew is a street), `state.people` from `?people=3|6|12|24`.
   `state.residents` holds only occupied houses. Act for an understudy only when `ctx.present(id)`, and then under
   exactly a person's rules. Nothing that carries a resident's name is done otherwise; the Company acts under its own name.
-- **The lamp.** `ctx.lampLit(id)`, `ctx.lampsLit()`, `ctx.lastSeen(id)`. Counts are of lamps lit.
+- **The lamp.** `ctx.lampLit(id)`, `ctx.lampsLit()`, `ctx.lastSeen(id)`. Counts are of lamps lit. The person's lamp is lit
+  by a press that changes state (a spend, a posting, a crate placed), never by visiting a screen, and never by anything
+  done while a whistle is settled (the core ignores `ctx.seen("you")` then).
+- **Purses and stores.** Every resident has one: `ctx.purse/credit/debit(who, ...)` and `ctx.held/stock/unstock(who, g,
+  n)`; for "you" they are the player's credits and store. Understudies start with 100 cr and are reset at the Audit as
+  the person is. No place keeps a purse or a crate pile of its own for anyone.
+- **Nobody spends what is a crew-mate's.** Nothing enters, moves or spends anything of a resident's without that
+  resident's press; a standing order rides only on a posting or press of theirs at that whistle.
 - **The day sheet.** A machine does one job a shift: `ctx.post(who, at, posting)` fills a box (refused if taken),
   `ctx.postingsAt(ctx.now(), "<id>")` lists what your system settles at this whistle. A posting costs no charge. Charge
   is spent in person only. A hold is 2 crates; the Company pays about 45 cr a shift; the purse starts at 100 cr.

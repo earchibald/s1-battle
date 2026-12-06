@@ -159,9 +159,10 @@ export interface TownSlice {
   issue: BondIssue | null;
   /** The player's choice as Treasurer for Monday's commission, crates. */
   commission: number;
-  stock: Record<string, Partial<Record<Good, number>>>;
-  purse: Record<string, number>;
-  /** Conservation ledger: external credits in (src) and out (sink), crates in and out by tag. */
+  /**
+   * Conservation ledger: external credits in (src) and out (sink), crates in and out by tag. Every understudy's purse
+   * and store (the core's) count among the town's holdings; the person's store does not, so crates crossing it are booked.
+   */
   ledger: { src: Record<string, number>; sink: Record<string, number>; gSrc: Record<string, number>; gSink: Record<string, number> };
   /** Counts for this fortnight's chair holders. */
   fort: { shares: Record<string, number>; fullLoad: Record<string, number>; wins: Record<string, number>; placed: Record<string, number> };
@@ -342,8 +343,13 @@ export const STREET_COLOURS = ["#f0b63a", "#7fd4a0", "#e2694f", "#7fb0e6", "#d6c
 export const SHARES = {
   /** A job's size is its plan size times hands over this many houses. */
   townOf: 24,
-  /** A scheme is never cut under this many crates. */
+  /**
+   * A scheme is never cut under this many crates, which is four a hand for the three hands the floor assumes. A town
+   * with fewer hands counted than three is cut four crates a hand (town4's reading of "never under 12": a floor that is
+   * not itself cut to hands made a share of 6 or 12 crates in a town of three, against 2 or 3 in a town of 24).
+   */
   schemeMin: 12,
+  schemeHand: 4,
   /** Hands are never counted at fewer than this part of the lamps lit (rounded up). */
   handsFloor: 1 / 3,
   /** Shares of one job a resident may give before the release, and in the whole week. */
@@ -356,8 +362,6 @@ export const SHARES = {
   charterPart: 1 / 3,
   /** Chairs open with the town: one for every this many lamps lit (Clerk at 3, Treasurer at 6, Marshal at 9, Mayor at 12). */
   lampsPerChair: 3,
-  /** A cut train order asks at least this many crates of each of its goods. */
-  trainMinGood: 2,
   /** Credits a charter's fee is rounded up to. */
   feeRound: 10,
 };
@@ -377,8 +381,11 @@ export const VISIT = {
   /** Chance a visitor gives its share at the wall: a builder, anyone else. Then a second share once released. */
   place: { builder: 1, other: 1 } as Record<string, number>,
   second: { builder: 0.9, other: 0.7 } as Record<string, number>,
-  /** Chance a visitor loads its share on the train: a hauler, a builder, anyone else. */
-  load: { hauler: 1, builder: 0.4, other: 0.6 } as Record<string, number>,
+  /**
+   * Chance a visitor loads its share on the train. Crates reach an understudy's store only by a posting it chose for the
+   * train or the wall, so one that holds what the train wants loads it, as a person who carried for the train would.
+   */
+  load: { hauler: 1, builder: 1, other: 1 } as Record<string, number>,
   /** Chance a visitor subscribes its share to the charter on the table: a clerk, a builder, anyone else. */
   subscribe: { clerk: 0.6, builder: 0.5, other: 0.3 } as Record<string, number>,
   /** Chance a builder or clerk raises the next charter at a visit when none is on the table. */

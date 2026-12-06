@@ -3,7 +3,7 @@
  * a watched trial bout and fifty unwatched, and each machine's record, which the yard keeps without the resident
  * writing anything. DOM-free.
  */
-import type { Ctx } from "../../core/types";
+import { SHIFTS_PER_ERA, type Ctx } from "../../core/types";
 import type { Fighter, Kind } from "../../engine/api";
 import { Series, benchOf, fit, stockBench, trial, validateBench, type BenchBuild, type SeriesReport, type TrialReport } from "../../engine/bench";
 import { PRACTICE_CHARGE, certify, crewName, fighterLabel, machineOf, playerFighter, refreshOpen, residentFighter, residentMachine, slice, type Bout, type Machine } from "./rules";
@@ -113,6 +113,47 @@ export function sparringCrews(ctx: Ctx): { id: string; label: string }[] {
   });
 }
 export function keeperOf(ctx: Ctx, who: string): Fighter { return residentFighter(ctx, who); }
+
+/**
+ * A pattern given to the person (neighbours.md, "A pattern", and slip 5, "Cut me your card"): a copy of a neighbour's
+ * machine, build and rule card as they stood when it was cut. It is read and fought in trials on the bench and never
+ * fielded. Two places give them: `goals` keeps the patterns cut on a slip (`places.goals.nb.patterns`, {from, to, name,
+ * kind, build, abs}), and the ticket office the ones given for tape (`places.progress.patterns.you`, {id, from, era,
+ * shift, machine}). Both are read defensively; the latest of each giver's is kept.
+ */
+export interface HeldPattern { id: string; from: string; name: string; kind: Kind; build?: unknown; when: string; how: string }
+export const PATTERN_PREFIX = "pattern:";
+export function patternsGiven(ctx: Ctx): HeldPattern[] {
+  const st = ctx.state, kinds = ctx.engine.kinds as string[], out: HeldPattern[] = [];
+  const kindOf = (k: unknown): Kind => (typeof k === "string" && kinds.includes(k) ? k : "saw") as Kind;
+  const goals = (st.places as Record<string, unknown>).goals as { nb?: { patterns?: unknown } } | undefined;
+  const cut = Array.isArray(goals?.nb?.patterns) ? (goals!.nb!.patterns as Record<string, unknown>[]) : [];
+  for (const p of cut) {
+    if (!p || p.to !== "you" || typeof p.from !== "string") continue;
+    const abs = Number(p.abs) || 0;
+    out.push({ id: `nb.${p.from}.${abs}`, from: p.from, name: String(p.name ?? "A MACHINE"), kind: kindOf(p.kind), build: p.build, when: ctx.when(abs % SHIFTS_PER_ERA), how: "cut on a slip" });
+  }
+  const prog = (st.places as Record<string, unknown>).progress as { patterns?: Record<string, unknown> } | undefined;
+  const given = prog?.patterns?.you;
+  for (const p of Array.isArray(given) ? (given as Record<string, unknown>[]) : []) {
+    const m = p?.machine as { name?: unknown; kind?: unknown; build?: unknown } | undefined;
+    if (!p || !m || typeof p.from !== "string") continue;
+    out.push({ id: `pr.${String(p.id ?? p.from)}`, from: p.from, name: String(m.name ?? "A MACHINE"), kind: kindOf(m.kind), build: m.build, when: ctx.when(Number(p.shift) || 0), how: "given for tape" });
+  }
+  return out;
+}
+/** A pattern as a sparring partner on the bench. It has no owner, so nothing can enter it at a hearing. */
+export function patternFighter(ctx: Ctx, p: HeldPattern): Fighter {
+  const f = ctx.engine.stock(p.kind, { id: `pattern-${p.id}`, name: p.name });
+  delete f.owner;
+  if (p.build !== undefined && p.build !== null && validateBench(p.build as BenchBuild).ok && (p.build as BenchBuild).kind === p.kind) f.build = p.build as BenchBuild;
+  else delete f.build;
+  return f;
+}
+export function patternLabel(ctx: Ctx, p: HeldPattern): string {
+  const who = ctx.resident(p.from)?.name ?? p.from;
+  return `${who}'s pattern of ${p.name} (${p.kind}), ${p.how}, as it stood ${p.when}`;
+}
 export function againstLabel(b: Fighter): string { return b.grade ? `Class ${b.grade} ${b.kind}` : `${b.name} (${b.kind})`; }
 
 /**

@@ -154,6 +154,8 @@ Terms corrected on Neon's third review, which covered the Deep, progression, the
 
 Gear was renamed in the same review: the patch gun is a weld gun, the arc flare a fusee, and so on through the table in The Deep. Prices on the Tote are fractions and times are written as 14.00.
 
+Two of those terms have since gone with the things they named {changed}. The prototype has no runs and no Same run: a machine does one job a shift, posted in a box of the day sheet, so the words are now a posting and the day sheet ([the visit](#visit)).
+
 Terms the prototype settled by having to print them {new}. Eleven agents wrote its text to one page of voice rules taken from this part, and these are the rules that page had to add:
 
 | The book said | The prototype says | Why |
@@ -162,7 +164,10 @@ Terms the prototype settled by having to print them {new}. Eleven agents wrote i
 | player | resident; "the new hand" until the letter of engagement is signed | The person is on the Company's books. A resident who has not signed is "you" on every list. |
 | credits, written out | `300 cr` | A ledger's column |
 | a hearing at 16.00, 120 charge a day | 14.00, and a bank of 81 | The way of writing a time was confirmed in use. The three whistles are 06.00, 14.00 and 22.00, and 27 charge arrives at each. The reference lines in this part and the mock-ups elsewhere now carry those figures {changed}. Neon's remark on "120 charge" further down is left as Neon made it. |
-| free speech between residents | Three stamps on a notice: NOTED, OBLIGED, COMMENDED | The first version of [Progression](#progress)'s printed forms |
+| free speech between residents | Two stamps on a deed, OBLIGED and COMMENDED, and printed ask slips addressed to one resident | The first version of [Progression](#progress)'s printed forms had a third stamp, NOTED, which said nothing and was cut ([Neighbours](#neighbours)) {changed} |
+| a run, Same run | a posting, in a box of the day sheet | A machine does one job a shift ([the visit](#visit)) {changed} |
+| the relief | an understudy, in the prototype only; an empty house is TO LET | A name is a person ([Neighbours](#neighbours)). Understudies stand in for people so that one person can feel a town {changed} |
+| a resident's absence | the lamp: lit, or out since a day | Lit while the resident has been seen in the last 21 whistles {changed} |
 | a bond (between crates) | Also the Treasurer's loan from residents | A collision the build introduced. One of them needs another word. |
 | the by-law, for the charter | A charter is what a founding is raised on | Neon's objection was to a charter as a rule of the town. As a paper bought from the Company it reads correctly, and Goals and rewards already used it so. |
 
@@ -170,11 +175,11 @@ The page also bars "vs", "tier", "loop", "level up", "XP" and "quest" from anyth
 
 Unchanged because they work: charge, yard, street, docket, hearing, rota, keeper, waybill, chest, Clerk of Works, tin, marks, and from this book the wall, a bond, topped out, down tools, the tip, Company gang, class plate, the Tote, the cab, the refuge, the face, an inset, brass, tickets, trades, a practical, standing orders, the slip, the pool, the treble and the sweep.
 
-Three choices are left to you: whether credits become scrip, whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits a machine's orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.
+Three choices are left to you: whether credits become scrip (the [visit](#visit) part already calls a credit Company scrip, and the screens still print `cr`), whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits a machine's orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.
 
 ## Texts drafted by Neon
 
-After three reviews in which Neon found my prose machine-written, I reversed the job. I gave Neon the facts for ten texts the game needs and asked it to write them, and I checked the result for accuracy. Six are below as it wrote them. I changed two things: the refused-toll notice follows the junction rule as it now stands, and the Shift Report says level 5, because Neon noticed that my brief reported the same first descent twice.
+After three reviews in which Neon found my prose machine-written, I reversed the job. I gave Neon the facts for ten texts the game needs and asked it to write them, and I checked the result for accuracy. Six are below as it wrote them. I changed two things: the refused-toll notice follows the junction rule as it stood then, and the Shift Report says level 5, because Neon noticed that my brief reported the same first descent twice. The rules under two of them have moved since {changed}. In the prototype a junction toll is a flat 2 cr a crate, paid into the town's chest with a tally kept for the holding crew, and nothing is refused or heard. A hold is 2 crates, not 20. The texts stand here for their voice.
 
 Neon carried every fact, listed each detail it invented (form numbers, a serial number, a clerk's initials), and caught two errors in my brief: Shift 112 falls in week six at 21 shifts a week, and the docket line for the scheme stated no pay. It added no jokes and no flourish. I think these are better than the reference lines I wrote above, and that the game's text should be made this way: the designer supplies the facts, Neon drafts, and a person edits {mine}.
 
