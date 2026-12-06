@@ -714,6 +714,10 @@ export function withdraw(ctx: Ctx, claimId: string): void {
 }
 
 function fixtureId(ctx: Ctx, c: Claim): string { return `ln${ctx.state.clock.era}.${c.lineId}.${c.hearing}.${c.crewId}`; }
+/** A claim's own hearing, by its id, unfought; undefined until it is posted. Never by line and whistle: two crews may claim one line at one whistle. */
+export function claimFixture(ctx: Ctx, c: Claim): Fixture | undefined {
+  return c.fixtureId ? ctx.state.fixtures.find((f) => f.id === c.fixtureId && !f.result) : undefined;
+}
 function lineOfFixture(fx: Fixture): string { return fx.id.split(".")[1] ?? ""; }
 
 /** Post a fixture for every claim whose hearing is now the line's next one (so the holder is known). */

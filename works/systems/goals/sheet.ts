@@ -114,7 +114,10 @@ export function noteOffers(ctx: Ctx, list: Offer[]): void {
 export function laidOutWhy(ctx: Ctx, p: Posting | null): string {
   const from = String(p?.data?.from ?? "");
   const line = from.startsWith("dock:") ? ctx.state.lines.find((l) => l.id === from.slice(5)) : undefined;
-  if (line && line.holder !== ctx.state.player.crewId) return `Line ${line.id} was no longer your crew's, so its crates were bought off the dock`;
+  // Said as it stood at the call: a Company dock sells its crates, and a dock another crew held by then was theirs. The
+  // crew may never have held the line (fixer2: "no longer your crew's" of a line it never had).
+  if (line && !line.holder) return `for crates bought off the Company's ${line.id} dock`;
+  if (line?.holder && line.holder !== ctx.state.player.crewId) return `Line ${line.id} was ${ctx.crew(line.holder)?.name ?? "another crew"}'s at the call, so its crates were bought off the dock`;
   if (from === "gate") return "for crates bought at the gate";
   if (from.startsWith("dock:")) return "for tolls at the junctions on the way";
   return "for crates bought and tolls on the way";

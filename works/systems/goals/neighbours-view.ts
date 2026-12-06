@@ -9,7 +9,7 @@ import { button, h, note, toast } from "../../ui/kit";
 import {
   ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
   dayHour, dayOnly, doorShut, hangPeg, lampOutSince, leaveSlip, nameOf, nb, nowAbs, offerClock, openFrom, openTo, pegBoard, refuseClock,
-  sendAsk, setDoor, setPlate, slipLines, spanWords, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
+  sendAsk, setDoor, setPlate, slipLines, slipPosting, spanWords, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
 } from "./neighbours";
 import { boxHead, callPlace, noteOffers, offers, openBox, ordinal, sheetRows, takeOffer, type Offer } from "./sheet";
 import { putStamp, slice, stampFault } from "./rules";
@@ -35,6 +35,13 @@ export function slipForm(ctx: Ctx, sl: Slip, nm: Names): HTMLElement {
   const st = ctx.state;
   const why = cannotAnswer(ctx, sl, "you");
   const lines = slipLines(ctx, sl);
+  // The posting the slip names, one press into the first open box: the crates come home at that whistle, then Send.
+  const posting = sl.status === "open" ? slipPosting(ctx, sl, "you") : null;
+  const postPress = posting ? button(`Post it for ${boxHead(ctx, posting.box)}`, () => {
+    const r = postOffer(ctx, "you", posting.box, posting.offer);
+    if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
+    ctx.redraw();
+  }, { tone: "go", title: posting.offer.text }) : null;
   return h("div.n-slip",
     h("div.n-slip-head", h("b", "FROM"), h("span", ...nm(fromLine(ctx, sl.from))), h("span.n-slip-until", `open to ${dayHour(st, sl.until)}`)),
     lines.map((t) => h("div.n-slip-t", ...nm(t))),
@@ -42,7 +49,8 @@ export function slipForm(ctx: Ctx, sl: Slip, nm: Names): HTMLElement {
     sl.kind === "bout" ? h("div.n-slip-note", "Nothing rides on it and the Tote takes no money. The result goes on your two cards, where only the two of you see it.") : null,
     sl.kind === "signature" ? h("div.n-slip-note", ((at: number) => `Signing costs nothing now. It books the two of you for the Offices after the ${dayHour(st, at)} whistle. If ${nameOf(st, sl.from)} comes in, you clock in yourself (6 charge) and the visit takes your ${dayHour(st, at + 1)} box on the day sheet, a posting not made. The head's safe in the back office opens only to two names.`)(Math.max(Number((sl.ref ?? "").split(":")[1]) || 0, nowAbs(st)))) : null,
     h("div.n-slip-foot",
-      button(PRESS[sl.kind], () => { const f = answerSlip(ctx, sl.id, "you"); toast(f ?? "Done.", f ? "bad" : "good"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }),
+      postPress,
+      button(PRESS[sl.kind], () => { const f = answerSlip(ctx, sl.id, "you"); toast(f ?? "Done.", f ? "bad" : "good"); ctx.redraw(); }, { tone: postPress ? "plain" : "go", disabled: !!why, title: why ?? undefined }),
       button("LEAVE IT", () => { leaveSlip(ctx, sl.id, "you"); ctx.redraw(); }),
       why ? h("span.n-why", why) : null));
 }
@@ -141,8 +149,8 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
     ways.map((w, i) => [i ? " | " : null, h("button.g-name", { type: "button", onclick: take(w) }, w.short)])) : null;
   return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
     h("div.n-offer-body",
-      h("div.n-yours-head", ...nm(`${row.head}.`)),
-      h("div", ...nm(`${row.text}.`)),
+      h("div.n-yours-head", ...nm(stop(row.head))),
+      h("div", ...nm(stop(row.text))),
       // A want's own posting may state what it brings rather than what it pays ("2 of 2 plate in store").
       row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
       more,
@@ -160,8 +168,10 @@ function offerRow(ctx: Ctx, o: Offer, nm: Names): HTMLElement {
       ctx.redraw();
     }, { tone: "go" })
     : null;
-  return h("div.n-offer", h("span.n-asker", o.label), h("div.n-offer-body", h("div", ...nm(`${o.text}.`)), o.pay ? h("div.g-meta", `Pays: ${o.pay}`) : null), act);
+  return h("div.n-offer", h("span.n-asker", o.label), h("div.n-offer-body", h("div", ...nm(stop(o.text))), o.pay ? h("div.g-meta", `Pays: ${o.pay}`) : null), act);
 }
+/** A row's text with one full stop at its end, whether or not the text brought its own. */
+const stop = (s: string) => /[.:;?]$/.test(s.trimEnd()) ? s.trimEnd() : `${s.trimEnd()}.`;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The slip book on the docket
@@ -198,7 +208,7 @@ export function slipsBody(ctx: Ctx, nm: Names): Node[] {
 // Stamps
 
 /** A press for one stamp, or the stamp itself once put. Nothing when the stamp may not go on this deed. */
-export function stampBtn(ctx: Ctx, it: { key: string; who?: string }, sp: "OBLIGED" | "COMMENDED"): HTMLElement | null {
+export function stampBtn(ctx: Ctx, it: { key: string; who?: string; p?: string }, sp: "OBLIGED" | "COMMENDED"): HTMLElement | null {
   const put = slice(ctx).put[it.key] ?? [];
   if (put.includes(sp)) return h(`span.g-stamp.g-stamp-${sp.toLowerCase()}`, { title: "You stamped this" }, sp);
   const fault = stampFault(ctx, it, sp);

@@ -392,6 +392,18 @@ for (const people of [3, 12]) {
   const rawOf = (r: typeof ROOMS[number]) => Object.keys(r.goods).some((g) => g === "grit" || g === "coolant");
   check(ROOMS.every((r) => { const p = wants(ctx, "you").find((x) => x.id === WANT.room(r.key))?.posting; return rawOf(r) ? p?.p.data?.for === "room" && ["grit", "coolant"].includes(String(p.p.data?.good)) : !p; }),
     "each room not yet fitted is a want, with the town's posting for its grit or coolant, and none for a room that asks neither");
+  // fixer2 (a played week: quoted 36 cr on the row, charged 34 at the whistle): a room's posting is charged what its row
+  // quoted, though the gate's price moves before the whistle.
+  const rw = wants(ctx, "you").find((x) => x.id.startsWith("town.room.") && x.posting)!;
+  const quoted = Number((rw.posting!.text.match(/(\d+) cr out/) ?? [])[1]);
+  const g6 = String(rw.posting!.p.data?.good) as Good;
+  check(ctx.post("you", rw.posting!.at, rw.posting!.p).ok && ctx.posting("you", rw.posting!.at)?.data?.cost === quoted, `the posting carries the price its row quoted (${quoted} cr)`);
+  const trade0 = (ctx.state.places as Record<string, unknown>).trade;
+  (ctx.state.places as Record<string, unknown>).trade = { rates: { gate: { [g6]: quoted / HOLD + 7 } } };
+  while (ctx.now() < rw.posting!.at) w.soundWhistle();
+  (ctx.state.places as Record<string, unknown>).trade = trade0;
+  const paid = s.carried?.at(-1);
+  check(!!paid && paid.at === rw.posting!.at && paid.cost === quoted && ctx.state.notices.some((n) => n.text.includes(`${quoted} cr laid out for them at the gate`)), `charged at the whistle what was quoted, though the gate moved (${paid?.cost} cr for ${quoted} cr quoted)`);
 }
 
 // ---------------------------------------------------------------- R1(b): wants met, the pin, the train's payload

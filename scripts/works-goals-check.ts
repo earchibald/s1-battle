@@ -21,7 +21,7 @@ import { applyDemo } from "../works/systems/goals/demo";
 import { CLAIM_FEE_REFUND, INDUCTION_ROW_PAY, auditJob, auditOn } from "../works/systems/goals/rules";
 import { STARTING_PURSE } from "../works/core/types";
 import {
-  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, spanWords, takeClock, type Slip,
+  ASKS_OPEN_MAX, ASK_WHISTLES, POSTING_LINE, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, slipLines, slipPosting, spanWords, takeClock, type Slip,
 } from "../works/systems/goals/neighbours";
 import { ASKERS, floats, hearingWords, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
 import { pinYours, pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
@@ -625,8 +625,16 @@ for (const people of [6, 24]) {
   w.soundWhistle();
   ok(viewReport(slice(c).reports, nav) === slice(c).reports[slice(c).reports.length - 1] && nav.back === 0, "R7: after a whistle the visit opens on the report just made, not two whistles old");
   // R7: credits laid out on a posting say why.
-  const lost = sw.lines.find((l) => l.holder !== sw.player.crewId)!;
-  ok(/^Line \S+ was no longer your crew's, so its crates were bought off the dock$/.test(laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: `dock:${lost.id}` } })) && /^for crates bought at the gate$/.test(laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: "gate" } })), "R7: credits laid out on a posting give the reason");
+  // fixer2: a dock is said as it stood at the call, never "no longer your crew's" of a line the crew never held.
+  const [coLine, theirs] = [sw.lines[0]!, sw.lines[1]!];
+  const held0 = [coLine.holder, theirs.holder];
+  const other = sw.crews.find((x) => x.id !== sw.player.crewId)!;
+  coLine.holder = null; theirs.holder = other.id;
+  const why = (id: string) => laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: `dock:${id}` } });
+  const said = [why(coLine.id), why(theirs.id)];
+  [coLine.holder, theirs.holder] = held0;
+  ok(said[0] === `for crates bought off the Company's ${coLine.id} dock` && said[1] === `Line ${theirs.id} was ${other.name}'s at the call, so its crates were bought off the dock`
+    && /^for crates bought at the gate$/.test(laidOutWhy(c, { kind: "crew", by: "trade", label: "x", data: { from: "gate" } })), `R7: credits laid out on a posting give the reason as it stood at the call (${said.join(" | ")})`);
   // The voice: a vote on a main is a say.
   // (The Offices keep "turn" for their turn of three beats.)
   ok(!INDUCTION.filter((r) => r.id !== "offices").some((r) => /\bturns?\b/.test(`${r.title} ${r.about}`)) && !G.AMBITIONS.some((a) => /\bturns?\b/.test(`${a.title} ${a.about} ${a.article(sw)}`)) && !weekStrip(c).some((d) => /turns?\b/.test(d.what)), "a vote on a main is a say, never a turn");
@@ -746,6 +754,49 @@ for (const people of [6, 24]) {
     ok(list.every((o) => !o.trade || !floats(o.trade) || o.trade.pay <= 0 || /^about /.test(o.pay ?? "")), "fix5 8: a sale paid at the gate's price on the whistle prints its pay as about");
     fill(); w.soundWhistle();
   }
+  console.error = quiet;
+}
+
+// fixer2: faults from a played first week and week 5, asserted where a rule can be.
+{
+  const quiet = console.error;
+  console.error = () => {};
+  const w = new World(newWorld(1961, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  w.soundWhistle();
+  const mate = sw.residents.find((r) => r.id !== "you" && r.crewId === sw.player.crewId)!;
+  if (c.held("you", "plate") > 0) c.takeGoods("plate", c.held("you", "plate"));
+  const door = wantsOf(c, "you").find((x) => x.id === "town.room.door")!;
+  pinYours(c, door);
+  c.stock(mate.id, "plate", 8); sw.lamps[mate.id] = c.now();
+  const askOf = () => { const y = yoursRow(c, TR.firstOpenBox(c, "you")); return y?.slip?.to ?? y?.ways?.find((x) => x.slip)?.slip?.to; };
+  ok(askOf() === mate.id, `fixer2 3: YOURS names the crew-mate who holds plate (${askOf()})`);
+  // 2. The crew-mate's slip for plate names the posting that answers it, and carries it for the first open box.
+  const sl2 = sendAsk(c, { from: mate.id, to: "you", kind: "crates", text: `Crates wanted: 2 plate for the front door and step, by Wednesday, for a favour.\n${POSTING_LINE}`, ref: "crates:plate:2:town.room.door" });
+  ok(typeof sl2 !== "string", `fixer2 2: the slip is sent (${sl2})`);
+  if (typeof sl2 !== "string") {
+    // 3. Never ask for plate of a resident whose open slip asks you for plate.
+    ok(askOf() !== mate.id, `fixer2 3: YOURS does not ask plate of the resident whose slip asks you for it (${askOf()})`);
+    const p2 = slipPosting(c, sl2, "you");
+    ok(!!p2 && p2.box === TR.firstOpenBox(c, "you") && slipLines(c, sl2).includes(`One posting does it: ${p2.offer.text}`), `fixer2 2: the slip's posting is the one it prints, for the first open box (${p2?.offer.text})`);
+    ok(!!p2 && TR.postOffer(c, "you", p2.box, p2.offer).ok && slipPosting(c, sl2, "you") === null && !slipLines(c, sl2).some((t) => /One posting/.test(t)), "fixer2 2: posted, the slip names no second posting");
+    leaveSlip(c, sl2.id, "you");
+    for (const b of c.boxes()) c.unpost("you", b);
+    ok(askOf() === mate.id, `fixer2 3: the slip left, YOURS may name the mate again (${askOf()})`);
+    // 3. Nor of a resident you gave plate to this week.
+    c.addGoods("plate", 2);
+    ok(TR.giveCrates(c, "you", mate.id, "plate", 2) === null && askOf() !== mate.id, `fixer2 3: YOURS does not ask plate of the resident you gave plate to this week (${askOf()})`);
+  }
+  // 5. Every box filled: the row's text brings no stop of its own, so the sheet prints one.
+  for (let at = TR.firstOpenBox(c, "you"); at !== null; at = TR.firstOpenBox(c, "you")) { const b = TR.bestPaidOffer(c, "you", at); if (!b || !TR.postOffer(c, "you", at, b).ok) break; }
+  const full = TR.firstOpenBox(c, "you") === null ? yoursRow(c, null) : null;
+  ok(!full || !/\.$/.test(full.text), `fixer2 5: a full sheet's YOURS text ends without a stop for the sheet to add (${full?.text})`);
+  // 7. A bet is not a deed: no stamp goes on the Tote's notices, from the person or a neighbour.
+  ok(!G.isDeed({ p: "tote" }) && G.isDeed({ p: "trade" }) && G.stampFault(c, { key: "x.tote", who: mate.id, p: "tote" }, "COMMENDED") === "A stamp goes on a deed. A bet is not one.", "fixer2 7: a stamp never goes on a bet");
+  for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
+  const toteKeys = new Set(slice(c).reports.flatMap((r) => r.items.filter((it) => it.p === "tote").map((it) => it.key)));
+  ok(!slice(c).stampLog.some((e) => e.to === "you" && !!e.key && toteKeys.has(e.key)), "fixer2 7: no neighbour stamps a notice of the Tote's");
   console.error = quiet;
 }
 

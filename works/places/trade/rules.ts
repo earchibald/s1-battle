@@ -827,12 +827,15 @@ export function neighbourOffers(ctx: Ctx, who: string, at?: number): Offer[] {
 }
 /** The town's offer, as the town publishes it at `places.town.offer`; read defensively. */
 export function townOffer(ctx: Ctx): Offer | undefined {
-  const o = (ctx.state.places?.town as { offer?: { good?: unknown; for?: unknown; ref?: unknown; label?: unknown; text?: unknown } } | undefined)?.offer;
+  const o = (ctx.state.places?.town as { offer?: { good?: unknown; for?: unknown; ref?: unknown; label?: unknown; text?: unknown; cost?: unknown } } | undefined)?.offer;
   if (!o || typeof o !== "object" || !GOODS.includes(o.good as Good)) return undefined;
   const good = o.good as Good, purpose = typeof o.for === "string" ? o.for : "wall";
   const label = typeof o.label === "string" ? o.label : `the ${purpose}, ${GOOD_LABEL[good]}`;
   const text = typeof o.text === "string" ? o.text : `Carry ${HOLD} ${GOOD_LABEL[good]} home for the ${purpose}.`;
-  return { asker: "town", pay: 0, text, posting: { kind: "town", by: "town", label, ...(typeof o.ref === "string" ? { ref: o.ref } : {}), data: { good, for: purpose } } };
+  // The price the row quotes rides on the posting, and the town charges it at the whistle (fixer2).
+  const data: Record<string, string | number> = { good, for: purpose };
+  if (typeof o.cost === "number" && o.cost > 0) data.cost = o.cost;
+  return { asker: "town", pay: 0, text, posting: { kind: "town", by: "town", label, ...(typeof o.ref === "string" ? { ref: o.ref } : {}), data } };
 }
 /** A guard where a stray is denned at a line of the crew's. */
 export function guardOffers(ctx: Ctx, who: string): Offer[] {
@@ -950,6 +953,7 @@ export function postingOutlay(ctx: Ctx, who: string, p: Box | null | undefined):
   const g = String(p.data?.good ?? "") as Good;
   if (!GOODS.includes(g)) return 0;
   if (p.kind === "town") {
+    if (typeof p.data?.cost === "number" && p.data.cost > 0) return p.data.cost;
     const v = (slice(ctx).rates as { gate?: Partial<Record<Good, number>> }).gate?.[g];
     return HOLD * (typeof v === "number" && v > 0 ? Math.round(v) : gatePay(ctx.state, slice(ctx), g));
   }

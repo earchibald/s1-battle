@@ -9,7 +9,7 @@ import { EV } from "../../core/keys";
 import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type Temper, type Want, type WorldState } from "../../core/types";
 import type { Kind } from "../../engine/api";
 import { looksIn } from "../../core/world";
-import { firstOpenBox, homeOffers } from "../../places/trade/rules";
+import { firstOpenBox, homeOffers, pendingHome, type Offer as TradeOffer } from "../../places/trade/rules";
 import { chooseFor, pinnedShort, pinnedWant, pins, sendsSlip, setPin, tellPassed, tellYou, wantsOf } from "./pin";
 import { slice, type GoalsSlice } from "./rules";
 
@@ -318,13 +318,27 @@ export const POSTING_LINE = "One posting does it.";
 export function slipLines(ctx: Ctx, sl: Slip, reader = sl.to): string[] {
   return sl.text.split("\n").flatMap((t) => {
     if (!t.startsWith(POSTING_LINE.replace(/\.$/, ""))) return [t];
-    const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
-    const g = m?.[1] as Good | undefined;
-    if (!g || !GOODS.includes(g) || ctx.held(reader, g) >= Number(m![2])) return [];
-    let o: { text: string } | null = null;
-    try { const box = firstOpenBox(ctx, reader); o = box === null ? null : homeOffers(ctx, reader, box, g)[0] ?? null; } catch { o = null; }
-    return o ? [`One posting does it: ${o.text}`] : [];
+    const p = slipPosting(ctx, sl, reader);
+    return p ? [`One posting does it: ${p.offer.text}`] : [];
   });
+}
+/**
+ * The posting a crates slip's print names, for the reader's first open box: the box and the offer, or null when the
+ * reader holds the crates already, has no open box, or no posting brings them home. The slip's form carries the press
+ * that posts it (fixer2: the slip said "One posting does it" and offered no way to make it).
+ */
+export function slipPosting(ctx: Ctx, sl: Slip, reader = sl.to): { box: number; offer: TradeOffer } | null {
+  const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
+  const g = m?.[1] as Good | undefined;
+  if (!g || !GOODS.includes(g) || ctx.held(reader, g) >= Number(m![2])) return null;
+  if (!sl.text.split("\n").some((t) => t.startsWith(POSTING_LINE.replace(/\.$/, "")))) return null;
+  try {
+    const box = firstOpenBox(ctx, reader);
+    // Crates already posted home in another box answer it: the slip does not ask for a second posting.
+    if (box !== null && ctx.held(reader, g) + pendingHome(ctx, reader, box, g) >= Number(m![2])) return null;
+    const offer = box === null ? null : homeOffers(ctx, reader, box, g)[0] ?? null;
+    return box !== null && offer ? { box, offer } : null;
+  } catch { return null; }
 }
 /** The head of a slip's print: its first sentence, without the stop. */
 const slipHead = (sl: Slip) => sl.text.split("\n")[0]!.split(/(?<=\.) /)[0]!.replace(/\.$/, "");

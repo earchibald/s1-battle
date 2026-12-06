@@ -405,9 +405,10 @@ export function countByGroup(rep: Report): Record<Group, number> {
  * Why the person may not put this stamp on this deed, or null. OBLIGED only on a deed done for them or their crew;
  * COMMENDED on any neighbour's deed in the log, three a week. Once per stamp per deed; never on their own.
  */
-export function stampFault(ctx: Ctx, item: { key: string; who?: string }, stamp: Stamp): string | null {
+export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: string }, stamp: Stamp): string | null {
   const s = slice(ctx);
   if (!STAMPS.includes(stamp)) return "The Company issues two stamps, OBLIGED and COMMENDED.";
+  if (!isDeed(item)) return "A stamp goes on a deed. A bet is not one.";
   if (!item.who || isYou(ctx.state, item.who)) return "A stamp goes on a neighbour's deed.";
   if ((s.put[item.key] ?? []).includes(stamp)) return `It is stamped ${stamp} already.`;
   if (stamp === "OBLIGED" && !mayOblige(ctx, item.key, "you")) return "OBLIGED goes on a deed done for you or your crew.";
@@ -415,7 +416,7 @@ export function stampFault(ctx: Ctx, item: { key: string; who?: string }, stamp:
   return null;
 }
 /** The person stamps a neighbour's deed. A stamp is thanks and buys nothing. */
-export function putStamp(ctx: Ctx, item: { key: string; who?: string }, stamp: Stamp): boolean {
+export function putStamp(ctx: Ctx, item: { key: string; who?: string; p?: string }, stamp: Stamp): boolean {
   const s = slice(ctx);
   if (stampFault(ctx, item, stamp)) return false;
   const who = item.who!;
@@ -458,11 +459,16 @@ function deedWhistle(ctx: Ctx, key: string): string | null {
   const d = nb(ctx).done.find((x) => x.key === key);
   return d ? `${Math.floor(d.abs / SHIFTS_PER_ERA) + 1}.${d.abs % SHIFTS_PER_ERA}` : null;
 }
-/** The person's own deeds in the last three reports, for neighbours to commend. */
+/**
+ * The person's own deeds in the last three reports, for neighbours to commend. A stamp goes on a deed: the Tote's
+ * notices are bets struck and settled, and a bet is nobody's deed (fixer2: a lost bet came back COMMENDED).
+ */
 function yourRecentDeeds(ctx: Ctx): { key: string; t: string }[] {
   const s = slice(ctx);
-  return s.reports.slice(-3).flatMap((r) => r.items.filter((it) => it.g === "yours" && it.p !== "goals").map((it) => ({ key: it.key, t: it.t })));
+  return s.reports.slice(-3).flatMap((r) => r.items.filter((it) => it.g === "yours" && it.p !== "goals" && isDeed(it)).map((it) => ({ key: it.key, t: it.t })));
 }
+/** Whether a line of the log is a deed a stamp may go on. A bet at the Tote, won or lost, is not. */
+export const isDeed = (it: { p?: string }): boolean => it.p !== "tote";
 
 // ---------------------------------------------------------------------------------------------------------------
 // The personal ambition

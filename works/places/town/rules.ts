@@ -1071,16 +1071,25 @@ function wallOffer(ctx: Ctx, who: string): TownOffer | null {
   return null;
 }
 /** Put a town posting in one of a resident's boxes: a hold of `good` carried home from the gate at that whistle. */
-export function postTown(ctx: Ctx, who: string, at: number, good: Good, purpose: TownOffer["for"] = "wall", room?: string): string | null {
+export function postTown(ctx: Ctx, who: string, at: number, good: Good, purpose: TownOffer["for"] = "wall", room?: string, cost?: number): string | null {
   if (!(GOODS as string[]).includes(good)) return "No such good.";
-  const r = ctx.post(who, at, townPosting(good, purpose, room));
+  const r = ctx.post(who, at, townPosting(good, purpose, room, cost));
   if (who === "you") publishOffer(ctx);
   return r.ok ? null : (r.why ?? "The box is taken.");
 }
-/** A town posting: a hold of `good` carried home from the gate for the wall, the footings, the train or a room of the house. */
-export function townPosting(good: Good, purpose: TownOffer["for"], room?: string): Posting {
+/**
+ * A town posting: a hold of `good` carried home from the gate for the wall, the footings, the train or a room of the
+ * house. `cost` is the hold's price as the offer quoted it; the posting is charged that at its whistle, not the gate's
+ * price after the whistle moved it (fixer2: quoted 36 cr, charged 34).
+ */
+export function townPosting(good: Good, purpose: TownOffer["for"], room?: string, cost?: number): Posting {
   const what = purpose === "room" ? `the ${(ROOM_BY_KEY[room ?? ""]?.name ?? "house").toLowerCase()}` : `the ${purpose}`;
-  return { kind: "town", by: "town", label: `${what}, ${goodName(good)}`, ref: purpose, data: { good, for: purpose, ...(room ? { room } : {}) } };
+  return { kind: "town", by: "town", label: `${what}, ${goodName(good)}`, ref: purpose, data: { good, for: purpose, ...(room ? { room } : {}), ...(cost && cost > 0 ? { cost } : {}) } };
+}
+/** What a town posting is charged for `n` crates: the quoted price it carries, or the gate's price now. */
+function quotedCost(ctx: Ctx, p: Posting, g: Good, n: number): number {
+  const q = Number(p.data?.cost);
+  return Number.isFinite(q) && q > 0 ? Math.round((q * n) / HOLD) : n * gate(ctx, g);
 }
 /**
  * The town's offer for the person's day sheet, published at `places.town.offer` for trade's sheet and the docket. It is
@@ -1101,8 +1110,8 @@ function settleTown(ctx: Ctx): void {
     // sells only grit and coolant home. Only what the train still takes is bought. An understudy's hold for the train
     // still comes home and is loaded in `simulate` at the same whistle, as one who carried for the train would (my call,
     // fixer: loading theirs at settlement moved the Audit's unattended band from 92 to 89 in 100, a draw at its edge).
-    if (p.data?.for === "train" && who === "you") { loadFromGate(ctx, who, g); continue; }
-    const cost = HOLD * gate(ctx, g);
+    if (p.data?.for === "train" && who === "you") { loadFromGate(ctx, who, g, p); continue; }
+    const cost = quotedCost(ctx, p, g, HOLD);
     if (!take(ctx, who, cost, "gate")) {
       if (who === "you") ctx.notice(`Your machine went to the gate for ${qty(HOLD, g)} and came back empty: the hold costs ${cost} cr and your purse is short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
       continue;
@@ -1120,7 +1129,7 @@ function settleTown(ctx: Ctx): void {
   }
 }
 /** A town posting for the train, settled: a hold bought at the gate and loaded on the train in the sidings, as far as it takes. */
-function loadFromGate(ctx: Ctx, who: string, g: Good): void {
+function loadFromGate(ctx: Ctx, who: string, g: Good, p: Posting): void {
   const s = town(ctx), now = ctx.state.clock.shift;
   const o = s.orders.filter((x) => x.leaves >= now && orderRoom(x, g) > 0).sort((a, b) => a.leaves - b.leaves)[0];
   const n = o ? Math.min(HOLD, orderRoom(o, g), trainRoom(ctx, o, who)) : 0;
@@ -1129,7 +1138,7 @@ function loadFromGate(ctx: Ctx, who: string, g: Good): void {
     if (you) ctx.notice(`Your machine went to the gate for the train and bought nothing: ${o ? `you have loaded all you may on the ${o.label} train this week` : `no train in the sidings takes ${goodName(g)}`}. Nothing was laid out.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     return;
   }
-  const cost = n * gate(ctx, g);
+  const cost = quotedCost(ctx, p, g, n);
   if (!take(ctx, who, cost, "gate")) {
     if (you) ctx.notice(`Your machine went to the gate for the train and came back empty: ${qty(n, g)} cost ${cost} cr and your purse is short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     return;
@@ -2404,7 +2413,7 @@ function openBox(ctx: Ctx, who: string): number | null {
 function offerPosting(ctx: Ctx, who: string, o: TownOffer | null, pays?: string): Want["posting"] {
   const at = openBox(ctx, who);
   if (!o || at === null) return undefined;
-  return { at, p: townPosting(o.good, o.for), text: o.text, ...(pays ? { pays } : {}) };
+  return { at, p: townPosting(o.good, o.for, undefined, o.cost), text: o.text, ...(pays ? { pays } : {}) };
 }
 /** A room not yet fitted: its crates by good and its credits, and a hold of the good it is shortest of. */
 export function roomWant(ctx: Ctx, who: string, key: string): Want {
@@ -2420,7 +2429,7 @@ export function roomWant(ctx: Ctx, who: string, key: string): Want {
   const w: Want = { id: WANT.room(key), title, needs, go: { place: "town", sub: "house" } };
   if (short && at !== null) {
     const cost = HOLD * gate(ctx, short.g);
-    w.posting = { at, p: townPosting(short.g, "room", key), text: `Carry ${HOLD} ${goodName(short.g)} home from the gate for ${title.toLowerCase()}, ${cost} cr out.`,
+    w.posting = { at, p: townPosting(short.g, "room", key, cost), text: `Carry ${HOLD} ${goodName(short.g)} home from the gate for ${title.toLowerCase()}, ${cost} cr out.`,
       pays: `${Math.min(short.n, have(ctx, who, short.g) + HOLD)} of ${short.n} ${goodName(short.g)} in store` };
   }
   return w;

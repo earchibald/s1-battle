@@ -25,6 +25,7 @@ The game is saved in the browser. The footer exports and imports a save, and sta
 | Fewer people | add `?people=6`, or 3 or 12; the New town sheet also asks |
 | Keys | `1` to `7` change place {changed}, `W` sounds the whistle, `?` opens the help sheet, `Esc` shuts a sheet |
 | Check it | `npx tsx scripts/works-check.ts` plays a whole era with every place running |
+| Check all of it | `bash scripts/works-checks.sh` runs every check, a line each, in about fifteen minutes; name checks after it to run a few |
 
 A walkthrough in slides, with a first week laid out day by day, is at [the deck](https://claude.ai/artifact/VSMqSTRsC1HzFbfJo1y4cx).
 

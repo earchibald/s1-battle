@@ -210,8 +210,12 @@ function waysFor(ctx: Ctx, who: string, at: number | null, g: Good, w: Want, spa
   const short = Math.max(HOLD, (w.needs.find((n) => n.of === "crates" && n.good === g)?.need ?? HOLD) - (w.needs.find((n) => n.of === "crates" && n.good === g)?.have ?? 0));
   const n = Math.min(short, 2 * HOLD);
   const mate = (id: string) => st.residents.find((r) => r.id === id)?.crewId === st.residents.find((r) => r.id === who)?.crewId;
+  // Never a resident whose open slip asks `who` for this good, nor one `who` gave it to this week: those crates are for them.
+  const wk = Math.floor(nowAbs(st) / SHIFTS_PER_WEEK);
+  const asksUs = (id: string) => safe(() => nb(ctx).slips.some((s) => s.status === "open" && s.from === id && s.to === who && (s.ref ?? "").startsWith(`crates:${g}:`)), false);
+  const gaveThem = (id: string) => safe(() => (tradeSlice(ctx).gifts ?? []).some((x) => x.from === who && x.to === id && x.good === g && x.week === wk), false);
   const holders = st.residents.filter((r) => r.id !== who && !r.isPlayer && safe(() => ctx.lampLit(r.id), false) && safe(() => ctx.held(r.id, g), 0) >= n
-    && !safe(() => cannotSend(ctx, who, r.id, "crates"), "x"))
+    && !safe(() => cannotSend(ctx, who, r.id, "crates"), "x") && !asksUs(r.id) && !gaveThem(r.id))
     .sort((a, b) => Number(mate(b.id)) - Number(mate(a.id)) || ctx.held(b.id, g) - ctx.held(a.id, g));
   const h = holders[0];
   if (h) {
@@ -295,7 +299,8 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
     const out = safe(() => postingOutlay(ctx, who, w!.posting!.p), 0);
     if (out <= spare) return { want: w, head, ready, text: w.posting.text.replace(/\.$/, ""), ...(w.posting.pays ? { pay: w.posting.pays } : {}), post: w.posting.p };
   }
-  if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle." };
+  // Printed without its last stop, as every row text is: the sheet adds it (fixer2: "at the whistle..").
+  if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle" };
   const own = goalsPosting(ctx, w, at);
   if (own) return { want: w, head, ready, text: own.text.replace(/\.$/, ""), ...(money(own.pay) ? { pay: money(own.pay) } : {}), trade: own };
   const cr = crCut(w);

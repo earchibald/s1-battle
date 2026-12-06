@@ -582,5 +582,23 @@ for (const people of [3, 6, 12, 24]) {
   check(twice === 0, `a resident who files and stands at every chance is never entered twice at one whistle (${twice})`);
 }
 
+// Two crews claim one line at one whistle: each claim's row joins its own hearing, never the other crew's (fixer2, fault 1).
+{
+  const world = new World(newWorld(1961, "you", 6));
+  world.use([lines, tote]);
+  const ctx: Ctx = world.ctx;
+  const pim = ctx.state.residents.find((r) => r.name === "pim")!.id;
+  const line = ctx.state.lines.find((l) => !l.holder && R.canFile(ctx, l).ok && R.mayFile(ctx, "crew1", l).ok && !R.busyAt(ctx, pim, R.fileableHearing(ctx, l)!, l.id))!;
+  const theirs = R.understudyFile(ctx, pim, line.id);
+  const filed = R.fileClaim(ctx, line.id);
+  const yours = R.yourClaims(ctx).find((c) => c.lineId === line.id);
+  check(!!theirs && filed.ok && !!yours && theirs.hearing === yours.hearing, `pim and the person both claim Line ${line.id} at one whistle (${filed.why})`);
+  // Both are posted once the whistle is the line's next hearing; the docket stays open past that.
+  while (yours && theirs && !(yours.fixtureId && theirs.fixtureId) && yours.hearing - ctx.state.clock.shift > R.CLOSE) world.soundWhistle();
+  const fy = yours && R.claimFixture(ctx, yours), ft = theirs && R.claimFixture(ctx, theirs);
+  check(!!fy && !!ft && fy.id !== ft.id && fy.a.owner === "you" && ft.a.owner === pim, `each claim joins its own hearing (${fy?.a.name} against ${fy?.b.name}; ${ft?.a.name} against ${ft?.b.name})`);
+  check(!!fy && TM.barredWhy(ctx, fy, "a") === undefined, `the person may back their own entry on their own hearing (${fy && TM.barredWhy(ctx, fy, "a")})`);
+}
+
 console.log(failures ? `FAILED: ${failures}` : "ok");
 process.exit(failures ? 1 : 0);

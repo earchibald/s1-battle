@@ -11,7 +11,7 @@ import {
   whoName, yourClaims, type Bout, type Machine,
   STAND_CHARGE, auditClaims, auditLine, auditSealed, canStand, march, refreshAudit, standFor, byRuleClass, byRuleLine, fileByRule,
   askStand, claimantFighter, feeFor, freeText, freeToStand, keeperOf, matesOf, relieve, residentFighter, residentMachine, scoutedBy, standDown, unkept, strayPay,
-  mayCover, lineWants, heardDaily, classIdx,
+  mayCover, lineWants, heardDaily, classIdx, claimFixture,
 } from "./rules";
 import { EV } from "../../core/keys";
 import { drawWorkbench, whenIdle } from "./bench-view";
@@ -125,7 +125,8 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       : ask.state === "done" ? `${ask.to === "you" ? "You" : whoName(ctx, ask.to)} pressed Stand.`
         : ask.state === "open" ? `${ask.to === "you" ? "You are" : `${whoName(ctx, ask.to)} is`} asked to stand ${residentMachine(ctx, ask.to).name} in its place, open to ${hourLabel(ctx, c.hearing - CLOSE)}. If ${ask.to === "you" ? "you leave" : "they leave"} it, ${residentMachine(ctx, c.who).name} fights.`
           : `${whoName(ctx, ask.to)} ${ask.state === "left" ? "left the slip" : "did not answer"}. ${residentMachine(ctx, c.who).name} fights.`;
-    const fx = st.fixtures.find((x) => x.by === ID && !x.result && x.shift === c.hearing && x.id.split(".")[1] === line.id);
+    // The claim's own hearing, by its id: two crews may claim one line at one whistle, each a hearing of its own.
+    const fx = claimFixture(ctx, c);
     docketRows.push(h("div.claim",
       para(h("b", `Claim, Line ${line.id}`), `${filedBy} heard ${hourLabel(ctx, c.hearing)}. Entry: ${entry} against ${holderLabel(ctx, line)}. Form `, form, ".",
         askText ? h("span", " ", tag(ask!.state === "done" ? "stood" : ask!.state === "open" ? "asked" : "not stood", ask!.state === "done" ? "good" : "note"), " ", askText) : null),
@@ -151,7 +152,8 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
         against.length ? `${against.length} claim${against.length > 1 ? "s" : ""} filed against it${co ? `, one by the Company (Class ${co.grade} ${line.gang.kind})` : ""}.` : "No claim filed yet.",
         scout ? h("span", " ", tag("scouted", "note"), ` On the crew's board${scoutBy && scoutBy !== "you" ? `, from ${whoName(ctx, scoutBy)}` : ""}: ${scout}`) : null),
       // The next fight for the crew's line, priced: a bout with a crew machine in it is the bet worth a look (the verdict).
-      ...st.fixtures.filter((f) => (f.by === ID || f.by === "audit") && !f.result && (f.id.split(".")[1] === line.id || auditLine(ctx, f)?.id === line.id)).sort((x, y) => x.shift - y.shift).slice(0, 1)
+      // Every claim heard at that whistle is a hearing of its own, each with its own prices.
+      ...((fs) => fs.filter((f) => f.shift === fs[0]?.shift))(st.fixtures.filter((f) => (f.by === ID || f.by === "audit") && !f.result && (f.id.split(".")[1] === line.id || auditLine(ctx, f)?.id === line.id)).sort((x, y) => x.shift - y.shift))
         .map((f) => h("div", h("span.dim", `${hourLabel(ctx, f.shift)}, ${f.title}: `), toteCell(ctx, f))),
       row(
         // Cover for a keeper whose lamp is out, or for a line nobody keeps: never against a mate who is about.

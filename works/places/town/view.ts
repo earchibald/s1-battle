@@ -150,7 +150,7 @@ function carryRow(ctx: Ctx, prefer: "train" | "wall" = "wall"): HTMLElement {
       if (!o) return tag(`${at(x)}: open`, "dim");
       const train = o.for === "train";
       return button(train ? `Load ${HOLD} ${goodName(o.good)} on the train at ${at(x)}` : `Carry ${HOLD} ${goodName(o.good)} home at ${at(x)}`,
-        () => done(ctx, postTown(ctx, "you", x, o.good, o.for), `Posted for ${at(x)}: ${HOLD} ${goodName(o.good)} from the gate${train ? " to the train" : ""}, ${o.cost} cr out at the whistle.`),
+        () => done(ctx, postTown(ctx, "you", x, o.good, o.for, undefined, o.cost), `Posted for ${at(x)}: ${HOLD} ${goodName(o.good)} from the gate${train ? " to the train" : ""}, ${o.cost} cr out at the whistle.`),
         { disabled: ctx.state.player.credits < o.cost, title: `The machine's job for that shift. ${o.cost} cr is laid out at the gate when it is settled.` });
     })));
 }
