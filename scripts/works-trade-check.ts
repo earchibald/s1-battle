@@ -105,8 +105,8 @@ function orderOfCall(): string {
   const done = R.slice(ctx).done;
   const d1 = done.find((d) => d.who === first), d2 = done.find((d) => d.who === second);
   const next = tickets.find((y) => y.key === t.key && y.rank === 1)!;
-  check(!!d1 && (d1.note === "the short ticket" || d1.note === "the first ticket"), `the earlier name (${first}, ${d1?.place}) did not get the first ticket: ${d1?.label} ${d1?.note}`);
-  check(!!d2 && d2.note === "the next ticket" && d2.net === next.pay, `the later name (${second}, ${d2?.place}) was not paid the next ticket: ${d2?.label} ${d2?.note}`);
+  check(!!d1 && (d1.note === "the short waybill" || d1.note === "the first waybill"), `the earlier name (${first}, ${d1?.place}) did not get the first ticket: ${d1?.label} ${d1?.note}`);
+  check(!!d2 && d2.note === "the next waybill" && d2.net === next.pay, `the later name (${second}, ${d2?.place}) was not paid the next ticket: ${d2?.label} ${d2?.note}`);
   const c = R.callPlace(ctx, "you", ctx.now() + 1), c2 = R.callPlace(ctx, "you", ctx.now() + 2);
   check(c2.place === (c.place === 1 ? c.of : c.place - 1), `the roll did not start one name later the next whistle (${c.place} then ${c2.place})`);
   return `Order of call: ${t.key} ${t.short ? "short" : "first"} ticket ${t.pay} cr to ${first === "you" ? "you" : R.nameOf(ctx, first)} (${R.ordinal(d1?.place ?? 0)} on the call), ${d2?.net} cr to the ${R.ordinal(d2?.place ?? 0)}, the next ticket printed at ${next.pay} cr`;
@@ -157,7 +157,7 @@ function ticketGone(): string {
   const best = tickets.filter((t) => t.key !== key).sort((a, b) => b.pay - a.pay)[0];
   w.soundWhistle();
   const d = R.slice(ctx).done.find((x) => x.who === two[1]);
-  check(!!d && d.net > R.GATE_CARRIAGE && /best ticket left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
+  check(!!d && d.net > R.GATE_CARRIAGE && /best waybill left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
   return `A ticket gone: the second name on ${key} took the best ticket left, ${d?.net} cr (printed best ${best?.pay ?? 0} cr), not ${R.GATE_CARRIAGE} cr at the gate`;
 }
 

@@ -573,7 +573,7 @@ export function companyOffers(ctx: Ctx): Offer[] {
   for (const t of all) if (!firsts.has(t.key)) firsts.set(t.key, t);
   const out = [...firsts.values()].map((t) => {
     const next = all.find((x) => x.key === t.key && x.rank === t.rank + 1);
-    const text = `${t.label}. ${t.short ? "Short ticket" : "Ticket"} ${t.pay} cr${next ? `; the next pays ${next.pay} cr` : ""}.`;
+    const text = `${t.label}. ${t.short ? "Short waybill" : "Waybill"} ${t.pay} cr${next ? `; the next pays ${next.pay} cr` : ""}.`;
     return { asker: "company" as Asker, posting: ticketPosting(t), text, pay: t.pay };
   }).sort((a, b) => b.pay - a.pay);
   out.push({ asker: "company", posting: ticketPosting(GATE_TICKET), text: `Carriage at the gate, ${GATE_CARRIAGE} cr a hold. Always open.`, pay: GATE_CARRIAGE });
@@ -814,7 +814,7 @@ export function settle(ctx: Ctx): Done[] {
       ctx.emit(EV.runSold, { who, good, crates, credits, road: `${srcLabel(ctx, from)} to ${dstLabel(ctx, to)}` });
     const payTicket = (t: Ticket, note: string) => {
       if (t.short && !firstShort.has(t.key)) firstShort.set(t.key, { who, place });
-      credit(ctx, who, t.pay, "a Company ticket");
+      credit(ctx, who, t.pay, "a Company waybill");
       if (t.to.startsWith("bin:")) s.paidWk = (s.paidWk ?? 0) + Math.max(0, t.pay - HOLD * rate(s, lineById(st, t.to.slice(4))!.district, t.good));
       rec("company", `carried ${t.label}`, t.pay, note);
       heard(t.good, HOLD, t.pay, t.from, t.to);
@@ -822,7 +822,7 @@ export function settle(ctx: Ctx): Done[] {
     /** The job posted could not go: the best ticket left, or a hold of carriage at the gate. */
     const instead = (why: string) => {
       const t = ticketLeft();
-      if (t) { payTicket(t, `${why}; the best ticket left`); return; }
+      if (t) { payTicket(t, `${why}; the best waybill left`); return; }
       credit(ctx, who, GATE_CARRIAGE, "gate carriage");
       rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, why);
     };
@@ -830,9 +830,9 @@ export function settle(ctx: Ctx): Done[] {
       if (p.ref === "gate") { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE); continue; }
       const printed = Number(p.data?.pay);
       const t = ticketLeft(String(p.ref), Number.isFinite(printed) ? printed : 0);
-      if (t && t.key === p.ref) payTicket(t, t.rank > 0 ? "the next ticket" : t.short ? "the short ticket" : "the first ticket");
-      else if (t) payTicket(t, `the ${String(p.ref).split(":")[1] ?? ""} tickets were gone; the best ticket left`);
-      else { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, "every ticket was gone"); }
+      if (t && t.key === p.ref) payTicket(t, t.rank > 0 ? "the next waybill" : t.short ? "the short waybill" : "the first waybill");
+      else if (t) payTicket(t, `the ${String(p.ref).split(":")[1] ?? ""} waybills were gone; the best waybill left`);
+      else { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, "every waybill was gone"); }
     } else if (p.kind === "crew") {
       const spec: RunSpec = { from: String(p.data?.from ?? ""), good: String(p.data?.good ?? "grit") as Good, crates: HOLD, to: String(p.data?.to ?? "") };
       const q = carry(ctx, spec, who);
@@ -874,7 +874,7 @@ export function settle(ctx: Ctx): Done[] {
     for (const [key, x] of firstShort) if (x.who !== "you") {
       const next = tickets.find((t) => t.key === key && t.rank === 1);
       const nextTaken = next ? taken.has(next.id) : false;
-      pass.push(`The ${key.split(":")[1]} short ticket went to ${nameOf(ctx, x.who)}, ${ordinal(x.place)} on the call.${next ? ` The next paid ${next.pay} cr and ${nextTaken ? "was taken" : "nobody took it"}.` : ""}`);
+      pass.push(`The ${key.split(":")[1]} short waybill went to ${nameOf(ctx, x.who)}, ${ordinal(x.place)} on the call.${next ? ` The next paid ${next.pay} cr and ${nextTaken ? "was taken" : "nobody took it"}.` : ""}`);
     }
     ctx.notice(`${st.player.bot.name} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : `${-mine.net} cr laid out`}` : ""}${mine.note ? ` (${mine.note})` : ""}.${pass.length ? ` Passed: ${pass.slice(0, 2).join(" ")}` : ""}`, { place: "trade", cause: st.player.name });
   }
@@ -1546,8 +1546,8 @@ export function sendRun(ctx: Ctx, spec: RunSpec, who = "you"): Quote {
   return r.ok ? q : { ...q, ok: false, why: r.why };
 }
 /** Same run is gone: the day sheet's boxes do that work. */
-export function sameRun(_ctx: Ctx): { ok: boolean; why: string } { return { ok: false, why: "Same run is gone: the day sheet's boxes do that work." }; }
-export function setSameRun(_ctx: Ctx, _spec: RunSpec): string | null { return "Same run is gone: the day sheet's boxes do that work."; }
+export function sameRun(_ctx: Ctx): { ok: boolean; why: string } { return { ok: false, why: "The day sheet's boxes do that work." }; }
+export function setSameRun(_ctx: Ctx, _spec: RunSpec): string | null { return "The day sheet's boxes do that work."; }
 export function backtest(_ctx: Ctx, _spec: RunSpec): { n: number; went: number; net: number; charge: number; rows: { shift: number; go: boolean; net: number; why: string }[] } {
   return { n: 0, went: 0, net: 0, charge: 0, rows: [] };
 }

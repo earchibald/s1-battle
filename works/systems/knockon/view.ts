@@ -64,7 +64,7 @@ function css(): void {
 }
 function link(ctx: Ctx, place: PlaceId, label?: string): HTMLElement {
   if (place === "knockon") return h("span.ko-where", label ?? PLACE_LABEL[place]);
-  return h("span.ko-link", button(label ?? PLACE_LABEL[place], () => ctx.go(place), { title: `Go to ${PLACE_LABEL[place].toLowerCase()}` }));
+  return h("span.ko-link", button(label ?? PLACE_LABEL[place], () => ctx.go(place), { title: `Go to ${PLACE_LABEL[place].replace(/^The /, "the ").replace(/^Working/, "the working")}` }));
 }
 
 function meter(n: number, max: number, ticks: [number, string][], label: string): HTMLElement {
@@ -150,10 +150,10 @@ function earlyPanel(ctx: Ctx): HTMLElement | null {
   return h("section.panel", { id: "ko-early" }, h("h3.panel-title", "Nothing to do here yet"), h("div.panel-body",
     para("This board is for reading until the first main opens. It fills as residents go below, and this is what each part will show."),
     facts([
-      ["The mains", `${wait.opens} From then every resident has one turn a week on it, given on this screen.`],
+      ["The mains", `${wait.opens} From then every resident has one turn a week on it, given here.`],
       ["Insets so far", thrown.length ? `${thrown.map((a) => `Level ${a.level} by ${a.names}`).join("; ")}. The cage starts a resident at the deepest inset they have thrown themselves.` : "None thrown yet, on any level."],
-      ["In force now", "A row appears when a count is crossed, an old hand is brought up or a main moves. Each names who caused it."],
-      ["Town counts", "A row appears the first time any resident does a deed: an inset thrown, a pit official beaten, a strongroom opened. The four insets that open a main are listed from the start."],
+      ["In force now", "A line is entered when a count is crossed, an old hand is brought up or a main moves. Each names who caused it."],
+      ["Town counts", "A line is entered the first time any resident does a deed: an inset thrown, a pit official beaten, a strongroom opened. The four insets that open a main are listed from the start."],
       ["Abroad", "Empty until somebody meets a named stray in the Deep and leaves it standing."],
       ["Head Office", `The file stands at ${s.head.file}. Nothing is answered before it reaches ${MARK_AT[0]}.`],
       ["Yours to do", h("span", "Go below and throw an inset. Your first throw on each level pays 1 brass, and it is counted here under your name. ", link(ctx, "deep"))],
@@ -164,7 +164,7 @@ function effectsPanel(ctx: Ctx): HTMLElement {
   const rows = liveRows(ctx), passing = rows.filter((r) => !r.era), standing = rows.filter((r) => r.era);
   const what = (r: (typeof rows)[number]) => h("span", r.what, r.fresh ? h("span.ko-fresh", "new") : null);
   return h("section.panel", { id: "ko-effects" }, h("h3.panel-title", `In force now (${rows.length})`), h("div.panel-body",
-    note("Each row names the resident or order that caused it. Press the place to go there."),
+    note("Each line names the resident or order that caused it. Press the place to go there."),
     passing.length ? table(["Where", "What is different", "Because", "Until"], passing.map((r) => [link(ctx, r.place), what(r), r.cause, r.until]))
       : note("Nothing is in force beyond the Company's own settings."),
     standing.length ? [

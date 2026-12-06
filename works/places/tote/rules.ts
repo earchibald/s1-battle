@@ -474,14 +474,14 @@ export interface Quote {
 export function quote(t: ToteState, d: Desk, req: SlipRequest): Quote {
   const bad = (why: string): Quote => ({ ok: false, why, prices: [], returns: 0, pool: false });
   const stake = req.stake;
-  if (!req.legs.length) return bad("No selection on the slip.");
+  if (!req.legs.length) return bad("No selection on the betting slip.");
   if (!Number.isInteger(stake) || stake < 1) return bad("Stake must be a whole number of credits.");
-  if (req.legs.length > RULES.maxLegs) return bad(RULES.maxLegs === 1 ? "The Tote takes singles only. Doubles and trebles are off the slip." : `A slip carries at most ${RULES.maxLegs} selections.`);
+  if (req.legs.length > RULES.maxLegs) return bad(RULES.maxLegs === 1 ? "The Tote takes singles only: no doubles and no trebles." : `A bet carries at most ${RULES.maxLegs} selections.`);
   if (new Set(req.legs.map((l) => l.fid)).size !== req.legs.length) return bad("One selection a fight on a multiple.");
   const pool = req.legs.some((l) => l.pool);
   if (pool && req.legs.length > 1) return bad("The pool takes singles only.");
   const week = atRisk(t.week.tally[req.who]);
-  if (week + stake > RULES.weekLimit) return bad(`Limit ${RULES.weekLimit} cr a week. ${week} cr is staked this week, so ${Math.max(0, RULES.weekLimit - week)} cr is the most this slip may carry.`);
+  if (week + stake > RULES.weekLimit) return bad(`Limit ${RULES.weekLimit} cr a week. ${week} cr is staked this week, so ${Math.max(0, RULES.weekLimit - week)} cr is the most this bet may carry.`);
   const prices: (Frac | null)[] = [];
   for (const leg of req.legs) {
     const f = d.fixtures.find((x) => x.id === leg.fid);
@@ -507,7 +507,7 @@ export function quote(t: ToteState, d: Desk, req: SlipRequest): Quote {
     returns = poolReturn(t.markets[req.legs[0]!.fid]!, req.legs[0]!.side, stake);
   } else {
     returns = returnAt(stake, prices as Frac[]);
-    if (returns > RULES.maxReturn) return bad(`No slip returns more than ${RULES.maxReturn} cr. At these prices ${mostAt(prices as Frac[])} cr is the most it may carry.`);
+    if (returns > RULES.maxReturn) return bad(`No bet returns more than ${RULES.maxReturn} cr. At these prices ${mostAt(prices as Frac[])} cr is the most it may carry.`);
   }
   return { ok: true, prices, returns, pool };
 }
@@ -584,7 +584,7 @@ export function settle(t: ToteState, d: Desk, fid: string, v: Verdict): { slips:
     const l = s.status === "open" ? here(s) : undefined;
     if (l?.mark && v.marks && v.marks[l.side] !== l.mark) l.x = 1;
   }
-  const refit = (l: Leg) => `${legName(l)} was refitted after the slip was struck. No bet: the stake is returned.`;
+  const refit = (l: Leg) => `${legName(l)} was refitted after the bet was struck. No bet: the stake is returned.`;
   // The pool.
   const poolSlips = t.slips.filter((s) => s.status === "open" && s.legs.length === 1 && s.legs[0]!.fid === fid && s.legs[0]!.price === null);
   const live = poolSlips.filter((s) => !s.legs[0]!.x);

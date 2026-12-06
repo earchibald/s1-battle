@@ -114,7 +114,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   if (left) {
     ctx.save();
     const st0 = R.slice(ctx);
-    const lead = left === "stood" ? "The face was over before the page was loaded again, and its result stands" : "The page was loaded again with a face begun, and the machine fought it out alone";
+    const lead = left === "stood" ? "The face was over before you came back to it, and its result stands" : "You were away with a face begun, and the machine fought it out alone";
     toast(st0.descent ? `${lead}: see the slate.` : st0.last?.how === "wrecked" ? `${lead}. It was wrecked.` : `${lead}. The cage brings you up.`, st0.descent ? "note" : "bad");
   }
   const st = R.slice(ctx);
@@ -377,7 +377,7 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
       row(...btns),
       named ? note("You may withdraw from a named machine once the fight has begun. The machine keeps its wear.") : null,
       H4 && !named && !R.propsWhy(ctx) ? note("The Old Workings stand on props. Knocked out here, the roof comes down on this face: the cab goes past unfought and unpaid, and the road it came by is shut for the rest of the descent. Once a level.") : null,
-      R.firstFace(ctx) ? note(`Your first face. ${R.machineName(ctx)} fights by itself; you sit in a refuge at the edge of the floor and may give it one order every five seconds. The screen will say which to try.`) : null));
+      R.firstFace(ctx) ? note(`Your first face. ${R.machineName(ctx)} fights by itself; you sit in a refuge at the edge of the floor and may give it one order every five seconds. The card headed Your first face says which to try.`) : null));
   } else {
     const ways = here.ways.map((w) => plan.chambers[w]!).sort((a, b) => a.x - b.x || a.y - b.y);
     const wayRows = ways.map((c) => {
@@ -404,7 +404,7 @@ function drawFace(el: HTMLElement, ctx: Ctx): void {
   // A pending face with nothing standing at it cannot be fought or stood off from: clear it so the cab can move.
   if (!cfg) { d.pending = null; drawDescent(el, ctx); return; }
   const host = h("div.deep-face");
-  el.append(headLine(ctx), h("p.note", `At stake if ${R.machineName(ctx)} is wrecked here: ${R.carryText(d.carried)}. Banked and safe: ${R.carryText(d.banked)}. Machine at ${R.pct(d.condition)} for the descent. Once the bell has gone the orders are kept as you give them: go to another screen and the fight waits here, but load the page again or let the whistle go and the machine fights the rest alone.`), host);
+  el.append(headLine(ctx), h("p.note", `At stake if ${R.machineName(ctx)} is wrecked here: ${R.carryText(d.carried)}. Banked and safe: ${R.carryText(d.banked)}. Machine at ${R.pct(d.condition)} for the descent. Once the bell has gone the orders are kept as you give them. Go to another place and the fight waits here. Leave the Works or let the whistle go, and the machine fights the rest alone.`), host);
   const token = ++faceToken;
   const key = faceKey(ctx);
   if (d.pending?.orders && begunHere.has(key)) cfg.resume = { refuge: d.pending.refuge ?? "B", orders: [...d.pending.orders] };
@@ -477,7 +477,7 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       ...(H.n === 2 ? [["Tide", R.tideLow(ctx, picked) ? (ctx.mod("deep.lowTide", 0) >= 1 ? "Low all week (the pumps are on the levels): the low galleries are open." : "Low this shift: the low galleries are open.") : `In this shift: the low galleries and the sump store are under water unless you work the sluice. Low water on Level ${picked} ${R.nextLowTide(ctx, picked) === 1 ? "next shift" : `in ${R.nextLowTide(ctx, picked)} shifts`}.`] as [string, string]] : []),
       ...(H.n === 4 && R.planKept(ctx) ? [["Plan", "The survey office is keeping a plan this week: what you chart stays charted."] as [string, string]] : []),
       // Until the first inset of the era is thrown, say what a descent is for and how it ends.
-      ...(st.insets.length ? [] : [["Below", `A face won pays brass and a little salvage; a cache pays crates and brass. An evening below turns your time into brass, not credits. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
+      ...(st.insets.length ? [] : [["Below", `A face won pays brass and a little salvage; a cache pays crates and brass. A descent pays in brass more than in credits. The cab has ${issue.cells} cells, one for each chamber entered: signal the winder before they are flat. At the whistle the cage brings you up with what you carry.`] as [string, string]]),
     ]),
     shedM ? row(h("span.note", "Machine in the cab:"),
       button(p.bot.name, () => { rideShed = false; ctx.redraw(); }, { tone: rideShed ? "plain" : "go" }),
@@ -523,7 +523,7 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
 
   const hatches = panel("Hatches",
     table(["Old hand", "Level", "Its job", "Pays", ""], R.openHatches(ctx).map((x) => [x.name, String(x.level), x.id === "checkweigher" ? `${x.job}: ${R.weighbridgeWeight(ctx)} crates aboard, no more and no fewer` : x.job, x.pays, R.jobDoneThisWeek(ctx, x.id) ? tag(`closed by ${st.hatchBy[x.id] ?? "a resident"}`, "good") : tag("open", "note")])),
-    note(R.openHatches(ctx).every((x) => horizonOf(x.level).n === 1) ? "Both hatches of the Old Stores stand open until the Wet Levels are unsealed." : "One hatch stands open in each horizon that is unsealed, taken in turn by the week. The others are shut."),
+    note(R.openHatches(ctx).every((x) => horizonOf(x.level).n === 1) ? "Both hatches of the Old Stores stand open until the Wet Levels are unsealed." : "One hatch stands open in each horizon that is unsealed, taken in turn by the week."),
     st.named ? para(`Level 1's road is painted ${st.named}.`) : null);
 
   const town = Math.max(1, ctx.lampsLit().length);

@@ -16,7 +16,7 @@ export interface FloorDef { mult: number; short: number; rough: number; ask: { l
 export const FLOOR: Record<string, FloorDef> = {
   "Ground floor": { mult: 1, short: 0, rough: 1, ask: { label: "AS POSTED", text: "Every machine's round is on the briefing sheet and both landings have a lift. The floor to learn on." } },
   "First floor": { mult: 1.3, short: 0, rough: 1.5, ask: { label: "NOTHING POSTED", text: "The machines' rounds are not on the sheet, and one runs rough in half of all turns. A round is learnt from its record in the room, a beat to read, or shown by the tender's lamp: 3 for the first machine in a room, 4 for every one." } },
-  "Second floor": { mult: 1.3, short: 0, rough: 1, ask: { label: "THE RELIEF WATCHMAN", text: "A younger man has the second floor. He keeps to the back, second landing to back office and round again, six ticks the circuit, and does not sit down. He writes nothing in the book: where his torch will fall is not known, so when he is in the room you are in cover or you are lucky. Rooms 1 and 2 never see him." } },
+  "Second floor": { mult: 1.3, short: 0, rough: 1, ask: { label: "THE RELIEF WATCHMAN", text: "A younger man has the second floor. He keeps to the back, second landing to back office and round again, six ticks the circuit, and does not sit down. He writes nothing in the book: where his torch will fall is not known, so when he is in the room the only safe place is cover. Rooms 1 and 2 never see him." } },
   Basement: { mult: 1.4, short: 0, rough: 1, ask: { label: "ONE WAY OUT, AND WATER", text: "There is one lift, at the landing you come in by: the back office and out is 12 walks, not 9. Rooms 4 and 5 stand in water unless the pumps are on the levels: wading into either is a noise, which brings the watchman and puts that room's machines out of step, unless your tender's tread takes it." } },
   "Board floor": { mult: 1.5, short: 3, rough: 1, ask: { label: "A SHORT CARD", text: "A caller is given 9 boxes on the Board floor, not 12. The back office and out is 9 walks: the clock on the second landing pays for the turns." } },
 };
@@ -98,7 +98,7 @@ export const KNOWN: Record<string, { label: string; text: string }> = {
   post: { label: "THE TUBES", text: "The Post Room's tubes are the big-bore pattern: four articles go up from each landing, not three. Less need be carried past the watchman." },
   timekeeper: { label: "THE MASTER CLOCK", text: "The clock on the second landing is the master clock: punching it adds 6 boxes to your card, not 5. The card is short at the lift and long at the back." },
   accounts: { label: "THE WAGES FLOAT", text: `Petty cash here is the wages float, valued at ${CASH_X} times the usual. The Audit clerk sits at each lift and keeps any cash carried in a hand: it passes only on the tender.` },
-  personnel: { label: "THE DICTAPHONE", text: "A dictaphone records every noise on this floor: the watchman listens two ticks where a noise was made, not one. Quiet treads earn their keep." },
+  personnel: { label: "THE DICTAPHONE", text: "A dictaphone records every noise on this floor: the watchman listens two ticks where a noise was made, not one." },
   drawing: { label: "PLAN CHESTS", text: "A plan chest stands in room 2 and in room 5, a blueprint in each and no seal on either. The best-paid paper in the building, and all of it fits a tube." },
   registry: { label: "THE SEAL PRESS", text: "The strongroom is sealed with the Company press: no saw will open it. It wants the clock, a stamp and two signatures, or it stays shut." },
   secretary: { label: "THE RESOLUTIONS IN DRAFT", text: "The strongroom holds the town's resolutions in draft. Whoever opens it has read them, and their turn on the resolution counts double. A copy of every form the Company prints is filed here besides." },
@@ -361,7 +361,7 @@ export function floors(ctx: Ctx): FloorState[] {
   const byMinutes = mn.done && S.minutesAt >= 0 && ctx.week(S.minutesAt) < AUDIT_WEEK;
   const boardOpen = mn.done || w >= AUDIT_WEEK;
   const out = [
-    { floor: "Ground floor", open: true, dept: rotaDept(ctx), why: "Open from day one, every night.", cause: "The Company" },
+    { floor: "Ground floor", open: true, dept: rotaDept(ctx), why: "Open every night, from the first.", cause: "The Company" },
     { floor: "First floor", open: ff, dept: turnOf("First floor", w - 1), cause: ff ? charter : "nobody yet",
       why: ff ? "Open: the town built a Winding house, and its charter carries the first floor." : `Shut until the town builds a Winding house. ${windingHouse(ctx)}` },
     { floor: "Second floor", open: w >= SECOND_FROM, dept: turnOf("Second floor", Math.max(0, w - SECOND_FROM)), cause: "The Company",
@@ -615,7 +615,7 @@ export function advise3(s: Visit, p: Person, dept: Dept): string[] {
     if (!b.open && m.length === 1 && (b.by.length || b.stamped || j === 6)) out.push(`The seal on the ${b.name} in room ${j} was left one short: it still wanted ${m[0]}.` + (b.wage ? ` Its wage packet of ${b.wage} cr stayed inside.` : "") + " The store off room 2 keeps stamps.");
   }
   if (s.stats.knocks > 0) out.push(`A machine knocked you flat ${s.stats.knocks === 1 ? "once" : `${s.stats.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. ` +
-    (dept.floor === "First floor" ? "Nothing is posted on this floor: read a machine's record in the room before working near it, a beat well spent, or bring a tender with a lamp of 3." : "The rounds are posted: keep off the marked spot, or have the tender hold the machine."));
+    (dept.floor === "First floor" ? "Nothing is posted on this floor: read a machine's record in the room before working near it, which takes a beat, or bring a tender with a lamp of 3." : "The rounds are posted: keep off the marked spot, or have the tender hold the machine."));
   if (!shown && p.boxes >= 3) {
     const left = E.pending(s).filter((l) => !l.endsWith("nothing left"))[0];
     out.push(`You left with ${p.boxes} boxes unused, each one a turn.` + (left ? ` Still there: ${left}.` : ""));
@@ -963,7 +963,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     out.push({
       span: "tonight", go: { place: "offices" },
       text: `The Offices: ${dept.name} is open tonight. ${E.CH_IN} charge to clock in and ${E.CH_ROOM} for each room you have not been in: about ${TYPICAL.charge} charge to reach the back office and come out. The visit takes your machine and the next box on the day sheet.${spent ? " That box is not free tonight." : ""}`,
-      pay: `A careful visit alone comes out with ${TYPICAL.credits[0]} to ${TYPICAL.credits[1]} cr, about a posting or less, and pays mostly in what you keep: the prize and furniture for the mantelpiece, any reels of punch tape, and 2 more for a strongroom new to you this era. ${last ? `Your last: ${homeText({ credits: last.credits ?? 0, tape: last.tape ?? 0, kept: last.kept ?? 0 })}.` : "Expect less on a first visit."}`,
+      pay: `A careful visit alone comes out with ${TYPICAL.credits[0]} to ${TYPICAL.credits[1]} cr, about a posting or less, and pays mostly in what you keep: the prize and furniture for the mantelpiece, any reels of punch tape, and 2 more for a strongroom new to you this era. ${last ? `Your last: ${homeText({ credits: last.credits ?? 0, tape: last.tape ?? 0, kept: last.kept ?? 0 })}.` : "A first visit brings out less."}`,
     });
   }
   // A signature night booked by slip: when, and with whom.

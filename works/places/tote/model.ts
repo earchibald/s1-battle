@@ -432,10 +432,10 @@ function announce(ctx: Ctx, t: ToteState, slips: Slip[]): void {
     if (s.who === "you") {
       const verdict = s.status === "won" ? `came in: ${s.paid} cr returned on ${s.stake}. ${fight}`
         : s.status === "void" ? `is void: ${s.stake} cr back. ${fight}` : `lost: ${s.stake} cr staked. ${fight}`;
-      ctx.notice(`The Tote: your slip on ${what} ${verdict}`.trim(), { place: ID, cause: "The Tote" });
+      ctx.notice(`The Tote: your bet on ${what} ${verdict}`.trim(), { place: ID, cause: "The Tote" });
     } else if (s.who === t.follow) {
       const verdict = s.status === "won" ? `came in, ${s.paid} cr back on ${s.stake}` : s.status === "void" ? "came back void" : `lost, ${s.stake} cr staked`;
-      ctx.notice(`${name}, whom you follow at the Tote, had a slip on ${what}: it ${verdict}.`, { place: ID, cause: name });
+      ctx.notice(`${name}, whom you follow at the Tote, had a bet on ${what}: it ${verdict}.`, { place: ID, cause: name });
     } else if (s.status === "won" && s.paid >= BIG_RETURN && s.paid - s.stake >= BIG_GAIN) {
       ctx.notice(`${name} drew ${s.paid} cr from the Tote on ${what}.`, { place: ID, cause: name, kind: "board" });
     }
@@ -738,8 +738,8 @@ export function docket(ctx: Ctx): DocketLine[] {
     const one = unread.length === 1 ? unread[0]! : null;
     out.push({
       span: "yours", mark: true,
-      text: one ? `Your slip on ${one.legs.length > 1 ? "a multiple" : one.legs[0]!.label} was fought. ${one.why ?? ""}`.trim()
-        : `${unread.length} slips of yours were fought: ${won.length} came in${back.length ? `, ${back.length} came back void` : ""}. The Grandstand says how each went`,
+      text: one ? `Your bet on ${one.legs.length > 1 ? "a multiple" : one.legs[0]!.label} was fought. ${one.why ?? ""}`.trim()
+        : `${unread.length} bets of yours were fought: ${won.length} came in${back.length ? `, ${back.length} came back void` : ""}. The Grandstand says how each went`,
       pay: `${unread.reduce((x, s) => x + s.paid, 0)} cr returned on ${unread.reduce((x, s) => x + s.stake, 0)} cr staked, already in your purse`,
       go: { place: ID, sub: "slips" }, charge: 0,
     });
@@ -759,14 +759,14 @@ export function docket(ctx: Ctx): DocketLine[] {
     const had = said.get(what);
     if (had) {
       had.rets.push(ret);
-      had.line.text = `Your ${had.rets.length} slips on ${what} are closed and settle at the next whistle`;
+      had.line.text = `Your ${had.rets.length} bets on ${what} are closed and settle at the next whistle`;
       had.line.pay = `${had.rets.join(" cr and ")} cr if they come in`;
       continue;
     }
     if (said.size >= 2) break;
     const line: DocketLine = {
       span: "yours", mark: true,
-      text: `Your slip on ${what} is closed and settles at the next whistle`,
+      text: `Your bet on ${what} is closed and settles at the next whistle`,
       pay: pool ? `about ${ret} cr if it comes in` : `${ret} cr if it comes in`,
       go: { place: ID, sub: "slips" }, charge: 0,
     };

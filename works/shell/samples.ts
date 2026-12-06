@@ -72,7 +72,7 @@ export function drawKitSamples(el: HTMLElement): void {
         "├─────────┼──────────┼────────┤",
         "│ 16-B    │ coolant  │      6 │",
         "└─────────┴──────────┴────────┘",
-      ], { title: "Way bill, Monday 14.00" }),
+      ], { title: "Waybill, Monday 14.00" }),
     ),
 
     sample("Paper: a docket slip, and a board of them", "h('div.paper', ...)  h('div.board', paper, paper, ...)",

@@ -200,7 +200,7 @@ export const MARK_WHAT = [
 ];
 export const MARK_WIN = [
   "the sealed crates the party carries, and the bounty, by whoever stops it on the way.",
-  "the reward, by a rival who takes the line; a kill plate from a class it could not otherwise meet, by a holder who keeps it.",
+  "the reward, to a rival who takes the line; to a holder who keeps it, a kill plate from a class it could not otherwise meet.",
   "nothing. The mains alone decide what it brings.",
 ];
 export const PARTY_NAME = "INSPECTOR'S PARTY";

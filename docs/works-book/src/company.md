@@ -173,6 +173,34 @@ Terms the prototype settled by having to print them {new}. Eleven agents wrote i
 
 The page also bars "vs", "tier", "loop", "level up", "XP" and "quest" from anything a resident reads, along with exclamation marks and dashes used as punctuation. When I first wrote this table I had not gone back through the book to change bot to machine and player to resident, and I asked before doing it, since "bot" is in the concept and in your own comments. You said to do it, and the fifteen parts have now been brought into line {changed}. The old words remain in three kinds of place: a table that gives a term and what replaced it, a sentence that quotes the concept or a reviewer, and a sentence about game design in general, where a player is still a player and blind playtesters keep their name.
 
+Terms settled when every printed line was read through in one sitting {new}. The designs for [the visit](#visit) and [Neighbours](#neighbours) brought in a dozen nouns, and several of them landed on words already in use. Three different papers were a ticket and two were a slip. The rule I held to is one word for one thing, and where a word has to serve twice the second use always carries its qualifier.
+
+| Word | It means | Never |
+|---|---|---|
+| ticket | A certificate of competence from the ticket office, kept in your book of tickets | The Company's carrying paper, or the paper after a whistle |
+| waybill | The Company's paper for a hold to be carried: a waybill, a short waybill. Also the article of that name on a mantelpiece | "ticket", "way bill" |
+| chit | The paper that comes out under the strip after a whistle | "ticket" |
+| slip | Said alone, the printed slip one neighbour sends another. Every other slip is named in full: betting slip, return slip, result slip, trial slip, routing slip, examiner's slip, fault slip | "an ask" as a noun |
+| bet | What is struck at the Tote. The betting slip is the form it is written on before it is struck | "slip" for a bet |
+| day sheet, box, posting | The day sheet has a box for each of the next three whistles, and a box holds one posting, which is the one job a machine does in a shift. In the Offices, where the time card has boxes of its own, it is "a box on your day sheet" | "run", "Same run", "tonight" for the next shift on the docket |
+| hold | Two crates carried on one posting | |
+| the call | The order in which the town's postings are settled at a whistle | |
+| hand | A resident counted in for a town job: a train's hands, a scheme's hands | |
+| share | A hand's cut of a town job, in crates: a share of the train, of the footings, of a subscription | What crates and bonds earn in a standing scheme |
+| holding, holder | What your crates and bonds have earned you in a scheme. The largest holder takes the name plate and the Clerk's chair | "shares", "shareholder" |
+| footings | What may be laid for the next scheme between one topping out and the next going up: one share, by a resident who has not placed that week. Also the bottom course of a scheme on the wall | |
+| plate | Said alone, the good. Every other plate is named in full: door plate (the printed notice on a resident's door), name plate (the largest holder's, on a scheme), brass plate (cast at the ticket office for a neighbour's deed), class plate, kill plate, and the hot, kick and live plates of a floor | |
+| lamp | Said alone, the lamp over a resident's door: lit, or out since a day. A lamp carried below or into the Offices is named (Stores lamp, a tender's lamp) or placed ("every lamp below") | "lamps" for the three lights on the strip |
+| peg | Hung on the peg board at the pit head against one of the next six whistles, so that others can come at the same hour. One each, and it binds nobody | |
+| pattern | The design a machine is built to. A pattern cut for a neighbour is a copy to read and to fight at the bench, and is never fielded | |
+| entry | A name entered: on the examiner's list, or a machine at a hearing. As a gift it is a neighbour's examiner's entry, paid for | |
+| notch | The size of a part at the bench: armour plate at notch 3. A level is a level of the Deep | "level" for a part |
+| early price | The Company's fixed price on a fight, before and after the fight | "public price" |
+| understudy | Nothing a resident reads. The ? sheet says the other names are worked by rule | The word itself, on any screen |
+| Keep a copy, Read a copy in | The two buttons that write the town to a file and read one back. A town has a number, not a seed | "save", "load", "export", "import", "seed" |
+
+Four collisions are left, because settling them means changing more than words. The bond that the earlier table left with two meanings still has them: a bond between crates and the Treasurer's bond issue are both in print. A turn is three beats in the Offices and is also what a resident gives on a main or on the Audit's resolution. A fight at a hearing is a bout at the bench, on the town ground and on the Tote's Saturday card. And the Offices spend a visit in "tonight" and "an evening" when the box it takes may be the 06.00 one.
+
 Unchanged because they work: charge, yard, street, docket, hearing, rota, keeper, waybill, chest, Clerk of Works, tin, marks, and from this book the wall, a bond, topped out, down tools, the tip, Company gang, class plate, the Tote, the cab, the refuge, the face, an inset, brass, tickets, trades, a practical, standing orders, the slip, the pool, the treble and the sweep.
 
 Three choices are left to you: whether credits become scrip (the [visit](#visit) part already calls a credit Company scrip, and the screens still print `cr`), whether an era becomes a Run ("Run 4"), and the title. Neon's candidates were Standing Orders, By Order, Closed Shop, Shift Whistle and The Gatehouse. I recommend Standing Orders, which fits a machine's orders, the Company's unrescinded instructions and the Offices' paperwork {mine}.

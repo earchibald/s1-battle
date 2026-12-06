@@ -387,7 +387,7 @@ export function deedBrings(deed: string, share: "first" | "tenth" | "half"): str
     return share === "first" ? `the horizon is quiet for three shifts${main ? `, and ${lower(MAINS[main].name)} ${verb(main)} opened to the town's vote` : ""}`
       : share === "tenth" ? "the town's turns on that main count double against the Company's setting" : "the post stands empty for the rest of the era";
   }
-  if (kind === "strongroom") return share === "first" ? "the department's files go on the open shelves for a week" : share === "tenth" ? "the files stay on the open shelves for the era" : "the Audit clerk moves in, and the department is harder from then on";
+  if (kind === "strongroom") return share === "first" ? "the department's files go on the open shelves for a week" : share === "tenth" ? "the files stay on the open shelves for the era" : "the Audit clerk moves in, and a time card there is issued short from then on";
   return "";
 }
 
@@ -428,7 +428,7 @@ export function onCount(ctx: Ctx, p: { deed?: string; n?: number; share?: string
       atOnce(`The watchman doubles his round in ${inDept(arg)}, and every drawer on the floor below is left open while he does.`, "offices", [[`offices.watchDouble.${arg}`, 1]]);
       said = addEffect(ctx, s, { what: `The ${dept(arg)} files are on the open shelves for any visitor to read.`, place: "offices", cause, by: who, until: shift + SHIFTS_PER_WEEK, mods: [[`offices.shelves.${arg}`, 1]], group: `${group}:shelves` }).what + " They stay there a week.";
     } else if (share === "tenth") said = eraLong(`The ${dept(arg)} files stay on the open shelves for the rest of the era.`, "offices", [[`offices.shelves.${arg}`, 1]]).what;
-    else said = eraLong(`The Audit clerk has moved into ${inDept(arg)}: the department is harder from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
+    else said = eraLong(`The Audit clerk has moved into ${inDept(arg)}: a time card there is issued short from now on.`, "offices", [[`offices.auditClerk.${arg}`, 1]]).what;
   }
   if (!said) return;
   hooter(ctx, `${label} by ${whoTxt}, ${nth}. ${said}`, whoTxt, deedPlace(deed));
@@ -1187,7 +1187,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     if (short < 1 || short > 2) continue;
     near++;
     const own = FIRSTS.find((f) => f.id === parseDeed(c.deed).kind);
-    out.push({ span: "week", mark: short === 1, text: `${c.label}: ${c.n} of ${c.next.need}. ${short === 1 ? "One more resident" : "Two more residents"} and ${c.next.brings}.`, pay: `Be one of them${own ? `: ${own.pays}` : ""}`, go: { place: c.place } });
+    out.push({ span: "week", mark: short === 1, text: `${c.label}: ${c.n} of ${c.next.need}. ${short === 1 ? "One more resident" : "Two more residents"} and ${c.next.brings}.`, pay: own ? `for your own first, ${own.pays}` : "the change, for the whole town", go: { place: c.place } });
   }
   return out.slice(0, 6);
 }

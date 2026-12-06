@@ -180,9 +180,9 @@ function tradePanel(ctx: Ctx, tr: TradeDef): HTMLElement {
     for (const b of R.BRANCHES) {
       const list = tickets.filter((t) => t.branch === b.id);
       body.push(h("h4", { style: { margin: "12px 0 2px" } }, `${b.name}  `, h("span.pg-dim", b.place)), h("div", list.map((t) => ticketBlock(ctx, t))));
-      if (b.id === "bench") body.push(h("p.pg-dim", "The Keeper list is withdrawn. A machine enters a hearing on its owner's press and no other way, so no order chooses what is sealed."));
+      if (b.id === "bench") body.push(h("p.pg-dim", "No order enters a machine at a hearing: that takes its owner's press."));
     }
-    if (tickets.length) body.push(note("The Runs branch is withdrawn. Your day sheet's three boxes do what Same run and Conditions did, and an order never fills a box you have not seen."));
+    if (tickets.length) body.push(note("No order fills a box on your day sheet: that takes your own press."));
   } else body.push(h("div", tickets.map((t) => ticketBlock(ctx, t))));
   return h("section.panel", { id: `pg-${tr.id}` }, h("h3.panel-title", tr.name), h("div.panel-body", body));
 }
@@ -190,7 +190,7 @@ function entriesPanel(ctx: Ctx): HTMLElement | null {
   const s = R.slice(ctx);
   const list = s.slots.map((e) => (e ? R.ticket(e.id) : undefined)).filter((t): t is TicketDef => !!t);
   if (!list.length) return null;
-  return panel("The examiner's list", note("Your next attempt at the task is judged from what the place records. Fail, and the entry stands: try again."),
+  return panel("The examiner's list", note("Your next attempt at the task is judged from what the place records. An attempt that fails leaves the entry standing."),
     list.map((t) => h("div.pg-t", h("div.pg-head", h("span.pg-name", R.title(t)), tag("entered", "note")), ...practicalBlock(ctx, t))));
 }
 function logPanel(ctx: Ctx): HTMLElement | null {
@@ -309,12 +309,12 @@ function giftForms(ctx: Ctx, to: string): HTMLElement[] {
   else plateBody.push(h("ul.pg-deeds", ds.map((d) => h("li", h("span.pg-dim", `${when(ctx, st.clock.era, d.shift)}.  `), d.text, " ",
     button("Cast a plate for this", () => act(ctx, () => R.castPlate(ctx, "you", to, d.key), `A brass plate is cast for ${name}.`), { disabled: !!plateWhy, title: plateWhy ?? `${R.PLATE_BRASS} brass` })))));
   if (plateWhy && ds.length) plateBody.push(h("p.pg-dim", plateWhy));
-  out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A plate"), tag(`${R.PLATE_BRASS} brass`, "note")), ...plateBody));
+  out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A brass plate"), tag(`${R.PLATE_BRASS} brass`, "note")), ...plateBody));
   // A pattern.
   const patWhy = R.canPattern(ctx, "you", to);
   const already = R.patternsHeld(ctx, to).find((x) => x.from === "you");
   out.push(h("div.pg-t", h("div.pg-head", h("span.pg-name", "A pattern"), tag(`${R.PATTERN_TAPE} tape`, "note")),
-    note(`A copy of ${p.bot.name}'s build and rule card as they stand now. ${name} may read it and fight it in trials at the bench, and may never field it. Giving a rival your pattern gives them your measure.`),
+    note(`A copy of ${p.bot.name}'s build and rule card as they stand now. ${name} may read it and fight it in trials at the bench, and may never field it. Whoever holds it can learn your machine at the bench.`),
     already ? h("p.pg-dim", `${name} holds your pattern of ${already.machine.name}, cut ${when(ctx, already.era, already.shift)}. A new one replaces it.`) : null,
     h("div.pg-btns", button(`Cut a pattern of ${p.bot.name} for ${name}`, () => act(ctx, () => R.givePattern(ctx, "you", to), `A pattern is cut for ${name}.`), { disabled: !!patWhy, title: patWhy ?? `${R.PATTERN_TAPE} tape` }),
       patWhy ? h("span.pg-dim", patWhy) : null)));
@@ -348,12 +348,12 @@ function givenTab(ctx: Ctx): HTMLElement[] {
   const out: HTMLElement[] = [
     grid(h("div.paper.pg-form", h("div.pg-form-title", "Given from below. Form T.4"), facts([
       ["In hand", `${p.brass} brass, ${p.punchTape} tape`],
-      ["A plate this week", s.lastWeek["plate:you"] === wk ? "cast" : "not yet"],
+      ["A brass plate this week", s.lastWeek["plate:you"] === wk ? "cast" : "not yet"],
       ["An entry this week", s.lastWeek["entry:you"] === wk ? "paid" : "not yet"],
       ["On your mantelpiece", String(R.mantelpiece(ctx, "you").length)],
       ["Patterns you hold", String(R.patternsHeld(ctx, "you").length)],
     ])), h("div",
-      note("What you bring up from below you may spend on the town or on a neighbour, never against one. A plate, a pattern or a neighbour's entry. Nothing bought with brass or tape goes into a hearing."),
+      note("What you bring up from below you may spend on the town or on a neighbour, never against one: a brass plate, a pattern or a neighbour's entry. Nothing bought with brass or tape goes into a hearing."),
       note("Credits never pass from purse to purse."))),
   ];
   if (!list.length) { out.push(panel("A neighbour", h("p.pg-dim", "Every other house in the town is to let."))); return out; }
@@ -368,8 +368,8 @@ function givenTab(ctx: Ctx): HTMLElement[] {
   const mine = R.mantelpiece(ctx, "you"), pats = R.patternsHeld(ctx, "you");
   out.push(panel("Your mantelpiece",
     mine.length ? h("ul", mine.map((pl) => h("li", h("b", "A brass plate. "), `Cast by ${nameOf(ctx, pl.from)}, ${when(ctx, pl.era, pl.shift)}. For the deed: ${cap(pl.deed)}`)))
-      : h("p.pg-dim", "No plates yet. A neighbour casts one for a deed of yours in the log."),
-    note("A plate is an article on the mantelpiece. It is kept, and the Offices hatch does not buy it.")));
+      : h("p.pg-dim", "No brass plates yet. A neighbour casts one for a deed of yours in the log."),
+    note("A brass plate is an article on the mantelpiece. It is kept, and the Offices hatch does not buy it.")));
   out.push(panel("Patterns you hold", pats.length ? h("div", pats.map((pt) => patternCard(ctx, pt))) : h("p.pg-dim", "None. A neighbour may cut you a pattern of their machine.")));
   const mineLog = s.gifts.filter((g) => g.from === "you" || g.to === "you").slice(-10).reverse();
   if (mineLog.length) out.push(panel("Given and received", h("ul", mineLog.map((g) => h("li", h("span.pg-dim", `${when(ctx, g.era, g.shift)}.  `), cap(g.text))))));
@@ -399,7 +399,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
     h("h2", "The ticket office"),
     h("p.pg-lede", "Tickets are certificates of competency, kept through the Audit. Each is struck when you pass its practical in the place itself. Standing orders run from the tape readers in your yard."),
     h("div.pg-tabs", tabBtn("book", "Your book"), tabBtn("orders", `Tape readers (${R.readersUsed(ctx)} of ${R.READERS})`), tabBtn("town", "The town's book"),
-      tabBtn("given", `Plates, patterns, entries${R.slice(ctx).news.length ? ` (${R.slice(ctx).news.length} new)` : ""}`)),
+      tabBtn("given", `Brass plates, patterns, entries${R.slice(ctx).news.length ? ` (${R.slice(ctx).news.length} new)` : ""}`)),
     ...(tab === "book" ? bookTab(ctx) : tab === "orders" ? readersTab(ctx) : tab === "town" ? townTab(ctx) : givenTab(ctx)),
   );
   const target = arrived && tab === "book" && sub && (R.OPERATOR as string[]).concat("foreman").includes(sub) ? el.querySelector(`#pg-${sub}`) : null;

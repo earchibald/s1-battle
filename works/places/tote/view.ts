@@ -23,7 +23,7 @@ let formOpen = "";
 
 const selKey = (s: Sel) => `${s.fid}|${s.side}|${s.pool ? "pool" : "fixed"}`;
 const signed = (n: number) => `${n >= 0 ? "+" : ""}${n} cr`;
-const slipsN = (n: number) => `${n} slip${n === 1 ? "" : "s"}`;
+const slipsN = (n: number) => `${n} bet${n === 1 ? "" : "s"}`;
 const KIND_NOTE: Record<string, string> = {
   saw: "A blade on an arm. It wears the other machine down in contact.",
   hammer: "One heavy blow and a stun, then a long wind-up.",
@@ -229,7 +229,7 @@ function challengePanel(ctx: Ctx, focus?: string): HTMLElement | null {
           h("span.tote-sub", "Waiting for a machine")),
         h("div.tote-foot",
           para(`The Company sends a unit down to the town ground against the first machine a resident enters, matched by its class to the machine entered. No line rides on it and there is no purse. Once a machine is entered the fight goes on the board and the Tote prices it. The owner may back it and may not bet against it.`),
-          para(h("strong", `${bot.name}, a ${bot.kind}`), `, as it stands at the bench. Until the early price shuts it fights as it stands at the bench, so a refit before then goes in with it; a slip of yours on it is void if it is refitted after the slip is struck. An entry cannot be taken back.`),
+          para(h("strong", `${bot.name}, a ${bot.kind}`), `, as it stands at the bench. Until the early price shuts it fights as it stands at the bench, so a refit before then goes in with it; a bet of yours on it is void if it is refitted after the bet is struck. An entry cannot be taken back.`),
           h("div.row",
             button(`Enter ${bot.name}`, () => {
               const r = enterChallenge(ctx, c.fid, "you");
@@ -263,8 +263,8 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
   draft = draft.filter((s) => { const f = fx.get(s.fid); return f && t.markets[s.fid] && !f.result; });
   const book = myBook(ctx);
   if (!draft.length) {
-    return panel("A new slip", para("Pick a price on the board to put it on the slip. One selection a fight, each struck as a single."),
-      note(`Limits: ${fmt.credits(RULES.fightLimit)} a fight and ${fmt.credits(RULES.weekLimit)} a week. ${fmt.credits(book.room)} of this week's is left. The Tote takes no doubles or trebles: a game that keeps its own save cannot keep a result from someone who copies the save, and a multiple pays too many times its stake to leave open to that.`));
+    return panel("Betting slip", para("Pick a price on the board to put it on the betting slip. One selection a fight, each struck as a single bet."),
+      note(`Limits: ${fmt.credits(RULES.fightLimit)} a fight and ${fmt.credits(RULES.weekLimit)} a week. ${fmt.credits(book.room)} of this week's is left. The Tote takes singles only: no doubles and no trebles.`));
   }
   const stakeInput = (value: number, set: (n: number) => void) => {
     const inp = h("input", { type: "number", min: "1", max: String(RULES.fightLimit), step: "1", value: String(value) }) as HTMLInputElement;
@@ -297,7 +297,7 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
   }
   lines.push(`Total stake ${total} cr. You hold ${ctx.state.player.credits} cr.`, `This week: ${RULES.weekLimit - book.room + total} of ${fmt.credits(RULES.weekLimit)}.`);
   const confirm = () => {
-    if (total > ctx.state.player.credits) { lastError = "Not enough credits for the whole slip."; ctx.redraw(); return; }
+    if (total > ctx.state.player.credits) { lastError = "Not enough credits for the whole betting slip."; ctx.redraw(); return; }
     const placed: Slip[] = [];
     for (const { req } of reqs) {
       const r = placeSlip(ctx, req);
@@ -305,24 +305,24 @@ function slipPanel(ctx: Ctx, t: ToteState): HTMLElement {
       placed.push(r.slip!);
     }
     if (placed.length) {
-      toast(`Slip struck: ${placed.reduce((n, s) => n + s.stake, 0)} cr held by the Tote until the fight is fought.`, "good");
+      toast(`Struck: ${placed.reduce((n, s) => n + s.stake, 0)} cr held by the Tote until the fight is fought.`, "good");
       draft = []; stakes = {};
     }
     ctx.redraw();
   };
-  return panel("A new slip",
+  return panel("Betting slip",
     h("div.tote-slip",
       selRows,
-      h("div.screen-title", "Before you confirm"),
+      h("div.screen-title", "Before it is struck"),
       h("div.paper", { style: { whiteSpace: "pre-wrap" } }, lines.join("\n")),
       lastError ? h("p.tote-err", lastError) : null,
-      h("div.row", button(`Strike the slip, ${total} cr`, confirm, { tone: "go", disabled: !allOk || total <= 0 }), button("Clear", () => { draft = []; lastError = ""; ctx.redraw(); })),
-      note(`The early price shown is the price paid. The Tote gives no chance for a fight still open: the chance is the price, and the form card is there to be read. No slip returns more than ${fmt.credits(RULES.maxReturn)}.`)));
+      h("div.row", button(`Strike the betting slip, ${total} cr`, confirm, { tone: "go", disabled: !allOk || total <= 0 }), button("Clear", () => { draft = []; lastError = ""; ctx.redraw(); })),
+      note(`The early price shown is the price paid. The Tote gives no chance for a fight still open: the chance is the price, and the form card is there to be read. No bet returns more than ${fmt.credits(RULES.maxReturn)}.`)));
 }
 
 function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
   const b = myBook(ctx);
-  const tally = (x: Tally) => `${x.staked - x.back} cr staked on ${x.slips} slip${x.slips === 1 ? "" : "s"}, ${x.returned} cr returned, ${x.won} came in`;
+  const tally = (x: Tally) => `${x.staked - x.back} cr staked on ${x.slips} bet${x.slips === 1 ? "" : "s"}, ${x.returned} cr returned, ${x.won} came in`;
   // Against a neighbour by name: the one you follow, or failing that whoever stands furthest ahead on the era.
   const tips = tipsters(ctx).filter((x) => x.who !== "you");
   const rival = tips.find((x) => x.who === t.follow) ?? tips[0];
@@ -330,8 +330,8 @@ function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
     ["Staked", `${b.week.staked - b.week.back} cr of the week's ${fmt.credits(RULES.weekLimit)}`],
     ["Returned", fmt.credits(b.week.returned)],
     ["Up or down", signed(net(b.week))],
-    ["Slips", `${b.week.slips} struck, ${b.week.won} came in`],
-    ["Held by the Tote", `${b.held} cr on ${b.openN} open slip${b.openN === 1 ? "" : "s"}`],
+    ["Bets", `${b.week.slips} struck, ${b.week.won} came in`],
+    ["Held by the Tote", `${b.held} cr on ${b.openN} open bet${b.openN === 1 ? "" : "s"}`],
     ["Room this week", `${b.room} cr`],
     ["Last week", b.last ? `${tally(b.last)}: ${signed(net(b.last))}` : "nothing"],
     ["This era", b.era.slips ? `${tally(b.era)}: ${signed(net(b.era))}` : "nothing"],
@@ -339,20 +339,20 @@ function weekPanel(ctx: Ctx, t: ToteState): HTMLElement {
   if (rival) rows.push([`Against ${whoName(ctx, rival.who)}`, `${whoName(ctx, rival.who)} is ${signed(net(rival.era))} on the era over ${slipsN(rival.era.slips)}. You are ${signed(net(b.era))} over ${slipsN(b.era.slips)}.`]);
   return panel("Your book this week",
     facts(rows),
-    note(`Up or down counts every slip struck this week, with stakes still held by the Tote counted as down until their fights are fought. Over time the early price keeps a few credits in every 100 staked at random. Nothing else in the Works needs a bet.`));
+    note(`Up or down counts every bet struck this week, with stakes still held by the Tote counted as down until their fights are fought. Over time the early price keeps a few credits in every 100 staked at random. Nothing else in the Works needs a bet.`));
 }
 
 function howPanel(ctx: Ctx): HTMLElement {
   const flags = ctx.state.flags ?? {};
   const standing = flags[STANDING] ? Math.min(RULES.fightLimit, Math.floor(Number(flags[`${STANDING}.stake`]) || 0)) : 0;
   return panel("How the Tote works",
-    standing ? para(h("strong", `Your standing bet: ${standing} cr on your own machine in each fight it stands in.`), " It goes on only with something you do: a claim filed, Stand pressed, an entry in the open challenge, a slip struck here, or a box of yours on the day sheet when its whistle sounds. It never goes on by itself, and once a fight.") : null,
-    para("A slip is struck ahead and settles at the whistle its fight is fought, whether you are here or not. The stake is held by the Tote until then. A fight not fought, or drawn, returns every stake on it, at the Audit as at any other whistle."),
-    para(`The early price is the Company's book: the Company takes the other side of every slip struck at it, and the price is fixed when you take it. The pool is residents' stakes and nothing else, and its list names only those who staked. It pays out what is in it, less ${RULES.rakePct}% (a third of that to the town chest, and never more than the losing side put in); with money on one side only, every stake comes back.`),
-    para("You may back a machine of your own crew and may never bet against one. A slip on your own crew's machine is a slip on the machine the public has seen: the Tote refuses it if the machine has been refitted since it last fought, and returns the stake if it is refitted before the bell."),
-    para(`Limits: ${fmt.credits(RULES.fightLimit)} a fight, ${fmt.credits(RULES.weekLimit)} a week, and no slip returns more than ${fmt.credits(RULES.maxReturn)}, so ${fmt.credits(RULES.fightLimit)} goes on at up to ${fracText(ladderFloor(RULES.maxReturn / RULES.fightLimit) ?? [1, 1])} and a longer price takes less. Every resident is held to the same limits and stakes from their own purse. The Tote is a reason to watch other crews' machines. It is not a living.`),
-    para("Singles only. Doubles and trebles are off the slip until the Tote keeps its book away from the resident's own save."),
-    para("The town ground's bouts have no seed until their bell. It is drawn at that whistle from the town as the whistle left it. Hearings and the Audit's claims take a new seed each time a slip is struck or a whistle sounds, until their entries are sealed: a hearing's when the yard's docket closes, three whistles before the bell, an Audit claim's a whistle before. The seal draws the last seed, and from then nothing moves it and the Tote takes no money on the fight. A fight already fought keeps its seed, so a replay is the fight."));
+    standing ? para(h("strong", `Your standing bet: ${standing} cr on your own machine in each fight it stands in.`), " It goes on only with something you do: a claim filed, Stand pressed, an entry in the open challenge, a bet struck here, or a box of yours on the day sheet when its whistle sounds. It never goes on by itself, and once a fight.") : null,
+    para("A bet is struck ahead and settles at the whistle its fight is fought, whether you are here or not. The stake is held by the Tote until then. A fight not fought, or drawn, returns every stake on it, at the Audit as at any other whistle."),
+    para(`The early price is the Company's book: the Company takes the other side of every bet struck at it, and the price is fixed when you take it. The pool is residents' stakes and nothing else, and its list names only those who staked. It pays out what is in it, less ${RULES.rakePct}% (a third of that to the town chest, and never more than the losing side put in); with money on one side only, every stake comes back.`),
+    para("You may back a machine of your own crew and may never bet against one. A bet on your own crew's machine is a bet on the machine the public has seen: the Tote refuses it if the machine has been refitted since it last fought, and returns the stake if it is refitted before the bell."),
+    para(`Limits: ${fmt.credits(RULES.fightLimit)} a fight, ${fmt.credits(RULES.weekLimit)} a week, and no bet returns more than ${fmt.credits(RULES.maxReturn)}, so ${fmt.credits(RULES.fightLimit)} goes on at up to ${fracText(ladderFloor(RULES.maxReturn / RULES.fightLimit) ?? [1, 1])} and a longer price takes less. Every resident is held to the same limits and stakes from their own purse. The Tote is not a living.`),
+    para("The Tote takes singles only: no doubles and no trebles."),
+    para("No fight is settled before its entries are sealed. A bout on the town ground is drawn at its bell, from the town as that whistle left it. A hearing is sealed when the yard's docket closes, three whistles before the bell, and an Audit claim a whistle before. Until the seal, every bet struck and every whistle sounded changes how the fight will fall. From the seal nothing changes it, and the Tote takes no money on it. A fight already fought is kept as it was fought, and the replay shows it."));
 }
 
 // ---------------------------------------------------------------- the slip's four rows
@@ -387,15 +387,15 @@ function slipsTab(ctx: Ctx, t: ToteState): HTMLElement {
   const open = by("open"), closed = by("closed"), fought = by("fought").reverse(), paid = by("paid").slice(-12).reverse();
   const head = (label: string, says: string, extra?: HTMLElement | null) => h("div.tote-rowhead", h("b", label), h("span.tote-sub", says), extra ?? null);
   const list = (row: Row, slips: Slip[], empty: string) => (slips.length ? slips.map((s) => ticket(ctx, t, s, row)) : h("div.tote-sub", empty));
-  return panel("Your slip",
+  return panel("Your bets",
     h("div.tote-rows",
       head("Open", "Struck, and more than a whistle from the fight."), list("open", open, "None."),
-      head("Closed", "The fight is at the next whistle, or its entries are sealed. Nothing more can be done to the slip."), list("closed", closed, "None."),
+      head("Closed", "The fight is at the next whistle, or its entries are sealed. Nothing more can be done to the bet."), list("closed", closed, "None."),
       head("Fought", "The result is in and any return is in your purse. Read it here, then file it.",
         fought.length ? button(`File ${fought.length === 1 ? "it" : `all ${fought.length}`} under Paid`, () => { fileRead(ctx); ctx.redraw(); }, { tone: "go" }) : null),
       list("fought", fought, "None."),
       head("Paid", "Read and filed. The last twelve."), list("paid", paid, "None yet.")),
-    note("A bet moves down the rows: open, closed a whistle before its fight (a hearing when its docket closes), fought at the whistle, paid once you have read it. A slip not read in two days is filed for you."));
+    note("A bet moves down the sheet: open, closed a whistle before its fight (a hearing when its docket closes), fought at the whistle, paid once you have read it. A bet not read in two days is filed for you."));
 }
 
 // ---------------------------------------------------------------- neighbours
@@ -411,7 +411,7 @@ function neighboursTab(ctx: Ctx, t: ToteState): HTMLElement {
       h("td", `${x.era.slips}`), h("td", `${x.era.won}`), h("td", `${x.era.staked - x.era.back}`), h("td", signed(net(x.era))), h("td", signed(net(x.week))),
       h("td", me ? null : x.who === t.follow
         ? button("Stop", () => { follow(ctx, null); ctx.redraw(); })
-        : button("Follow", () => { follow(ctx, x.who); ctx.redraw(); }, { title: "Follow one neighbour's slips. It costs nothing and they are not told." })));
+        : button("Follow", () => { follow(ctx, x.who); ctx.redraw(); }, { title: "Follow one neighbour's bets. It costs nothing and they are not told." })));
   });
   const closed = board(ctx).filter((f) => backers(ctx, f));
   const followed = t.follow ? neighbourSlips(ctx, t.follow) : [];
@@ -420,20 +420,20 @@ function neighboursTab(ctx: Ctx, t: ToteState): HTMLElement {
   return h("div",
     h("div.grid",
       panel(`The tipsters' table, Era ${ctx.state.clock.era}`, tips.length
-        ? h("div.tote-scroll", h("table.tbl", h("thead", h("tr", ["", "Name", "Slips", "Came in", "Staked", "Era", `Week ${t.week.n}`, ""].map((x) => h("th", x)))), h("tbody", rows)))
-        : para("Nobody has struck a slip this era."),
-        note("Every slip is struck by name. The table is the era's record, with the week beside it. It pays nothing.")),
+        ? h("div.tote-scroll", h("table.tbl", h("thead", h("tr", ["", "Name", "Bets", "Came in", "Staked", "Era", `Week ${t.week.n}`, ""].map((x) => h("th", x)))), h("tbody", rows)))
+        : para("Nobody has struck a bet this era."),
+        note("Every bet is struck by name. The table is the era's record, with the week beside it. It pays nothing.")),
       panel(t.follow ? `You follow ${fName}` : "Follow a neighbour",
         t.follow
           ? [
-            para(fTip ? `${fName} has struck ${slipsN(fTip.era.slips)} this era, ${fTip.era.won} came in: ${signed(net(fTip.era))}.` : `${fName} has struck no slip this era.`),
+            para(fTip ? `${fName} has struck ${slipsN(fTip.era.slips)} this era, ${fTip.era.won} came in: ${signed(net(fTip.era))}.` : `${fName} has struck no bet this era.`),
             followed.length ? followed.slice(0, 8).map((x) => h("div.row",
               h("span.tote-m", when(x.when)), h("span", x.text),
               x.closed ? button("See the fight", () => ctx.go(ID, `fixture:${x.fid}`)) : x.result && x.result.outcome !== "void" ? button("Watch", () => watch(ctx, x.result!)) : null))
               : para("Nothing of theirs is on a closed fight, and none has been fought since you followed."),
-            note("You see a neighbour's slip when its fight closes, as anyone at the board does, and the Shift Report says how it went. Their open slips on fights still taking early money are not shown to anyone."),
+            note("You see a neighbour's bet when its fight closes, as anyone at the board does, and the Shift Report says how it went. Their open bets on fights still taking early money are not shown to anyone."),
           ]
-          : [para("Follow one neighbour from the table. Their slips are picked out on the board once a fight closes, the docket says when they are on a fight, and the Shift Report says how it went."), note("One at a time. It costs nothing.")])),
+          : [para("Follow one neighbour from the table. Their bets are picked out on the board once a fight closes, the docket says when they are on a fight, and the Shift Report says how it went."), note("One at a time. It costs nothing.")])),
     panel("Who is on what: fights now closed",
       closed.length ? closed.map((f) => h("div", { style: { margin: "0 0 10px" } },
         h("div", h("span.tote-m", `${when(f.shift)}  ${f.a.name} against ${f.b.name}`), h("span.tote-sub", `  ${f.title}`)),
@@ -451,11 +451,11 @@ function openEntries(ctx: Ctx, r: ResultRec): number | undefined {
   return r.trueA;
 }
 function pricesWords(r: ResultRec): string {
-  const pub = `The public price at the close: ${r.a.name} ${r.closeA ? fracText(r.closeA) : "not offered"}, ${r.b.name} ${r.closeB ? fracText(r.closeB) : "not offered"}.`;
+  const pub = `The early price at the close: ${r.a.name} ${r.closeA ? fracText(r.closeA) : "not offered"}, ${r.b.name} ${r.closeB ? fracText(r.closeB) : "not offered"}.`;
   if (r.trueA === undefined) return pub;
   const gap = Math.round(Math.abs(r.pubA - r.trueA) * 100);
   const fav = r.trueA >= r.pubA ? r.a.name : r.b.name;
-  return `${pub} On the entries as fought, trial fights make it ${r.a.name} ${fracText(fairFrac(r.trueA))}, ${r.b.name} ${fracText(fairFrac(1 - r.trueA))}. ${gap < 4 ? "The public price was right." : `The public price sold ${fav} short by ${gap} in 100.`}`;
+  return `${pub} On the entries as fought, trial fights make it ${r.a.name} ${fracText(fairFrac(r.trueA))}, ${r.b.name} ${fracText(fairFrac(1 - r.trueA))}. ${gap < 4 ? "The early price was right." : `The early price sold ${fav} short by ${gap} in 100.`}`;
 }
 
 function watch(ctx: Ctx, r: ResultRec): void {
@@ -489,9 +489,9 @@ function resultsTab(ctx: Ctx, t: ToteState): HTMLElement {
   const machines = Object.keys(t.form).slice(-14).reverse();
   return h("div",
     panel("Results", results.length
-      ? h("div.tote-scroll", h("table.tbl", h("thead", h("tr", ["When", "Fight", "How it went, and who was on it", "The public price and the truth", "Pool", ""].map((x) => h("th", x)))), h("tbody", resRows)))
+      ? h("div.tote-scroll", h("table.tbl", h("thead", h("tr", ["When", "Fight", "How it went, and who was on it", "The early price and the entries as fought", "Pool", ""].map((x) => h("th", x)))), h("tbody", resRows)))
       : para("No results yet. The first bouts are fought at the next whistles."),
-      note("Entries are sealed until the bell and open after it. The Tote's price is made without them; after the fight you may open them and see how far out the public price was.")),
+      note("Entries are sealed until the bell and open after it. The Tote's price is made without them; after the fight you may open them and see how far out the early price was.")),
     h("div.grid",
       panel("Form book", machines.length ? facts(machines.map((key) => {
         const fm = t.form[key]!;
@@ -504,7 +504,7 @@ function resultsTab(ctx: Ctx, t: ToteState): HTMLElement {
           ["The Company's book", `${signed(t.bank.house)} to the Company, on the early price and the rake`],
           ["Rake to the town chest", `${t.bank.chest} cr`],
           ["Your neighbours at the rail", `${signed(Object.entries(t.era.tally).filter(([w]) => w !== "you").reduce((n, [, x]) => n + net(x), 0))} between them this era, from their own purses`],
-          ["Held by the Tote", `${t.bank.escrow} cr on ${t.slips.filter((s) => s.status === "open").length} open slips`],
+          ["Held by the Tote", `${t.bank.escrow} cr on ${t.slips.filter((s) => s.status === "open").length} open bets`],
         ]),
         note("Records of the era go into the Register."))));
 }
@@ -529,7 +529,7 @@ export function mountTote(el: HTMLElement, ctx: Ctx, sub?: string): void {
   el.append(
     h("h2", "The Tote"),
     note("The totalisator in the Grandstand. Stakes are in credits only, and credits are cleared at the Audit."),
-    h("div.tote-tabs", tabBtn("board", "The board"), tabBtn("slips", `Your slip (${openN} open${unread ? `, ${unread} to read` : ""})`), tabBtn("neighbours", "Neighbours"), tabBtn("records", "Results")),
+    h("div.tote-tabs", tabBtn("board", "The board"), tabBtn("slips", `Your bets (${openN} open${unread ? `, ${unread} to read` : ""})`), tabBtn("neighbours", "Neighbours"), tabBtn("records", "Results")),
   );
   scheduleStrip(ctx);
   // #tote/watch:<fixture id> (or "watch:last") opens a recorded fight's replay over the results, once per visit.

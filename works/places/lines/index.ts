@@ -10,7 +10,7 @@ export const lines: System = {
   title: "The yard",
   nav: true,
   order: 10,
-  blurb: "Your bot, your lines and the week's hearings.",
+  blurb: "Your machine, your lines and the week's hearings.",
   init(ctx) {
     slice(ctx);
     syncFitted(ctx);

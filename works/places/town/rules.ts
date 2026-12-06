@@ -480,7 +480,7 @@ export function playerPlace(ctx: Ctx, g: Good, n = 1, slot?: { r: number; i: num
     const at = k === 0 && slot ? slot : bestSlot(ctx, sc, g, "you");
     if (!at || !isOpen(sc, at.r, at.i) || sc.rows[at.r]!.slots[at.i]!.g !== g) {
       if (crates) break;
-      return { ok: false, why: `No open slot takes ${goodName(g)} just now.` };
+      return { ok: false, why: `No open place takes ${goodName(g)} just now.` };
     }
     if (!takeCrates(ctx, "you", g, 1)) {
       if (crates) break;
@@ -702,11 +702,11 @@ function topOut(ctx: Ctx, sc: Scheme): void {
   repayBonds(ctx);
   ctx.emit(EV.toppedOut, { schemeId: sc.key, name: def.name, lastBy: sc.lastBy, topHolder: sc.topHolder });
   const lastName = nameOf(ctx, sc.lastBy);
-  ctx.notice(`TOPPING OUT. The ${def.name} (Scheme ${sc.no}) is topped out. ${byChest ? "Last crate commissioned by the Treasurer from the chest" : `Last crate placed by ${lastName}`}. Most shares: ${nameOf(ctx, sc.topHolder)}, ${holders[0]?.[1] ?? 0}. ${def.effect}`,
+  ctx.notice(`TOPPING OUT. The ${def.name} (Scheme ${sc.no}) is topped out. ${byChest ? "Last crate commissioned by the Treasurer from the chest" : `Last crate placed by ${lastName}`}. Largest holder: ${nameOf(ctx, sc.topHolder)}, ${holders[0]?.[1] ?? 0}. ${def.effect}`,
     { kind: "hooter", place: "town", cause: byChest ? nameOf(ctx, s.chairs.treasurer?.holder) : lastName });
   if (!byChest) ctx.enter(`Topped out the ${def.name}`, lastName, { place: "town" });
-  minute(ctx, `The ${def.name} topped out. Star to ${lastName}; most shares ${nameOf(ctx, sc.topHolder)}.`);
-  if (sc.topHolder) ctx.enter(`Most shares in the ${def.name}`, nameOf(ctx, sc.topHolder), { place: "town" });
+  minute(ctx, `The ${def.name} topped out. Star to ${lastName}; largest holder ${nameOf(ctx, sc.topHolder)}.`);
+  if (sc.topHolder) ctx.enter(`Largest holder in the ${def.name}`, nameOf(ctx, sc.topHolder), { place: "town" });
   // The Clerk's chair goes to the largest shareholder of the scheme just raised: not the sitting Clerk, nor a resident in another chair.
   if (s.founded.clerk) {
     const now = ctx.state.clock.shift;
@@ -717,8 +717,8 @@ function topOut(ctx: Ctx, sc: Scheme): void {
       s.chairs.clerk = { holder: who, from: now, until: nextMeeting(ctx, now + 1) };
       s.chairLog.push({ chair: "clerk", who, from: now, until: nextMeeting(ctx, now + 1) });
       if (s.chairLog.length > 40) s.chairLog.splice(0, s.chairLog.length - 40);
-      ctx.notice(`${nameOf(ctx, who)} takes the Clerk's chair with ${sc.shares[who] ?? 0} shares in the ${def.name}, and picks the next scheme.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
-      minute(ctx, `Clerk of Works: ${nameOf(ctx, who)}, on ${sc.shares[who] ?? 0} shares in the ${def.name}.`);
+      ctx.notice(`${nameOf(ctx, who)} takes the Clerk's chair with a holding of ${sc.shares[who] ?? 0} in the ${def.name}, and picks the next scheme.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
+      minute(ctx, `Clerk of Works: ${nameOf(ctx, who)}, on a holding of ${sc.shares[who] ?? 0} in the ${def.name}.`);
     }
   }
   drawNext(ctx);
@@ -944,7 +944,7 @@ function wallOffer(ctx: Ctx, who: string): TownOffer | null {
     if (g) {
       const name = SCHEME_BY_KEY[sc.key]!.name;
       return { good: g, for: "wall", ref: sc.key, label: `the wall, ${goodName(g)}`, cost: cost(g),
-        text: `The ${name} wants ${need[g]} ${goodName(g)}. Carry ${HOLD} home from the gate, ${cost(g)} cr out. Placed, each crate earns a holding in the building, and more for a bond with another street.` };
+        text: `The ${name} wants ${need[g]} ${goodName(g)}. Carry ${HOLD} home from the gate, ${cost(g)} cr out. Placed, each crate adds to your holding in the building, and a bond with another street adds more.` };
     }
   }
   if (footingsRoom(ctx, who) > 0) {
@@ -1540,7 +1540,7 @@ export function orderOptions(ctx: Ctx): OrderOption[] {
       // The order is spread over the slots that wait, up to four times the gate price a crate.
       const rate = Math.max(10, 5 * Math.floor(Math.min(4 * gate(ctx, g), amount / Math.max(1, need[g] ?? 1)) / 5));
       const name = SCHEME_BY_KEY[sc.key]!.name;
-      out.push({ kind: "wall", good: g, rate, target: sc.key, reason: `The ${name} waits on ${goodName(g)}: ${plural(need[g] ?? 0, "slot")} take it.`,
+      out.push({ kind: "wall", good: g, rate, target: sc.key, reason: `The ${name} waits on ${goodName(g)}: ${plural(need[g] ?? 0, "place")} take it.`,
         does: `${rate} cr from the chest for every crate of ${goodName(g)} placed on the ${name} this week, up to ${amount} cr.` });
     }
   }
@@ -1665,7 +1665,7 @@ function standingOrders(ctx: Ctx): void {
       if (r.ok) {
         const bonds = [...new Set(r.bonds.map((x) => nameOf(ctx, x)))];
         const left = wallRoom(ctx, "you");
-        said("foreman.town.2", `wall: ${qty(r.crates, wg)} on the ${SCHEME_BY_KEY[sc.key]!.name}, ${plural(r.shares, "share")}${bonds.length ? `, bonds with ${bonds.join(", ")}` : ""}${r.last ? ". The last crate was yours: the star" : ""}.${!r.last && !left ? ` Your ${released(ctx) ? "two shares are" : "share is"} given for the week.` : ""}`);
+        said("foreman.town.2", `wall: ${qty(r.crates, wg)} on the ${SCHEME_BY_KEY[sc.key]!.name}, ${r.shares} on your holding${bonds.length ? `, bonds with ${bonds.join(", ")}` : ""}${r.last ? ". The last crate was yours: the star" : ""}.${!r.last && !left ? ` Your ${released(ctx) ? "two shares are" : "share is"} given for the week.` : ""}`);
       }
     } else if (!march(ctx) && footingsRoom(ctx, "you") > 0 && footGoods(s).includes(wg)) {
       const n = Math.min(footingsRoom(ctx, "you"), have(ctx, "you", wg));
@@ -1705,10 +1705,10 @@ export function onRunSold(ctx: Ctx, p: { who?: string; good?: Good; crates?: num
   const s = town(ctx);
   const rec = (s.records ??= {});
   const line = `${qty(p.crates, p.good)}, ${p.road ?? "from the gate"}, paid ${p.credits ?? 0} cr, ${ctx.when()}.`;
-  if (!ctx.state.player.articles.some((a) => a.id === "town-waybill-first")) keepArticle(ctx, { id: "town-waybill-first", name: "Way bill, your first hold carried", worth: 5, from: "Trade", docket: `${line} Signed at the bin.` });
+  if (!ctx.state.player.articles.some((a) => a.id === "town-waybill-first")) keepArticle(ctx, { id: "town-waybill-first", name: "Waybill, your first hold carried", worth: 5, from: "Trade", docket: `${line} Signed at the bin.` });
   if ((p.credits ?? 0) > (rec.sale ?? 0) && (p.credits ?? 0) >= 60) {
     rec.sale = p.credits ?? 0;
-    keepArticle(ctx, { id: "town-waybill-best", name: "Way bill, the best paid hold you have carried", worth: 10, from: "Trade", docket: `${line} Framed while it stands.` });
+    keepArticle(ctx, { id: "town-waybill-best", name: "Waybill, the best paid hold you have carried", worth: 10, from: "Trade", docket: `${line} Framed while it stands.` });
   }
 }
 /** A slip settled at the Tote: the best paid slip is kept, framed, and replaced when a better one is paid. */
@@ -1717,7 +1717,7 @@ export function onBet(ctx: Ctx, p: { who?: string; stake?: number; returned?: nu
   const rec = (town(ctx).records ??= {});
   if ((p.returned ?? 0) <= (rec.slip ?? 0)) return;
   rec.slip = p.returned ?? 0;
-  keepArticle(ctx, { id: "town-slip-best", name: "A paid slip from the Tote, framed", worth: 5, from: "the Tote", docket: `${p.stake} cr staked and ${p.returned} cr paid, ${ctx.when()}. The best slip you have had paid.` });
+  keepArticle(ctx, { id: "town-slip-best", name: "Betting slip, paid by the Tote, framed", worth: 5, from: "the Tote", docket: `${p.stake} cr staked and ${p.returned} cr paid, ${ctx.when()}. The best bet you have had paid.` });
 }
 
 // ---------------------------------------------------------------- the whistle
@@ -1818,7 +1818,7 @@ export function agenda(ctx: Ctx): string[] {
     const mine = (k === "treasurer" ? s.fort.fullLoad : s.fort.wins).you ?? 0;
     out.push(`${CHAIR_NAME[k]}: ${l ? `passes to ${whoOf(ctx, l.who)} on ${k === "treasurer" ? plural(l.n, "crate") + " loaded on full trains" : plural(l.n, "hearing") + " won"}` : "nobody has a count yet; it goes by crates on the wall"}. Your count: ${mine}.`);
   }
-  if (s.founded.clerk) out.push(`Clerk of Works: not decided here. ${s.chairs.clerk ? `${whoOf(ctx, s.chairs.clerk.holder)} sits` : "Vacant"} until the scheme under scaffold tops out, when the chair goes to its largest shareholder.`);
+  if (s.founded.clerk) out.push(`Clerk of Works: not decided here. ${s.chairs.clerk ? `${whoOf(ctx, s.chairs.clerk.holder)} sits` : "Vacant"} until the scheme under scaffold tops out, when the chair goes to its largest holder.`);
   if (s.election) out.push(`Election of the Mayor: ${s.election.candidates.length ? s.election.candidates.map((x) => whoOf(ctx, x)).join(", ") : "nobody stands yet"}. Each street has one vote.`);
   return out;
 }
@@ -1897,7 +1897,7 @@ function fillChairs(ctx: Ctx): void {
       const until = nextMeeting(ctx, now + 1);
       s.chairs.clerk = { holder: who, from: now, until };
       s.chairLog.push({ chair: "clerk", who, from: now, until });
-      ctx.notice(`${nameOf(ctx, who)} takes up the Clerk's chair, empty since the ${SCHEME_BY_KEY[last!.key]!.name} topped out, on ${last!.shares[who] ?? 0} shares in it.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
+      ctx.notice(`${nameOf(ctx, who)} takes up the Clerk's chair, empty since the ${SCHEME_BY_KEY[last!.key]!.name} topped out, on a holding of ${last!.shares[who] ?? 0} in it.`, { place: "town", cause: nameOf(ctx, who), kind: "board" });
     }
   }
   for (const k of ["treasurer", "marshal"] as const) {
@@ -2185,8 +2185,8 @@ export function docket(ctx: Ctx): DocketLine[] {
     const left = slotCount(sc) - filledCount(sc);
     const fits = GOODS.filter((g) => (store[g] ?? 0) > 0 && openSlots(sc, g).length);
     const n = fits.reduce((a, g) => a + Math.min(store[g] ?? 0, openSlots(sc, g).length), 0);
-    const pay = n ? `Your ${n} crate${n > 1 ? "s" : ""} (${fits.map(goodName).join(", ")}): ${plural(n, "share")} and more for bonds${def.takings ? `, in ${def.takings} cr a week of takings` : ""}${n >= left ? ", and the star for the last crate" : ""}`
-      : `A share a crate, one more for each bond with another street${def.takings ? `; ${def.takings} cr a week in dividends` : ""}`;
+    const pay = n ? `Your ${n} crate${n > 1 ? "s" : ""} (${fits.map(goodName).join(", ")}): ${n} on your holding and more for bonds${def.takings ? `, in ${def.takings} cr a week of takings` : ""}${n >= left ? ", and the star for the last crate" : ""}`
+      : `A holding of 1 a crate, 1 more for each bond with another street${def.takings ? `; ${def.takings} cr a week in dividends` : ""}`;
     const room = wallRoom(ctx, "you");
     const held = sc.cut?.hands.includes("you") && !released(ctx) && !(weekBook(ctx).wall.you ?? 0);
     out.push({ span: "week", text: `${def.name}: ${left} crate${left === 1 ? "" : "s"} to topping out. ${room ? `${held ? "Your share is held for you to Thursday 22.00" : "Your share this week"}: ${plural(room, "crate")}.` : "Your shares this week are given."} Open: ${tally(openSlots(sc).map((o) => sc.rows[o.r]!.slots[o.i]!.g))}.`, pay, mark: room > 0 && left <= 12, go: { place: "town", sub: "scheme" } });
@@ -2195,7 +2195,7 @@ export function docket(ctx: Ctx): DocketLine[] {
     const m = s.monument;
     const spare = GOODS.reduce((a, g) => a + (store[g] ?? 0), 0);
     out.push({ span: march(ctx) ? "tonight" : "week", text: `${march(ctx) ? "Schemes are stopped for the Audit. " : ""}The monument stands at ${plural(monumentCourses(s), "course")}: ${T.course - (m.total % T.course)} crates to the next. ${plural(m.week === ctx.week() ? m.weekCrates : 0, "crate")} placed this week.${march(ctx) && spare ? ` Your store's ${plural(spare, "crate")} go back to the Company at the gates unless they go in.` : ""}`,
-      pay: "Any crate of any good. Your name cut on its plaque; no shares", mark: march(ctx) && spare > 0, go: { place: "town", sub: "scheme" } });
+      pay: "Any crate of any good. Your name cut on its plaque; no holding", mark: march(ctx) && spare > 0, go: { place: "town", sub: "scheme" } });
   }
   const o = s.orders.filter((x) => x.leaves > now).sort((a, b) => a.leaves - b.leaves)[0];
   if (o) {
@@ -2301,8 +2301,8 @@ export function demo(ctx: Ctx): boolean {
       { id: "demo-plate", name: "Kill plate, GANGER 7A", worth: 25, from: "lines", docket: "Hearing, Line 7-A. TIN OPENER beat GANGER 7A in 41 seconds." },
       { id: "demo-deep", name: "Overman's tally, brass", worth: 30, from: "the Deep", docket: "Taken from the overman on Level 2, Era 1, Week 1, Tuesday 14.00." },
       { id: "demo-file", name: "A pending file, Wages", worth: 20, from: "The Offices, pending files", docket: "Wages, ground floor. Carried out under the clerk's nose at 22.00." },
-      { id: "town-waybill-first", name: "Way bill, your first hold carried", worth: 5, from: "Trade", docket: "2 plate, the gate to the 17-A bin, paid 54 cr, Era 1, Week 1, Monday 14.00. Signed at the bin." },
-      { id: "town-slip-best", name: "A paid slip from the Tote, framed", worth: 5, from: "the Tote", docket: "100 cr staked and 260 cr paid, Era 1, Week 1, Monday 22.00. The best slip you have had paid." },
+      { id: "town-waybill-first", name: "Waybill, your first hold carried", worth: 5, from: "Trade", docket: "2 plate, the gate to the 17-A bin, paid 54 cr, Era 1, Week 1, Monday 14.00. Signed at the bin." },
+      { id: "town-slip-best", name: "Betting slip, paid by the Tote, framed", worth: 5, from: "the Tote", docket: "100 cr staked and 260 cr paid, Era 1, Week 1, Monday 22.00. The best bet you have had paid." },
     );
   }
   // A town that has spent its chest on its streets, and a house with a back kitchen, for the house screen.

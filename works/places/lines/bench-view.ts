@@ -89,8 +89,8 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       return [
         h("b", p.label),
         h("span", h("span.dim", p.does), h("br"), h("span", `Now: ${partFigure(d, p.key)}.`)),
-        h("span", { style: { whiteSpace: "nowrap" } }, button("-", () => { d.levels[p.key] = lv - 1; paint(); }, { disabled: lv <= 0, title: "One level off" }), h("b", ` ${lv} `),
-          button("+", () => { d.levels[p.key] = lv + 1; paint(); }, { disabled: lv >= BENCH_MAX_LEVEL, title: lv < BENCH_MAX_LEVEL ? `The next level costs ${up} more` : "Top level" })),
+        h("span", { style: { whiteSpace: "nowrap" } }, button("-", () => { d.levels[p.key] = lv - 1; paint(); }, { disabled: lv <= 0, title: "One notch off" }), h("b", ` ${lv} `),
+          button("+", () => { d.levels[p.key] = lv + 1; paint(); }, { disabled: lv >= BENCH_MAX_LEVEL, title: lv < BENCH_MAX_LEVEL ? `The next notch costs ${up} more` : "The highest notch" })),
         `${BENCH_LEVEL_COST[lv]}`, lv < BENCH_MAX_LEVEL ? `+${up}` : "",
       ];
     });
@@ -100,7 +100,7 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       return [
         h("b", t.label), h("span.dim", t.does), `${t.cost}`,
         t.required ? tag("always fitted", "dim") : on
-          ? button("Take off", () => { d.techniques = d.techniques.filter((m) => m !== t.m); paint(); }, { title: used ? `${used} rule${used > 1 ? "s" : ""} order it` : "" })
+          ? button("Take off", () => { d.techniques = d.techniques.filter((m) => m !== t.m); paint(); }, { title: used ? `${used} rule${used > 1 ? "s order" : " orders"} it` : "" })
           : button("Fit", () => { d.techniques.push(t.m); paint(); }),
         on ? tag(used ? `fitted, in ${used} rule${used > 1 ? "s" : ""}` : "fitted, no rule orders it", used ? "good" : "note") : "",
       ];
@@ -111,12 +111,12 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     root.append(panel(`Parts and techniques: ${mach.name}, ${d.kind}`,
       presets, total,
       grid(
-        h("div", table(["Part", "Does", "Level", "Points", "Next"], partRows)),
+        h("div", table(["Part", "Does", "Notch", "Points", "Next"], partRows)),
         h("div", stage, para(h("b", benchFigures(d))),
           note("The machine as the sheet stands, seen from above, nose up. The frame sets its size; armour shows as plate seams, traction as wider tracks, the wedge as a skirt at the nose. Weight comes from armour, frame, weapon power and the wedge, and slows the machine and its turning.")),
       ),
       table(["Technique", "Does", "Points", "", ""], techRows),
-      note("A technique is something a rule may order the machine to do. One no rule orders is points spent on nothing."),
+      note("A rule may order the machine to use any technique fitted. A technique no rule orders still costs its points."),
     ));
     try { handle = eng.mountReplay(stage, [draftFighter(ctx, d, m)], 1, { portrait: true }); }
     catch (e) { stage.textContent = `The drawing would not run: ${String(e)}`; }

@@ -26,16 +26,16 @@ export const BENCH_LEVEL_COST = LEVEL_COST;
 export const BENCH_MAX_LEVEL = MAX_LEVEL;
 
 const PART_WORDS: Record<PartKey, { label: string; does: string }> = {
-  armor: { label: "Armour plate", does: "Each level turns away 9 per cent of every blow. Heavy, so it slows the machine." },
+  armor: { label: "Armour plate", does: "Each notch turns away 9 per cent of every blow. Heavy, so it slows the machine." },
   motor: { label: "Drive motors", does: "Top speed and pick-up. A heavy build needs more of it." },
-  frame: { label: "Frame", does: "Condition: 200 and 50 more a level." },
+  frame: { label: "Frame", does: "Condition: 200 and 50 more a notch." },
   steering: { label: "Steering", does: "How fast it turns. Going round a machine, or keeping one in front, needs it." },
   power: { label: "Weapon power", does: "How hard the weapon bites, throws, grips, burns or shoves. Adds weight." },
   cycle: { label: "Weapon cycle", does: "How soon the weapon is ready again." },
-  wedge: { label: "Wedge skirt", does: "A low front skirt. Flippers get less under it; walls, landings and rams hurt 7 per cent less a level." },
-  traction: { label: "Traction", does: "Grip. It is knocked 8 per cent less far a level." },
-  gyro: { label: "Gyro", does: "Stuns are 12 per cent shorter a level." },
-  sensors: { label: "Sensors", does: "It makes up its mind 40 thousandths of a second sooner a level, and sees a threat from further off." },
+  wedge: { label: "Wedge skirt", does: "A low front skirt. Flippers get less under it; walls, landings and rams hurt 7 per cent less a notch." },
+  traction: { label: "Traction", does: "Grip. It is knocked 8 per cent less far a notch." },
+  gyro: { label: "Gyro", does: "Stuns are 12 per cent shorter a notch." },
+  sensors: { label: "Sensors", does: "It makes up its mind 40 thousandths of a second sooner a notch, and sees a threat from further off." },
 };
 const ACTION_WORDS: Record<string, string> = {
   engage: "close and attack", retreat: "back away to open floor", hold: "stand and face it", circle: "circle at a distance",
@@ -59,12 +59,12 @@ const TECH_DOES: Record<string, string> = {
   release: "Let go, as a rule to get clear of a third machine.",
   flip_now: "Fire the flipper this instant.",
   burn: "Close in and hold the flame on the other machine while the fuel lasts.",
-  ram_now: "Spend the boost on a charge at the other machine.",
+  ram_now: "Spend the boost on a run at the other machine.",
   shove_to_pit: "Get to the far side of the other machine and push it into the open pit.",
   shove_to_saws: "Get to the far side of the other machine and push it on to the kill saws, or on to a trap about to fire.",
 };
 const SUBJECT_WORDS: Record<SubjectKey, string> = {
-  "me.hp": "your condition", "me.charge": "your weapon's charge", "me.ready": "your weapon is ready", "me.holding": "you hold the other machine",
+  "me.hp": "your condition", "me.charge": "your weapon's reserve", "me.ready": "your weapon is ready", "me.holding": "you hold the other machine",
   "me.burning": "you are alight", "target.dist": "the other machine", "target.hp": "the other machine's condition",
   "target.facing": "the other machine", "target.ready": "its weapon is ready", "target.stunned": "it is stunned",
   "target.airborne": "it is off the floor", "target.helpless": "it is helpless", "target.inReach": "it is in reach of your weapon",

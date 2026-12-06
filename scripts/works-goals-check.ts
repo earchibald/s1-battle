@@ -199,7 +199,7 @@ ok(pickAmbition(ctx, "topout"), "pick the topping-out ambition");
 ctx.emit(EV.placed, { who: outsider.id, crates: 14, schemeId: "tram" });
 ctx.emit(EV.placed, { who: "you", crates: 12, schemeId: "tram" });
 p = ambProgress(st, s.amb)!;
-ok(p.done === 2 && /largest share/.test(p.next), `half done: ten crates placed, next the largest share (${p.done}, ${p.next})`);
+ok(p.done === 2 && /largest holding/.test(p.next), `half done: ten crates placed, next the largest share (${p.done}, ${p.next})`);
 ctx.emit(EV.toppedOut, { schemeId: "elsewhere", name: "Bandstand" });
 ok(ambProgress(st, s.amb)!.done === 2, "another scheme topping out does not count");
 ctx.emit(EV.placed, { who: "you", crates: 5, schemeId: "tram" });

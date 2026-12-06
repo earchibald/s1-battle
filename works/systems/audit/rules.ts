@@ -458,7 +458,7 @@ export function docket(ctx: Ctx): DocketLine[] {
   if (next && !st.places.lines) out.push({ span: "tonight", mark: true, text: `The Company claims your crew's Line ${fxLine(next)}: ${next.a.name}, Class ${next.a.grade ?? "?"}, heard ${ctx.when(next.shift).split(", ").slice(2).join(", ")}. ${next.b.name} stands for the line.`, pay: "Hold it and the line stays the town's", go: { place: "lines" } });
   if (n >= VOTE_FROM && canVote(ctx).ok) {
     const lead = leading(s);
-    out.push({ span: "week", mark: true, text: `One resolution for Era ${st.clock.era + 1}. Your turn is unspent. ${lead.of ? `${lead.def.name} leads with ${lead.votes} of ${lead.of} turns.` : "No turns given yet."}`, pay: "A say in the next era's headline rule. It costs no charge.", go: { place: "knockon", sub: "audit" } });
+    out.push({ span: "week", mark: true, text: `One resolution for Era ${st.clock.era + 1}. Your turn is unspent. ${lead.of ? `${lead.def.name} leads with ${lead.votes} of ${lead.of} turns.` : "No turns given yet."}`, pay: "A say in the rule the next era is run under. It costs no charge.", go: { place: "knockon", sub: "audit" } });
   }
   return out;
 }

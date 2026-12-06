@@ -132,7 +132,7 @@ function scaffold(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGEl
 function building(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGElement {
   const { x, w, g, hgt, top } = frame(def);
   const [body, dark] = TONE[def.tone];
-  const grp = svg("g", { class: "tw-click" }, title(`The ${def.name}, Scheme ${sc.no}. Topped out by ${whoOf(ctx, sc.lastBy)}; most shares ${whoOf(ctx, sc.topHolder)}. ${def.effect}`));
+  const grp = svg("g", { class: "tw-click" }, title(`The ${def.name}, Scheme ${sc.no}. Topped out by ${whoOf(ctx, sc.lastBy)}; largest holder ${whoOf(ctx, sc.topHolder)}. ${def.effect}`));
   const ink = "#1b2622";
   const lit = (i: number) => ((sc.no * 7 + i * 13) % 5 === 0 ? "#f3d27c" : "#22312c");
   const windows = (x0: number, y0: number, ww: number, hh: number, rows: number) => {
@@ -202,7 +202,7 @@ function building(ctx: Ctx, def: SchemeDef, sc: Scheme, on: WallHandlers): SVGEl
   grp.append(svg("text", { x: x + w / 2, y: by + 10, "text-anchor": "middle", class: "tw-name" }, label));
   // The plate is the largest shareholder's; a resident's own plate or star is outlined in white, as their crates are.
   const yoursHere = sc.topHolder === "you" || sc.lastBy === "you";
-  const plate = sc.topHolder === "you" ? (w < 100 ? "YOUR PLATE" : `YOUR PLATE, ${sc.shares.you ?? 0} shares`) : sc.lastBy === "you" ? "YOUR STAR" : w < 100 ? `${nameOf(ctx, sc.topHolder ?? sc.lastBy)}` : `plate: ${nameOf(ctx, sc.topHolder ?? sc.lastBy)}`;
+  const plate = sc.topHolder === "you" ? (w < 100 ? "YOUR PLATE" : `YOUR PLATE, ${sc.shares.you ?? 0} held`) : sc.lastBy === "you" ? "YOUR STAR" : w < 100 ? `${nameOf(ctx, sc.topHolder ?? sc.lastBy)}` : `plate: ${nameOf(ctx, sc.topHolder ?? sc.lastBy)}`;
   grp.append(svg("rect", { x: x + 3, y: g - 13, width: Math.min(w - 6, plate.length * 5.6 + 10), height: 11, fill: "#efe9d6", stroke: yoursHere ? "#ffffff" : "#8a7f60", "stroke-width": yoursHere ? 2 : 1 }));
   grp.append(svg("text", { x: x + 8, y: g - 4.5, class: "tw-plate" }, plate));
   grp.addEventListener("click", () => on.built(sc));

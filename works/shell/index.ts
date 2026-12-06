@@ -83,7 +83,7 @@ export function startShell(root: HTMLElement): World {
       throw new Error("the clock, your record or the residents are missing");
     } catch (e) {
       try { localStorage.setItem(`${SAVE_KEY}.unreadable`, raw); } catch { /* nothing more to do */ }
-      shellNote = `The saved town would not load: ${(e as Error).message}. A new town has been started. The old save is kept in this browser under ${SAVE_KEY}.unreadable.`;
+      shellNote = `The saved town could not be read: ${(e as Error).message}. A new town has been started. The old one is kept in this browser under ${SAVE_KEY}.unreadable.`;
       return newWorld(1961, "you", people);
     }
   };
@@ -199,7 +199,7 @@ export function startShell(root: HTMLElement): World {
     const pct = Math.max(0, Math.min(100, (100 * p.charge) / Math.max(1, p.chargeMax)));
     // No warning of charge about to spill: it was a prompt to press something (visit.md). Charge is spent in person.
     const whistleNote = h("span.whistle-note.quiet", { id: "whistle-note" }, `${p.chargePerShift} charge arrives at the whistle.`);
-    const whistleBtn = button("Sound the whistle", () => sound(), { tone: "go", title: "Advance one shift (W)" });
+    const whistleBtn = button("Sound the whistle", () => sound(), { tone: "go", title: "One shift passes (W)" });
     whistleBtn.classList.add("whistle");
     whistleBtn.setAttribute("aria-keyshortcuts", "W");
     whistleBtn.setAttribute("aria-describedby", "whistle-note");
@@ -303,7 +303,7 @@ export function startShell(root: HTMLElement): World {
     place.setAttribute("aria-label", title);
     document.title = `${title} | ${APP}`;
     if (kitMode) { drawKitSamples(place); return; }
-    if (!sys?.mount) { place.append(faultPanel(sys, new Error(sys ? "this place has no screen" : `no place called "${current}"`))); return; }
+    if (!sys?.mount) { place.append(faultPanel(sys, new Error(sys ? "this place is not built" : `no place called "${current}"`))); return; }
     // A visit to a screen does not light the lamp: a press that changes state does (the coordinator's ruling).
     try { cleanup = sys.mount(place, world.ctx, sub); }
     catch (e) { console.error(e); clear(place); place.append(faultPanel(sys, e)); }
@@ -316,12 +316,12 @@ export function startShell(root: HTMLElement): World {
   const drawFoot = () => {
     const st = world.state;
     clear(foot).append(h("div.foot-row",
-      h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  Except this test page, which starts a fresh town and saves nothing.") : null),
+      h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  This test page starts a fresh town and saves nothing.") : null),
       h("div.foot-tools",
         button("New town", () => newGameSheet(world)),
-        button("Export save", () => exportSheet(world)),
-        button("Import save", () => importSheet())),
-      h("span.seed", `Seed ${st.seed}`),
+        button("Keep a copy", () => exportSheet(world)),
+        button("Read a copy in", () => importSheet())),
+      h("span.seed", `Town No. ${st.seed}`),
     ));
   };
 

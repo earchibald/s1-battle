@@ -474,7 +474,7 @@ export function fileClaim(ctx: Ctx, lineId: string, machine: Machine = "bench", 
   const asked = opts.ask ? askStand(ctx, c.id, opts.ask) : null;
   const cost = opts.free ? "" : waived ? ` ${CLAIM_CHARGE} charge. The crew holds no line, so this week's claim is free of the fee.` : ` ${CLAIM_CHARGE} charge and the ${CLAIM_FEE} cr transfer fee.`;
   ctx.notice(`${ctx.state.player.name} filed a claim on Line ${line.id} (${GOOD_LABEL[line.good]}) with ${residentMachine(ctx, "you").name}, heard ${hourLabel(ctx, can.hearing!)}.${can.reply ? " A reply for a line lost at its last hearing." : ""}${cost}${asked?.ok ? ` ${whoName(ctx, opts.ask!)} is asked to stand ${residentMachine(ctx, opts.ask!).name} in its place.` : ""}`, { cause: ctx.state.player.name, place: ID });
-  return { ok: true, why: asked && !asked.ok ? `Filed. The ask was not sent: ${asked.why}` : "" };
+  return { ok: true, why: asked && !asked.ok ? `Filed. The slip was not sent: ${asked.why}` : "" };
 }
 
 // ---------------------------------------------------------------- the ask to stand
@@ -603,7 +603,7 @@ export function byRuleLine(ctx: Ctx): WorksLine | null {
 /** One press: file the claim the rule names, at the usual charge and fee. */
 export function fileByRule(ctx: Ctx): { ok: boolean; why: string; lineId?: string } {
   const cap = byRuleClass(ctx);
-  if (!cap) return { ok: false, why: "No Entries by rule order is loaded." };
+  if (!cap) return { ok: false, why: "No order for Entries by rule is loaded." };
   const line = byRuleLine(ctx);
   if (!line) return { ok: false, why: `No Company line at or under Class ${cap} has an open docket you can file on.` };
   const r = fileClaim(ctx, line.id, "bench");
@@ -873,7 +873,7 @@ function slipText(ctx: Ctx, b: Bout): string {
   const head = unkept(b.b) ? `No machine stood for the line. ${fighterLabel(b.a)} walked over.`
     : w ? `${fighterLabel(w)} beat ${fighterLabel(l)}, ${how}.` : `${fighterLabel(b.a)} and ${fighterLabel(b.b)} drawn, ${how}.`;
   if (b.kind !== "hearing") return head;
-  const tail = b.took ? ` Line ${b.lineId} to ${crewName(ctx, b.aCrew)}.` : b.winner === "a" ? " Won, but a faster claimant took the line." : ` Line ${b.lineId} stays with ${crewName(ctx, b.bCrew)}.`;
+  const tail = b.took ? ` Line ${b.lineId} to ${crewName(ctx, b.aCrew)}.` : b.winner === "a" ? " The line went to a faster claimant." : ` Line ${b.lineId} stays with ${crewName(ctx, b.bCrew)}.`;
   return head + (line ? tail : "");
 }
 export function boutSlip(ctx: Ctx, b: Bout): string { return slipText(ctx, b); }
@@ -1196,7 +1196,7 @@ export function retime(ctx: Ctx, p: { who?: string; kind?: string; target?: stri
   if (sl.counter[line.id] === from) sl.counter[line.id] = to;
   if (sl.scouted[line.id]?.H === from) sl.scouted[line.id]!.H = to;
   ctx.emit(EV_RETIMED, { lineId: line.id, from, to, fixtureIds: moved });
-  const claims = moved.length ? ` The ${moved.length === 1 ? "claim" : `${moved.length} claims`} on it ${moved.length === 1 ? "is" : "are"} heard then, and slips at the Tote move with ${moved.length === 1 ? "it" : "them"}.` : " A claim filed on it is heard at the new hour.";
+  const claims = moved.length ? ` The ${moved.length === 1 ? "claim" : `${moved.length} claims`} on it ${moved.length === 1 ? "is" : "are"} heard then, and bets at the Tote move with ${moved.length === 1 ? "it" : "them"}.` : " A claim filed on it is heard at the new hour.";
   ctx.notice(`Line ${line.id}'s hearing is re-timed by form T-4, posted by ${by}: heard ${hourLabel(ctx, to)} in place of ${hourLabel(ctx, from)}.${claims}`,
     { cause: by, place: ID, kind: mine ? "hooter" : "board" });
   return true;

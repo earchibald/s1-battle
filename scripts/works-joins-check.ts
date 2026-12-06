@@ -285,7 +285,7 @@ function tryWall(): void {
   const a = G.slice(ctx).amb, p = G.ambProgress(S(), a);
   const other = Math.max(0, ...Object.entries(sc.shares).filter(([w]) => w !== "you").map(([, n]) => n));
   const leads = (sc.shares.you ?? 0) > other;
-  join("ambition", !!p && p.done >= 1 && a.n[`sh.${sc.key}.you`] === sc.crates.you && p.count.includes("largest share") === leads && a.n.crates === (TW.town(ctx).totals.placed.you ?? a.n.crates),
+  join("ambition", !!p && p.done >= 1 && a.n[`sh.${sc.key}.you`] === sc.crates.you && p.count.includes("largest holding") === leads && a.n.crates === (TW.town(ctx).totals.placed.you ?? a.n.crates),
     p ? `${p.done}/${p.total}: ${p.count} The town has you on ${sc.shares.you ?? 0} shares against ${other}` : `no ambition picked (${ambitionPicked})`);
 }
 
@@ -412,7 +412,7 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
     join("settle", !!slip && slip.status !== "open" && f.shift === now, `${f.title} fought at ${ctx.when(f.shift)}; slip ${slip?.status ?? "missing"} at the same whistle`);
     const won = f.result.winner === (ms.side === "a" ? f.a.id : f.b.id);
     if (!slip || !won || slip.legs[0]!.price === null) continue;
-    const told = noticeAt(now, (x) => x.startsWith("The Tote: your slip on") && x.includes("came in"), "tote");
+    const told = noticeAt(now, (x) => x.startsWith("The Tote: your bet on") && x.includes("came in"), "tote");
     join("hearingPays", slip.status === "won" && slip.paid > slip.stake && !!told?.cause && (heard[EV.bet] ?? []).some((e) => e.who === "you" && e.returned === slip.paid && e._shift === now),
       `${slip.stake} cr on ${slip.legs[0]!.label} returned ${slip.paid} cr`);
   }

@@ -51,7 +51,7 @@ function mk(seed: number, people: number, state?: WorldState): { w: World; other
   w.ctx.addCredits = (n, why) => { if (n > 0 && !TRADE_PAYS.test(why)) other[why] = (other[why] ?? 0) + n; add(n, why); };
   return { w, other };
 }
-const TRADE_PAYS = /^(a Company ticket|gate carriage|the crew's crates sold|a neighbour's want|a want lapsed|goods bought)/;
+const TRADE_PAYS = /^(a Company waybill|gate carriage|the crew's crates sold|a neighbour's want|a want lapsed|goods bought)/;
 /** Your crew holds the first line of your home district from the first whistle (the yard's work, staged). */
 function holdLine(w: World): string {
   const st = w.state, me = st.player.crewId, home = TR.homeDistrict(st, me);

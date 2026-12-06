@@ -116,7 +116,7 @@ function daySheet(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const line = (who: string, o: Offer | undefined, none: string) => h("div.o", h("b", who), h("span", o ? o.text : none), post(o));
   const offers = h("div.tr-offers",
     h("div", h("b", `FOR ${boxHead(ctx, at)}, ${open ? "ONE OF" : "THE BOX IS TAKEN"}`)),
-    line("THE COMPANY", three.company, "No ticket within reach."),
+    line("THE COMPANY", three.company, "No waybill within reach."),
     line("THE TOWN", three.town, "The town asks nothing of this whistle."),
     line(three.crew?.asker === "neighbour" ? "A NEIGHBOUR" : "YOUR CREW", three.crew, "Your crew and your neighbours ask nothing."),
     h("div.o", h("b", "OR"), h("span",
@@ -145,7 +145,7 @@ function lastPostings(ctx: Ctx, s: TradeSlice): HTMLElement | null {
   if (!s.mine.length) return null;
   const st = ctx.state;
   const rows = s.mine.slice(0, 6).map((d) => [ctx.when(((d.at % 168) + 168) % 168).split(", ").slice(2).join(" "), `${st.player.bot.name} ${d.label}${d.note ? ` (${d.note})` : ""}`, `${ordinal(d.place)}`, d.net ? `${d.net} cr` : ""]);
-  return panel("Your postings, as settled", table(["Whistle", "What it did", "Call", "Paid"], rows), note(`The roll is called one name further down at each whistle: a contested ticket goes to the earlier name and the other is paid the bin's next ticket, or ${GATE_CARRIAGE} cr of carriage at the gate.`));
+  return panel("Your postings, as settled", table(["Whistle", "What it did", "Call", "Paid"], rows), note(`The roll is called one name further down at each whistle: a contested waybill goes to the earlier name and the other is paid the bin's next waybill, or ${GATE_CARRIAGE} cr of carriage at the gate.`));
 }
 
 // ---------------------------------------------------------------- the works plan
@@ -161,7 +161,7 @@ function worksPlan(ctx: Ctx, s: TradeSlice): HTMLElement {
       st.lines.filter((l) => l.district === d).map((l) => lineCard(ctx, s, l)),
       d === wellsDistrict(st) ? h("div.tr-line", h("div.hd", h("span", "Brine wells"), tag("Company", "dim")), mini("coolant", s.wells, WELLS_CAP)) : null));
   });
-  return h("div", h("div.tr-map", cols), note(`A line makes ${OUT_FED} crates a shift fed and ${OUT_UNFED} unfed, and eats a crate of each input every ${NTH[EAT_EVERY] ? `${NTH[EAT_EVERY]} ` : ""}shift fed: a hold of feed keeps it fed ${(EAT_EVERY * HOLD) / FEED} shifts and adds ${FEED_ADDS} crates. A dock holds ${DOCK_CAP} and a full dock stops its line; a bin holds ${BIN_CAP}. A crate on your crew's dock is whoever's machine carries it off, and only a member whose lamp is lit carries from it.`));
+  return h("div", h("div.tr-map", cols), note(`A line makes ${OUT_FED} crates a shift fed and ${OUT_UNFED} unfed, and eats a crate of each input every ${NTH[EAT_EVERY] ? `${NTH[EAT_EVERY]} ` : ""}shift fed: a hold of feed keeps it fed ${(EAT_EVERY * HOLD) / FEED} shifts and adds ${FEED_ADDS} crates. A dock holds ${DOCK_CAP} and a full dock stops its line; a bin holds ${BIN_CAP}. A crate on your crew's dock belongs to whoever's machine carries it off, and only a member whose lamp is lit carries from it.`));
 }
 function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine): HTMLElement {
   const st = ctx.state, me = st.player.crewId, ls = s.lines[l.id]!, mine = l.holder === me;
@@ -202,7 +202,7 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
   const room = giftTo.who ? Math.min(giftRoom(ctx, "you", giftTo.who), st.player.store[giftTo.good ?? "grit"] ?? 0) : 0;
   const gifts = s.gifts.slice(-6).reverse().map((x) => h("div", { style: { font: "12px var(--mono)" } }, `${x.from === "you" ? st.player.name : nameOf(ctx, x.from)} gave ${x.to === "you" ? st.player.name : nameOf(ctx, x.to)} ${x.n} ${GOOD_LABEL[x.good]}`));
   const ledger = s.favours.slice(-10).reverse().map((f) => h(`div${!open(f) ? ".tr-strike" : f.red ? ".tr-red" : ""}`, { style: { font: "12px var(--mono)" } },
-    `${f.owedBy === "you" ? st.player.name : nameOf(ctx, f.owedBy)} owes ${f.heldBy === "you" ? st.player.name : nameOf(ctx, f.heldBy)}: ${f.earned}${f.call ? `; called for ${callText(ctx, f)}` : ""}${f.paid ? `; paid by ${f.paidBy === "you" ? st.player.name : nameOf(ctx, f.paidBy ?? "")}${f.gift ? ", a gift" : ""}` : ""}${f.lapsed ? `; lapsed at the Audit of Era ${f.lapsed}` : ""}`));
+    `${f.owedBy === "you" ? (st.player.name === "you" ? "You owe" : `${st.player.name} owes`) : `${nameOf(ctx, f.owedBy)} owes`} ${f.heldBy === "you" ? st.player.name : nameOf(ctx, f.heldBy)}: ${f.earned}${f.call ? `; called for ${callText(ctx, f)}` : ""}${f.paid ? `; paid by ${f.paidBy === "you" ? st.player.name : nameOf(ctx, f.paidBy ?? "")}${f.gift ? ", a gift" : ""}` : ""}${f.lapsed ? `; lapsed at the Audit of Era ${f.lapsed}` : ""}`));
   return h("div",
     facts([["You hold", `${heldBy(s, "you")} of ${FAVOURS_HELD_MAX}`], ["You owe", `${owedBy(s, "you", shift)} of ${FAVOURS_OWED_MAX}`]]),
     h("h4", "Held by you"), heldRows.length ? table(["Owed by", "For", ""], heldRows) : note("None. Carry on a neighbour's want marked for a favour."),
@@ -217,7 +217,7 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
     note(`You may give ${GIFT_WEEK} crates a week, three holds, to residents outside your crew, ${Math.max(0, left)} left this week, and any number to a crew-mate. A crates slip answered is a gift by the same rule. Credits are never given.`),
     gifts.length ? h("div", gifts) : null,
     h("h4", "The ledger"), ledger.length ? h("div", ledger) : note("Empty."),
-    note(`A favour is a posting owed by the resident who asked for the help. You owe ${FAVOURS_OWED_MAX} at most, open asks counted, and hold ${FAVOURS_HELD_MAX}. A called favour is due within a week; a missed one stands in red and its debtor may ask no favour until it is paid. While a debtor's lamp is out the debt is frozen, and it lapses at the Audit if the lamp is still out. A debt is never signed over to a third resident. A stamp is thanks and buys nothing. The Company's carters fill a want for credits that has stood ${CARTER_WAIT} whistles untaken, never sooner.`),
+    note(`A favour is a posting owed by the resident who asked for the help. You owe ${FAVOURS_OWED_MAX} at most, counting any asked for and not yet answered, and hold ${FAVOURS_HELD_MAX}. A called favour is due within a week; a missed one stands in red and its debtor may ask no favour until it is paid. While a debtor's lamp is out the debt is frozen, and it lapses at the Audit if the lamp is still out. A debt is never signed over to a third resident. A stamp is thanks and buys nothing. The Company's carters fill a want for credits that has stood ${CARTER_WAIT} whistles untaken, never sooner.`),
   );
 }
 
@@ -242,7 +242,7 @@ function ratesTable(ctx: Ctx, s: TradeSlice): HTMLElement {
   }), h("span", `${gatePay(st, s, g)}/${gateBuy(st, s, g)}`)]);
   const early = s.rates.early;
   return h("div", table(["Good", ...ds, "Gate"], rows, { class: "tr-rates" }),
-    note(`A crate's rate in each district this week, then next week's where it moves. A Company ticket pays a hold's rate at its bin and the premium, ${s.premium} cr a crate (${s.premiumWhy}), less what the Company reckons the crates cost where they are taken from; a bin with less than a hold in it prints a short ticket at ${SHORT_PREMIUMS === 2 ? "two" : SHORT_PREMIUMS} premiums. The gate column is what it pays, then what it sells at.`),
+    note(`A crate's rate in each district this week, then next week's where it moves. A Company waybill pays a hold's rate at its bin and the premium, ${s.premium} cr a crate (${s.premiumWhy}), less what the Company reckons the crates cost where they are taken from; a bin with less than a hold in it prints a short waybill at ${SHORT_PREMIUMS === 2 ? "two" : SHORT_PREMIUMS} premiums. The gate column is what it pays, then what it sells at.`),
     early ? note(`In force: ${standingBy(st, "Reading Room")}. Week ${early.week}'s rates were posted a day early: ${early.moves.length ? early.moves.join("; ") : "no moves"}.`) : ratesEarly(st) ? note(`In force: ${standingBy(st, "Reading Room")}. The Clerk of Works posts the week after next's rates on Sunday at 06.00.`) : null,
     note(`A rate moves one step (${STEP} cr) at most once a fortnight, between ${RATE_MIN} and ${RATE_MAX} cr. Premium from ${PREMIUM_START} cr at the start of the era.`));
 }

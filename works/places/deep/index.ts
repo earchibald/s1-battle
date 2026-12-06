@@ -17,7 +17,7 @@ export const deep: System = {
   title: "The Deep",
   nav: true,
   order: 40,
-  blurb: "Ride down behind your bot and fight at the face.",
+  blurb: "Ride down behind your machine and fight at the face.",
   init(ctx) { R.init(ctx); },
   mount(el, ctx, sub) { return mount(el, ctx, sub); },
   onWhistle(ctx) { R.whistle(ctx); },

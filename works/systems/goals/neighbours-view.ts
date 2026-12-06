@@ -79,7 +79,7 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
   return h("section.n-sheet",
     h("div.n-sheet-top", h("b", `DAY SHEET | ${dayOnly(st, nowAbs(st) + 1)}`), call ? h("span.n-call", `You are ${ordinal(call.n)} of ${call.of} on the call at ${boxHead(ctx, at!)}`) : null),
     grid, body,
-    h("div.n-sheet-foot", "A machine does one job a shift. A posting costs no charge. Your crew sees these rows, and nobody else until the whistle."));
+    h("div.n-sheet-foot", "A machine does one job a shift. A posting costs no charge. Your crew sees this sheet, and nobody else until the whistle."));
 }
 function offerRow(ctx: Ctx, o: Offer, nm: Names): HTMLElement {
   if (o.slip) return h("div.n-offer.n-offer-slip", h("span.n-asker", o.label), h("div.n-offer-body", slipForm(ctx, o.slip, nm)));
@@ -90,7 +90,7 @@ function offerRow(ctx: Ctx, o: Offer, nm: Names): HTMLElement {
       ctx.redraw();
     }, { tone: "go" })
     : null;
-  return h("div.n-offer", h("span.n-asker", o.label), h("div.n-offer-body", h("div", ...nm(`${o.text}.`)), o.pay ? h("div.g-meta", `pays ${o.pay}`) : null), act);
+  return h("div.n-offer", h("span.n-asker", o.label), h("div.n-offer-body", h("div", ...nm(`${o.text}.`)), o.pay ? h("div.g-meta", `Pays: ${o.pay}`) : null), act);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -270,7 +270,7 @@ export function sendFromCard(ctx: Ctx, id: string): HTMLElement {
   const shut = doorShut(n, "you", id);
   return h("div.g-who-sec.n-send",
     h("div.g-k", `A SLIP TO ${name.toUpperCase()}`),
-    h("div.g-who-line.g-dim", "Printed asks only. Two open at a time, and one to any one neighbour. An ask lapses after six whistles, and you are told only that it lapsed."),
+    h("div.g-who-line.g-dim", "Printed slips only. Two open at a time, and one to any one neighbour. A slip lapses after six whistles, and you are told only that it lapsed."),
     blocked ? h("div.g-who-line.n-blocked", blocked) : null,
     rows,
     h("div.n-door", h("span.g-k", "YOUR DOOR"),
@@ -283,7 +283,7 @@ export function plateEl(ctx: Ctx): HTMLElement {
   return h("div.g-stand", h("span.g-k", "ON YOUR DOOR"),
     h("select", { "aria-label": "Door plate", onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) { setPlate(ctx, "you", v); ctx.redraw(); } } },
       h("option", { value: "", selected: !mine }, "nothing fixed"), DOOR_PLATES.map((p) => h("option", { value: p, selected: p === mine }, p))),
-    h("span.g-dim", " One plate from the Company's stock. Your neighbours see it on your card."));
+    h("span.g-dim", " One door plate from the Company's stock. Your neighbours see it on your card."));
 }
 
 export const NEIGHBOURS_CSS = `

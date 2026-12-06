@@ -106,7 +106,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     const askText = !ask ? null
       : ask.state === "done" ? `${ask.to === "you" ? "You" : whoName(ctx, ask.to)} pressed Stand.`
         : ask.state === "open" ? `${ask.to === "you" ? "You are" : `${whoName(ctx, ask.to)} is`} asked to stand ${residentMachine(ctx, ask.to).name} in its place, open to ${hourLabel(ctx, c.hearing - CLOSE)}. If ${ask.to === "you" ? "you leave" : "they leave"} it, ${residentMachine(ctx, c.who).name} fights.`
-          : `${whoName(ctx, ask.to)} ${ask.state === "left" ? "left the ask" : "did not answer"}. ${residentMachine(ctx, c.who).name} fights.`;
+          : `${whoName(ctx, ask.to)} ${ask.state === "left" ? "left the slip" : "did not answer"}. ${residentMachine(ctx, c.who).name} fights.`;
     docketRows.push(h("div.claim",
       para(h("b", `Claim, Line ${line.id}`), `${filedBy} heard ${hourLabel(ctx, c.hearing)}. Entry: ${entry} against ${holderLabel(ctx, line)}. Form `, form, ".",
         askText ? h("span", " ", tag(ask!.state === "done" ? "stood" : ask!.state === "open" ? "asked" : "not stood", ask!.state === "done" ? "good" : "note"), " ", askText) : null),
@@ -166,7 +166,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       ["In the shed", sl.shed ? `${ctx.engine.brief(playerFighter(ctx, "shed"))}; works below and on the floors, never at a hearing` : "empty"],
       ["Keeps", (() => { const k = held.filter((l) => keeperOf(ctx, l) === "you").map((l) => l.id); return k.length ? `Line${k.length > 1 ? "s" : ""} ${k.join(", ")} for your crew` : "no line"; })()],
       ["Your crew", matesOf(ctx, "you").length ? matesOf(ctx, "you").map((m) => `${whoName(ctx, m)}'s ${residentMachine(ctx, m).name}${ctx.lampLit(m) ? "" : " (lamp out)"}`).join(", ") : "nobody else on your street"],
-      ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; ${sl.stats.defended} Company claims beaten off`],
+      ["Record", `${sl.stats.filed} ${sl.stats.filed === 1 ? "claim" : "claims"} filed, ${sl.stats.won} won, ${sl.stats.lost} lost; Company claims beaten off, ${sl.stats.defended}`],
     ]),
     row(button("The bench", () => { tab = "bench"; ctx.redraw(); }, { tone: "go" })),
   );
@@ -184,7 +184,7 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
     for (const line of st.lines.filter((l) => l.district === d)) rows.push(lineRow(ctx, line));
   }
   el.append(panel("The lines",
-    shiftC.n ? note(`Every gang's posted class is shifted ${shiftC.n > 0 ? "up" : "down"} ${Math.abs(shiftC.n)} by ${shiftC.causes.join("; ")}.`) : null,
+    shiftC.n ? note(`Every gang's posted class is shifted ${shiftC.n > 0 ? "up" : "down"} ${Math.abs(shiftC.n)}. Cause: ${shiftC.causes.join("; ")}.`) : null,
     fireStation(ctx) ? note(`In force: ${fireStationCause(ctx)}. A fire at a line is out by the next whistle and does not spread.`)
       : st.lines.some((l) => burning(ctx, l.id)) ? note("A line alight makes half its output, and with no Fire Station on the wall a fire may spread to the next line in its district.") : null,
     table(["Line", "Makes", "Held by", "Gang's unit", "Hearing", "Claims", "Form", ""], rows),
@@ -362,7 +362,7 @@ function mateRows(ctx: Ctx, holder: Fighter, H: number | null, pick: string | nu
   const mates = matesOf(ctx, "you");
   if (!mates.length) return note("Nobody else lives on your street, so there is nobody to ask.");
   return h("div",
-    para(h("b", "Ask a crew-mate to stand their machine in its place."), " The ask stays open until the docket closes. If they press Stand, their machine as then fitted is the entry, at no cost to them. If not, yours fights."),
+    para(h("b", "Ask a crew-mate to stand their machine in its place."), " The slip stays open until the docket closes. If they press Stand, their machine as then fitted is the entry, at no cost to them. If not, yours fights."),
     row(button("Ask nobody", () => onPick(null), { tone: pick === null ? "go" : "plain" }),
       ...mates.map((m) => {
         const free = H === null || freeToStand(ctx, m, H);
@@ -432,7 +432,7 @@ function askForm(ctx: Ctx, claimId: string): void {
     body.replaceChildren();
     body.append(
       mateRows(ctx, holder, c.hearing, ask, (who) => { ask = who; draw(); }),
-      row(button(ask ? `Send the ask to ${whoName(ctx, ask)}` : "Pick a crew-mate", () => {
+      row(button(ask ? `Send the slip to ${whoName(ctx, ask)}` : "Pick a crew-mate", () => {
         if (!ask) return;
         const r = askStand(ctx, c.id, ask);
         toast(r.ok ? `${whoName(ctx, ask)} is asked to stand ${residentMachine(ctx, ask).name} for Line ${line.id}.` : r.why, r.ok ? "good" : "bad");
@@ -442,7 +442,7 @@ function askForm(ctx: Ctx, claimId: string): void {
     );
   };
   draw();
-  close = modal(`Claim on Line ${line.id}: an ask to stand`, body);
+  close = modal(`Claim on Line ${line.id}: a slip asking a stand`, body);
 }
 
 // ---------------------------------------------------------------- the bench

@@ -40,7 +40,7 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
 
   if (sub === "demo" && !s.demo) {
     // Deferred: the shell sets window.works after its first draw, and the demo sounds the whistle through it.
-    el.append(note("Setting up the demonstration..."));
+    el.append(note("The demonstration is being laid out."));
     const t = setTimeout(() => {
       if (s.demo) return;
       const world = (window as any).works;
@@ -153,12 +153,12 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const shown = new Set(cards.map((c) => c.line));
   const more = { tonight: by.tonight.filter((l) => !shown.has(l)), week: by.week.filter((l) => !shown.has(l)), era: by.era.filter((l) => !isAmb(l) && !shown.has(l)) };
   const fresh = [...more.tonight, ...more.week, ...more.era].filter((l) => l.mark).length;
-  el.append(h("div.g-rows", fold("more", [h("span.g-k", "MORE"), h("span.g-row-sum", `More you could do: ${more.tonight.length} tonight, ${more.week.length} this week, ${more.era.length} this era.`), fresh && visit.seen ? h("span.g-new", `${fresh} new`) : null],
+  el.append(h("div.g-rows", fold("more", [h("span.g-k", "MORE"), h("span.g-row-sum", `More you could do: ${more.tonight.length} this shift, ${more.week.length} this week, ${more.era.length} this era.`), fresh && visit.seen ? h("span.g-new", `${fresh} new`) : null],
     () => {
       const bands = h("div.g-bands");
       const band = (label: string, intro: string | null, lines: GLine[]) => bands.append(h("div.g-band", h("div.g-band-label", label),
         h("div.g-band-body", intro ? h("div.g-band-intro", intro) : null, lines.length ? lines.map((l) => drawLine(ctx, l)) : h("div.g-empty", "Nothing more."))));
-      band("TONIGHT", "Best pay for the charge first.", more.tonight);
+      band("THIS SHIFT", "Best pay for the charge first.", more.tonight);
       band("THIS WEEK", null, more.week);
       band("THIS ERA", null, more.era);
       return [bands];
@@ -261,7 +261,7 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
         h("div", h("span.g-k", "TRADE"), c.trade),
         h("div", h("span.g-k", "ON THE DOOR"), c.plate ?? "Nothing fixed.")),
       c.standing.length ? sec("AMONG YOUR NEIGHBOURS", c.standing.map((t) => [...names(ctx, t)]), "") : null,
-      sec("FIGHTS AND SLIPS", c.fights.map((t) => [...names(ctx, t)]), "No fight of theirs in the form book and no slip at the Tote this era."),
+      sec("FIGHTS AND BETS", c.fights.map((t) => [...names(ctx, t)]), "No fight of theirs in the form book and no bet at the Tote this era."),
       sec(`THIS ERA`, era, "Nothing counted under this name yet."),
       c.deeds.length ? sec("LATELY", c.deeds.map((d) => [h("span.g-who-when", d.when), ...names(ctx, d.t)]), "") : null,
       c.past.length ? sec("BEFORE", c.past.map((t) => [t]), "") : null,
@@ -291,13 +291,13 @@ function standing(ctx: Ctx, s: ReturnType<typeof slice>, ext: DocketLine[], mach
 }
 
 function chargeText(l: GLine): string {
-  if (l.charge === undefined) return "charge as posted there";
+  if (l.charge === undefined) return "charge as posted at the place";
   if (l.charge === 0) return "no charge";
   return `${l.about ? "about " : ""}${l.charge} charge`;
 }
 function drawLine(ctx: Ctx, l: GLine): HTMLElement {
   const short = l.charge !== undefined && l.charge > ctx.state.player.charge;
-  const meta = [l.pay ? `pays ${l.pay}` : null, l.span === "tonight" || l.charge !== undefined ? chargeText(l) : null].filter(Boolean).join(" | ");
+  const meta = [l.pay ? `Pays: ${l.pay}` : null, l.span === "tonight" || l.charge !== undefined ? chargeText(l) : null].filter(Boolean).join(" | ");
   const go = l.go;
   const dest = go ? (go.sub === "bench" ? "the bench" : placeName(go.place)) : "";
   return h(`div.g-line${l.mark ? ".marked" : ""}`,
@@ -312,7 +312,7 @@ function drawLine(ctx: Ctx, l: GLine): HTMLElement {
 function drawReport(ctx: Ctx, reports: Report[], lead: boolean): HTMLElement {
   const st = ctx.state;
   if (!reports.length) {
-    return h("section.g-report.g-quiet", h("div.g-report-head", h("b", "SHIFT REPORT"), h("span.g-report-sum", "No whistle has sounded since you were engaged. The first report comes with the first whistle.")));
+    return h("section.g-report.g-quiet", h("div.g-report-head", h("b", "SHIFT REPORT"), h("span.g-report-sum", "No report yet. No whistle has sounded since you were engaged.")));
   }
   reportBack = Math.max(0, Math.min(reportBack, reports.length - 1));
   const rep = reports[reports.length - 1 - reportBack]!;

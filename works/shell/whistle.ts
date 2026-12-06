@@ -103,8 +103,8 @@ export function showTicket(when: string, rows: [string, string][], quiet: boolea
     setTimeout(() => el.remove(), 260);
   };
   const el = h("section", { id: "shift-ticket", role: "status", "aria-label": "The shift that passed" },
-    h("div.st-head", h("span.st-tag", "Whistle"), h("span.st-when", when), button("Put it away", close, { title: "Put the ticket away" })),
-    quiet ? h("p.st-quiet", "A quiet shift for you.") : null,
+    h("div.st-head", h("span.st-tag", "Whistle"), h("span.st-when", when), button("Put it away", close, { title: "Put the chit away" })),
+    quiet ? h("p.st-quiet", "Nothing changed for you this shift.") : null,
     h("dl.st-rows", rows.map(([k, v]) => [h("dt", k), h("dd", v)])),
     h("div.st-fuse", { "aria-hidden": "true" }, h("span.st-fuse-fill")),
   );

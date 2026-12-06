@@ -44,7 +44,7 @@ function draw(ctx: Ctx): void {
   const placeId = (location.hash.replace(/^#/, "").split("/")[0] || "goals");
   const line = stripLine(ctx, placeId);
   if (!line) { host?.remove(); document.body.classList.remove("tote-strip-on"); opened = false; return; }
-  if (!host) { host = h("div", { id: "tote-strip", role: "complementary", "aria-label": "Your slip at the Tote" }); document.body.append(host); }
+  if (!host) { host = h("div", { id: "tote-strip", role: "complementary", "aria-label": "Your bets at the Tote" }); document.body.append(host); }
   document.body.classList.add("tote-strip-on");
   const t = slice(ctx);
   const rows: HTMLElement[] = [];
@@ -60,8 +60,8 @@ function draw(ctx: Ctx): void {
   }
   host.replaceChildren(
     opened ? h("div.ts-rows", rows) : "",
-    h("div.ts-line", { title: opened ? "Shut the slip" : "Open the slip", onclick: () => { opened = !opened; draw(ctx); } },
-      h("span.ts-tag", opened ? "SLIP ▼" : "SLIP ▲"), h("span.ts-text", line.text)));
+    h("div.ts-line", { title: opened ? "Shut your bets" : "Open your bets", onclick: () => { opened = !opened; draw(ctx); } },
+      h("span.ts-tag", opened ? "BETS ▼" : "BETS ▲"), h("span.ts-text", line.text)));
 }
 
 /** Bring the strip up to date after the shell has finished drawing. Does nothing headless. */

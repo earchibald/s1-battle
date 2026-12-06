@@ -231,7 +231,7 @@ export const SCHEMES: SchemeDef[] = [
   { key: "schoolhouse", name: "School", width: 5, terrace: 1, bay: 5, mix: [F, ["windings", "plate"], ["lenses", "cells"]], takings: 0, roof: "gable", tone: "brick",
     effect: "A ticket holder may sit beside a newcomer's practical once a week." },
   { key: "lampRoom", name: "Lamp Room annexe", width: 3, terrace: 1, bay: 10, mix: [F, ["plate", "windings"], ["lenses", "cells"]], takings: 0, roof: "lantern", tone: "brick",
-    effect: "Every lamp sees one spot farther, in the Deep and in the Offices." },
+    effect: "Every lamp below and in the Offices sees one spot farther." },
   { key: "memorial", name: "Memorial", width: 2, terrace: 1, bay: 13, mix: [["grit", "toolsteel"], ["plate", "toolsteel"], ["lenses", "plate"]], takings: 0, roof: "spire", tone: "stone",
     effect: "Once the memorial is founded, every machine wrecked in a hearing is cut into the stone." },
   { key: "clockTower", name: "Clock Tower", width: 3, terrace: 1, bay: 15, mix: [F, ["plate", "toolsteel"], ["lenses", "windings"]], takings: 0, roof: "clock", tone: "stone",
@@ -254,7 +254,7 @@ export const SCHEMES: SchemeDef[] = [
   { key: "bandstand", name: "Bandstand", width: 2, terrace: 2, bay: 19, mix: [F, ["toolsteel", "plate"], ["windings", "lenses"]], takings: 4, roof: "arch", tone: "iron",
     effect: "Saturday's bout in public. The Marshal's bounty is half as much again." },
   { key: "footbridge", name: "Footbridge", width: 3, terrace: 2, bay: 21, mix: [F, ["toolsteel", "plate"], ["windings", "coolant"]], takings: 0, roof: "arch", tone: "iron",
-    effect: "Stands between two streets. On later schemes a bond earns two shares each, not one." },
+    effect: "Stands between two streets. On later schemes a bond adds two to each holding, not one." },
 ];
 export const SCHEME_BY_KEY: Record<string, SchemeDef> = Object.fromEntries(SCHEMES.map((s) => [s.key, s]));
 export const TERRACES = ["Lower terrace", "Middle terrace", "Upper terrace"];
@@ -277,7 +277,7 @@ export const CHARTER_BY_KEY = Object.fromEntries(CHARTERS.map((c) => [c.key, c])
 
 export const CHAIR_NAME: Record<ChairKey, string> = { clerk: "Clerk of Works", treasurer: "Treasurer", marshal: "Marshal", mayor: "Mayor" };
 export const CHAIR_DOES: Record<ChairKey, string> = {
-  clerk: "Picks the next scheme from three drawn. Goes to whoever holds most shares in the scheme just topped out, the sitting Clerk excepted.",
+  clerk: "Picks the next scheme from three drawn. Goes to the largest holder in the scheme just topped out, the sitting Clerk excepted.",
   treasurer: "Opens Monday's bond issue and commissions crates from the chest. Goes to whoever loaded most onto full trains this fortnight.",
   marshal: "Posts a bounty from the chest on a stray at the lines each Monday. Goes to whoever won most hearings this fortnight.",
   mayor: "Elected by the streets for four weeks. Picks one benefit from the prize list.",
@@ -287,7 +287,7 @@ export interface PrizeDef { key: string; name: string; does: string }
 export const PRIZES: PrizeDef[] = [
   { key: "wallMoney", name: "Wall money", does: "The chest pays 2 cr for every crate placed on the wall." },
   { key: "trainBonus", name: "Full-train bonus", does: "The chest adds 3 cr a crate to every loader when the train leaves full." },
-  { key: "lampsLit", name: "Lamps lit", does: "Every lamp sees one spot farther, in the Deep and the Offices." },
+  { key: "lampsLit", name: "Lamps trimmed", does: "Every lamp below and in the Offices sees one spot farther." },
   { key: "fares", name: "Fares cut", does: "A charted hall in the home district costs a tenth less charge." },
   { key: "bondsHigh", name: "Dear money", does: "Bonds issued in the Mayor's term pay 12 in the hundred." },
   { key: "dividendDay", name: "Dividend day", does: "The chest adds a tenth to every dividend." },
@@ -310,7 +310,7 @@ export const BYLAWS: BylawDef[] = [
   { key: "quarterDown", name: "Quarter down", does: "A quarter of the last scheme's builders strike the Clerk's choice, where a third did.", likes: { builder: 1, keeper: 2, punter: 1 } },
   { key: "sidingsTithe", name: "The sidings tithe", does: "A twentieth of what a full train pays its loaders goes to the chest.", likes: { clerk: 2, builder: 1 } },
   { key: "terraceTurn", name: "Terrace by turn", does: "The Clerk may not name a scheme on the terrace of the one just topped out while the draw holds one on another.", likes: { builder: 2, delver: 1 } },
-  { key: "workingShares", name: "Working shares", does: "A dividend is paid only to holders who placed a crate on the wall in the last two weeks. The rest stays in the chest.", likes: { builder: 3, hauler: -1, clerk: -1 } },
+  { key: "workingShares", name: "Working holders", does: "A dividend is paid only to holders who placed a crate on the wall in the last two weeks. The rest stays in the chest.", likes: { builder: 3, hauler: -1, clerk: -1 } },
   { key: "carefulChest", name: "A careful chest", does: "The Treasurer commissions no more than six crates a week, and buys no town works.", likes: { clerk: 2, hauler: 1 } },
   { key: "haulsPosted", name: "Hauls posted", does: "When a train leaves, what each street loaded on it is posted with it.", likes: { hauler: 2, punter: 1 } },
 ];

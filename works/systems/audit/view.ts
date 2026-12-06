@@ -24,7 +24,7 @@ function resolutionBlock(ctx: Ctx): HTMLElement | null {
   const drafts = s.drafts.map((id) => ctx.resident(id)?.name ?? id);
   return h("div",
     h("h4.ko-sub", `One resolution for Era ${st.clock.era + 1} (${of} of ${st.residents.length} residents have given a turn)`),
-    note("Every resident has one turn. The resolution with the most turns at the last whistle is the next era's headline rule. A tie goes to the one first on the paper."),
+    note("Every resident has one turn. The resolution with the most turns at the last whistle is in force for the whole of the next era. A tie goes to the one first on the paper."),
     para("The three are the Company Secretary's drafts, kept in the Secretary's strongroom on the Board floor of the Offices, which is open for the Audit. A resident who opens that strongroom has read them, and their turn counts double. ",
       drafts.length ? `Read so far by ${drafts.join(", ")}. ` : "Nobody has read them yet. ",
       s.drafts.includes("you") ? tag("your turn counts double", "good") : button("The Offices", () => ctx.go("offices"), { title: "The Board floor is open in week 8" })),

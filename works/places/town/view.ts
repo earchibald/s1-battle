@@ -72,7 +72,7 @@ export function mountTown(el: HTMLElement, ctx: Ctx, sub?: string): void {
   {
     const up = s.schemes.filter((x) => x.toppedOut !== undefined);
     const plates = up.filter((x) => x.topHolder === "you").length, starsN = up.filter((x) => x.lastBy === "you").length, chose = s.schemes.filter((x) => x.chosenBy === "you").length;
-    const yours = [plates ? `your plate on ${plates}` : "", starsN ? `your star on ${starsN}` : "", chose ? `${chose} chosen by you as Clerk` : ""].filter(Boolean).join(", ");
+    const yours = [plates ? `your name plate on ${plates}` : "", starsN ? `your star on ${starsN}` : "", chose ? `${chose} chosen by you as Clerk` : ""].filter(Boolean).join(", ");
     el.append(note(`The wall: ${up.length} of ${SCHEMES.length} schemes stand${yours ? ` (${yours})` : ""}. ${s.monument && march(ctx) && up.length < SCHEMES.length
       ? `Schemes are stopped while the Company is up from the gate, and the monument course is open to the last whistle: ${plural(monumentCourses(s), "course")}, ${plural(s.monument.total, "crate")}, ${plural(s.monument.week === ctx.week() ? s.monument.weekCrates : 0, "crate")} this week.`
       : s.monument && up.length === SCHEMES.length
@@ -140,7 +140,7 @@ export function schemePlaque(ctx: Ctx, sc: Scheme): SVGElement {
       sc.chosenBy === "lot" ? "The scheme drawn by lot" : `Chosen by the Clerk of Works, ${nameOf(ctx, sc.chosenBy)}`,
     ],
     names: hands.map((w) => ({ name: nameOf(ctx, w), n: String(sc.shares[w] ?? 0), you: w === "you", star: w === sc.lastBy })),
-    foot: `${sc.lastBy && sc.lastBy !== "chest" ? `★ the last crate, ${nameOf(ctx, sc.lastBy)}. ` : ""}Shares beside each name${chest ? `. ${plural(chest, "crate")} from the town's chest` : ""}`,
+    foot: `${sc.lastBy && sc.lastBy !== "chest" ? `★ the last crate, ${nameOf(ctx, sc.lastBy)}. ` : ""}Holdings beside each name${chest ? `. ${plural(chest, "crate")} from the town's chest` : ""}`,
   });
 }
 
@@ -151,13 +151,13 @@ function plaque(ctx: Ctx, sc: Scheme): void {
   const mine = sc.crates.you ?? 0;
   modal(`${def.name} | Scheme ${sc.no}`, h("div",
     schemePlaque(ctx, sc),
-    para(mine ? `Your name is on it: ${plural(mine, "crate")}, ${plural(sc.shares.you ?? 0, "share")}${sc.topHolder === "you" ? ", and the brass plate on the door for most shares" : ""}${sc.lastBy === "you" ? ", and the star for the last crate" : ""}.` : "Your name is not on this plaque. A name is cut for every hand that placed a crate."),
+    para(mine ? `Your name is on it: ${plural(mine, "crate")}, a holding of ${sc.shares.you ?? 0}${sc.topHolder === "you" ? ", and the name plate for the largest holding" : ""}${sc.lastBy === "you" ? ", and the star for the last crate" : ""}.` : "Your name is not on this plaque. A name is cut for every hand that placed a crate."),
     facts([
       ["Standing", def.effect],
       ["Takings", def.takings ? `${def.takings} cr a week, three quarters to holders. Paid so far ${sc.paid} cr.` : "none: a public work"],
-      ["Plate", `${whoOf(ctx, sc.topHolder)}, most shares: ${sc.topHolder ? sc.shares[sc.topHolder] ?? 0 : 0} of ${total}`],
+      ["Name plate", `${whoOf(ctx, sc.topHolder)}, the largest holding: ${sc.topHolder ? sc.shares[sc.topHolder] ?? 0 : 0} of ${total}`],
     ]),
-    table(["Holder", "Street", "Crates", "Bonds", "Shares", "Of all"], rows.slice(0, 16)),
+    table(["Holder", "Street", "Crates", "Bonds", "Holding", "Of all"], rows.slice(0, 16)),
   ), { wide: true });
 }
 
@@ -169,7 +169,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
   const sc = marching ? undefined : current(s);
   if (!sc) {
     const stopped = marching ? current(s) : undefined;
-    if (stopped) el.append(note(`The Company is up from the gate. The ${SCHEME_BY_KEY[stopped.key]!.name} stands at ${filledCount(stopped)} of ${slotCount(stopped)} crates until the new era, and its slots take nothing until then. What is in your store at the last whistle goes back to the Company; what is in the monument stays.`));
+    if (stopped) el.append(note(`The Company is up from the gate. The ${SCHEME_BY_KEY[stopped.key]!.name} stands at ${filledCount(stopped)} of ${slotCount(stopped)} crates until the new era, and its places take nothing until then. What is in your store at the last whistle goes back to the Company; what is in the monument stays.`));
     if (!marching && s.draw.length && s.chairs.clerk?.holder === "you") {
       el.append(panel("You are Clerk of Works: pick the next scheme",
         para(`Three schemes are drawn. The lot picks at ${whenShort(ctx, s.pickBy)} if you do not.`),
@@ -183,7 +183,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         screen([
           `STANDS    ${plural(monumentCourses(s), "course")} of ${T.course} crates. ${T.course - (m.total % T.course)} to the next course.`,
           `TAKES     any crate of any good. It has no fixed size, and it is never finished.`,
-          `EARNS     no shares and no dividend. Your name on the plaque, and the Register for the crate that closes a course.`,
+          `EARNS     no holding and no dividend. Your name on the plaque, and the Register for the crate that closes a course.`,
           `THIS WEEK ${plural(m.week === ctx.week() ? m.weekCrates : 0, "crate")} placed. Yours in all: ${m.crates.you ?? 0}.`,
           `ON HAND   ${storeLine(ctx)}`,
         ], { title: marching ? "The monument course: open until the Audit" : "Every bay on the wall is built" }),
@@ -214,7 +214,7 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     const res = playerPlace(ctx, g, n, at);
     if (!res.ok) { toast(res.why, "bad"); return; }
     const bonds = [...new Set(res.bonds.map((x) => nameOf(ctx, x)))];
-    toast(`${res.crates} crate${res.crates > 1 ? "s" : ""} of ${goodName(g)}: ${res.shares} share${res.shares === 1 ? "" : "s"}${bonds.length ? `, bonds with ${bonds.join(", ")}` : ""}${res.last ? ". You placed the last crate: the star is yours" : ""}.`, "good");
+    toast(`${res.crates} crate${res.crates > 1 ? "s" : ""} of ${goodName(g)}: ${res.shares} on your holding${bonds.length ? `, bonds with ${bonds.join(", ")}` : ""}${res.last ? ". You placed the last crate: the star is yours" : ""}.`, "good");
     ctx.redraw();
   };
   const open = openSlots(sc);
@@ -226,14 +226,14 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
     screen([
       `OPEN      ${["Footings", "Frame", "Fit-out"].map((n, r) => openBy(r) ? `${n}: ${openBy(r)}` : "").filter(Boolean).join(".  ") || "nothing"}`,
       `ON HAND   ${storeLine(ctx)}`,
-      `EARNS     a share a crate; ${bondValue(s) === 2 ? "two" : "one"} more each for you and your neighbour when it sits`,
-      `          beside or on a crate from another street. The last crate takes the star and no share.`,
+      `EARNS     a holding of 1 a crate; ${bondValue(s) === 2 ? "two" : "one"} more each for you and your neighbour when it sits`,
+      `          beside or on a crate from another street. The last crate takes the star and no holding.`,
     ]),
     h("div.row", room <= 0 ? [note(wallRefusal(ctx, "you"))] : fits.length ? fits.flatMap((g) => [
-      button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open slot that makes most bonds" }),
+      button(`Put in ${goodName(g)}`, () => place(g, 1), { tone: "go", title: "On the open place that makes most bonds" }),
       Math.min(store[g] ?? 0, openSlots(sc, g).length, room) > 1 ? button(`${Math.min(store[g] ?? 0, openSlots(sc, g).length, room)} ${goodName(g)}`, () => place(g, store[g] ?? 0)) : null,
     ]) : [
-      note(`Nothing in your store fits an open slot. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}.`),
+      note(`Nothing in your store fits an open place. The scheme wants ${tally(open.map((o) => sc.rows[o.r]!.slots[o.i]!.g)) || "nothing yet"}.`),
     ]),
     room > 0 ? carryRow(ctx) : null,
   ));
@@ -255,17 +255,17 @@ function schemeTab(el: HTMLElement, ctx: Ctx): void {
         ["Still wants", tally(Object.entries(stillNeeds(sc)).flatMap(([g, n]) => Array(n).fill(g)))],
         ["Left", `${left} crate${left === 1 ? "" : "s"} to topping out`],
         ["Standing", def.effect],
-        ["Takings", def.takings ? `${def.takings} cr a week; ${est ? `about ${est} cr` : "under 1 cr"} a week for every 10 shares once it stands` : "none: a public work, no dividend"],
+        ["Takings", def.takings ? `${def.takings} cr a week; ${est ? `about ${est} cr` : "under 1 cr"} a week for every 10 held once it stands` : "none: a public work, no dividend"],
         ["Chosen", sc.chosenBy === "lot" ? "by lot" : `by the Clerk of Works, ${whoOf(ctx, sc.chosenBy)}`],
       ]),
     ),
     panel("The holders",
-      para(mine ? `You hold ${plural(mine, "share")} of ${total}, from ${plural(sc.crates.you ?? 0, "crate")} and ${plural(sc.bonds.you ?? 0, "bond")}.` : "You hold no shares in this scheme yet."),
-      holders.length ? table(["Holder", "Street", "Crates", "Bonds", "Shares"], holders.slice(0, 10).map(([who, n]) => [
+      para(mine ? `You hold ${mine} of ${total}, from ${plural(sc.crates.you ?? 0, "crate")} and ${plural(sc.bonds.you ?? 0, "bond")}.` : "You have no holding in this scheme yet."),
+      holders.length ? table(["Holder", "Street", "Crates", "Bonds", "Holding"], holders.slice(0, 10).map(([who, n]) => [
         h("span", h("span.tw-sw", { style: { background: colourOf(ctx, who) } }), whoOf(ctx, who)), crewName(ctx, who), String(sc.crates[who] ?? 0), String(sc.bonds[who] ?? 0), String(n)])) : note("Nobody has placed a crate."),
       note(s.founded.clerk
-        ? `When this scheme tops out, its largest shareholder takes the Clerk's chair and picks the next scheme from three (the sitting Clerk excepted). ${holders[0] ? (holders[0][0] === "you" ? `You lead with ${mine}.` : `${whoOf(ctx, holders[0][0])} leads with ${holders[0][1]}; you are ${holders[0][1] - mine} behind.`) : ""}`
-        : "The next scheme is drawn by lot until the town founds the Clerk of Works. After that the largest shareholder of each scheme picks the next."),
+        ? `When this scheme tops out, its largest holder takes the Clerk's chair and picks the next scheme from three (the sitting Clerk excepted). ${holders[0] ? (holders[0][0] === "you" ? `You lead with ${mine}.` : `${whoOf(ctx, holders[0][0])} leads with ${holders[0][1]}; you are ${holders[0][1] - mine} behind.`) : ""}`
+        : "The next scheme is drawn by lot until the town founds the Clerk of Works. After that the largest holder of each scheme picks the next."),
     ),
   ));
   listPanel(el, ctx);
@@ -340,11 +340,11 @@ function recent(el: HTMLElement, ctx: Ctx): void {
   const standing = s.schemes.filter((x) => x.toppedOut !== undefined).reverse();
   if (!standing.length) return;
   el.append(panel("Standing on the wall",
-    table(["Scheme", "Topped out", "Chosen", "Star", "Plate (most shares)", "Your shares", "Standing"], standing.map((sc) => {
+    table(["Scheme", "Topped out", "Chosen", "Star", "Name plate (largest holding)", "Your holding", "Standing"], standing.map((sc) => {
       const def = SCHEME_BY_KEY[sc.key]!;
       const tot = Object.values(sc.shares).reduce((a, b) => a + b, 0);
       return [button(def.name, () => plaque(ctx, sc)), ctx.when(sc.toppedOut), sc.chosenBy === "lot" ? "by lot" : whoOf(ctx, sc.chosenBy), whoOf(ctx, sc.lastBy),
-        sc.topHolder === "you" ? tag("your plate", "good") : whoOf(ctx, sc.topHolder), `${sc.shares.you ?? 0} of ${tot}`, def.effect];
+        sc.topHolder === "you" ? tag("your name plate", "good") : whoOf(ctx, sc.topHolder), `${sc.shares.you ?? 0} of ${tot}`, def.effect];
     })),
   ));
 }
@@ -385,7 +385,7 @@ function trainTab(el: HTMLElement, ctx: Ctx): void {
   }
   if (hatchOpen(ctx)) {
     el.append(panel("The Stores hatch",
-      para("The conveyor runs to the gate, and the Stores have opened a hatch by the sidings. Brass only: what comes up from below buys what goes below."),
+      para("The conveyor runs to the gate, and the Stores have opened a hatch by the sidings. It takes brass only."),
       table(["Item", "Price", ""], HATCH.map((x) => [h("span", h("b", x.name), h("div.note", x.piece.rule)), `${x.price} brass`,
         button("Buy", () => done(ctx, buyHatch(ctx, x.key), `${x.name} issued to your kit.`), { disabled: (ctx.state.player.brass ?? 0) < x.price })])),
     ));
@@ -461,8 +461,8 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     note("A resident holds one chair at a time, and never the same chair two terms running."),
     (() => {
       const mineChair = (["clerk", "treasurer", "marshal", "mayor"] as ChairKey[]).find((k) => s.chairs[k]?.holder === "you" && s.chairs[k]!.until > now);
-      const where: Record<ChairKey, string> = { clerk: "You pick the next scheme on the scheme tab when this one tops out.", treasurer: "You open the week's bond issue and commission on the chest tab, by your own press.", marshal: "You post the week's bounty on the chest tab.", mayor: "You pick the term's benefit below." };
-      return mineChair ? para(h("b", `You hold the ${CHAIR_NAME[mineChair]}'s chair. `), where[mineChair]) : note("You hold no chair. The Clerk's goes by shares in a scheme, the Treasurer's by crates on full trains, the Marshal's by hearings won, the Mayor's by the streets' vote.");
+      const where: Record<ChairKey, string> = { clerk: "You pick the next scheme at the wall when this one tops out.", treasurer: "You open the week's bond issue and commission at the chest, by your own press.", marshal: "You post the week's bounty at the chest.", mayor: "You pick the term's benefit below." };
+      return mineChair ? para(h("b", `You hold the ${CHAIR_NAME[mineChair]}'s chair. `), where[mineChair]) : note("You hold no chair. The Clerk's goes by holding in a scheme, the Treasurer's by crates on full trains, the Marshal's by hearings won, the Mayor's by the streets' vote.");
     })(),
   ));
   // The Mayor.
@@ -522,7 +522,7 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
   el.append(h("div.grid",
     panel("Town works, bought from the chest",
       table(["Work", "Cost", "Does", "Standing"], WORKS.map((w) => [h("b", w.name), `${w.price} cr`, w.does, works[w.key] ? `Stands. Commissioned by ${whoOf(ctx, works[w.key]!.by)}, ${whenShort(ctx, works[w.key]!.shift)}` : tag("not yet", "dim")])),
-      note(`The Treasurer commissions these from the chest, up to half its balance and never what the bonds are owed. They stand for good and do nothing but stand: the chest's credits become something every resident walks past.${s.bylaw?.key === "carefulChest" ? " This era's by-law, a careful chest, forbids them." : ""}`),
+      note(`The Treasurer commissions these from the chest, up to half its balance and never what the bonds are owed. They stand for good and do nothing else.${s.bylaw?.key === "carefulChest" ? " This era's by-law, a careful chest, forbids them." : ""}`),
       works.bench ? h("div", h("h4", "The bench in the square"), s.bench?.length ? h("ul", s.bench.slice(-10).reverse().map((b) => h("li", h("span.note", `${whenShort(ctx, b.shift)}  `), b.text))) : note("Nothing carved yet. Every hearing won is cut into it.")) : null,
     ),
     panel("The Minutes", s.minutes.length ? h("ul", s.minutes.slice(-12).reverse().map((m) => h("li", h("span.note", `${ctx.when(m.shift)}  `), m.text))) : note("Nothing minuted yet.")),
@@ -550,7 +550,7 @@ function groundPanel(ctx: Ctx): HTMLElement {
     return h("li", h("span.note", `${when}  `), `${whose(b.a, b.am)} and ${whose(b.b, b.bm)}. `, mine ? h("b", result) : result);
   });
   return panel("The town ground",
-    para("A bout between two residents is fought here when one sends the other a slip for it and the slip is accepted. Nothing rides on it and the Tote takes no money on it."),
+    para("A bout between two residents is fought here when one sends the other a slip for it and the slip is accepted. Nothing is staked on it and the Tote takes no money on it."),
     rows.length ? h("ul", rows) : note("No bout has been fought on the ground yet."),
   );
 }
@@ -563,7 +563,7 @@ function bylawPanel(el: HTMLElement, ctx: Ctx): void {
     const streets = bylawStreets(ctx);
     const myStreet = ctx.resident("you")?.street;
     el.append(panel(`By-law for Era ${v.era} | the vote closes ${whenShort(ctx, v.closes)}`,
-      para("The town adopts one by-law for the era from three the seed has drawn. It changes a rule of the town's own competition and holds until the Audit. Each street has one vote, decided by its own members, so a street of four counts the same as a street of six."),
+      para("The town adopts one by-law for the era from three drawn by lot. It changes one rule of the town's own and holds until the Audit. Each street has one vote, decided by its own members, so a street of four counts the same as a street of six."),
       table(["Draft", "Does", "Streets for it", ""], v.drafts.map((k) => {
         const d = BYLAW_BY_KEY[k]!;
         const n = streets.filter((x) => x.casts === k).length;
@@ -641,7 +641,7 @@ function chestTab(el: HTMLElement, ctx: Ctx): void {
   }
   const divs = s.dividends.filter((d) => d.yours > 0).slice(-8).reverse();
   el.append(panel("Your dividends",
-    divs.length ? table(["Paid", "Scheme", "To holders", "Yours"], divs.map((d) => [ctx.when(d.shift), SCHEME_BY_KEY[d.scheme]!.name, `${d.total} cr`, `${d.yours} cr`])) : note("Dividends are paid each Monday from a standing scheme's takings, by share."),
+    divs.length ? table(["Paid", "Scheme", "To holders", "Yours"], divs.map((d) => [ctx.when(d.shift), SCHEME_BY_KEY[d.scheme]!.name, `${d.total} cr`, `${d.yours} cr`])) : note("Dividends are paid each Monday from a standing scheme's takings, by holding."),
   ));
 }
 
@@ -664,11 +664,11 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
       kitchen && rest.length ? drawShelf(rest.slice(0, SHELF), "THE BACK KITCHEN, THE DRESSER") : null,
       rest.length && !kitchen ? note(`${plural(rest.length, "thing")} more than the mantelpiece holds ${rest.length === 1 ? "is" : "are"} in a box under the stairs, where nobody who knocks will see ${rest.length === 1 ? "it" : "them"}. A back kitchen has a dresser.`) : null,
       groupList(items),
-      !items.length ? note("The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the way bill of a hold carried, a slip the Tote paid, stars and plates from the wall.") : null,
+      !items.length ? note("The mantelpiece is bare. What you bring home stands here with its docket: things from the Offices and the Deep, a kill plate from a hearing, the waybill of a hold carried, a betting slip the Tote paid, stars and name plates from the wall.") : null,
       note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
     ),
     panel("Rooms",
-      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit. No room adds charge, a machine or a fight: what a house holds is a matter of taste."),
+      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays through the Audit. No room adds charge, a machine or a fight."),
       table(["Room", "Takes", "Gives", ""], ROOMS.map((r) => [r.name, `${Object.entries(r.goods).map(([g, n]) => qty(n ?? 0, g as Good)).join(", ")}, ${r.credits} cr`, r.gives,
         s.house.rooms.includes(r.key) ? tag("fitted", "good") : button("Fit out", () => done(ctx, fitRoom(ctx, r.key), `${r.name} fitted out.`))])),
       note(`On hand: ${storeLine(ctx)}.`),
@@ -708,7 +708,7 @@ function kindOf(name: string, source: string): Kind {
   if (n.includes("kill plate") || n.includes("plate")) return "plate";
   if (n.includes("key")) return "key";
   if (n.includes("lamp")) return "lamp";
-  if (n.includes("slip") || n.includes("way bill") || n.includes("card") || n.includes("memo") || n.includes("file")) return "paper";
+  if (n.includes("slip") || n.includes("waybill") || n.includes("card") || n.includes("memo") || n.includes("file")) return "paper";
   return source === "the Deep" ? "brass" : source === "the Offices" ? "lamp" : "card";
 }
 function keepsakes(ctx: Ctx): Keepsake[] {
@@ -721,7 +721,7 @@ function keepsakes(ctx: Ctx): Keepsake[] {
   const T0 = "the wall and the town";
   for (const sc of s.schemes) {
     const name = SCHEME_BY_KEY[sc.key]!.name;
-    if (sc.toppedOut !== undefined && sc.topHolder === "you") out.push({ name: `Brass plate: the ${name}`, docket: `Most shares, ${sc.shares.you ?? 0}. Topped out ${whenShort(ctx, sc.toppedOut)}${sc.era ? `, Era ${sc.era}` : ""}.`, source: T0, kind: "brass" });
+    if (sc.toppedOut !== undefined && sc.topHolder === "you") out.push({ name: `Name plate: the ${name}`, docket: `The largest holding, ${sc.shares.you ?? 0}. Topped out ${whenShort(ctx, sc.toppedOut)}${sc.era ? `, Era ${sc.era}` : ""}.`, source: T0, kind: "brass" });
     if (sc.lastBy === "you") out.push({ name: `A star from the ${name}`, docket: `The last crate, placed ${whenShort(ctx, sc.toppedOut ?? 0)}.`, source: T0, kind: "star" });
     if (sc.chosenBy === "you") out.push({ name: `The plan of the ${name}, signed`, docket: `Chosen by you as Clerk of Works, ${whenShort(ctx, sc.opened)}.`, source: T0, kind: "plan" });
   }

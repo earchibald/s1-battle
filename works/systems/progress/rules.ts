@@ -89,7 +89,7 @@ const facesWon = (n: number): Cond => ({ say: `${n === 1 ? "A face" : n === 2 ? 
 // ---------------------------------------------------------------------------------------------------------------------
 // The tickets
 
-export type Opens = "a verb" | "a view" | "a route" | "an exception" | "an order";
+export type Opens = "an action" | "a view" | "a route" | "an exception" | "an order";
 export interface KitIssue { name: string; place: KitPiece["place"]; grade: Grade; rule: string; data: Record<string, number | string> }
 export interface OrderSetting { name: string; label: string; options: (string | number)[]; unit?: string }
 export interface TicketDef {
@@ -167,7 +167,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["official"] } },
 
   // ---- Fitter
-  { id: "fitter.1", trade: "fitter", rung: 1, name: "Running repairs", kind: "a verb", works: "The Deep", fee: F1,
+  { id: "fitter.1", trade: "fitter", rung: 1, name: "Running repairs", kind: "an action", works: "The Deep", fee: F1,
     opens: "The lamp room issues you a boiler patcher. Once a descent it gives the machine a heavy mend on the plan, at the cost of two cells. It takes a tool place.",
     kit: { name: "Fitter's patcher", place: "tool", grade: "Pattern-shop", rule: "Once a descent, a heavy mend on the plan. The machine stands still for it: two cells. Drawn on the Fitter's first ticket.", data: { patcher: 1 } },
     fitted: "The patcher is in your locker at the pit top. Fit it in a tool place before you ride.",
@@ -190,7 +190,7 @@ export const TICKETS: TicketDef[] = [
       conds: [{ say: "A face on Level 4 or below", ok: (f) => N(f, "level") >= 4, got: (f) => `Level ${N(f, "level")}` },
         { say: "Under 50% when it went in", ok: (f) => N(f, "condBefore") < 0.5, got: (f) => `${pc(N(f, "condBefore"))} when it went in` }] },
     sim: { deeds: ["below"], level: 4 } },
-  { id: "fitter.4a", trade: "fitter", rung: 4, fork: true, branch: "Field fitter", name: "Field fitter", kind: "a verb", works: "The Deep, at a face", fee: F4,
+  { id: "fitter.4a", trade: "fitter", rung: 4, fork: true, branch: "Field fitter", name: "Field fitter", kind: "an action", works: "The Deep, at a face", fee: F4,
     opens: "At a face a weld charge also re-arms one spent item of plant.",
     fitted: "In force at a face: a weld charge also re-arms one item of plant that has been worked.",
     practical: { where: "Level 3, 6 or 9", task: "Beat a pit official in a descent in which no refuge bench is used.", on: ["official"],
@@ -206,7 +206,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 5 } },
 
   // ---- Shot-firer
-  { id: "shotfirer.1", trade: "shotfirer", rung: 1, name: "Firing", kind: "a verb", works: "The Deep", fee: F1,
+  { id: "shotfirer.1", trade: "shotfirer", rung: 1, name: "Firing", kind: "an action", works: "The Deep", fee: F1,
     opens: "The lamp room issues you a shot-firer's battery. Once a descent it brings the roof down on an ordinary face: half salvage, no brass, no fight. It takes a tool place.",
     kit: { name: "Shot-firer's battery", place: "tool", grade: "Pattern-shop", rule: "Once a descent, brings the roof down on an ordinary face. Half salvage, no brass, no fight. Drawn on the Shot-firer's first ticket.", data: { shot: 1 } },
     fitted: "The battery is in your locker at the pit top. Fit it in a tool place before you ride.",
@@ -214,7 +214,7 @@ export const TICKETS: TicketDef[] = [
       conds: [{ say: "A face on Level 1", ok: (f, e) => N(f, "level") === 1 || (e && N(f, "level") <= 3), got: (f) => `Level ${N(f, "level")}` },
         { say: "Won by the pit", ok: (f) => B(f, "pit"), got: (f) => (B(f, "pit") ? "down the trap" : "beaten on the floor") }] },
     sim: { deeds: ["below"], level: 1 } },
-  { id: "shotfirer.2", trade: "shotfirer", rung: 2, name: "Handling", kind: "a verb", works: "The Deep, at a face", fee: F2,
+  { id: "shotfirer.2", trade: "shotfirer", rung: 2, name: "Handling", kind: "an action", works: "The Deep, at a face", fee: F2,
     opens: "At a face you may work two items of plant in one beat, if both are within reach of your refuge.",
     fitted: "In force at a face: a beat takes a second order when both are plant within reach of your refuge.",
     practical: { where: "Level 2 or 3", task: "Win a face on Level 2 or 3 by the pit, in a descent in which no fusee is spent.", on: ["face"], eased: "One fusee may be spent.",
@@ -236,7 +236,7 @@ export const TICKETS: TicketDef[] = [
     practical: { where: "Level 3, 6 or 9", task: "Beat a pit official by the pit.", on: ["official"],
       conds: [{ say: "A pit official beaten", ok: () => true }, { say: "He went down the trap", ok: (f) => B(f, "pit"), got: (f) => (B(f, "pit") ? "down the trap" : "beaten on the floor") }] },
     sim: { deeds: ["official"] } },
-  { id: "shotfirer.4b", trade: "shotfirer", rung: 4, fork: true, branch: "Fuse-setter", name: "Delay firing", kind: "a verb", works: "The Deep, at a face", fee: F4,
+  { id: "shotfirer.4b", trade: "shotfirer", rung: 4, fork: true, branch: "Fuse-setter", name: "Delay firing", kind: "an action", works: "The Deep, at a face", fee: F4,
     opens: "Once a fight, an item of plant you have worked is reset and may be worked again.",
     fitted: "In force at a face: once a fight, an item of plant you have worked may be reset and worked again.",
     practical: { where: "Level 7 or below", task: "In one descent on Level 7 or below, win three faces with the weld gun and the fusees unused, and signal the winder.", on: ["up"],
@@ -245,7 +245,7 @@ export const TICKETS: TicketDef[] = [
     sim: { deeds: ["below"], level: 7 } },
 
   // ---- Signalman
-  { id: "signalman.1", trade: "signalman", rung: 1, name: "Bell code", kind: "a verb", works: "The Deep", fee: F1,
+  { id: "signalman.1", trade: "signalman", rung: 1, name: "Bell code", kind: "an action", works: "The Deep", fee: F1,
     opens: "The lamp room issues you a signal bell. You may withdraw from any face, named or not; the machine keeps the wear. It takes the line place.",
     kit: { name: "Signalman's bell", place: "line", grade: "Works-modified", rule: "You may withdraw from any face, named or not. The machine keeps the wear. Drawn on the Signalman's first ticket.", data: { withdraw: 1 } },
     fitted: "The bell is in your locker at the pit top. It takes the one line place, so the pea whistle comes off.",
@@ -261,18 +261,18 @@ export const TICKETS: TicketDef[] = [
       conds: [{ say: "Two shafts gone down", ok: (f, e) => N(f, "shafts") >= (e ? 1 : 2), got: (f) => many(N(f, "shafts"), "shaft") },
         { say: "From Level 1", ok: (f) => N(f, "start") === 1, got: (f) => `from Level ${N(f, "start")}` }, rang] },
     sim: { deeds: ["below"], level: 3 } },
-  { id: "signalman.3", trade: "signalman", rung: 3, name: "Calling on", kind: "a verb", works: "The Deep, at a face", fee: F3,
+  { id: "signalman.3", trade: "signalman", rung: 3, name: "Calling on", kind: "an action", works: "The Deep, at a face", fee: F3,
     opens: "At a face a call no longer takes the beat. You may call, and work plant or use a tool, in the same beat.",
     fitted: "In force at a face: a beat takes a call and one other order.",
     practical: { where: "A level with an old hand's cabin", task: "Close an old hand's job and signal the winder in the same descent.", on: ["up"],
       conds: [{ say: "An old hand's job closed in the descent", ok: (f) => N(f, "jobs") >= 1, got: (f) => many(N(f, "jobs"), "job") }, rang] },
     sim: { deeds: ["job", "below"], level: 5 } },
-  { id: "signalman.4a", trade: "signalman", rung: 4, fork: true, branch: "Yardmaster", name: "Yardmaster", kind: "a verb", works: "The Deep, in a party", fee: F4,
+  { id: "signalman.4a", trade: "signalman", rung: 4, fork: true, branch: "Yardmaster", name: "Yardmaster", kind: "an action", works: "The Deep, in a party", fee: F4,
     opens: "One call a beat may go to a crew-mate's machine.",
     wants: { place: "the Deep, in a party", read: `There are no parties below in the prototype, so there is no second machine to call. When there are: works/places/deep/face/rules.ts, where a call picks its machine, allows a crew-mate's when ${flag("signalman.4a")} is set.` },
     practical: { where: "Level 3, 6, 9 or 12", task: "Throw a main by hand at its house.", on: ["main"], conds: [{ say: "A main thrown by hand", ok: () => true }] },
     sim: { deeds: ["main", "below"], level: 6 } },
-  { id: "signalman.4b", trade: "signalman", rung: 4, fork: true, branch: "Flagman", name: "Flagman", kind: "a verb", works: "The Deep, at a face", fee: F4,
+  { id: "signalman.4b", trade: "signalman", rung: 4, fork: true, branch: "Flagman", name: "Flagman", kind: "an action", works: "The Deep, at a face", fee: F4,
     opens: "Once a fight, every machine on the floor is drawn on to your refuge for one beat.",
     fitted: "In force at a face: once a fight, every machine on the floor is drawn on to your refuge for a beat.",
     practical: { where: "Below, or at the lines", task: "Clear a woken stray with your own machine.", on: ["stray"], conds: [{ say: "A woken stray cleared", ok: () => true }] },
@@ -304,10 +304,10 @@ export const TICKETS: TicketDef[] = [
   // ---- Foreman: the town
   { id: "foreman.town.1", trade: "foreman", rung: 1, branch: "town", name: "Standing bet", kind: "an order", works: "The Tote", fee: P1,
     opens: "A stake you set goes on your own machine, once a fight, when you press something of yours or a box of yours settles: never by itself. Inside the Tote's limit of 100 cr. Every other bet stays in your hands.",
-    fitted: "At the Tote: the stake rides on a press of yours (a claim filed, a Stand, an entry, a slip) or on a box of yours settled at the whistle, and then goes on every fight of your machine still taking money. It never goes on by itself.",
-    order: { charge: "None: a slip costs no charge", settings: [{ name: "stake", label: "Stake", options: STANDING_STAKES, unit: "cr" }] },
-    practical: { where: "The Tote", task: "Put a slip on by hand and be paid more than you staked.", on: ["bet"], auto: true, marks: ["slip"],
-      conds: [{ say: "A slip put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "slip") },
+    fitted: "At the Tote: the stake rides on a press of yours (a claim filed, a Stand, an entry, a bet struck) or on a box of yours settled at the whistle, and then goes on every fight of your machine still taking money. It never goes on by itself.",
+    order: { charge: "None: a bet costs no charge", settings: [{ name: "stake", label: "Stake", options: STANDING_STAKES, unit: "cr" }] },
+    practical: { where: "The Tote", task: "Put a bet on by hand and be paid more than you staked.", on: ["bet"], auto: true, marks: ["slip"],
+      conds: [{ say: "A bet put on by hand since you entered", ok: (f) => N(f, "mark.slip") >= 1, got: (f) => many(N(f, "mark.slip"), "bet") },
         { say: "Paid more than was staked", ok: (f) => N(f, "returned") > N(f, "stake"), got: (f) => `${N(f, "returned")} cr on ${N(f, "stake")} cr` }] },
     sim: { deeds: ["bet"] } },
   { id: "foreman.town.2", trade: "foreman", rung: 2, branch: "town", name: "Wall order", kind: "an order", works: "The town", fee: P2,
@@ -1096,11 +1096,11 @@ function record(ctx: Ctx, g: Omit<Gift, "id" | "era" | "shift">): Gift {
 export function canPlate(ctx: Ctx, from: string, to: string, deedKey?: string): string | null {
   const st = ctx.state, s = slice(ctx);
   if (!isResident(ctx, from) || !isResident(ctx, to)) return "No such resident.";
-  if (from === to) return "A plate is cast for another resident's deed.";
+  if (from === to) return "A brass plate is cast for another resident's deed.";
   if (from === "you") { const why = busy(st); if (why) return why; }
-  if (s.lastWeek[`plate:${from}`] === weekKey(ctx)) return "A plate has been cast this week. One a week.";
+  if (s.lastWeek[`plate:${from}`] === weekKey(ctx)) return "A brass plate has been cast this week. One a week.";
   if (crewMates(ctx, from, to) && s.plateEra[`${from}>${to}`] === st.clock.era) return `${nameOf(ctx, to)} is a crew-mate and has had a plate from ${from === "you" ? "you" : nameOf(ctx, from)} this era. Once an era.`;
-  if (purseOf(ctx, from).brass < PLATE_BRASS) return `A plate is ${PLATE_BRASS} brass. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).brass}.`;
+  if (purseOf(ctx, from).brass < PLATE_BRASS) return `A brass plate costs ${PLATE_BRASS} brass. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).brass}.`;
   if (deedKey !== undefined && !deeds(ctx, { who: to, limit: 60 }).some((d) => d.key === deedKey)) return "That deed is not in this era's log.";
   if (deedKey === undefined && !deeds(ctx, { who: to, limit: 1 }).length) return `Nothing of ${nameOf(ctx, to)}'s is in this era's log yet.`;
   return null;
@@ -1156,7 +1156,7 @@ export function canPattern(ctx: Ctx, from: string, to: string): string | null {
   if (from === to) return "A pattern is cut for another resident.";
   if (from === "you") { const why = busy(ctx.state); if (why) return why; }
   if (!machineOfResident(ctx, from)) return "There is no machine on the bench to copy.";
-  if (purseOf(ctx, from).tape < PATTERN_TAPE) return `A pattern is ${PATTERN_TAPE} tape. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).tape}.`;
+  if (purseOf(ctx, from).tape < PATTERN_TAPE) return `A pattern costs ${PATTERN_TAPE} tape. ${from === "you" ? "You hold" : `${nameOf(ctx, from)} holds`} ${purseOf(ctx, from).tape}.`;
   return null;
 }
 /** Cut a pattern of `from`'s machine as it stands, for `to`. A later pattern from the same giver replaces the earlier. */
@@ -1187,7 +1187,7 @@ export function trialPattern(ctx: Ctx, patternId: string): { text: string } | st
   if (!p) return "You hold no such pattern.";
   const why = busy(st);
   if (why) return why;
-  if (!ctx.spendCharge(TRIAL_CHARGE, "a trial against a pattern")) return `A trial is ${TRIAL_CHARGE} charge.`;
+  if (!ctx.spendCharge(TRIAL_CHARGE, "a trial against a pattern")) return `A trial costs ${TRIAL_CHARGE} charge.`;
   const mine = fighterOf(ctx, machineOfResident(ctx, "you")!, "you-bench", "you");
   const theirs = fighterOf(ctx, p.machine, `pattern-${p.from}`, `pattern:${p.from}`);
   theirs.name = `${p.machine.name} (pattern)`;
