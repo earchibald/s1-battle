@@ -208,7 +208,7 @@ export function slipsBody(ctx: Ctx, nm: Names): Node[] {
 // Stamps
 
 /** A press for one stamp, or the stamp itself once put. Nothing when the stamp may not go on this deed. */
-export function stampBtn(ctx: Ctx, it: { key: string; who?: string; p?: string }, sp: "OBLIGED" | "COMMENDED"): HTMLElement | null {
+export function stampBtn(ctx: Ctx, it: { key: string; who?: string; p?: string; t?: string }, sp: "OBLIGED" | "COMMENDED"): HTMLElement | null {
   const put = slice(ctx).put[it.key] ?? [];
   if (put.includes(sp)) return h(`span.g-stamp.g-stamp-${sp.toLowerCase()}`, { title: "You stamped this" }, sp);
   const fault = stampFault(ctx, it, sp);

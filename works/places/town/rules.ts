@@ -1701,6 +1701,12 @@ export function bylawStreets(ctx: Ctx): { street: string; votes: Record<string, 
     return { street, votes, casts: votes[best] ? best : null };
   });
 }
+/** What the by-law panel says of a tie, as `closeBylaw` settles it: the Mayor's casting vote, else nothing adopted. */
+export function bylawTieWords(ctx: Ctx): string {
+  const mayor = town(ctx).chairs.mayor?.holder;
+  const none = "no by-law is adopted for the era and the town's rules stand as they were";
+  return mayor ? `If the streets tie, the Mayor, ${whoOf(ctx, mayor)}, has the casting vote. Without it, ${none}.` : `If the streets tie and there is no Mayor, ${none}.`;
+}
 function closeBylaw(ctx: Ctx): void {
   const s = town(ctx);
   const v = s.bylawVote;
@@ -2034,7 +2040,7 @@ export function agenda(ctx: Ctx): string[] {
     if (!s.founded[k]) continue;
     const l = leading(ctx, k);
     const mine = (k === "treasurer" ? s.fort.fullLoad : s.fort.wins).you ?? 0;
-    out.push(`${CHAIR_NAME[k]}: ${l ? `passes to ${whoOf(ctx, l.who)} on ${k === "treasurer" ? plural(l.n, "crate") + " loaded on full trains" : plural(l.n, "hearing") + " won"}` : "nobody has a count yet; it goes by crates on the wall"}. Your count: ${mine}.`);
+    out.push(`${CHAIR_NAME[k]}: ${l ? `passes to ${whoOf(ctx, l.who)} on ${k === "treasurer" ? plural(l.n, "crate") + " loaded on full trains" : plural(l.n, "hearing") + " won"}` : `nobody has a count yet. It goes by ${k === "treasurer" ? "crates loaded on full trains" : "hearings won"} this fortnight, and with no count, by crates placed on the wall`}. Your count: ${mine}.`);
   }
   if (s.founded.clerk) out.push(`Clerk of Works: not decided here. ${s.chairs.clerk ? `${whoOf(ctx, s.chairs.clerk.holder)} sits` : "Vacant"} until the scheme under scaffold tops out, when the chair goes to its largest holder.`);
   if (s.election) out.push(`Election of the Mayor: ${s.election.candidates.length ? s.election.candidates.map((x) => whoOf(ctx, x)).join(", ") : "nobody stands yet"}. Each street has one vote.`);

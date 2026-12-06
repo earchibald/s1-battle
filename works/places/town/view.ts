@@ -10,7 +10,7 @@ import {
   type ChairKey, type Scheme, type SchemeDef,
 } from "./model";
 import {
-  HATCH, available, bayLabel, bondValue, bondsAt, built, buyHatch, buyWork, bylawStreets, clerkPick, crewName, current, demo, filledCount, fitRoom, gate, giveOrder, goodName,
+  HATCH, available, bayLabel, bondValue, bondsAt, built, buyHatch, buyWork, bylawStreets, bylawTieWords, clerkPick, crewName, current, demo, filledCount, fitRoom, gate, giveOrder, goodName,
   hatchOpen, isOpen, lend, nameOf, nextMeeting, openSlots, orderAmount, orderFull, orderOptions, orderRoom, owed, pickPrize, playerLoad, playerPlace, postBounty,
   raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, voteBylaw, whenShort,
   plural, qty, whoOf, agenda, demoWallDone, monumentCourses, placeMonument, stampArticles, march, monumentOpen,
@@ -637,7 +637,7 @@ function bylawPanel(host: HTMLElement, ctx: Ctx): void {
       })),
       table(["Street", ...v.drafts.map((k) => BYLAW_BY_KEY[k]!.name), "Casts its vote for"], streets.map((x) => [
         x.street === myStreet ? h("b", `${x.street} (yours)`) : x.street, ...v.drafts.map((k) => String(x.votes[k] ?? 0)), x.casts ? BYLAW_BY_KEY[x.casts]!.name : "-"])),
-      note(s.chairs.mayor ? `If the streets tie, the Mayor, ${whoOf(ctx, s.chairs.mayor.holder)}, has the casting vote.` : "If the streets tie and there is no Mayor, the first draft drawn stands."),
+      note(bylawTieWords(ctx)),
     ));
   } else if (s.bylaw) {
     const d = BYLAW_BY_KEY[s.bylaw.key];

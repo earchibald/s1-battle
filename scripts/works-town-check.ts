@@ -22,7 +22,7 @@ import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
   agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument, layCourse,
   charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
-  wants, fitRoom, roomsOf, gate, townOffer, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, onRunSold, shelfLabel, drawLeft, trainRoom,
+  wants, fitRoom, roomsOf, gate, townOffer, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, bylawTieWords, onRunSold, shelfLabel, drawLeft, trainRoom,
 } from "../works/places/town/rules";
 import { COURSE_BILL, POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
 
@@ -255,6 +255,8 @@ for (const people of [3, 12]) {
   console.log("The meeting as minuted:");
   for (const x of lm?.lines ?? []) console.log(`  ${x}`);
   check(ag.length >= 1 && !!lm && lm.lines.length >= 1, "a meeting posts an agenda and leaves a minute");
+  // fixer3: an agenda line for the Treasurer names the count the chair goes by, crates on full trains.
+  check(ag.filter((x) => x.startsWith("Treasurer:")).every((x) => /full trains/.test(x)) && ag.filter((x) => x.startsWith("Marshal:")).every((x) => /hearings? won/.test(x)), `the agenda says what each chair goes by (${ag.filter((x) => /^(Treasurer|Marshal):/.test(x)).join(" | ")})`);
   for (let i = 0; i < 4 * SHIFTS_PER_WEEK; i++) w.soundWhistle();
   const held = Object.values(town(w.ctx).chairs).filter((x) => x && x.until > w.ctx.state.clock.shift).map((x) => x!.holder);
   check(new Set(held).size === held.length, `no resident holds two chairs (${held.join(" ")})`);
@@ -534,6 +536,9 @@ for (const people of [3, 12]) {
   const streets = bylawStreets(ctx);
   check(streets.length === 2, `a town of six is two streets on the by-law (${streets.length})`);
   const v = s.bylawVote!;
+  // fixer3: the panel says the rule it settles by: with no Mayor a tie adopts nothing.
+  const tieSaid = bylawTieWords(ctx);
+  check(!s.chairs.mayor && /no by-law is adopted/.test(tieSaid) && !/stands\.$|first draft/.test(tieSaid), `the by-law panel says what a tie does with no Mayor: "${tieSaid}"`);
   for (const r of ctx.state.residents) v.votes[r.id] = r.street === streets[0]!.street ? v.drafts[0]! : v.drafts[1]!;
   while (s.bylawVote) w.soundWhistle();
   console.log(`By-law vote at six, one street each way: ${s.bylaw ? `adopted ${s.bylaw.key}` : "nothing adopted"}`);

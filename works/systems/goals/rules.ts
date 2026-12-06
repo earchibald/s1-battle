@@ -2,7 +2,7 @@
  * Goals: the docket, the Shift Report, the personal ambition, the Induction card, stamps and the Register.
  * DOM-free. Everything here runs under Node (scripts/works-goals-check.ts drives it through a real World).
  */
-import { EV, MOD } from "../../core/keys";
+import { EV, MOD, deedNotice } from "../../core/keys";
 import {
   GOODS, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, WEEKS_PER_ERA,
   type Ctx, type DocketLine, type Notice, type Resident, type WorldState,
@@ -100,6 +100,8 @@ export interface GoalsSlice {
   amb: AmbState;
   /** Induction row id -> absolute shift it was done (and paid). */
   ind: Record<string, number>;
+  /** The claim fee the claim row refunded when it was ticked: 0 when the claim was filed free. */
+  claimRefund?: number;
   inducted: boolean;
   /** Notice key -> stamps you put on it (so that a line is stamped once with each). */
   put: Record<string, Stamp[]>;
@@ -339,7 +341,7 @@ export function buildReport(ctx: Ctx): Report {
     const key = noticeKey(era, n);
     // A deed done for someone is entered as such: they or their crew may put OBLIGED on it, and the return report reads it.
     const by = k.who ?? (k.g === "yours" ? "you" : undefined);
-    const forId = n.place === "goals" ? undefined : doneForOf(st, n, by);
+    const forId = n.place === "goals" || !deedNotice(n.place, n.text) ? undefined : doneForOf(st, n, by);
     if (forId && by) recordDone(ctx, { key, by, for: forId, text: n.text, abs: absShift(st, era, n.shift) });
     items.push({ t: n.text, c: k.c, p: n.place, k: n.kind, g: k.g, key, who: k.who, ...(forId ? { for: forId } : {}) });
   }
@@ -405,10 +407,10 @@ export function countByGroup(rep: Report): Record<Group, number> {
  * Why the person may not put this stamp on this deed, or null. OBLIGED only on a deed done for them or their crew;
  * COMMENDED on any neighbour's deed in the log, three a week. Once per stamp per deed; never on their own.
  */
-export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: string }, stamp: Stamp): string | null {
+export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: string; t?: string }, stamp: Stamp): string | null {
   const s = slice(ctx);
   if (!STAMPS.includes(stamp)) return "The Company issues two stamps, OBLIGED and COMMENDED.";
-  if (!isDeed(item)) return "A stamp goes on a deed. A bet is not one.";
+  if (!isDeed(item)) return item.p === "tote" ? "A stamp goes on a deed. A bet is not one." : "A stamp goes on a deed. An entry or a booking is not one.";
   if (!item.who || isYou(ctx.state, item.who)) return "A stamp goes on a neighbour's deed.";
   if ((s.put[item.key] ?? []).includes(stamp)) return `It is stamped ${stamp} already.`;
   if (stamp === "OBLIGED" && !mayOblige(ctx, item.key, "you")) return "OBLIGED goes on a deed done for you or your crew.";
@@ -416,7 +418,7 @@ export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: stri
   return null;
 }
 /** The person stamps a neighbour's deed. A stamp is thanks and buys nothing. */
-export function putStamp(ctx: Ctx, item: { key: string; who?: string; p?: string }, stamp: Stamp): boolean {
+export function putStamp(ctx: Ctx, item: { key: string; who?: string; p?: string; t?: string }, stamp: Stamp): boolean {
   const s = slice(ctx);
   if (stampFault(ctx, item, stamp)) return false;
   const who = item.who!;
@@ -467,8 +469,11 @@ function yourRecentDeeds(ctx: Ctx): { key: string; t: string }[] {
   const s = slice(ctx);
   return s.reports.slice(-3).flatMap((r) => r.items.filter((it) => it.g === "yours" && it.p !== "goals" && isDeed(it)).map((it) => ({ key: it.key, t: it.t })));
 }
-/** Whether a line of the log is a deed a stamp may go on. A bet at the Tote, won or lost, is not. */
-export const isDeed = (it: { p?: string }): boolean => it.p !== "tote";
+/**
+ * Whether a line of the log is a deed a stamp may go on. A bet at the Tote, won or lost, is not, nor is a notice of
+ * what is booked or asked, such as a machine entered at a hearing (core/keys `deedNotice`, which the plates read too).
+ */
+export const isDeed = (it: { p?: string; t?: string }): boolean => deedNotice(it.p, it.t);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The personal ambition
@@ -761,6 +766,12 @@ export const INDUCTION_TOTAL = INDUCTION.reduce((a, r) => a + r.pay, 0);
 /** What a row pays, as the card prints it: "40 cr, once", or for the first claim "its 300 cr fee refunded, once". */
 /** The claim row refunds the fee paid; a crew with no line files its first claim free of it (neighbours.md). */
 export const rowPay = (r: InductionRow) => (r.id === "claim" ? `the ${r.pay} cr fee refunded, once, if one was paid; a crew with no line files one claim a week free` : `${r.pay} cr, once`);
+/** What a done row prints in place of its pay: what was in fact paid, or for a claim filed free that nothing was. */
+export function rowPaid(r: InductionRow, s: GoalsSlice): string {
+  if (r.id !== "claim") return `paid ${r.pay} cr`;
+  const fee = s.claimRefund ?? r.pay;
+  return fee > 0 ? `${fee} cr fee refunded` : "filed free, no fee to refund";
+}
 export function inductionDone(s: GoalsSlice): number { return INDUCTION.filter((r) => s.ind[r.id] !== undefined).length; }
 
 /**
@@ -784,6 +795,7 @@ export function tickInduction(ctx: Ctx, id: string, feePaid?: number): boolean {
   s.ind[id] = absShift(st);
   s.firstVisit ??= absShift(st);
   const pay = id === "claim" && typeof feePaid === "number" && Number.isFinite(feePaid) ? Math.max(0, Math.min(row.pay, Math.round(feePaid))) : row.pay;
+  if (id === "claim") s.claimRefund = pay;
   ctx.addCredits(pay, `Induction: ${row.title}`);
   const paid = id === "claim" ? (pay > 0 ? `The ${pay} cr fee is refunded.` : "It was filed free, so there is no fee to refund.") : `${row.pay} cr paid.`;
   ctx.notice(`Induction card: ${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}, done. ${paid}`, { cause: st.player.name, place: "goals" });
@@ -1274,10 +1286,10 @@ export function whose(st: WorldState, who: string): "you" | "crew" | null {
 }
 
 /** Board and hooter notices from the last week, newest first, each with its key and who may be stamped. */
-export function board(st: WorldState): (Dated & { key: string; c: string; who?: string })[] {
+export function board(st: WorldState): (Dated & { key: string; c: string; who?: string; p?: string; t: string })[] {
   return dated(st)
     .filter((d) => d.age <= SHIFTS_PER_WEEK && (d.n.kind === "board" || d.n.kind === "hooter"))
-    .map((d) => { const k = classify(st, d.n); return { ...d, key: noticeKey(d.era, d.n), c: k.c, who: k.who }; });
+    .map((d) => { const k = classify(st, d.n); return { ...d, key: noticeKey(d.era, d.n), c: k.c, who: k.who, p: d.n.place, t: d.n.text }; });
 }
 
 export const ERA_WEEKS = WEEKS_PER_ERA;

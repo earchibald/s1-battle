@@ -267,6 +267,9 @@ export function startShell(root: HTMLElement): World {
   /** `again`: a second draw in the same pass, which must not cut the whistle's tick short. */
   const drawStrip = (again = false) => {
     const badges = navBadges();
+    // A place that opens as a sheet has no tab, but its badge is still asked for: the Tote brings its bets bar along the
+    // foot up to date when it is (fixer3: with the Tote no longer a tab, the bar never appeared).
+    for (const sys of world.systems) if (isSheetPlace(sys.id)) { try { sys.badge?.(world.ctx); } catch (e) { console.error(`badge of ${sys.id} failed`, e); } }
     stripDrawn = stripSig(badges);
     const st = world.state, p = st.player, ctx = world.ctx;
     const s = st.clock.shift, w = ctx.whistle(), day = ctx.day(), inWeek = s % SHIFTS_PER_WEEK;
@@ -356,7 +359,17 @@ export function startShell(root: HTMLElement): World {
     if (onTab && row && row.scrollWidth > row.clientWidth + 1) {
       row.scrollLeft = Math.max(0, onTab.offsetLeft - row.clientWidth / 2 + onTab.offsetWidth / 2);
     }
+    liftStrip();
   };
+  /**
+   * On a phone the strip scrolls up as far as the whistle and stops there, so the whistle is always in reach: the CSS
+   * keeps it stuck at `top: -lift`, where lift is how far down the strip the whistle's row begins.
+   */
+  const liftStrip = () => {
+    const wc = strip.querySelector<HTMLElement>(".whistle-cell");
+    strip.style.setProperty("--strip-lift", `${wc ? Math.max(0, wc.offsetTop) : 0}px`);
+  };
+  window.addEventListener("resize", liftStrip);
 
   // ---- the place area
   const faultPanel = (sys: System | undefined, e: unknown): HTMLElement => {

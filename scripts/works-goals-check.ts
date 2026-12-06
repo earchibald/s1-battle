@@ -140,10 +140,13 @@ ok(INDUCTION_TOTAL > 0 && INDUCTION.length === 8, "eight rows with stated pay");
   cf.emit("lines.filed", { who: "you", lineId: "7-A", hearing: 5, fee: 0 });
   ok(sf.ind.claim !== undefined && wf.state.player.credits === before, `a claim filed free ticks the row and refunds nothing (${wf.state.player.credits - before} cr)`);
   ok(wf.state.notices.some((n) => /filed free, so there is no fee to refund/.test(n.text)), "and the card says so");
+  const claimRow = INDUCTION.find((r) => r.id === "claim")!;
+  ok(G.rowPaid(claimRow, sf) === "filed free, no fee to refund", `the card's done row for a free claim names no sum (${G.rowPaid(claimRow, sf)})`);
   const wp = new World(newWorld(seed + 3)); wp.use(SYSTEMS);
   const b2 = wp.state.player.credits;
   wp.ctx.emit("lines.filed", { who: "you", lineId: "7-A", hearing: 5, fee: CLAIM_FEE_REFUND });
   ok(wp.state.player.credits === b2 + CLAIM_FEE_REFUND, `a claim that paid the fee has it refunded (${wp.state.player.credits - b2} cr)`);
+  ok(G.rowPaid(claimRow, slice(wp.ctx)) === `${CLAIM_FEE_REFUND} cr fee refunded`, `and its done row says the fee was refunded (${G.rowPaid(claimRow, slice(wp.ctx))})`);
   const wy = new World(newWorld(seed + 3)); wy.use(SYSTEMS);
   ((wy.state.places as any).lines ??= {}).claims = [{ who: "you", lineId: "7-B", fee: 0 }];
   const b3 = wy.state.player.credits;
@@ -797,6 +800,12 @@ for (const people of [6, 24]) {
   for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
   const toteKeys = new Set(slice(c).reports.flatMap((r) => r.items.filter((it) => it.p === "tote").map((it) => it.key)));
   ok(!slice(c).stampLog.some((e) => e.to === "you" && !!e.key && toteKeys.has(e.key)), "fixer2 7: no neighbour stamps a notice of the Tote's");
+  // fixer3 4: an entry at a hearing is a booking, not a deed: no stamp goes on the yard's "is entered at Line" notice.
+  const entered = `Your ${w.state.player.bot.name} is entered at Line 7-C, Thu 14.00. The hearing takes that whistle's box.`;
+  ok(!G.isDeed({ p: "lines", t: entered }) && G.isDeed({ p: "lines", t: `${mate.name} took Line 7-C from the Company.` }) && G.stampFault(c, { key: "x.entry", who: mate.id, p: "lines", t: entered }, "COMMENDED") !== null, "fixer3 4: a stamp never goes on an entry at a hearing");
+  const enteredKeys = new Set(slice(c).reports.flatMap((r) => r.items.filter((it) => / is entered at Line /.test(it.t)).map((it) => it.key)));
+  ok(!slice(c).stampLog.some((e) => e.to === "you" && !!e.key && enteredKeys.has(e.key)), `fixer3 4: no neighbour stamps an entry at a hearing (${enteredKeys.size} entries posted)`);
+  ok(board(w.state).every((d) => typeof d.t === "string") && !board(w.state).some((d) => d.p === "tote" && G.stampFault(c, d, "COMMENDED") === null), "fixer3: a Tote notice on the board takes no stamp");
   console.error = quiet;
 }
 

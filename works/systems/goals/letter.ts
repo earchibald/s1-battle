@@ -44,7 +44,7 @@ export function letter(st: WorldState): Sheet[] {
         "The docket opens on the day sheet. A box you leave open is worked on the Company's waybill and paid at the whistle. Under it are offers of other work, from the town and from your crew or a neighbour. They are not sorted by pay.",
         "After each whistle the Shift Report says what your posting did, and what came of an offer you passed over when anything did. Pin one thing you are working toward and the sheet offers a posting for it above the others.",
         "Neighbours write to each other on printed slips. Press any name to open that resident's card.",
-        "Your Induction card lists eight first jobs, one or two in each place. Each pays 40 cr once, and your first claim's fee is refunded. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
+        "Your Induction card lists eight first jobs, one or two in each place. Seven pay 40 cr each, once. The eighth is your first claim: its fee is refunded, and a claim filed free refunds nothing. At the start of each era you pick one ambition of your own. The Audit closes the era after eight weeks. Credits and crates are cleared; the town keeps what it built.",
         "By Order.",
         signed
           ? "Signed and filed. The name stands on the books and is not changed."

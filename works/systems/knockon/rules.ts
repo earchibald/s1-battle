@@ -889,7 +889,7 @@ function markReward(ctx: Ctx, s: KnockonState, p: { crewId?: string; fromCrewId?
 const HATCHES: Record<string, { name: string; place: PlaceId; what: string }> = {
   lampman: { name: "LAMPMAN No. 3", place: "deep", what: "The lamp room is open: every resident's lamp sees one spot farther, in the Deep and in the Offices." },
   checkweigher: { name: "CHECKWEIGHER", place: "deep", what: "The weigh office is open: salvage is weighed true, a tenth more at the pit top." },
-  urn: { name: "THE URN", place: "deep", what: "The pit-top canteen is open: the winder's check costs 3 charge less." },
+  urn: { name: "THE URN", place: "deep", what: "The pit-top canteen is open: the ride down costs 3 charge less." },
   tallyclerk: { name: "TALLY CLERK", place: "town", what: "The Register's desk is open: it keeps a page for every resident." },
   signwriter: { name: "THE SIGNWRITER", place: "town", what: "The paint shop is open: a resident who was first somewhere names it." },
   gaugeman: { name: "THE GAUGEMAN", place: "deep", what: "The tide office is open: the tide table is corrected, low water one shift more in three on Levels 4 to 6." },

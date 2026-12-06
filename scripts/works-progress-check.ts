@@ -257,6 +257,8 @@ head("A plate, a pattern, an entry: spent on a neighbour, never against one");
   const why = P.castPlate(ctx, "you", mate.id, dm2.key);
   check(why !== null && /once an era/i.test(why), `a crew-mate has one plate from you an era: "${why}"`);
   ctx.notice(`${stranger.name} won the Tote's Saturday card.`, { cause: stranger.name, place: "tote" });
+  // fixer3: a bet, won or lost, is not a deed: the plate form does not offer it, and the plate goes on the deed before it.
+  check(!P.deeds(ctx, { who: stranger.id, limit: 40 }).some((d) => /Tote/.test(d.text)) && !P.plateChoices(ctx, "you", stranger.id).deeds.some((d) => /Tote/.test(d.text)), "a Tote win is not offered as the deed for a plate");
   check(P.castPlate(ctx, "you", stranger.id, P.deeds(ctx, { who: stranger.id })[0]!.key) === null, "a week on, a plate for a resident of another crew is cast");
   // An understudy casts one for the person: it goes on the mantelpiece as a kept article the hatch will not buy.
   // Keeper three, R2: an understudy casts only for a deed that sounded on the hooter, one plate an era.

@@ -4,7 +4,7 @@ import { bar, button, fold as kitFold, h, note, toast } from "../../ui/kit";
 import { applyDemo } from "./demo";
 import { letter } from "./letter";
 import {
-  AMB_PAY_TAPE, INDUCTION, STAMPS, rowPay, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
+  AMB_PAY_TAPE, INDUCTION, STAMPS, rowPay, rowPaid, absShift, allTime, ambDef, ambPay, ambProgress, assemble, board, checkAmbition, countByGroup,
   SIGN_MAX, cleanName, giveUpAmbition, inductionDone, inductionFromState, isSigned, isYou, keysOf, nameFault, notePress, pending, pickAmbition, putStamp,
   registerByEra, shortWhen, shownWho, signLetter, slice, stepsFor, suggestedName, titleFor, toYou,
   brief, machineWords, neighbours, reportView, residentCard, weekStrip,
@@ -442,7 +442,7 @@ function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: stri
   return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : names(ctx, it.t.replace(/(^|[.:] )you /g, "$1You ")), cause), stampsFor(ctx, it));
 }
 /** OBLIGED where the deed was done for you or your crew; COMMENDED while you have one left this week. */
-function stampsFor(ctx: Ctx, it: { key: string; who?: string }): HTMLElement | null {
+function stampsFor(ctx: Ctx, it: { key: string; who?: string; p?: string; t?: string }): HTMLElement | null {
   if (!it.who) return null;
   const btns = STAMPS.map((sp: Stamp) => stampBtn(ctx, it, sp)).filter((x): x is HTMLElement => !!x);
   return btns.length ? h("div.g-stamps", btns) : null;
@@ -494,7 +494,7 @@ function drawInduction(ctx: Ctx, s: ReturnType<typeof slice>): HTMLElement {
     body.append(h(`div.g-ind-row${at !== undefined ? ".done" : ""}`,
       h("span.g-box", at !== undefined ? "x" : ""),
       h("div.g-ind-t", h("b", r.title), h("div.g-meta", r.about)),
-      h("div.g-ind-pay", at !== undefined ? `paid ${r.pay} cr` : rowPay(r), at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
+      h("div.g-ind-pay", at !== undefined ? rowPaid(r, s) : rowPay(r), at !== undefined ? h("div.g-meta", whenAbs(ctx, at)) : null),
       at === undefined ? button(`Go to ${placeName(r.place)}`, () => ctx.go(r.place, r.sub), { title: `Go to ${placeName(r.place)}` }) : h("span"),
     ));
   }

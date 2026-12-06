@@ -56,6 +56,9 @@ function era(n: number): { perWeek: number; tickets: number; wants: number; fill
       const byPost = GOODS.filter((g) => R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.to === "store"));
       const gateSold = GOODS.filter((g) => R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.from === "gate"));
       check(gateSold.every((g) => g === "grit" || g === "coolant") && gateSold.length === 2, `${n} people, week ${wk}: the gate sells home ${gateSold.join(", ")} (wants grit and coolant only)`);
+      // The whole board's caption under the gate names the goods it sells a resident, and no other.
+      const said = R.gateWords();
+      check(gateSold.every((g) => said.includes(g)) && !/every good/.test(said) && GOODS.filter((g) => !gateSold.includes(g)).every((g) => !new RegExp(`\\b${g}\\b`).test(said)), `the gate's caption says what it sells: ${said}`);
       const priced = GOODS.filter((g) => R.homeWantPrice(ctx, "you", g) > 0);
       check(priced.length === GOODS.length, `${n} people, week ${wk}: a want for a hold home cannot be priced for ${GOODS.filter((g) => !priced.includes(g)).join(", ")}`);
       const old = GOODS.filter((g) => !st.lines.some((l) => l.good === g && l.holder === st.player.crewId));

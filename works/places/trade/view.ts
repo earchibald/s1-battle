@@ -12,7 +12,7 @@ import { GOODS, GOOD_LABEL, SHIFTS_PER_ERA, type Ctx, type Good, type WorksLine 
 import { button, facts, grid, h, note, panel, table, tag, toast } from "../../ui/kit";
 import {
   BIN_CAP, CARTER_WAIT, DOCK_CAP, EAT_EVERY, FAVOURS_HELD_MAX, FAVOURS_OWED_MAX, FEED, FEED_ADDS, NTH, OUT_FED, OUT_UNFED, GATE_CARRIAGE, GIFT_WEEK, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SHORT_PREMIUMS, STEP, TOLL, WELLS_CAP,
-  boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, giftRoom, givenThisWeek, giveCrates, guardOffers,
+  boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, gateWords, giftRoom, givenThisWeek, giveCrates, guardOffers,
   heldBy, homeDistrict, junctions, mayCarry, nameOf, open, ordinal, owedBy, postOffer, postWant, rate, ratesEarly, setupDemo, slice, standingBy, stocktakeOn, stockText,
   storeCap, storeTotal, townOffer, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
   type Offer, type Service, type TradeSlice,
@@ -271,7 +271,7 @@ function storePanel(ctx: Ctx): HTMLElement {
 function gatePanel(ctx: Ctx, s: TradeSlice): HTMLElement {
   const st = ctx.state;
   return h("div", table(["Good", "Stock", "Pays", "Sells"], GOODS.map((g) => [GOOD_LABEL[g], String(s.gate[g] ?? 0), String(gatePay(st, s, g)), String(gateBuy(st, s, g))])),
-    note(`The Company buys any good at the gate and sells every good there, a hold at a time: grit and coolant from the crusher and the wells, the rest from its own works. Carriage at the gate is always open, at ${GATE_CARRIAGE} cr a hold.`));
+    note(gateWords()));
 }
 function ratesTable(ctx: Ctx, s: TradeSlice): HTMLElement {
   const st = ctx.state, ds = districts(st);

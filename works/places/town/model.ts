@@ -352,7 +352,7 @@ export const BYLAW_BY_KEY = Object.fromEntries(BYLAWS.map((b) => [b.key, b])) as
 export interface WorkDef { key: string; name: string; price: number; does: string }
 export const WORKS: WorkDef[] = [
   { key: "bench", name: "The bench in the square", price: 120, does: "Every hearing won is carved on it with the fight, and the carving stays." },
-  { key: "lamps", name: "Street lamps", price: 160, does: "A lamp at every fourth door on all five streets, lit from the 22.00 whistle." },
+  { key: "lamps", name: "Street lamps", price: 160, does: "A lamp at every fourth door on every street, lit from the 22.00 whistle." },
   { key: "boxes", name: "Window boxes", price: 90, does: "A box of geraniums under the front window of every house in the town." },
   { key: "fountain", name: "A drinking fountain", price: 70, does: "Cast iron, at the end of every street, with the town's name on the bowl." },
 ];

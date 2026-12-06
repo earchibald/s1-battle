@@ -627,7 +627,7 @@ function drawLocker(el: HTMLElement, ctx: Ctx): void {
       note("One lamp, one line, three tools, two pocket pieces. Kit works only where you are present with it. It cannot be sold for credits: break it for brass or keep it. Stores issue breaks for brass only when it was found below; issued or bought, it goes back to the stores for nothing. Registered pieces go back to the Company at the Audit.")),
     panel("What the lamp room will issue", facts([
       ["Lamp", cap(issue.lampName)], ["Lamp on the plan", `${issue.reach + R.lampBonus(ctx)} chambers ahead`], ["Weld gun charges", String(issue.weld)], ["Fusees", String(issue.fusee)], ["Cells", String(issue.cells)],
-      ["Winder's check", `${R.descentCost(ctx, 1)} charge`],
+      ["To Level 1", `${R.checkCredits(ctx, 1)} cr for the winder's check and ${R.descentCost(ctx, 1)} charge for the ride`],
     ])),
     panel("Stores hatch", table(["Stores issue", "Place", "What it does", "Price", ""], R.storesList(ctx).map((r) => {
       const want = R.wants(ctx, "you").find((w) => w.id === R.wantKit(r.def.key));

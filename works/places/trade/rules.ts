@@ -512,6 +512,10 @@ export function homeWantOf(s: TradeSlice, asker: string, g: Good, shift: number)
  * a made good only out of what it holds, which the call settles: an earlier name may take the last of it.
  */
 export const gateBacked = (g: Good): boolean => RAW.includes(g);
+/** The whole board's caption under the gate: what it buys, and the two goods it sells a resident (R8). */
+export function gateWords(): string {
+  return `The Company buys any good at the gate. On a posting of your own it sells you ${RAW.map((g) => GOOD_LABEL[g]).join(" and ")} only, a hold at a time, from the crusher and the wells; the made goods in its stock go to the Company's own bins and its carters. The town's posting buys there whatever good the wall or the train takes. Carriage at the gate is always open, at ${GATE_CARRIAGE} cr a hold.`;
+}
 
 /**
  * Price a hold carried by `who` from `spec.from` to `spec.to`, as it stands now: a crew's own crates off its dock to the

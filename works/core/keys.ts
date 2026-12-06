@@ -169,6 +169,15 @@ export const DEED = {
   strongroom: (dept: string) => `strongroom.${dept}`,
 } as const;
 
+/**
+ * A line of the log that says what is booked or asked (a machine entered for a hearing, a box struck off for it, a
+ * claim filed and not yet heard, a hearing re-timed, an ask) is not a deed done. Nor is anything the Tote posts: a bet,
+ * won or lost, is nobody's deed. No stamp goes on either and no brass plate is cast for one (fix5; fixer3).
+ */
+export const NOT_A_DEED = /\bis entered at Line\b|\bstruck off the sheet\b|\bfiled? a claim\b|\bfiles a claim\b|\bclaim on Line [\w-]+ .*\bheard (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\bis re-timed\b|\bis asked to\b|\bare asked to\b|\bhearing at \d\d\.\d\d\b/i;
+/** Whether a notice (by the place that posted it and its text) is a deed a stamp or a plate may go on. */
+export const deedNotice = (place: string | undefined, text: string | undefined): boolean => place !== "tote" && !NOT_A_DEED.test(text ?? "");
+
 export type MainId = "conveyor" | "pumps" | "dampers" | "shutters";
 
 /**

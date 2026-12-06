@@ -591,7 +591,7 @@ function closeJob(ctx: Ctx, hand: OldHand, who: string): void {
   let effect = "";
   if (hand.id === "lampman") { ctx.setMod(MOD.lamp, 1, cause, until); effect = "every lamp sees one spot farther for a week"; }
   else if (hand.id === "checkweigher") { ctx.setMod("deep.salvage", 1.1, cause, until); ctx.state.flags["hatch.weighOffice"] = until; effect = "salvage is weighed true for a week, a tenth more at the pit top"; }
-  else if (hand.id === "urn") { ctx.setMod("deep.checkOff", 3, cause, until); ctx.state.flags["hatch.canteen"] = until; effect = "the winder's check costs 3 charge less for a week"; }
+  else if (hand.id === "urn") { ctx.setMod("deep.checkOff", 3, cause, until); ctx.state.flags["hatch.canteen"] = until; effect = "the ride down costs 3 charge less for a week"; }
   else if (hand.id === "tallyclerk") { ctx.state.flags["hatch.registerDesk"] = until; effect = "the Register keeps a page for every resident this week"; }
   else if (hand.id === "gaugeman") { ctx.setMod("deep.tideNotch", 1, cause, until); ctx.state.flags["hatch.tideOffice"] = until; effect = "the tide table is corrected for a week, low water one shift more in three on Levels 4 to 6"; }
   else if (hand.id === "dialler") { ctx.setMod("deep.planKept", 1, cause, until); ctx.state.flags["hatch.surveyOffice"] = until; effect = "the survey office keeps a plan of the Old Workings for a week"; }
