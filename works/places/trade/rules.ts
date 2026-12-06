@@ -704,7 +704,7 @@ export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
         const full = dockNow >= DOCK_CAP - HOLD;
         out.push({ asker: "crew", need: full ? 6 : 2, pay: best.q.net,
           posting: crewPosting(ctx, best.spec, `${l.id} dock to ${best.spec.to === "store" ? "home" : best.spec.to === "gate" ? "the gate" : best.spec.to.slice(4)}`),
-          text: `The ${l.id} dock holds ${ls.dock} of ${DOCK_CAP}${out0 ? `, ${out0} already posted` : ""}${ls.dock >= DOCK_CAP ? ", full: the line has stopped" : full ? ", nearly full: a full dock stops the line" : ""}. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}${best.q.pay ? `, ${best.q.pay} cr` : best.q.feeds ? ", feeding it" : ""}.` });
+          text: `The ${l.id} dock holds ${ls.dock} of ${DOCK_CAP}${out0 ? `, ${out0} already posted` : ""}${ls.dock >= DOCK_CAP ? ", full: the line has stopped" : full ? ", nearly full: a full dock stops the line" : ""}. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}${best.q.pay ? `, ${best.q.pay} cr${best.q.toll ? ` less ${best.q.toll} cr in tolls` : ""}` : best.q.feeds ? ", feeding it" : ""}.` });
       }
       // The crew's crates are the resident's to carry home as well as to sell (R1a): on the board beside the sale.
       const homeSpec: RunSpec = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to: "store" };
@@ -815,21 +815,49 @@ export function paysCredits(o: Offer): boolean {
 export function homeOffers(ctx: Ctx, who: string, at: number, good: Good): Offer[] {
   const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who), pend = pendingFor(ctx, who, at);
   if (!GOODS.includes(good) || storeCap(st, who) - storeOf(ctx, who) - pend.homeAll < HOLD) return [];
-  const out: (Offer & { crates: number })[] = [];
+  // fix5 (play5: "2 tool steel from the gate, 36 cr out, with 17 cr in the purse" while the crew's dock held 10): what
+  // the other boxes lay out comes out of the same purse first, and an offer the resident cannot then pay for is not made.
+  const purse = ctx.purse(who) - pendingOutlay(ctx, who, at);
+  const out: (Offer & { dock: boolean })[] = [];
   for (const l of st.lines.filter((x) => x.good === good && x.holder === crewId)) {
     const ls = s.lines[l.id]!;
     if (ls.dock - (pend.dockOut[l.id] ?? 0) < HOLD) continue;
     const spec: RunSpec = { from: `dock:${l.id}`, good, crates: HOLD, to: "store" };
     const q = quoteRun(ctx, spec, who);
-    if (!q.ok) continue;
-    out.push({ asker: "crew", crates: q.crates, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
+    if (!q.ok || q.crates < HOLD || q.buy + q.toll > purse) continue;
+    out.push({ asker: "crew", dock: true, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
       text: `Carry ${HOLD} ${GOOD_LABEL[good]} home off the ${l.id} dock${q.toll ? `, ${q.toll} cr in tolls` : ", nothing laid out"}.` });
   }
   const spec: RunSpec = { from: "gate", good, crates: HOLD, to: "store" };
   const q = quoteRun(ctx, spec, who);
-  if (q.ok) out.push({ asker: "company", crates: q.crates, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
+  if (q.ok && q.buy + q.toll <= purse) out.push({ asker: "company", dock: false, pay: -(q.buy + q.toll), posting: crewPosting(ctx, spec, `home, ${HOLD} ${GOOD_LABEL[good]}`),
     text: `${HOLD} ${GOOD_LABEL[good]} home from the gate, ${q.buy + q.toll} cr out.` });
-  return out.sort((a, b) => b.crates - a.crates || b.pay - a.pay).map(({ crates: _c, ...o }) => o);
+  // The crew's own dock first whenever it holds the good: its crates cost the tolls only.
+  return out.sort((a, b) => Number(b.dock) - Number(a.dock) || b.pay - a.pay).map(({ dock: _d, ...o }) => o);
+}
+/**
+ * fix5: what one of `who`'s postings lays out of their purse at its whistle, as it stands now: goods bought at the gate or
+ * a Company dock and the tolls on the way, for a crew carry; a town carry at the gate's published price. 0 for the rest.
+ */
+export function postingOutlay(ctx: Ctx, who: string, p: Box | null | undefined): number {
+  if (!p) return 0;
+  const g = String(p.data?.good ?? "") as Good;
+  if (!GOODS.includes(g)) return 0;
+  if (p.kind === "town") {
+    const v = (slice(ctx).rates as { gate?: Partial<Record<Good, number>> }).gate?.[g];
+    return HOLD * (typeof v === "number" && v > 0 ? Math.round(v) : gatePay(ctx.state, slice(ctx), g));
+  }
+  if (p.kind !== "crew" || p.by !== "trade") return 0;
+  const from = String(p.data?.from ?? ""), to = String(p.data?.to ?? "");
+  if (!from || !to) return 0;
+  const q = quoteRun(ctx, { from, good: g, crates: HOLD, to }, who);
+  return Math.max(0, q.buy + q.toll);
+}
+/** fix5: what `who`'s postings in the boxes other than `at` will lay out of their purse. */
+export function pendingOutlay(ctx: Ctx, who: string, at: number): number {
+  let n = 0;
+  for (const b of ctx.boxes()) if (b !== at) n += postingOutlay(ctx, who, ctx.posting(who, b));
+  return n;
 }
 /** Keeper three, ruling R1b: the best-paid posting open to `who` for their box at `at`, or null. It takes account of the boxes `who` has filled. */
 export function bestPaidOffer(ctx: Ctx, who: string, at: number): Offer | null {

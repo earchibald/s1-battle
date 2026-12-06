@@ -108,6 +108,12 @@ export function changes(world: World, before: Snapshot): { rows: [string, string
 }
 
 let dismiss: (() => void) | undefined;
+/** Put the chit away if one is up (Esc with no sheet open). True when there was one. */
+export function putTicketAway(): boolean {
+  if (!dismiss || !document.getElementById("shift-ticket")) return false;
+  dismiss();
+  return true;
+}
 
 /** Put the ticket up: just under the strip on a wide screen, above the bar of tabs on a phone (the CSS decides). */
 export function showTicket(when: string, rows: [string, string][], quiet: boolean, onGone?: () => void): void {

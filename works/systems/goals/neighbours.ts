@@ -254,8 +254,12 @@ export function sendAsk(ctx: Ctx, p: { id?: string; from: string; to: string; ki
   if (why) return why;
   const id = p.id && !n.slips.some((s) => s.id === p.id) ? String(p.id) : `ask${st.clock.era}.${st.clock.shift}.${++n.slipN}`;
   const made = p.text ? { text: p.text, ref: p.ref } : askText(ctx, p.kind);
-  const until = Number.isFinite(p.until) && (p.until as number) > now ? Math.floor(p.until as number) : now + ASK_WHISTLES;
+  let until = Number.isFinite(p.until) && (p.until as number) > now ? Math.floor(p.until as number) : now + ASK_WHISTLES;
   const ref = made.ref ?? p.ref;
+  // A slip for an hour (a place in the cage, a second signature) stands until that hour's visit is over, never after it
+  // (fix5, play5: a place asked for Monday 22.00 was answered on Wednesday and booked for Wednesday 06.00).
+  const hour = Number((String(ref ?? "").match(/^cage:(\d+)$/) ?? [])[1]);
+  if (Number.isInteger(hour) && hour >= now) until = Math.min(until, hour + 1);
   const sl: Slip = { id, from: p.from, to: p.to, kind: p.kind, text: made.text, sent: now, until, by: p.by ?? "goals", status: "open", ...(ref !== undefined && ref !== null ? { ref: String(ref) } : {}) };
   if (doorShut(n, p.to, p.from)) sl.shut = true;
   if (p.from === "you") ctx.seen("you");
@@ -323,6 +327,8 @@ export function cannotAnswer(ctx: Ctx, sl: Slip | undefined, who: string): strin
   const st = ctx.state;
   if (!sl || sl.status !== "open") return "That slip is closed.";
   if (sl.to !== who || sl.shut) return "That slip is not addressed to you.";
+  const hour = Number((String(sl.ref ?? "").match(/^cage:(\d+)$/) ?? [])[1]);
+  if (Number.isInteger(hour) && hour < abs(st)) return `The hour it asks for, ${dayHour(st, hour)}, has gone.`;
   if (who === "you" && sl.kind === "crates") {
     const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
     if (m && (st.player.store[m[1] as Good] ?? 0) < Number(m[2])) return `You hold ${st.player.store[m[1] as Good] ?? 0} ${GOOD_LABEL[m[1] as Good] ?? m[1]}, short of ${m[2]}.`;

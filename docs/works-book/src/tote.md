@@ -73,6 +73,8 @@ What the strip shows depends on where you are.
 
 The prototype's strip keeps to the first and last rows {new}. On the yard and the docket it leads with your next fight and its price, everywhere else it is a count of open bets, and opened it shows four rows, named open, closed, fought and paid where this part says running and settled. The bench and the Saturday town are not treated apart.
 
+The Tote is no longer a tab {changed}. In the [Verdict](#verdict)'s 165 whistles one bet mattered, the one on the resident's own machine, so the prices went where the fights are: each hearing's row on the yard, and each Audit claim's, carries the early price, a one-press bet, the form and a way to the rest. The Grandstand, with the town ground's card, your bets and the tipsters' table, opens as a sheet over the yard. Every pairing the public can see is now priced ahead in a table of 4,186 prices, each exactly the engine's chance, and the Tote's check fails if the table is stale, so the Tote's work fell from 5.0 s to 0.38 s for 30 whistles {model}.
+
 The opened slip has four rows, and a bet moves down them: open, closed, running, settled. Results are kept off the strip as they settle and wait in the settled row until you open the slip, and a win on your own keeper is also reported with the hearing's result on the yard.
 
 A betting line fixed to every screen would make the pool look like the centre of the game and train residents to check it, so the strip shows a price only on screens where a fight is being decided or watched.

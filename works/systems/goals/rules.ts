@@ -14,7 +14,7 @@ import {
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
-import { inbox, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
+import { inbox, pinNote, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
 
 /**
  * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
@@ -358,7 +358,7 @@ export function buildReport(ctx: Ctx): Report {
   }
   const box = inbox(ctx);
   settled.passed.push(...box.passed.splice(0));
-  const notes = box.yours.splice(0).map((x) => x.text);
+  const notes = box.yours.splice(0).map((x) => (x.pin ? pinNote(ctx, x.text) : x.text));
   items.sort((a, b) => GROUP_ORDER.indexOf(a.g) - GROUP_ORDER.indexOf(b.g));
   // A long report keeps every hooter and every line of yours and your crew's; the town and the Company are trimmed.
   const kept: ReportItem[] = [];
@@ -434,10 +434,14 @@ export function putStamp(ctx: Ctx, item: { key: string; who?: string }, stamp: S
  * COMMENDED (three a week) on one in the log. Under the rules the person stamps under. It comes in on the docket with
  * the resident's name, and as a small line in the Shift Report.
  */
-function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: string, text: string): void {
+export function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: string, text: string): void {
   const st = ctx.state, s = slice(ctx);
   const r = st.residents.find((x) => x.id === from);
-  if (!r || to !== "you" || s.stampLog.some((e) => e.from === from && e.key === key && e.kind === kind)) return;
+  // One stamp a resident a deed (fix5, play5: one carry stamped two or three times). A carry is printed more than once
+  // (the yard's or trade's notice, the want it filled), each under a key of its own: a deed is known by the whistle it
+  // was done at, and a resident who has stamped one of the person's deeds at that whistle stamps nothing more of it.
+  const at = deedWhistle(ctx, key);
+  if (!r || to !== "you" || s.stampLog.some((e) => e.from === from && e.to === "you" && (e.key === key || (at !== null && !!e.key && deedWhistle(ctx, e.key) === at)))) return;
   if (kind === "OBLIGED" && !mayOblige(ctx, key, from)) return;
   if (kind === "COMMENDED") { if (commendedThisWeek(ctx, from) >= COMMENDED_A_WEEK) return; countCommended(ctx, from); }
   const short = text.length > 70 ? `${text.slice(0, 67).replace(/\s+\S*$/, "")}...` : text;
@@ -446,6 +450,13 @@ function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: s
   if (s.cameIn.length > 30) s.cameIn.splice(0, s.cameIn.length - 30);
   stampBook(ctx, from).got[stampKey(kind)]++;
   logStamp(ctx, "you", from, kind, key);
+}
+/** The whistle a deed was done at, "era.shift", from its key: a notice's key carries it; a done record's is looked up. */
+function deedWhistle(ctx: Ctx, key: string): string | null {
+  const m = key.match(/^(\d+)\.(\d+)\./);
+  if (m) return `${m[1]}.${m[2]}`;
+  const d = nb(ctx).done.find((x) => x.key === key);
+  return d ? `${Math.floor(d.abs / SHIFTS_PER_ERA) + 1}.${d.abs % SHIFTS_PER_ERA}` : null;
 }
 /** The person's own deeds in the last three reports, for neighbours to commend. */
 function yourRecentDeeds(ctx: Ctx): { key: string; t: string }[] {

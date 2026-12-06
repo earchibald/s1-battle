@@ -1724,7 +1724,7 @@ function understudyBelow(ctx: Ctx, id: string): void {
 /**
  * A place in the cage (the ask slip "A place in the cage at Saturday 14.00"), answered: the asker and the one who
  * answered ride at that whistle. `ref` is the whistle, counted across eras as the slips' `until` is: the slip's own
- * "cage:<whistle>" as goals sends it, or the bare number. An hour already gone is booked for this whistle.
+ * "cage:<whistle>" as goals sends it, or the bare number. An hour already gone books nothing.
  *
  * Keeper three, R2 (the verdict: "ox did not come. I paid the full 40 cr check and nothing told me he had not come"):
  * goals sends the ref as "cage:<whistle>", which this read as no number, so no answered slip had ever booked a place.
@@ -1740,7 +1740,9 @@ export function onCageAnswer(ctx: Ctx, p: { id?: unknown; who?: unknown; kind?: 
   let at = typeof raw === "string" ? Number(raw.replace(/^cage:/, "")) : Number(raw);
   if (!who || !from || who === from || !ctx.resident(who) || !ctx.resident(from)) return null;
   if (!Number.isInteger(at) || at > now + CAGE_BOOK_AHEAD) return null;
-  if (at < now) at = now;
+  // The hour asked is the hour booked (fix5, play5: a place asked for Monday 22.00 and answered late was booked for
+  // Wednesday 06.00). An hour already gone books nothing; goals lets such a slip lapse and refuses a late answer.
+  if (at < now) return null;
   const s = slice(ctx); const id = String(p.id ?? `${from}:${who}:${at}`);
   s.cage = (s.cage ?? []).filter((b) => b.id !== id);
   const booking: CageBooking = { id, at, riders: [from, who] };

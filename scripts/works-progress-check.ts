@@ -264,6 +264,11 @@ head("A plate, a pattern, an entry: spent on a neighbour, never against one");
   const rb = P.resBook(ctx, stranger.id); rb.brass = 6;
   const routine = P.castPlate(ctx, stranger.id, "you", P.deeds(ctx, { who: "you" })[0]!.key);
   check(routine !== null && rb.brass === 6, `${stranger.name} casts no plate for a carry of two crates, which did not sound on the hooter ("${routine}")`);
+  // fix5 (play5: a plate cast for "entered at Line 17-B"): an entry sounds on the hooter when it strikes a box off the
+  // sheet, but it is a booking and not a deed: it is not in the log and no plate is cast for it.
+  const entry = `Your ${p.bot.name} is entered at Line 17-B, Thursday 14.00. The hearing takes that whistle's box, and the 23-C dock to the gate is struck off the sheet.`;
+  ctx.notice(entry, { cause: p.name, place: "lines", kind: "hooter" });
+  check(!P.deeds(ctx, { who: "you", limit: 40 }).some((d) => d.text.startsWith(`Your ${p.bot.name} is entered`)) && rb.brass === 6, "fix5: an entry at a hearing is not a deed, though it sounded on the hooter");
   ctx.notice(`${p.name} topped out the Baths with the last 2 crates.`, { cause: p.name, place: "town", kind: "hooter" });
   check(P.castPlate(ctx, stranger.id, "you", P.deeds(ctx, { who: "you" })[0]!.key) === null && rb.brass === 6 - P.PLATE_BRASS, `${stranger.name} casts a plate for the person's deed that sounded on the hooter, from brass of their own`);
   const art = p.articles.find((a) => a.id.startsWith("plate-"));

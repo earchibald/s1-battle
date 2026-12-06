@@ -1,5 +1,5 @@
 /** The Tote's screen: the board in the Grandstand with its form cards, the slip and its four rows, the neighbours, results. DOM only here. */
-import type { Ctx, Fixture } from "../../core/types";
+import { GOOD_LABEL, type Ctx, type Fixture, type Good } from "../../core/types";
 import { CLASSES, type Fighter } from "../../engine/api";
 import { button, facts, fmt, h, modal, note, panel, para, tag, toast } from "../../ui/kit";
 import { mmss } from "./form";
@@ -205,7 +205,7 @@ function fightBlock(ctx: Ctx, t: ToteState, f: Fixture, focus?: string): HTMLEle
 function auditPanel(ctx: Ctx, t: ToteState, focus?: string): HTMLElement | null {
   const card = auditCard(ctx);
   if (!card) return null;
-  const lines = card.atStake.map((x) => `Line ${x.lineId}${x.good ? ` (${x.good})` : ""}, ${x.crew}, ${when(x.shift)}`);
+  const lines = card.atStake.map((x) => `Line ${x.lineId}${x.good ? ` (${GOOD_LABEL[x.good as Good] ?? x.good})` : ""}, ${x.crew}, ${when(x.shift)}`);
   return h("section.panel", { id: "tote-audit" }, h("h3.panel-title", "The Audit: the Company's claims"), h("div.panel-body",
     para(h("strong", `The town holds ${card.held} of ${card.total} lines.`), ` The Company has filed ${card.filed} claim${card.filed === 1 ? "" : "s"} since it came up from the gate: ${card.heldOff} held off, ${card.lost} lost.`,
       card.fixtures.length ? ` ${card.fixtures.length} stand${card.fixtures.length === 1 ? "s" : ""} on the calendar. At stake: ${lines.join("; ")}.` : " None stands on the calendar at this whistle."),

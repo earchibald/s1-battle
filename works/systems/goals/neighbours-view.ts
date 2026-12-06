@@ -111,7 +111,7 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
   }
   const canPost = at !== null && !row.ready && (row.trade || row.post);
   const act = canPost
-    ? button(`Post it for ${boxHead(ctx, at!)}`, () => {
+    ? button(row.anyPaid ? `Post the best for ${boxHead(ctx, at!)}` : `Post it for ${boxHead(ctx, at!)}`, () => {
       const r = row!.trade ? postOffer(ctx, "you", at!, row!.trade) : ctx.post("you", at!, row!.post!);
       if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
       ctx.redraw();

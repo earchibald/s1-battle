@@ -35,13 +35,17 @@ export const CLAIM_AHEAD = 3;
  * claims each), and with those gone the same towns ended on 0 or 1. Matching the fight to the keeper takes the kinds'
  * luck out: every Audit hearing is a contest at a known figure, the count at the gates follows the figure, and a
  * resident's stand-in, of another kind than the keeper, is often the better machine against a unit chosen for the
- * keeper. Measured with these figures: the gates held 2 to 6 in 10, 10, 9 and 9 towns of 10, the count changed in the
- * last three whistles in 7 or 8, and a docket-following resident kept 1.0 to 1.9 more lines, as many or more in 9, 9,
- * 8 and 8. The count bands are why it is not 10 of 10: a resident's saved lines lift the town's count toward `press`
- * and so make the next units fairer to the Company for every crew (seed 2026, a town that holds 6, is the one hit most).
- * scripts/works-audit-check.ts prints the table for the first two draws.
+ * keeper. A hard band at six lines made a resident's saved lines cost the other crews (their saves held the town in
+ * it: seed 2026 ended on one line, six left alone), so `press` stands at eight, where only a town that has kept most of
+ * its lines meets it, and the card offers no line to take back that would lift the town into it (lines/rules.ts).
+ * Measured with these figures over four draws of the Audit's fights (salt 0 to 3): the gates held 2 to 6 in 9, 10, 8
+ * and 10 towns of 10, the count changed in the last three whistles in 9, 6, 8 and 7, and a docket-following resident
+ * kept 2.9, 1.6, 2.2 and 1.2 more lines, as many or more in 10, 8, 10 and 10. Where the resident ended worse (seed 5
+ * and 2026 in the second draw) the other three draws of the same town end better: their own lines taken back stood in
+ * for lines another crew would have taken back with a better keeper, and the rest is how one fight cascades.
+ * scripts/works-audit-check.ts prints the table for the first two draws and bars them together.
  */
-export const TUNE = { classEvery: 12, classStart: 2, week7: 1, week8: 2, classTop: 7, rest: 0, few: 0, many: 0, press: 6, ease: 3, easeCrew: 0, pressCrew: 0, counter: 0, match: 0.75, matchBand: 1, matchLow: 0.95, matchHigh: 0.6, escalate: 0, per7: 0, per8: 0, salt: 0 };
+export const TUNE = { classEvery: 12, classStart: 2, week7: 1, week8: 2, classTop: 7, rest: 0, few: 0, many: 0, press: 8, ease: 3, easeCrew: 0, pressCrew: 0, counter: 0, match: 0.72, matchBand: 1, matchLow: 0.95, matchHigh: 0.6, escalate: 0, per7: 0, per8: 0, salt: 0 };
 export const CLASS_EVERY = TUNE.classEvery;
 /**
  * Claims the Company files at a given shift's whistle. With `per7`/`per8` set, one claim a whistle for every so many lines

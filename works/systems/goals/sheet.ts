@@ -52,6 +52,14 @@ export function callPlace(ctx: Ctx, at: number): { n: number; of: number } | nul
 
 const firstSentence = (t: string) => t.split(/(?<=\.) /)[0]!.replace(/\.$/, "");
 const money = (n: number) => (n > 0 ? `${n} cr` : n < 0 ? `${-n} cr out` : undefined);
+/**
+ * A sale of the crew's own crates at the gate or a Company bin is paid at the gate's price on the whistle, which may
+ * move a credit or two by then (fix5, play5: "Pays: 32 cr" and then 34 paid): its pay is printed as "about".
+ */
+export function floats(o: TradeOffer): boolean {
+  const p = o.posting;
+  return p.kind === "crew" && String(p.data?.from ?? "").startsWith("dock:") && p.data?.to !== "store" && !/feeding/.test(o.text);
+}
 
 /**
  * The three offers for the open box: one from each asker that has work open. An ask to you leads the crew-or-neighbour
@@ -62,7 +70,7 @@ export function offers(ctx: Ctx, _ext: unknown = null): Offer[] {
   const at = openBox(ctx);
   if (at === null) return [];
   const three = threeOffers(ctx, "you");
-  const wrap = (asker: Asker, label: string, o: TradeOffer): Offer => ({ asker, label, text: o.text.replace(/\.$/, ""), at, ...(money(o.pay) ? { pay: money(o.pay) } : {}), post: o.posting, trade: o });
+  const wrap = (asker: Asker, label: string, o: TradeOffer): Offer => ({ asker, label, text: o.text.replace(/\.$/, ""), at, ...(money(o.pay) ? { pay: `${floats(o) && o.pay > 0 ? "about " : ""}${money(o.pay)}` } : {}), post: o.posting, trade: o });
   const out: Offer[] = [];
   if (three.company) out.push(wrap("company", "THE COMPANY", three.company));
   if (three.town) out.push(wrap("town", "THE TOWN", three.town));
@@ -107,6 +115,25 @@ export function laidOutWhy(ctx: Ctx, p: Posting | null): string {
   return "for crates bought and tolls on the way";
 }
 /**
+ * fix5 (play5: YOURS read "TIN OPENER: HEARING, Line 7-A." and the result was only on the hooter): a box the yard filled
+ * with a hearing says what the hearing did, off the fixture it was entered for: won or lost, against what, in how long,
+ * and whether the line was kept or taken. Null when the box held no hearing or it has no result yet.
+ */
+export function hearingWords(ctx: Ctx, p: Posting): string | null {
+  if (p.kind !== "hearing" || !p.ref) return null;
+  const fx = (ctx.state.fixtures ?? []).find((f) => f.id === p.ref);
+  if (!fx?.result) return null;
+  const mine = (f: { owner?: string }) => f.owner === "you";
+  const me = mine(fx.a) ? fx.a : mine(fx.b) ? fx.b : null;
+  const line = (p.label.match(/Line ([\w-]+)/) ?? [])[1];
+  const where = line ? ` at Line ${line}` : "";
+  const name = me?.name ?? ctx.state.player.bot.name;
+  const won = me && fx.result.winner === me.id, drawn = fx.result.winner === null;
+  const how = drawn ? "drew" : !me ? "stood" : won ? "won" : "lost";
+  const head = `${name} ${how} the hearing${where}`;
+  return `${head}. ${fx.result.summary}`.replace(/\.\.$/, ".");
+}
+/**
  * At a whistle: what the person's posting did (YOURS), and what happened because of the offers noted for that box and
  * not taken (PASSED, keeper three R4). Trade says what came of its own offers (`passedConsequence`); a town offer for
  * the train is remembered until the train leaves, and a line is printed only if it left short; an ask to you says its
@@ -120,9 +147,10 @@ export function settleOffers(ctx: Ctx, at: number): { yours: string; passed: str
   try { mine = tradeSlice(ctx).mine?.find((d) => d.at === at); } catch { mine = undefined; }
   const why = mine && mine.net < 0 && !mine.note ? laidOutWhy(ctx, p) : "";
   const spent = mine && mine.net < 0 ? `${-mine.net} cr laid out${why ? (why.startsWith("for ") ? ` ${why}` : `. ${why}`) : ""}` : "";
+  const heard = !mine && p ? hearingWords(ctx, p) : null;
   const yours = mine
     ? `${bot} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : spent}` : ""}${mine.note ? ` (${mine.note})` : ""}.`
-    : p ? `${bot}: ${p.label}.` : `The box was open. ${bot} did no work this shift.`;
+    : heard ?? (p ? `${bot}: ${p.label}.` : `The box was open. ${bot} did no work this shift.`);
   const noted = s.offers?.[String(at)] ?? [];
   const passed: string[] = [];
   for (const o of noted) {

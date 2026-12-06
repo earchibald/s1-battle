@@ -36,7 +36,7 @@ import { button, clear, fmt, h, screen, toast } from "../ui/kit";
 import { navIcon, shortName } from "./icons";
 import { drawKitSamples } from "./samples";
 import { exportSheet, howThisWorks, importSheet, looksLikeSave, newGameSheet, watchSheets } from "./sheets";
-import { changes, showTicket, snapshot, type Snapshot } from "./whistle";
+import { changes, putTicketAway, showTicket, snapshot, type Snapshot } from "./whistle";
 import { SHEET_PLACES, isSheetPlace, land, pictureDue, putPictureAway, stripFigures, tabs } from "./route";
 import { mountPicture } from "../systems/audit/view";
 
@@ -170,6 +170,8 @@ export function startShell(root: HTMLElement): World {
   // ---- the town's picture, over whatever is on screen, when the gates have shut (R3). Close puts it away for good; it
   // stays on the docket's line and at the yard.
   let pictureOpen = false;
+  /** True only while the whistle's own draw runs: the chit comes first, and the picture when it goes. */
+  let gatesDraw = false;
   const showPicture = () => {
     if (pictureOpen || pictureDue(world.state) === null) return;
     pictureOpen = true;
@@ -459,6 +461,9 @@ export function startShell(root: HTMLElement): World {
     if (stripSig(navBadges()) !== stripDrawn) drawStrip(true);
     drawFoot();
     back();
+    // fix5 (play5: at the gates the docket's PUT IT AWAY and then Escape left the chit up, and the picture never opened):
+    // the picture opens when the chit goes, however it goes, or at the next draw after the gates whatever is pressed.
+    if (!gatesDraw && !pictureOpen && pictureDue(world.state) !== null) showPicture();
   };
 
   // ---- routing. Every move to another place or sub-view is a history entry, so Back and Forward walk them; the page's
@@ -517,7 +522,8 @@ export function startShell(root: HTMLElement): World {
       navSystems().forEach((sys, i) => { if (badgesNow[i] && badgesNow[i] !== before.badges[sys.id]) freshTabs.add(sys.id); });
       justSounded = { before, lit: what.lit };
       sounding = false;
-      go("goals", undefined, { whistle: true });
+      gatesDraw = true;
+      try { go("goals", undefined, { whistle: true }); } finally { gatesDraw = false; }
       if (hadFocus) strip.querySelector<HTMLElement>(".whistle")?.focus({ preventScroll: true });
       // At the gates the chit says the era is closed; when it goes, the town's picture comes up over the screen.
       showTicket(world.ctx.when().replace(/^Era \d+, /, ""), what.rows, what.quiet, pictureDue(world.state) !== null ? showPicture : undefined);
@@ -530,7 +536,8 @@ export function startShell(root: HTMLElement): World {
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     const sheets = document.querySelectorAll<HTMLElement>(".modal-wrap");
-    if (!sheets.length) return;
+    // With no sheet up, Esc puts the whistle's chit away (and at the gates the picture comes up as it goes).
+    if (!sheets.length) { if (putTicketAway()) e.preventDefault(); return; }
     e.preventDefault();
     e.stopPropagation();
     sheets[sheets.length - 1]!.querySelector<HTMLButtonElement>(".modal-head .btn")?.click();

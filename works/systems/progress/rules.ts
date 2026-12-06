@@ -1199,6 +1199,12 @@ function causeWho(ctx: Ctx, cause: string | undefined): string | null {
   return r ? r.id : null;
 }
 /** The deeds in this era's log, newest first, optionally of one resident and since a shift. Gifts and stamps are not deeds. */
+/**
+ * fix5 (play5: an understudy cast a brass plate for "entered at Line 17-B"): a notice that says what is booked or asked
+ * (a machine entered for a hearing, a box struck off for it, a claim filed and not yet heard, a hearing re-timed, an ask)
+ * sounds on the hooter but is not a deed done, and no plate is cast for it.
+ */
+const NOT_A_DEED = /\bis entered at Line\b|\bstruck off the sheet\b|\bfiled? a claim\b|\bfiles a claim\b|\bclaim on Line [\w-]+ .*\bheard (Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|\bis re-timed\b|\bis asked to\b|\bare asked to\b|\bhearing at \d\d\.\d\d\b/i;
 export function deeds(ctx: Ctx, opts: { who?: string; since?: number; limit?: number } = {}): Deed[] {
   const st = ctx.state, out: Deed[] = [];
   let prev = Infinity;
@@ -1208,6 +1214,7 @@ export function deeds(ctx: Ctx, opts: { who?: string; since?: number; limit?: nu
     prev = n.shift;
     if (opts.since !== undefined && n.shift < opts.since) break;
     if (n.place === "goals" || (n.place === ID && !/passed the practical|TICKET STRUCK/.test(n.text))) continue;
+    if (NOT_A_DEED.test(n.text)) continue;
     let who = causeWho(ctx, n.cause);
     // A deed done for someone with their machine is theirs too: the line won by a mate's machine on your claim.
     if (opts.who && who !== opts.who && mentions(ctx, n.text, opts.who)) who = opts.who;

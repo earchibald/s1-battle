@@ -8,7 +8,7 @@ import { DAYS, WHISTLES, absShift, hashStr } from "../../core/world";
 import { CLASSES, type ClassLetter, type Fighter, type FightResult, type Kind } from "../../engine/api";
 import { fit as fitEngine, legalBuild } from "../../engine/bench";
 // The yard and the Audit are one owner's: the card reads the class of the Audit's next unit.
-import { unitClass } from "../../systems/audit/rules";
+import { TUNE as AUDIT_TUNE, unitClass } from "../../systems/audit/rules";
 
 export const ID = "lines";
 /** Charge to file a sealed claim. */
@@ -1482,7 +1482,9 @@ function auditDocket(ctx: Ctx): DocketLine[] {
     const better = k !== "you" && !sealed && mine - p >= 0.05 && !busyAt(ctx, "you", own.shift, line.id);
     const stands = unkept(own.b) ? "no machine stands for the line" : `${own.b.owner === "you" ? "your " : own.b.owner ? `${whoName(ctx, own.b.owner)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
     ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: stand it for this claim` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
-    if ((p < 0.5 || better) && !sealed) { out.push(ownLine); ownLine = null; }
+    // It leads only where there is something to do about it (your machine stands better); a claim on your line you can do
+    // nothing about waits behind a stand or a line to take back, which the card would otherwise hide (keeper three).
+    if (better && !sealed) { out.push(ownLine); ownLine = null; }
   }
   // The claim heard within the day where one of your machines would do most for another crew.
   let best: { fx: Fixture; line: WorksLine; form: ReturnType<typeof standForm> } | null = null;
@@ -1504,7 +1506,12 @@ function auditDocket(ctx: Ctx): DocketLine[] {
   }
   // A line the Company holds may still be claimed in the ordinary way. In the march that is taking it back for the town:
   // a line the Audit took first, then the soonest hearing. Filing that closes within the day is tonight's.
-  if (march(ctx)) {
+  // The card knows how the Company reckons the town (audit/rules.ts, matchTarget): at `press` lines or more every unit
+  // is matched harder against every crew's keeper. A line taken back that lifts the town into that band costs the other
+  // crews more than it gains (seed 2026: the card's retakes held the town at six and it ended on one line, six left
+  // alone), so the card does not offer it.
+  const pressed = AUDIT_TUNE.match > 0 && AUDIT_TUNE.matchBand > 0 && AUDIT_TUNE.press > 0 && ctx.state.lines.filter((l) => l.holder).length + 1 >= AUDIT_TUNE.press;
+  if (march(ctx) && !pressed) {
     const lostAt = new Map(ctx.state.fixtures.filter((f) => f.by === AUDIT && f.result?.winner === f.a.id).map((f) => [lineOfFixture(f), f.shift] as const));
     const cand = ctx.state.lines.filter((l) => !l.holder && canFile(ctx, l).ok)
       .sort((x, y) => Number(lostAt.has(y.id)) - Number(lostAt.has(x.id)) || fileableHearing(ctx, x)! - fileableHearing(ctx, y)!);

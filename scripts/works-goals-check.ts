@@ -21,13 +21,14 @@ import { applyDemo } from "../works/systems/goals/demo";
 import { CLAIM_FEE_REFUND, INDUCTION_ROW_PAY, auditJob, auditOn } from "../works/systems/goals/rules";
 import { STARTING_PURSE } from "../works/core/types";
 import {
-  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, awaySoFar, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
+  ASKS_OPEN_MAX, ASK_WHISTLES, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible, hangPeg, leaveSlip, nb as nbOf, offerClock, openTo, recordDone, refuseClock, sendAsk, setDoor, takeClock, type Slip,
 } from "../works/systems/goals/neighbours";
-import { ASKERS, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
-import { pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
+import { ASKERS, floats, hearingWords, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
+import { pinYours, pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
 import { viewReport } from "../works/systems/goals/rules";
 import type { System, Want } from "../works/core/types";
 import { threeOffers } from "../works/places/trade/rules";
+import * as TR from "../works/places/trade/rules";
 
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -340,7 +341,9 @@ ok(log3.length <= 120 && JSON.stringify(log3).length < 12_000, "the log is kept 
 const knownSet = new Set(cards.map((c) => c.known).filter(Boolean));
 // Two in three different (keeper two: was a fixed 17 of 23; wave four's understudy rules moved it to 16, still mostly their own).
 ok(knownSet.size >= Math.ceil((2 / 3) * cards.filter((c) => c.known).length),`what neighbours are known for is mostly their own (${knownSet.size} different among ${cards.filter((c) => c.known).length})`);
-ok(cards.filter((c) => c.standing.length || /than any of your neighbours|second only to|as many as|level with|as deep as|as often as|as much as/.test(c.known ?? "")).length >= 8, `several stand first or second among the neighbours at something (${cards.filter((c) => c.standing.length).length})`);
+// 8 to 7 (fix5): an understudy no longer posts a hold home its purse cannot pay for after its other boxes, which moves
+// the town's draws; seven of 23 neighbours standing first or second at something still reads as several.
+ok(cards.filter((c) => c.standing.length || /than any of your neighbours|second only to|as many as|level with|as deep as|as often as|as much as/.test(c.known ?? "")).length >= 7, `several stand first or second among the neighbours at something (${cards.filter((c) => c.standing.length).length})`);
 ok(cards.filter((c) => c.fights.length > 0).length >= 18, `most cards say their fights and slips (${cards.filter((c) => c.fights.length > 0).length})`);
 ok(cards.every((c) => c.fights.every((t) => /\.$/.test(t) && !/undefined|NaN/.test(t))), "fights and slips lines are whole sentences");
 // A fight with your crew's machine on one side and a neighbour's on the other is kept after the calendar forgets it.
@@ -602,6 +605,112 @@ for (const people of [6, 24]) {
   // (The Offices keep "turn" for their turn of three beats.)
   ok(!INDUCTION.filter((r) => r.id !== "offices").some((r) => /\bturns?\b/.test(`${r.title} ${r.about}`)) && !G.AMBITIONS.some((a) => /\bturns?\b/.test(`${a.title} ${a.about} ${a.article(sw)}`)) && !weekStrip(c).some((d) => /turns?\b/.test(d.what)), "a vote on a main is a say, never a turn");
   ok(JSON.stringify(JSON.parse(JSON.stringify(sw))) === JSON.stringify(sw), "the pins survive JSON");
+  console.error = quiet;
+}
+
+// fix5: play5's three sittings at 24 people, seed 1961, each fault asserted where a rule can be.
+{
+  const quiet = console.error;
+  console.error = () => {};
+  const w = new World(newWorld(1961, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  const fill = () => { for (let at = TR.firstOpenBox(c, "you"); at !== null; at = TR.firstOpenBox(c, "you")) { const b = TR.bestPaidOffer(c, "you", at); if (!b || !TR.postOffer(c, "you", at, b).ok) break; } };
+  while (sw.clock.shift < 4 * SHIFTS_PER_WEEK) { fill(); w.soundWhistle(); }
+  // 1. The door with its credits just in hand: the carry posted in the first box lays out credits, and the second box
+  // does not say the door has all it needs while that outlay puts it short.
+  const door = wantsOf(c, "you").find((x) => x.id === "town.room.door")!;
+  const doorCr = door.needs.find((n) => n.of === "cr")!.need;
+  c.spendCredits(sw.player.credits - (doorCr + 20), "check: a purse just over the door's credits");
+  for (const b of c.boxes()) c.unpost("you", b);
+  pinYours(c, door);
+  const b1 = TR.firstOpenBox(c, "you")!;
+  const r1 = yoursRow(c, b1)!;
+  ok(!!(r1.trade || r1.post) && /cr short again/.test(r1.pay ?? ""), `fix5 1: a carry home that lays out more than the spare credits says the want is then short (${r1.text} | ${r1.pay})`);
+  ok((r1.trade ? TR.postOffer(c, "you", b1, r1.trade) : c.post("you", b1, r1.post!)).ok, "fix5 1: the carry is posted");
+  const r2 = yoursRow(c, TR.firstOpenBox(c, "you")!)!;
+  ok(!/in hand/.test(r2.text) && /Only credits now: \d+ cr to go, about \d+ paid box/.test(r2.text), `fix5 1: the next box counts the outlay against the door's credits (${r2.text})`);
+  // Design call: only credits wanted: the row says how far and offers the best-paid posting as one of any paid row.
+  ok(r2.anyPaid === true && !!r2.trade && !r2.pay && !offers(c).some((o) => o.text === r2.text), "fix5: a credits-only row is not a copy of a row on the sheet, and keeps its posting press");
+  c.unpost("you", b1);
+  // 2. The shed, tool steel: the crew's dock first when it holds the good; never an offer the purse cannot pay for.
+  const shed = wantsOf(c, "you").find((x) => x.id === "town.room.shed");
+  const tsLine = sw.lines.find((l) => l.good === "toolsteel" && l.holder === sw.player.crewId);
+  if (shed && tsLine) {
+    (sw.places.trade as { lines: Record<string, { dock: number }> }).lines[tsLine.id]!.dock = 10;
+    c.seen("you");
+    c.spendCredits(Math.max(0, sw.player.credits - 17), "check: 17 cr in the purse");
+    pinYours(c, shed);
+    const at = TR.firstOpenBox(c, "you")!;
+    const home = TR.homeOffers(c, "you", at, "toolsteel");
+    ok(String(home[0]?.posting.data?.from ?? "").startsWith("dock:"), `fix5 2: homeOffers offers the crew's dock first (${home.map((o) => o.text).join(" | ")})`);
+    ok(home.every((o) => -o.pay <= sw.player.credits - TR.pendingOutlay(c, "you", at)), "fix5 2: homeOffers makes no offer the purse cannot pay for");
+    const rs = yoursRow(c, at)!;
+    ok(String(rs.trade?.posting.data?.from ?? "").startsWith("dock:") && !/from the gate/.test(rs.text), `fix5 2: YOURS carries the shed's tool steel off the crew's dock (${rs.text})`);
+  } else ok(true, "fix5 2: (the crew holds no tool steel line on this seed)");
+  // 3. A want met and another pinned in the same visit: the report names the pin as it stands.
+  const p3 = wantsOf(c, "you").filter((x) => !x.met && x.id.startsWith("town.room."));
+  c.emit(EV.pin, { who: "you", id: p3[0]!.id });
+  c.emit(EV.wantMet, { who: "you", id: p3[0]!.id });
+  pinYours(c, p3[1]!);
+  w.soundWhistle();
+  const n3 = slice(c).reports.at(-1)!.notes ?? [];
+  ok(n3.some((t) => t.startsWith(`Done: ${p3[0]!.title}. Pinned now: ${p3[1]!.title}.`)) && !n3.some((t) => /Nothing is pinned/.test(t)), `fix5 3: the report says what is pinned now (${n3.join(" | ")})`);
+  // 4. The person's own hearing: YOURS says what it did.
+  const fx = { id: "fix5.fx", shift: sw.clock.shift, title: "Hearing, Line 7-A", by: "lines", seed: 1,
+    a: { id: "a", name: "GANGER 7A", kind: "grinder", grade: "E", owner: "company" }, b: { id: "b", name: sw.player.bot.name, kind: "grinder", owner: "you" },
+    stake: "", result: { winner: "b", seconds: 83, summary: `${sw.player.bot.name} (grinder) beat GANGER 7A (Class E grinder), judges, 1:23. Line 7-A stays with your crew.` } };
+  sw.fixtures.push(fx as unknown as (typeof sw.fixtures)[number]);
+  const heard = hearingWords(c, { kind: "hearing", by: "lines", label: "HEARING, Line 7-A", ref: "fix5.fx" });
+  ok(heard === `${sw.player.bot.name} won the hearing at Line 7-A. ${fx.result.summary}`, `fix5 4: YOURS says what the hearing did (${heard})`);
+  sw.fixtures.pop();
+  // 5. A place in the cage: the slip stands until the hour's visit, a late answer is refused, and an answer in time books
+  // the hour asked, with the answer printed both sides (the Deep's slipDone).
+  const ox = sw.residents.find((r) => r.id !== "you" && c.lampLit(r.id) && !cannotSend(c, "you", r.id, "cage"))!;
+  const at5 = c.now() + 1;
+  const late = sendAsk(c, { from: "you", to: ox.id, kind: "cage", ...askText(c, "cage", { at: at5 }) }) as Slip;
+  ok(late.until === at5 + 1, `fix5 5: a cage slip stands until its hour's visit is over (until ${late.until}, hour ${at5})`);
+  w.soundWhistle(); w.soundWhistle();
+  const lateNow = nbOf(c).slips.find((x) => x.id === late.id)!;
+  ok(lateNow.status !== "open" || !!cannotAnswer(c, lateNow, ox.id), "fix5 5: a cage slip is never answered after its hour");
+  const at6 = c.now() + 2;
+  const fresh = sendAsk(c, { from: "you", to: ox.id, kind: "cage", ...askText(c, "cage", { at: at6 }) });
+  if (typeof fresh !== "string") {
+    answerSlip(c, fresh.id, ox.id);
+    const booked = ((sw.places.deep as { cage?: { id: string; at: number }[] }).cage ?? []).find((b) => b.id === fresh.id);
+    ok(booked?.at === at6, `fix5 5: the cage is booked for the hour asked (${booked?.at} for ${at6})`);
+    w.soundWhistle();
+    const n5 = slice(c).reports.at(-1)!.notes ?? [];
+    ok(n5.some((t) => t.startsWith(`${ox.name} answered your slip: A place in the cage at `)), `fix5 5: the answer is printed under YOURS (${n5.join(" | ")})`);
+    for (let i = 0; i < 4; i++) w.soundWhistle();
+    const n6 = slice(c).reports.slice(-4).flatMap((r) => r.notes ?? []);
+    ok(n6.some((t) => new RegExp(`(${ox.name} rode down with you|${ox.name} did not come to the cage|You did not come to the cage|Nobody came to the cage) at `).test(t)), `fix5 5: what came of the booking is printed (the Deep's slipDone) (${n6.join(" | ")})`);
+  } else ok(false, `fix5 5: a second cage slip could not be sent: ${fresh}`);
+  // 7. One stamp a resident a deed: one carry printed twice (the trade notice, the want it filled) is stamped once by a
+  // resident, whatever the stamp; another resident may stamp it too.
+  const [u1, u2] = sw.residents.filter((r) => r.id !== "you" && r.crewId === sw.player.crewId);
+  const era = sw.clock.era, sh = sw.clock.shift, abs7 = c.now();
+  recordDone(c, { key: `${era}.${sh}.fix5a`, by: "you", for: u1!.id, text: "TIN OPENER carried 2 plate to the 7-C bin for the crew.", abs: abs7 });
+  recordDone(c, { key: "want.fix5", by: "you", for: u1!.id, text: "You filled a want for the crew.", abs: abs7 });
+  const log0 = slice(c).stampLog.length;
+  G.understudyStamp(c, "you", u1!.id, "OBLIGED", `${era}.${sh}.fix5a`, "TIN OPENER carried 2 plate to the 7-C bin for the crew.");
+  G.understudyStamp(c, "you", u1!.id, "OBLIGED", "want.fix5", "You filled a want for the crew.");
+  G.understudyStamp(c, "you", u1!.id, "COMMENDED", `${era}.${sh}.fix5b`, "TIN OPENER carried 2 plate to the 7-C bin.");
+  if (u2) G.understudyStamp(c, "you", u2.id, "COMMENDED", `${era}.${sh}.fix5b`, "TIN OPENER carried 2 plate to the 7-C bin.");
+  const got7 = slice(c).stampLog.slice(log0);
+  ok(got7.filter((e) => e.from === u1!.id).length === 1 && (!u2 || got7.filter((e) => e.from === u2.id).length === 1), `fix5 7: one stamp a resident a deed (${got7.map((e) => `${e.from} ${e.kind} ${e.key}`).join(" | ")})`);
+  for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) { fill(); w.soundWhistle(); }
+  // 8. Printed pay: a sale at the gate's price says "about"; no ".." and no "toolsteel" on the sheet.
+  for (let i = 0; i < 6; i++) {
+    const at = TR.firstOpenBox(c, "you");
+    if (at === null) break;
+    const list = offers(c);
+    const y = yoursRow(c, at);
+    const texts = [...list.flatMap((o) => [o.text, o.pay ?? ""]), y?.head ?? "", y?.text ?? "", y?.pay ?? ""];
+    ok(!texts.some((t) => /(?<!\.)\.\.(?!\.)|toolsteel/.test(t)), `fix5 8: no ".." and no "toolsteel" on the sheet (${texts.filter((t) => /(?<!\.)\.\.(?!\.)|toolsteel/.test(t)).join(" | ")})`);
+    ok(list.every((o) => !o.trade || !floats(o.trade) || o.trade.pay <= 0 || /^about /.test(o.pay ?? "")), "fix5 8: a sale paid at the gate's price on the whistle prints its pay as about");
+    fill(); w.soundWhistle();
+  }
   console.error = quiet;
 }
 
