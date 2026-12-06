@@ -22,7 +22,7 @@ import { World, newWorld } from "../works/core/world";
 import { EV, MOD } from "../works/core/keys";
 import { SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type DocketLine } from "../works/core/types";
 import { SYSTEMS } from "../works/systems";
-import { MARCH_FROM, PICTURE_FLAG, VOTE_FROM, canVote, giveVote, leading, type AuditState } from "../works/systems/audit/rules";
+import { MARCH_FROM, PICTURE_FLAG, TUNE, VOTE_FROM, canVote, giveVote, leading, type AuditState } from "../works/systems/audit/rules";
 import {
   auditClaims, auditLine, canFile, canStand, fileClaim, keeperOf, lineWants, mayCover, relieve, standFor, standForm, wantId, type Slice as YardSlice,
 } from "../works/places/lines/rules";
@@ -345,24 +345,26 @@ const U = play(seed, false);
 const rows = await Promise.all(workers);
 {
   if (!quick) {
-    const all = [row(seed, U, A), ...rows.filter((r): r is Row => !!r)].sort((x, y) => SEEDS.indexOf(x.seed) - SEEDS.indexOf(y.seed));
-    eq(all.length, SEEDS.length, "every town of part D was played");
+    const got = [row(seed, U, A), ...rows.filter((r): r is Row => !!r)];
+    eq(got.length, SEEDS.length * SALTS.length, "every town of part D was played in both passes");
     const pad = (x: unknown, n: number) => String(x).padStart(n);
-    console.log("  | THE AUDIT IN TEN TOWNS OF 24: lines held by the town");
-    console.log("  |  seed  going in  Mon wk7  Thu wk8  Sat wk8  gates  last three changed  following the docket");
-    for (const r of all) console.log(`  | ${pad(r.seed, 5)}  ${pad(r.goingIn, 8)}  ${pad(r.mon7, 7)}  ${pad(r.thu8, 7)}  ${pad(r.sat8, 7)}  ${pad(r.gates, 5)}  ${pad(`${r.last3} of 3`, 18)}  ${pad(r.follow, 6)} (${r.follow - r.gates >= 0 ? "+" : ""}${r.follow - r.gates}, ${r.acts} presses)`);
-    const mean = (f: (r: Row) => number) => all.reduce((x, r) => x + f(r), 0) / all.length;
-    const inRange = all.filter((r) => r.gates >= 2 && r.gates <= 6).length, live = all.filter((r) => r.last3 > 0).length;
-    const saved = mean((r) => r.follow - r.gates), better = all.filter((r) => r.follow >= r.gates).length;
-    console.log(`  | at the gates ${inRange} of 10 towns hold 2 to 6 (mean ${mean((r) => r.gates).toFixed(1)}); the count still changes in the last three whistles in ${live} of 10; following the docket keeps ${saved.toFixed(1)} more on average, as many or more in ${better} of 10`);
-    // R3. Measured at 10 of 10 in range and 10 of 10 never worse when set (keeper three). The march is noisy (one fight can
-    // cascade: the same town with its Audit fights drawn afresh holds 1 to 7), so one town may slip as the other places
-    // change under it; the bars allow that one and no more.
-    ok(inRange >= 9, `an unattended town of 24 holds 2 to 6 lines at the gates in 9 of 10 towns or more (${inRange})`);
-    ok(mean((r) => r.gates) >= 2.5 && mean((r) => r.gates) <= 5.5, `and 2.5 to 5.5 on the mean (${mean((r) => r.gates).toFixed(1)})`);
-    ok(live >= 6, `the count of lines held is still changing in the last three whistles in most towns (${live} of 10)`);
-    ok(saved >= 1 && saved <= 3, `a resident who follows the docket saves one or two lines more on the mean (${saved.toFixed(1)})`);
-    ok(better >= 9, `and never fewer, in 9 towns of 10 or more (${better})`);
+    for (const salt of SALTS) {
+      const all = got.filter((r) => r.salt === salt).sort((x, y) => SEEDS.indexOf(x.seed) - SEEDS.indexOf(y.seed));
+      const pass = salt ? `pass ${salt + 1}, every Audit fight drawn afresh` : "pass 1, as drawn";
+      console.log(`  | THE AUDIT IN TEN TOWNS OF 24 (${pass}): lines held by the town`);
+      console.log("  |  seed  going in  Mon wk7  Thu wk8  Sat wk8  gates  last three changed  following the docket");
+      for (const r of all) console.log(`  | ${pad(r.seed, 5)}  ${pad(r.goingIn, 8)}  ${pad(r.mon7, 7)}  ${pad(r.thu8, 7)}  ${pad(r.sat8, 7)}  ${pad(r.gates, 5)}  ${pad(`${r.last3} of 3`, 18)}  ${pad(r.follow, 6)} (${r.follow - r.gates >= 0 ? "+" : ""}${r.follow - r.gates}, ${r.acts} presses)`);
+      const mean = (f: (r: Row) => number) => all.reduce((x, r) => x + f(r), 0) / all.length;
+      const inRange = all.filter((r) => r.gates >= 2 && r.gates <= 6).length, live = all.filter((r) => r.last3 > 0).length;
+      const saved = mean((r) => r.follow - r.gates), better = all.filter((r) => r.follow >= r.gates).length;
+      console.log(`  | at the gates ${inRange} of 10 towns hold 2 to 6 (mean ${mean((r) => r.gates).toFixed(1)}); the count still changes in the last three whistles in ${live} of 10; following the docket keeps ${saved.toFixed(1)} more on average, as many or more in ${better} of 10`);
+      // R3, in each pass. The march is noisy (one fight can cascade), so one town may slip; the bars allow that one.
+      ok(inRange >= 9, `${pass}: an unattended town of 24 holds 2 to 6 lines at the gates in 9 of 10 towns or more (${inRange})`);
+      ok(mean((r) => r.gates) >= 2.5 && mean((r) => r.gates) <= 5.5, `${pass}: and 2.5 to 5.5 on the mean (${mean((r) => r.gates).toFixed(1)})`);
+      ok(live >= 6, `${pass}: the count of lines held is still changing in the last three whistles in most towns (${live} of 10)`);
+      ok(saved >= 1 && saved <= 3, `${pass}: a resident who follows the docket saves one or two lines more on the mean (${saved.toFixed(1)})`);
+      ok(better >= 9, `${pass}: and never fewer, in 9 towns of 10 or more (${better})`);
+    }
   }
 }
 

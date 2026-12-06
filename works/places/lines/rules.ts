@@ -1515,7 +1515,7 @@ function auditDocket(ctx: Ctx): DocketLine[] {
       // unit. A line taken back and lost again goes to that stronger unit and is harder for every crew to win (measured
       // on seed 314: the docket's weak retakes cost the town a line), so the card offers it only where the resident's
       // machine would likely hold it too.
-      if (H + CLOSE < SHIFTS_PER_ERA && chance(ctx, me, ctx.engine.company(l.gang.kind, unitClass(ctx, H + CLOSE))) < RETAKE_HOLD) continue;
+      if (H + CLOSE < SHIFTS_PER_ERA && chance(ctx, me, ctx.engine.company(l.gang.kind, shiftClass(unitClass(ctx, H + CLOSE), 1))) < RETAKE_HOLD) continue;
       const lost = lostAt.get(l.id);
       out.push({
         span: H - CLOSE - now < SHIFTS_PER_DAY ? "tonight" : "week", mark: true, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" }, from: AUDIT,
