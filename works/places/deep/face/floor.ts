@@ -100,6 +100,10 @@ export class Floor {
   private g: CanvasRenderingContext2D;
   private W = 620;
   private H = 648;
+  /** How much larger the small lettering is drawn, set at each draw from the width the floor is shown at. */
+  private grow = 1;
+  /** The left and right edges lettering is kept within: the floor while it is clipped to the floor, else the canvas. */
+  private edges: [number, number] = [0, 620];
   private S = 27.6;
   private dpr = 1;
   private names: string[];
@@ -217,6 +221,9 @@ export class Floor {
   draw(snap: Snap, ov: Overlay, fxT = snap.t) {
     const g = this.g;
     const { W, H, S } = this;
+    // On a narrow screen the floor is drawn at about half size: the small lettering is drawn larger to stay readable.
+    const shown = this.canvas.clientWidth;
+    this.grow = shown > 0 ? Math.max(1, Math.min(1.6, (W / shown) * 0.8)) : 1;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     g.fillStyle = C.bg;
@@ -273,6 +280,7 @@ export class Floor {
     g.beginPath();
     g.rect(x0, y0, side, side);
     g.clip();
+    this.edges = [x0, x0 + side];
 
     // The Wet Levels: water over the floor from the south wall.
     if (ov.water && ov.water > 0) {
@@ -386,6 +394,7 @@ export class Floor {
       g.stroke();
     }
     g.restore();
+    this.edges = [0, W];
 
     // Name plates and condition, over everything on the floor.
     const placed: { x: number; y: number }[] = [];
@@ -417,8 +426,9 @@ export class Floor {
     // Caption strip along the bottom edge of the floor.
     if (ov.caption) {
       g.fillStyle = rgba(C.dark, 0.72);
-      g.fillRect(x0, y0 + side - 22, side, 22);
-      this.text(ov.caption, x0 + 8, y0 + side - 7, 11.5, ov.paused ? C.amber : C.ink, "left");
+      const band = 22 * this.grow;
+      g.fillRect(x0, y0 + side - band, side, band);
+      this.text(ov.caption, x0 + 8, y0 + side - 7 * this.grow, 11.5, ov.paused ? C.amber : C.ink, "left", false, MONO, side - 16);
     }
     this.text(`N`, x0 + side - 12, y0 + 16, 12, rgba(C.dim, 0.8), "center");
   }
@@ -482,19 +492,26 @@ export class Floor {
     }
   }
 
-  private text(s: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = "left", outline = false, family = MONO) {
+  private text(s: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = "left", outline = false, family = MONO, maxWidth?: number) {
     const g = this.g;
+    if (px < 14) px *= this.grow;
     g.font = `${family === HEAD ? "" : "500 "}${px}px ${family}`;
     g.textAlign = align;
     g.textBaseline = "alphabetic";
+    // Kept inside the canvas: a name or label near the edge is moved in rather than cut.
+    const w = Math.min(maxWidth ?? Infinity, g.measureText(s).width);
+    const [L, R] = this.edges;
+    const lo = L + (align === "center" ? w / 2 + 2 : align === "right" || align === "end" ? w + 2 : 2);
+    const hi = R - (align === "center" ? w / 2 + 2 : align === "right" || align === "end" ? 2 : w + 2);
+    if (lo <= hi) x = Math.max(lo, Math.min(hi, x));
     if (outline) {
       g.lineWidth = 3;
       g.strokeStyle = rgba(C.dark, 0.85);
       g.lineJoin = "round";
-      g.strokeText(s, x, y);
+      g.strokeText(s, x, y, maxWidth);
     }
     g.fillStyle = color;
-    g.fillText(s, x, y);
+    g.fillText(s, x, y, maxWidth);
   }
 
   private beam(from: { x: number; y: number }, b: BotSnap, radius: number, alpha: number, dashed: boolean) {

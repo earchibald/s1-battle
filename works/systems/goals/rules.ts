@@ -10,7 +10,7 @@ import {
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
 import {
-  ASK_KINDS, COMMENDED_A_WEEK, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
+  ASK_KINDS, COMMENDED_A_WEEK, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
@@ -947,8 +947,11 @@ export function subscribe(ctx: Ctx): void {
     noteOffers(ctx, offers(ctx));
   });
 }
-/** At the start of each whistle, before the places: slips whose time has come lapse, old pegs come down. */
-export function startOfWhistle(ctx: Ctx): void { lapse(ctx); }
+/**
+ * At the start of each whistle, before the places: slips whose time has come lapse, old pegs come down, and the
+ * understudies who look in answer the crates slips to them before their own postings move their crates (R10).
+ */
+export function startOfWhistle(ctx: Ctx): void { lapse(ctx); answerCratesFirst(ctx); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The docket

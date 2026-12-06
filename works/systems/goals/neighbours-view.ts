@@ -2,9 +2,9 @@
  * The neighbours' paper on the docket and the card: the day sheet and its offers, slips (FROM forms and the slip book),
  * the crew's lamps, the peg board, the carriage clock, the return report, and what is sent from a resident's card.
  */
-import { GOODS, GOOD_LABEL, type Ctx, type DocketLine, type Good, type Want } from "../../core/types";
-import { postOffer } from "../../places/trade/rules";
-import { pinYours, placeWords, progressText, setPin, wantsOf, yoursRow } from "./pin";
+import { GOODS, GOOD_LABEL, HOLD, type Ctx, type DocketLine, type Good, type Want } from "../../core/types";
+import { postHomeWant, postOffer } from "../../places/trade/rules";
+import { askForCrates, pinYours, placeWords, progressText, setPin, wantsOf, yoursRow } from "./pin";
 import { button, h, note, toast } from "../../ui/kit";
 import {
   ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
@@ -65,7 +65,7 @@ export function daySheet(ctx: Ctx, ext: DocketLine[], nm: Names): HTMLElement {
       h(`span.n-sheet-who${r.you ? ".you" : ""}`, r.you ? "YOU" : nm(r.name)),
       r.cells.map((c) => {
         if (!r.you) return h("span.n-sheet-cell", c.label ?? ".");
-        if (!c.label) return h(`span.n-sheet-cell.open${c.at === at ? ".on" : ""}`, "[ open ]");
+        if (!c.label) return h(`span.n-sheet-cell.open${c.at === at ? ".on" : ""}`, { title: "Left open, the box is worked on the Company's waybill at the call." }, "Open: the Company's waybill");
         return h("span.n-sheet-cell.mine", c.label, c.kind && c.kind !== "hearing" ? h("button.n-x", { type: "button", title: "Take it out of the box", onclick: () => { ctx.unpost("you", c.at); ctx.seen("you"); ctx.redraw(); } }, "clear") : null);
       }),
     ]));
@@ -110,19 +110,32 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
       button(pickOpen ? "Close the list" : "Pin one", () => { pickOpen = !pickOpen; ctx.redraw(); }, { tone: pickOpen ? "plain" : "go" }));
   }
   const canPost = at !== null && !row.ready && (row.trade || row.post);
-  const act = canPost
-    ? button(row.anyPaid ? `Post the best for ${boxHead(ctx, at!)}` : `Post it for ${boxHead(ctx, at!)}`, () => {
-      const r = row!.trade ? postOffer(ctx, "you", at!, row!.trade) : ctx.post("you", at!, row!.post!);
-      if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
-      ctx.redraw();
-    }, { tone: "go" })
-    : row.ready && row.want.go ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
+  const wantPress = (g: Good, tone: "go" | "plain") => button(`Post the want, ${GOOD_LABEL[g]}`, () => {
+    const f = postHomeWant(ctx, "you", g);
+    toast(f ?? `Want posted: ${HOLD} ${GOOD_LABEL[g]} carried home. No box taken.`, f ? "bad" : "good");
+    ctx.redraw();
+  }, { tone });
+  const act = row.postWant && !row.ready ? wantPress(row.postWant, "go")
+    : canPost
+      ? button(row.anyPaid ? `Post the best for ${boxHead(ctx, at!)}` : `Post it for ${boxHead(ctx, at!)}`, () => {
+        const r = row!.trade ? postOffer(ctx, "you", at!, row!.trade) : ctx.post("you", at!, row!.post!);
+        if (!r.ok) toast(r.why ?? "The box is taken.", "bad");
+        ctx.redraw();
+      }, { tone: "go" })
+      : row.ready && row.want.go ? button(`Go to ${placeWords(row.want.go.place)}`, () => ctx.go(row!.want.go!.place, row!.want.go!.sub), { tone: "go" }) : null;
+  // R8: the other ways to the same crates, each one press: a want posted, or a slip to the neighbour who holds them.
+  const more = !row.ready && (row.slip || row.wantGood) ? h("div.n-yours-change",
+    row.wantGood ? h("button.g-name", { type: "button", onclick: () => { const f = postHomeWant(ctx, "you", row!.wantGood!); toast(f ?? "Want posted. No box taken.", f ? "bad" : "good"); ctx.redraw(); } }, "post the want instead") : null,
+    row.slip && row.wantGood ? " | " : null,
+    row.slip ? h("button.g-name", { type: "button", onclick: () => { const f = askForCrates(ctx, row!.slip!, row!.want.title.toLowerCase()); toast(f ?? `Slip sent to ${row!.slip!.name}.`, f ? "bad" : "good"); ctx.redraw(); } }, `ask ${row.slip.name}`) : null) : null;
   return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
     h("div.n-offer-body",
       h("div.n-yours-head", ...nm(`${row.head}.`)),
       h("div", ...nm(`${row.text}.`)),
       // A want's own posting may state what it brings rather than what it pays ("2 of 2 plate in store").
       row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
+      row.alts ? h("div.g-meta", ...nm(`${row.alts}.`)) : null,
+      more,
       h("div.n-yours-change", h("button.g-name", { type: "button", onclick: () => { pickOpen = !pickOpen; ctx.redraw(); } }, pickOpen ? "keep it" : "pin another"), " | ",
         h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "unpin")),
       picker()),

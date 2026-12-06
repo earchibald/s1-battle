@@ -20,11 +20,11 @@ import { town as townSystem } from "../works/places/town/index";
 import { audit as auditSystem } from "../works/systems/audit/index";
 import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
-  agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument,
+  agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument, layCourse,
   charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
   wants, fitRoom, roomsOf, gate, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, onRunSold, shelfLabel, drawLeft, trainRoom,
 } from "../works/places/town/rules";
-import { POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
+import { COURSE_BILL, POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
 
 const args = process.argv.slice(2);
 const seed0 = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -320,7 +320,10 @@ for (const people of [3, 12]) {
   ctx.emit(EV.hearing, { lineId: "7-A", winner: "TIN OPENER", loser: "GANGER 7A", winnerWho: "you", who: "you" });
   check(ctx.state.player.articles.length - n0 >= 3, "a run sold, a slip paid and a hearing won each leave an article on the mantelpiece");
   while (ctx.state.clock.shift < 21) w.soundWhistle();
-  check(!!s.bylaw && !s.bylawVote, "the by-law is adopted at the end of the first week");
+  // Keeper four: a tie between streets adopts nothing (town5's rule), and which way the streets go is a draw; the R9 wage
+  // moved this seed's draw to a tie. The vote closes at the end of the first week either way.
+  console.log(`By-law at the end of week 1: ${s.bylaw ? `adopted ${s.bylaw.key}` : "the streets tied, nothing adopted"}`);
+  check(!s.bylawVote && s.bylawEra === 1, "the by-law vote closes at the end of the first week, adopting the streets' choice or nothing on a tie");
 }
 
 // ---------------------------------------------------------------- sized to hands, the offer, nothing in the person's name
@@ -385,7 +388,10 @@ for (const people of [3, 12]) {
   const total = affordable.reduce((a, x) => a + x.cr, 0);
   check(new Set(affordable.map((x) => x.id)).size >= 3 && total > 2000, `at week 3 with 2,000 cr in a town of six, three or more things on sale that the purse cannot buy all of (${affordable.length}, ${total} cr in all)`);
   // Every room is a want with a posting for its shortest good while a box is open.
-  check(ROOMS.every((r) => wants(ctx, "you").find((x) => x.id === WANT.room(r.key))?.posting?.p.data?.for === "room"), "each room not yet fitted is a want, with the town's posting for its shortest good");
+  // R8: the town's own posting for a room carries grit or coolant only, the goods the gate always sells.
+  const rawOf = (r: typeof ROOMS[number]) => Object.keys(r.goods).some((g) => g === "grit" || g === "coolant");
+  check(ROOMS.every((r) => { const p = wants(ctx, "you").find((x) => x.id === WANT.room(r.key))?.posting; return rawOf(r) ? p?.p.data?.for === "room" && ["grit", "coolant"].includes(String(p.p.data?.good)) : !p; }),
+    "each room not yet fitted is a want, with the town's posting for its grit or coolant, and none for a room that asks neither");
 }
 
 // ---------------------------------------------------------------- R1(b): wants met, the pin, the train's payload
@@ -413,7 +419,8 @@ for (const people of [3, 12]) {
   check(roomsOf(s, sim.id).includes("door") && presentAtFit && met.includes(`${sim.id}:${WANT.room("door")}`), "an understudy buys the room it pinned, at a visit, and the want is met");
   check(!wants(ctx, sim.id).some((x) => x.id === WANT.room("door")), "a fitted room is no longer a want");
   // The person fits a room: the want is met.
-  ctx.addGoods("plate", 2); ctx.addGoods("grit", 2); grant(w, door.credits);
+  for (const [g, n] of Object.entries(door.goods)) ctx.addGoods(g as Good, n ?? 0);
+  grant(w, door.credits);
   check(fitRoom(ctx, "door") === null && met.includes(`you:${WANT.room("door")}`) && roomsOf(s, "you").includes("door"), "the person's room is fitted and its want met");
   // The person's share of the wall, and of the train, met as they are given.
   while (!current(s)) w.soundWhistle();
@@ -433,8 +440,14 @@ for (const people of [3, 12]) {
   const before = s.monument?.courses?.length ?? 0;
   check(giveMonument(ctx, "you", POSTING.crateWorth * T.course) === null, "the person gives a course's worth to the monument's list");
   const course = s.monument?.courses?.[s.monument.courses.length - 1];
-  check((s.monument?.courses?.length ?? 0) > before && !!course?.givers.some((g) => g.who === "you" && g.name === ctx.state.player.name) && met.includes(`you:${WANT.monument}`),
-    "a course closed keeps its givers by id and name in places.town.monument.courses, and each giver's want is met");
+  check((s.monument?.courses?.length ?? 0) > before && !!course?.givers.some((g) => g.who === "you" && g.name === ctx.state.player.name),
+    "a course closed keeps its givers by id and name in places.town.monument.courses");
+  // R8: a pinned course is met by laying a course of one's own, in kind: COURSE_BILL's crates and credits.
+  check(!met.includes(`you:${WANT.monument}`), "a course given on the list meets no pinned want");
+  for (const [g, n] of Object.entries(COURSE_BILL.goods)) ctx.addGoods(g as Good, n ?? 0);
+  grant(w, COURSE_BILL.credits);
+  const tot0 = s.monument?.total ?? 0;
+  check(layCourse(ctx, "you") === null && (s.monument?.total ?? 0) - tot0 === T.course && met.includes(`you:${WANT.monument}`), "a course laid in kind raises the monument a course and meets the want");
   while (trains.length < 1) w.soundWhistle();
   const t0 = trains[0]!;
   console.log(`  EV.train: ${JSON.stringify(t0)}`);

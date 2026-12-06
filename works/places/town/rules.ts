@@ -6,7 +6,7 @@ import { EV, MOD } from "../../core/keys";
 import { GOODS, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, STARTING_PURSE, WEEKS_PER_ERA, type Ctx, type DocketLine, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
 import {
   BAYS_PER_TERRACE, BYLAWS, BYLAW_BY_KEY, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, GATE, POSTING, PRIZES, PRIZE_BY_KEY, PRONOUN, ROOMS, ROOM_BY_KEY, SCHEMES, SCHEME_BY_KEY, SHARES, SLOTS_PER_BAY,
-  SCARCE, STREET_GOODS, T, VISIT, WORKS, WORK_BY_KEY,
+  SCARCE, STREET_GOODS, T, VISIT, WORKS, WORK_BY_KEY, COURSE_BILL,
   type ChairKey, type Charter, type CharterKey, type Cut, type Footings, type Monument, type MayorOrder, type OrderOption, type Row, type Scheme, type TownOffer, type TownSlice, type TrainOrder, type WeekBook,
 } from "./model";
 
@@ -39,6 +39,8 @@ export const WANT = {
 } as const;
 
 const bump = (m: Record<string, number>, k: string, n = 1) => { m[k] = (m[k] ?? 0) + n; };
+/** R8: the goods the gate always sells, the crusher's and the wells'. */
+const RAW_GOODS: Good[] = ["grit", "coolant"];
 const sum = (m: Record<string, number | undefined>) => Object.values(m).reduce<number>((a, b) => a + (b ?? 0), 0);
 export const sims = (ctx: Ctx): Resident[] => ctx.state.residents.filter((r) => !r.isPlayer);
 export function nameOf(ctx: Ctx, id: string | undefined | null): string {
@@ -882,7 +884,7 @@ function closeCourse(ctx: Ctx, m: Monument, who: string): void {
   ctx.enter(`Closed course ${no} of the monument`, nameOf(ctx, who), { place: "town" });
   // The Minutes keep every fifth course: in the Audit's fortnight a course can close at every whistle.
   if (no % 5 === 0) minute(ctx, `Monument, course ${no}, closed by ${nameOf(ctx, who)}.`);
-  for (const g of givers) ctx.emit(EV.wantMet, { who: g.who, id: WANT.monument });
+  // R8: a giver's pinned course is met by laying a course of their own (layCourse), not by a course others closed.
 }
 
 // ---------------------------------------------------------------- the goods train
@@ -2169,6 +2171,7 @@ function simulate(ctx: Ctx): void {
     // A room it has pinned (goals sets an understudy's pin by temper) is fitted out at the visit it holds what it takes.
     const pinned = pinnedRoom(ctx, r.id);
     if (pinned) fitRoom(ctx, pinned, r.id);
+    if (ctx.pinOf(r.id) === WANT.monument) layCourse(ctx, r.id);
     if (!tradeInPlay(ctx)) postForShare(ctx, r.id);
     // Crates go where they were carried for: those carried for the wall are kept from the train until the wall has
     // had them (town5: the train took the crates carried for the wall's last open place, and a town of three waited
@@ -2377,7 +2380,9 @@ export function roomWant(ctx: Ctx, who: string, key: string): Want {
   const goods = Object.entries(def.goods) as [Good, number][];
   const needs: WantNeed[] = goods.map(([g, n]) => ({ of: "crates", good: g, have: Math.min(have(ctx, who, g), n), need: n }));
   needs.push({ of: "cr", have: Math.min(ctx.purse(who), def.credits), need: def.credits });
-  const short = goods.map(([g, n]) => ({ g, n, gap: n - inHand(ctx, who, g) })).filter((x) => x.gap > 0).sort((a, b) => b.gap - a.gap)[0];
+  // R8: the town's own posting for a room carries only grit or coolant from the gate, the goods the gate always sells.
+  // The rest come off docks, on a want posted for a hold home, or from a neighbour (goals' YOURS row lays them out).
+  const short = goods.map(([g, n]) => ({ g, n, gap: n - inHand(ctx, who, g) })).filter((x) => x.gap > 0 && RAW_GOODS.includes(x.g)).sort((a, b) => b.gap - a.gap)[0];
   const at = openBox(ctx, who);
   const title = `The ${def.name.toLowerCase()}`;
   const w: Want = { id: WANT.room(key), title, needs, go: { place: "town", sub: "house" } };
@@ -2428,12 +2433,34 @@ export function wants(ctx: Ctx, who: string): Want[] {
     out.push({ id: WANT.charter, title: `A share of the charter for ${CHARTER_BY_KEY[c.what].name}`, needs: [{ of: "cr", have: Math.min(ctx.purse(who), left), need: left }],
       met: left === 0 || subscribed(c) >= c.fee, go: { place: "town", sub: "hall" } });
   }
-  // A course of the monument, on its list: what closing the course now rising would take.
-  const total = s.monument?.total ?? 0;
-  const toClose = POSTING.crateWorth * (T.course - (total % T.course));
-  out.push({ id: WANT.monument, title: `Course ${Math.floor(total / T.course) + 1} of the monument`, needs: [{ of: "cr", have: Math.min(ctx.purse(who), toClose), need: toClose }],
-    go: { place: "town", sub: "scheme" } });
+  // R8: a course of the monument laid in kind, under the resident's name.
+  out.push(courseWant(ctx, who));
   return out;
+}
+/** R8: a course of the monument laid by `who`: COURSE_BILL's crates in store and its credits. */
+export function courseWant(ctx: Ctx, who: string): Want {
+  const s = town(ctx);
+  const total = s.monument?.total ?? 0;
+  const needs: WantNeed[] = (Object.entries(COURSE_BILL.goods) as [Good, number][]).map(([g, n]) => ({ of: "crates", good: g, have: Math.min(have(ctx, who, g), n), need: n }));
+  needs.push({ of: "cr", have: Math.min(ctx.purse(who), COURSE_BILL.credits), need: COURSE_BILL.credits });
+  return { id: WANT.monument, title: `A course of the monument, course ${Math.floor(total / T.course) + 1} or the one after`, needs, go: { place: "town", sub: "scheme" } };
+}
+/**
+ * R8: lay a course of the monument: COURSE_BILL's crates and credits from `who`'s store and purse, a whole course of
+ * height under their name, open all era like the list. Returns why not, or null.
+ */
+export function layCourse(ctx: Ctx, who: string): string | null {
+  for (const [g, n] of Object.entries(COURSE_BILL.goods) as [Good, number][]) if (have(ctx, who, g) < n) return `${who === "you" ? "You need" : "It needs"} ${qty(n, g)} in store: ${have(ctx, who, g)} held.`;
+  if (ctx.purse(who) < COURSE_BILL.credits) return `${who === "you" ? "You need" : "It needs"} ${COURSE_BILL.credits} cr.`;
+  const s = town(ctx);
+  take(ctx, who, COURSE_BILL.credits, "monument");
+  const m = monumentOf(ctx);
+  bump((m.listed ??= {}), who, COURSE_BILL.credits);
+  for (const [g, n] of Object.entries(COURSE_BILL.goods) as [Good, number][]) { takeCrates(ctx, who, g, n); bump(s.ledger.gSink, "monument", n); }
+  raiseMonument(ctx, who, T.course);
+  ctx.emit(EV.wantMet, { who, id: WANT.monument });
+  if (who === "you") ctx.notice(`You laid a course of the monument: ${Object.entries(COURSE_BILL.goods).map(([g, n]) => qty(n ?? 0, g as Good)).join(", ")} and ${COURSE_BILL.credits} cr, a course of height under your name.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
+  return null;
 }
 
 // ---------------------------------------------------------------- the docket and the badge

@@ -87,6 +87,13 @@ const CSS = `
 .deep-head + .deep-force { margin-top: -6px; }
 .deep-force .cause { color: var(--dim); }
 .deep-legend { display: flex; gap: 4px 14px; flex-wrap: wrap; font: 11px var(--mono); color: var(--dim); margin: -6px 0 12px; }
+/* A phone: the cab's sheet wraps instead of scrolling sideways, the ways and acts tables fit, the face has the width. */
+@media (max-width: 700px) {
+  .deep-status .screen pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .deep-acts td:first-child { white-space: normal; }
+  .deep-acts td .btn { white-space: normal; text-align: left; }
+  .deep-face { padding: 4px; }
+}
 `;
 function injectStyle(): void {
   if (document.getElementById("deep-style")) return;

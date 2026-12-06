@@ -82,14 +82,18 @@ interface Run { postings: number; net: number; perWeek: number; byKind: Record<s
  * turn, each with the offer the sheet makes for that box (whose offers take account of the boxes filled before it, R7 ii).
  * Each settled posting of the person's is read from trade's record of the whistle.
  */
-function play(seed: number, people: number, pick: Pick, mode: "next" | "daily", opts: { line?: boolean; shifts?: number } = {}): Run {
+function play(seed: number, people: number, pick: Pick, mode: "next" | "daily" | "idle" | "away", opts: { line?: boolean; shifts?: number } = {}): Run {
   const { w, other } = mk(seed, people), ctx = w.ctx, st = w.state, s = () => TR.slice(ctx);
   const lineId = opts.line ? holdLine(w) : undefined;
   const run: Run = { postings: 0, net: 0, perWeek: 0, byKind: {}, own: { n: 0, cr: 0 }, week1: 0, other1: 0,
     ...(lineId ? { line: { held: 0, fed: 0, unfed: 0, madeFed: 0, madeUnfed: 0, ate: 0, inputs: TR.RECIPE[TR.lineById(st, lineId)!.good].length, pay: [] } } : {}) };
   const shifts = opts.shifts ?? SHIFTS;
   for (let i = 0; i < shifts; i++) {
-    if (mode === "next") { const at = ctx.boxes()[0]!; if (!ctx.posting("you", at)) { const o = pick(ctx, at); if (o) TR.postOffer(ctx, "you", at, o); } }
+    // R9: "idle" presses nothing on the sheet and keeps the lamp lit (a press elsewhere once a day); "away" is seen on the
+    // first morning only, so the lamp goes out after 21 whistles. Both leave every box open.
+    if (mode === "idle") { if (st.clock.shift % SHIFTS_PER_DAY === 2) ctx.seen("you"); }
+    else if (mode === "away") { /* nothing */ }
+    else if (mode === "next") { const at = ctx.boxes()[0]!; if (!ctx.posting("you", at)) { const o = pick(ctx, at); if (o) TR.postOffer(ctx, "you", at, o); } }
     else if (st.clock.shift % SHIFTS_PER_DAY === 2) {
       // One reading for three boxes, each filled from the sheet's offers for that box. (This replaced a reading of the
       // whole board once, each offer used as often as the stock printed at 22.00 would carry it, which counted on bins
@@ -162,7 +166,7 @@ const table: string[] = [];
 const row = (target: string, people: number, seed: number | string, figure: string) => table.push(`${target.padEnd(34)} ${pad(people, 6)} ${pad(seed, 6)}  ${figure}`);
 const g = grants();
 const cardNet = g.card - g.refund;
-type Cell = { co: Run; keen: Run; daily: Run; own: Run; first: Run };
+type Cell = { co: Run; keen: Run; daily: Run; own: Run; first: Run; idle: Run; away: Run };
 const cells: Record<string, Cell> = {};
 for (const people of SIZES) for (const seed of SEEDS) {
   const co = play(seed, people, companyTop, "next");
@@ -172,7 +176,10 @@ for (const people of SIZES) for (const seed of SEEDS) {
   const own = play(seed, people, keepLine, "next", { line: true });
   // A newcomer's first week as the town starts it, no line held: the keen week.
   const first = play(seed, people, bestPaid, "next", { shifts: SHIFTS_PER_WEEK });
-  cells[`${people}:${seed}`] = { co, keen, daily, own, first };
+  // R9: a resident who presses nothing on the sheet, lamp lit; and one who is never seen after the first morning.
+  const idle = play(seed, people, bestPaid, "idle");
+  const away = play(seed, people, bestPaid, "away");
+  cells[`${people}:${seed}`] = { co, keen, daily, own, first, idle, away };
 }
 
 console.log(`The economy under the day sheet: ${WEEKS} weeks a run, every system in play, credits from the person's postings as settled.\n`);
@@ -200,6 +207,14 @@ for (const people of SIZES) {
     const keenWeek = c.first.week1 + c.first.other1 + cardNet;
     row("a keen first week", people, seed, `${keenWeek} cr: postings ${c.first.week1} (${kinds(c.first)}), other pay ${c.first.other1}, the card ${cardNet} over its refund`);
     if (keenWeek >= 1500) fail(`seed ${seed}, ${people} people: a keen week pays ${keenWeek} cr (wants under 1,500)`);
+    // R9: an open box is worked on the Company's waybill at the call. An idle resident whose lamp is lit earns the
+    // ordinary wage, at least as much a week as Company tickets alone less a tenth; one whose lamp went out earns nothing
+    // after it did (a house whose lamp is out works no boxes).
+    const idleRatio = c.idle.net / Math.max(1, c.co.net);
+    row("R9: idle, lamp lit", people, seed, `${c.idle.perWeek} cr a week, ${(100 * idleRatio).toFixed(0)} in 100 of Company tickets alone (${kinds(c.idle)})`);
+    row("R9: away from the first morning", people, seed, `${c.away.week1} cr in week 1, ${c.away.net - c.away.week1} cr after the lamp went out`);
+    if (idleRatio < 0.9) fail(`R9 seed ${seed}, ${people} people: an idle resident earns ${(100 * idleRatio).toFixed(0)} in 100 of Company tickets alone (wants 90 or more)`);
+    if (c.away.net - c.away.week1 !== 0) fail(`R9 seed ${seed}, ${people} people: a house whose lamp is out was paid ${c.away.net - c.away.week1} cr`);
     rs.push({ ratio, feed: fr, daily: dk });
   }
   const r = mean(rs.map((x) => x.ratio)), f = mean(rs.map((x) => x.feed)), d = mean(rs.map((x) => x.daily));
@@ -209,7 +224,9 @@ for (const people of SIZES) {
   // Keeper three, ruling R1a, moved this target from about 1.5 (1.25 to 1.75) to 1.0 to 1.15: a crew's line is worth its
   // crates and what they do, never a better wage.
   if (r < 1.0 || r > 1.15) fail(`(b) ${people} people: the crew's own crates net ${r.toFixed(2)} waybills a posting (wants 1.0 to 1.15)`);
-  if (f < 1.5 || f > 2.5) fail(`(c) ${people} people: a hold of feed returns ${f.toFixed(2)} tickets (wants about 2)`);
+  // Keeper four moved the top from 2.5 to 2.6: the Company's day rate rose from 20 to 40 cr (R9), the waybill a ticket is
+  // measured by rose with it to 39 to 44 cr, and a hold of feed's six crates at the gate (98 to 108 cr) now read 2.44 to 2.55.
+  if (f < 1.5 || f > 2.6) fail(`(c) ${people} people: a hold of feed returns ${f.toFixed(2)} tickets (wants about 2)`);
   // Keeper three (R7 iv) moved the floor from 90 to 85. The daily resident used to read the whole board once and post
   // each offer as often as the stock printed at 22.00 would carry it, and a job gone by its whistle fell back to the best
   // waybill left even when that paid more than the job: together 90 to 106 in 100, where the red team's probe found 70 to

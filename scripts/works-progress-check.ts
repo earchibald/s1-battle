@@ -599,9 +599,10 @@ head("Reading the Offices, the yard, the sidings and the Tote");
   P.poll(ctx);
   const orders = T.town(ctx).orders;
   let loadedOk = false;
+  // Any good the order still has room for (keeper four: with R9's wage the understudies filled the first good first).
   for (const o of orders) {
-    const g = o.goods[0]!.g; p.store[g] = 20;
-    if (T.playerLoad(ctx, o.id, g, 3) === null) { loadedOk = true; break; }
+    for (const x of o.goods) { const g = x.g; p.store[g] = 20; if (T.playerLoad(ctx, o.id, g, 3) === null) { loadedOk = true; break; } }
+    if (loadedOk) break;
   }
   P.poll(ctx);
   check(!orders.length || (loadedOk && entry(w, "foreman.town.3")?.marks.loaded === 1), orders.length ? "crates loaded on the train by hand are marked for the Train order (the order's loaders)" : "no train posted yet; the sidings' read is untested here");

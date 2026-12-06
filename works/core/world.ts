@@ -30,6 +30,10 @@ export const AWAY_WEEK = 1 / 8;
  */
 export function looksIn(st: WorldState, r: Resident, era = st.clock.era, shift = st.clock.shift): boolean {
   if (r.isPlayer || !r.temper) return false;
+  // R10, a neighbour on the first day: the person's crew-mates all look in at the first whistle after the person arrives
+  // (flags["you.arrived"], their first act in person), so a newcomer's street is in on day one. Goals sends one slip.
+  const arrived = st.flags?.["you.arrived"];
+  if (typeof arrived === "number" && r.crewId === st.player.crewId && absShift(era, shift) === arrived + 1) return true;
   const week = Math.floor(shift / SHIFTS_PER_WEEK), day = Math.floor(shift / SHIFTS_PER_DAY), wh = shift % SHIFTS_PER_DAY;
   const key = `${st.seed}:${r.id}:${era}`;
   if (frac(`${key}:away:${week}`) < AWAY_WEEK && week > 0) return false;

@@ -10,8 +10,10 @@
  */
 import { EV } from "../../core/keys";
 import { GOOD_LABEL, HOLD, SHIFTS_PER_WEEK, type Ctx, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
-import { bestPaidOffer, homeOffers, neighbourOffers, pendingHome, pendingOutlay, postingOutlay, townOffer, type Offer as TradeOffer } from "../../places/trade/rules";
-import { nameOf, nb, nowAbs, openTo } from "./neighbours";
+import {
+  bestPaidOffer, callPlace, GATE_CARRIAGE, homeOffers, homeWantPrice, neighbourOffers, ordinal, pendingHome, pendingOutlay, postingOutlay, slice as tradeSlice, townOffer, type Offer as TradeOffer,
+} from "../../places/trade/rules";
+import { cannotSend, nameOf, nb, nowAbs, openTo, sendAsk } from "./neighbours";
 import { ambProgress, slice } from "./rules";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -151,6 +153,79 @@ export interface YoursRow {
   ready: boolean;
   /** Only credits are wanted: `trade` is the best-paid posting, offered as one of any paid row. */
   anyPaid?: boolean;
+  /** R8: the lead is a want posted for a hold of this good carried home (no box). */
+  postWant?: Good;
+  /** R8: the other ways to the same crates, with what each costs: "2 lenses: ...; or ask tab, who holds 4; or ...". */
+  alts?: string;
+  /** R8: a neighbour who holds the crates, to ask on a slip. */
+  slip?: { to: string; name: string; good: Good; n: number; holds: number };
+  /** R8: a want for a hold home is one of the other ways (the lead is a posting). */
+  wantGood?: Good;
+}
+/** R8: one way to a hold of a good for a pinned want. `cost` counts a box at what it would otherwise earn. */
+interface Way { text: string; short: string; cost: number; out: number; sure: boolean; trade?: TradeOffer; post?: Posting; want?: Good; slip?: YoursRow["slip"] }
+/** R8: crates of `g` that `who` has wanted home on a posted want and not yet had. */
+export function wantedHome(ctx: Ctx, who: string, g: Good): number {
+  const now = ctx.state.clock.shift;
+  return (tradeSlice(ctx).wants ?? []).filter((w) => w.home && w.who === who && w.good === g && w.got < w.qty && w.until > now).reduce((a, w) => a + w.qty - w.got, 0);
+}
+/**
+ * R8: every way to a hold of `g` for `w`, as the YOURS row lays them out. Postings need the open box `at`; a want posted
+ * for a hold home and a slip to a neighbour need none. `spare` is the purse after what the other boxes lay out.
+ */
+function waysFor(ctx: Ctx, who: string, at: number | null, g: Good, w: Want, spare: number): Way[] {
+  const st = ctx.state, out: Way[] = [];
+  const label = GOOD_LABEL[g];
+  // A box is reckoned at what it would otherwise earn: the best paid row for it, and never under the Company's day rate,
+  // which a box left open is paid (R9).
+  const boxWorth = at === null ? GATE_CARRIAGE : Math.max(GATE_CARRIAGE, safe(() => bestPaidOffer(ctx, who, at)?.pay ?? 0, 0));
+  if (at !== null) {
+    for (const o of safe(() => homeOffers(ctx, who, at, g), [] as TradeOffer[])) {
+      const laid = Math.max(0, -o.pay), from = String(o.posting.data?.from ?? "");
+      const line = from.startsWith("dock:") ? from.slice(5) : "";
+      const own = o.asker === "crew";
+      const call = safe(() => callPlace(ctx, who, at), { place: 0, of: 0 });
+      const onCall = `${ordinal(call.place)} of ${call.of}`;
+      const short = own ? `your crew's ${line} dock, ${laid ? `${laid} cr in tolls` : "nothing laid out"}, a box`
+        : line ? `the ${line} dock at the call, ${onCall}, ${laid} cr out and a box`
+          : `the gate${GATE_BACKED.includes(g) ? "" : ` (${tradeSlice(ctx).gate?.[g] ?? 0} in stock, at the call)`}, ${laid} cr out and a box`;
+      out.push({ text: o.text.replace(/\.$/, ""), short, cost: laid + boxWorth, out: laid, sure: true, trade: o });
+    }
+    // The want's own town posting (grit or coolant for a room, from the gate) when the purse can pay for it.
+    const pg = w.posting?.p?.data?.good as Good | undefined;
+    if (w.posting?.p && (!pg || pg === g)) {
+      const laid = safe(() => postingOutlay(ctx, who, w.posting!.p), 0);
+      if (laid <= spare) out.push({ text: w.posting.text.replace(/\.$/, ""), short: `the town's posting from the gate, ${laid} cr out and a box`, cost: laid + boxWorth, out: laid, sure: true, post: w.posting.p });
+    }
+  }
+  // A want posted for a hold home: credits put up, no box; a neighbour carries it or the Company's carters bring it in five whistles.
+  const price = safe(() => homeWantPrice(ctx, who, g), 0);
+  if (price > 0 && price <= spare) {
+    out.push({ text: `Post a want for ${HOLD} ${label} carried home, ${price} cr put up and no box. A neighbour carries it at the call, or the Company's carters bring it in five whistles`,
+      short: `a want posted, ${price} cr put up and no box`, cost: price, out: price, sure: true, want: g });
+  }
+  // A neighbour who holds them: a slip, no box, no certainty. A crew-mate first (no limit on gifts in a crew), then whoever holds most.
+  const short = Math.max(HOLD, (w.needs.find((n) => n.of === "crates" && n.good === g)?.need ?? HOLD) - (w.needs.find((n) => n.of === "crates" && n.good === g)?.have ?? 0));
+  const n = Math.min(short, 2 * HOLD);
+  const mate = (id: string) => st.residents.find((r) => r.id === id)?.crewId === st.residents.find((r) => r.id === who)?.crewId;
+  const holders = st.residents.filter((r) => r.id !== who && !r.isPlayer && safe(() => ctx.lampLit(r.id), false) && safe(() => ctx.held(r.id, g), 0) >= n
+    && !safe(() => cannotSend(ctx, who, r.id, "crates"), "x"))
+    .sort((a, b) => Number(mate(b.id)) - Number(mate(a.id)) || ctx.held(b.id, g) - ctx.held(a.id, g));
+  const h = holders[0];
+  if (h) {
+    const holds = ctx.held(h.id, g);
+    out.push({ text: `Ask ${h.name}, who holds ${holds} ${label}, on a slip: no box, and it is ${h.name}'s to answer`, short: `ask ${h.name}, who holds ${holds}`, cost: 0, out: 0, sure: false,
+      slip: { to: h.id, name: h.name, good: g, n, holds } });
+  }
+  return out;
+}
+const GATE_BACKED: Good[] = ["grit", "coolant"];
+/** R8: send the slip the YOURS row names: crates of a good for the pinned want, for nothing. */
+export function askForCrates(ctx: Ctx, s: NonNullable<YoursRow["slip"]>, forWhat: string): string | null {
+  const st = ctx.state, now = nowAbs(st);
+  const by = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][Math.floor(((now + 6) % SHIFTS_PER_WEEK) / 3)]!;
+  const r = sendAsk(ctx, { from: "you", to: s.to, kind: "crates", text: `Crates wanted: ${s.n} ${GOOD_LABEL[s.good]} for ${forWhat} by ${by}, for nothing.`, ref: `crates:${s.good}:${s.n}:home`, by: "goals" });
+  return typeof r === "string" ? r : null;
 }
 const money = (n: number) => (n > 0 ? `${n} cr` : n < 0 ? `${-n} cr out` : undefined);
 /** What a paid box comes to, as the book counts it (visit.md: "The Company pays about 45 cr for a shift of a machine"). */
@@ -172,13 +247,14 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
   const ready = inHand(w);
   const where = w.go?.place ? placeWords(w.go.place) : null;
   if (ready) return { want: w, head, ready, text: w.id.startsWith("goals.slip.") ? "Everything it asks is in hand. Answer it on the slip." : `Everything it needs is in hand.${where ? ` It is done at ${where}.` : ""}` };
-  if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle." };
   // Crates already on their way home from boxes filled earlier count as in hand: the second and third box are not
   // offered the first box's carry again (keeper three). What those boxes lay out comes off the want's credits (fix5,
-  // play5: "the door has all it needs" while the carry already posted, 36 cr out, put it 17 cr short again).
-  const pend = (g: Good) => safe(() => pendingHome(ctx, who, at, g), 0);
+  // play5: "the door has all it needs" while the carry already posted, 36 cr out, put it 17 cr short again). A want
+  // posted for a hold home is on its way too (keeper four, R8).
+  const box = at ?? -1;
+  const pend = (g: Good) => safe(() => pendingHome(ctx, who, box, g), 0) + safe(() => wantedHome(ctx, who, g), 0);
   const purse = safe(() => ctx.purse(who), 0);
-  const spare = purse - safe(() => pendingOutlay(ctx, who, at), 0);
+  const spare = purse - safe(() => pendingOutlay(ctx, who, box), 0);
   const credits = (x: Want, out: number) => ({ ...x, needs: x.needs.map((n) => (n.of === "cr" ? { ...n, have: Math.max(0, Math.min(n.need, spare - out)) } : n)) });
   const ahead: Want = credits({ ...w, needs: w.needs.map((n) => (n.of === "crates" && n.good ? { ...n, have: n.have + pend(n.good) } : n)) }, 0);
   if (inHand(ahead)) return { want: w, head, ready, text: "What it needs is in hand or on its way home. The next box is free for other work." };
@@ -194,48 +270,47 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
   w = ahead;
   const g = mostShort(w);
   if (g) {
-    // Crates short: the carry home that costs least, the crew's own dock first (fix5: the want's own town posting from the
-    // gate was offered ahead of 10 crates on the crew's dock, and with less in the purse than it lays out).
-    const home = safe(() => homeOffers(ctx, who, at, g), [] as TradeOffer[])[0];
-    const pg = w.posting?.p?.data?.good as Good | undefined;
-    const town = w.posting?.p && (!pg || pg === g) ? w.posting : undefined;
-    const townOut = town ? safe(() => postingOutlay(ctx, who, town.p), 0) : Infinity;
-    const homeOut = home ? Math.max(0, -home.pay) : Infinity;
-    const dock = !!home && String(home.posting.data?.from ?? "").startsWith("dock:");
-    const useHome = () => ({ want: w!, head, ready, text: home!.text.replace(/\.$/, ""), ...(after(g, homeOut) ? { pay: after(g, homeOut) } : {}), trade: home! });
-    if (home && dock) return useHome();
-    // Else the want's own posting, which its place says advances it most, when the purse can pay for it.
-    if (town && townOut <= spare) return { want: w, head, ready, text: town.text.replace(/\.$/, ""), ...(after(g, townOut) ? { pay: after(g, townOut) } : {}), post: town.p };
-    if (home) return useHome();
-  } else if (w.posting?.p && !w.needs.some((n) => n.of === "crates")) {
+    // Keeper four, ruling R8: crates short. Every way to get a hold of the good is laid out with what it costs, a box
+    // counted at the book's paid box (about 45 cr of wage not earned): the crew's own dock, a Company dock at the call,
+    // the gate (grit and coolant always, other goods from its stock), the want's own town posting, a want posted for a
+    // hold home (no box), and a neighbour who holds them (a slip, no box, no certainty). The cheapest sure way leads.
+    const ways = waysFor(ctx, who, at, g, w, spare);
+    const lead = ways.filter((x) => x.sure).sort((a, b) => a.cost - b.cost)[0];
+    const others = ways.filter((x) => x !== lead).slice(0, 3);
+    const alts = others.length ? `${HOLD} ${GOOD_LABEL[g]}: ${[lead ? lead.short : null, ...others.map((x) => x.short)].filter(Boolean).join("; or ")}` : undefined;
+    const slip = ways.find((x) => x.slip)?.slip;
+    const homeWant = ways.find((x) => x.want)?.want;
+    const extra = { ...(alts ? { alts } : {}), ...(slip ? { slip } : {}), ...(homeWant && lead?.want === undefined ? { wantGood: homeWant } : {}) };
+    if (lead?.trade) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), trade: lead.trade, ...extra };
+    if (lead?.post) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), post: lead.post, ...extra };
+    if (lead?.want) return { want: w, head, ready, text: lead.text, ...(after(g, lead.out) ? { pay: after(g, lead.out) } : {}), postWant: lead.want, ...extra };
+    if (slip) return { want: w, head, ready, text: `No posting brings ${GOOD_LABEL[g]} home this shift. ${others[0]?.text ?? ""}`.trim(), ...extra };
+  } else if (w.posting?.p && !w.needs.some((n) => n.of === "crates") && at !== null) {
     // A want counted in crates placed or loaded (a share of the wall, of the train): the town's own posting.
     const out = safe(() => postingOutlay(ctx, who, w!.posting!.p), 0);
     if (out <= spare) return { want: w, head, ready, text: w.posting.text.replace(/\.$/, ""), ...(w.posting.pays ? { pay: w.posting.pays } : {}), post: w.posting.p };
   }
+  if (at === null) return { want: w, head, ready, text: "Every box is filled. The next opens at the whistle." };
   const own = goalsPosting(ctx, w, at);
   if (own) return { want: w, head, ready, text: own.text.replace(/\.$/, ""), ...(money(own.pay) ? { pay: money(own.pay) } : {}), trade: own };
   const cr = crCut(w);
   if (!g && cr && cr.have < cr.need) {
-    // Only credits are wanted now (the lead designer's call, from play5): the row says how far, in paid boxes, and offers
-    // the best-paid posting as one of any paid row, not as a fourth copy of a row already on the sheet.
+    // Only credits are wanted now (the lead designer's call, from play5): the row says how far, in paid boxes. Under R9
+    // a box left open is paid the Company's waybill at the call, so no press is needed for it; the best-paid row is
+    // offered for whoever wants a little more than the open box.
     const paid = safe(() => bestPaidOffer(ctx, who, at), null);
     const left = cr.need - cr.have;
-    if (paid && paid.pay > 0) {
-      // Counted at the book's paid box (visit.md: "about 45 cr for a shift of a machine"), not at this box's best,
-      // which moves from 20 to 70 cr from one box to the next.
-      const boxes = Math.max(1, Math.ceil(left / PAID_BOX));
-      return { want: w, head, ready, anyPaid: true, trade: paid,
-        text: `Only credits now: ${left} cr to go, about ${boxes} paid ${boxes === 1 ? "box" : "boxes"}. Any paid row does it; the best this box pays about ${paid.pay} cr` };
-    }
-    return { want: w, head, ready, text: `Only credits now: ${left} cr to go. Any paid row does it` };
+    // Counted at the book's paid box (visit.md: "about 45 cr for a shift of a machine"), not at this box's best,
+    // which moves from 20 to 70 cr from one box to the next.
+    const boxes = Math.max(1, Math.ceil(left / PAID_BOX));
+    const head2 = `Only credits now: ${left} cr to go, about ${boxes} paid ${boxes === 1 ? "box" : "boxes"}. A box left open earns them at the call`;
+    if (paid && paid.pay > 0) return { want: w, head, ready, anyPaid: true, trade: paid, text: `${head2}; the best paid row this box pays about ${paid.pay} cr` };
+    return { want: w, head, ready, text: head2 };
   }
   if (g) {
-    // Crates short and no carry home the purse can pay for: credits first, from any paid row.
-    const paid = safe(() => bestPaidOffer(ctx, who, at), null);
+    // Crates short and no way the purse can pay for yet: the open boxes earn it.
     const room = Math.max(0, spare);
-    if (paid && paid.pay > 0) return { want: w, head, ready, anyPaid: true, trade: paid,
-      text: `No carry home of ${GOOD_LABEL[g]} the purse can pay for yet, with ${room} cr in it${spare < purse ? " after the boxes posted" : ""}. Any paid row first; the best this box pays about ${paid.pay} cr` };
-    return { want: w, head, ready, text: `No posting brings ${GOOD_LABEL[g]} home this shift` };
+    return { want: w, head, ready, text: `No way to bring ${GOOD_LABEL[g]} home the purse can pay for yet, with ${room} cr in it${spare < purse ? " after the boxes posted" : ""}. Boxes left open earn it at the call` };
   }
   return { want: w, head, ready, text: `No posting does it. It is done in person${where ? ` at ${where}` : ""}` };
 }

@@ -22,6 +22,7 @@ import { World, absShift, newWorld } from "../works/core/world";
 import * as L from "../works/places/lines/rules";
 import * as TO from "../works/places/tote/model";
 import * as TW from "../works/places/town/rules";
+import { ROOM_BY_KEY } from "../works/places/town/model";
 import * as TR from "../works/places/trade/rules";
 import { SYSTEMS } from "../works/systems";
 import * as G from "../works/systems/goals/rules";
@@ -460,7 +461,8 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
   const sold = (heard[EV.runSold] ?? []).filter((e) => e._shift === now);
   const paid = done.filter((d) => d.net > 0 || d.kind === "company");
   join("onePosting", dup.length === 0, dup.length ? `settled twice at ${ctx.when(now)}: ${dup.join(", ")}` : `${done.length} postings settled at the last whistle, one a resident`);
-  const carriedN = done.filter((d) => d.label.startsWith("carried")).length;
+  // A box left open is the Company's work, not a deed of the resident's, and is heard by nobody (R9).
+  const carriedN = done.filter((d) => d.label.startsWith("carried") && d.note !== TR.OPEN_NOTE).length;
   if (carriedN) join("carried", sold.length === carriedN && sold.every((e) => typeof e.road === "string" && / to /.test(e.road)),
     `${sold.length} heard as carried of ${carriedN} holds carried at ${ctx.when(now)} (${paid.length} paid); for example "${sold[0]?.road ?? ""}"`);
   // The train.
@@ -593,7 +595,9 @@ function build(w: World, key: string): boolean {
     early ? `Week ${early.week}'s rates posted ${earlyAt} by ${early.by}, ${early.moves.length} moves; Monday's schedule ${kept ? "kept to them" : "did not keep to them"}` : "nothing was posted on Sunday");
 
   // The attic.
-  c.addGoods("plate", 8); c.addGoods("windings", 6); c.addCredits(1000, "check");
+  // The room's own bill (R8 put it in kind), staged.
+  for (const [g, n] of Object.entries(ROOM_BY_KEY.attic!.goods)) c.addGoods(g as Good, n ?? 0);
+  c.addCredits(ROOM_BY_KEY.attic!.credits, "check");
   const cap0 = TR.storeCap(w.state);
   const err = TW.fitRoom(c, "attic");
   join("attic", !err && w.state.flags["town.storeBonus"] === 20 && TR.storeCap(w.state) === cap0 + 20, err ?? `store limit ${cap0} before the attic, ${TR.storeCap(w.state)} after`);

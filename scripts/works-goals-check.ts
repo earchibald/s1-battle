@@ -436,7 +436,10 @@ for (const people of [6, 24]) {
   ok(leaveSlip(c, stand.id, "you") && answered.get(stand.id)?.[0] === "left", `a stand left is answered left, for the yard ${tag}`);
   // Pegs.
   ok(hangPeg(c, "you", c.now() + 7, "below") !== null && hangPeg(c, "you", c.now() + 2, "below") === null, `a peg goes against one of the next six whistles ${tag}`);
-  // The clock: Lost Property offers it to you first.
+  // The clock: Lost Property offers it to you first, once your first days are over (keeper four: it waits through them).
+  w.soundWhistle();
+  ok(N.clock.holder === "lost" && !N.clock.offer, `the clock waits at Lost Property through your first days ${tag}`);
+  sw.flags["you.arrived"] = c.now() - 30;
   w.soundWhistle();
   ok(N.clock.offer?.from === "lost" && N.clock.offer.to === "you", `Lost Property offers the clock to you first ${tag}`);
   ok(takeClock(c, "you") && N.clock.holder === "you", `you take it ${tag}`);
@@ -456,7 +459,7 @@ for (const people of [6, 24]) {
   const noted = (slice(c).offers ?? {})[String(box)]?.length ?? 0;
   w.soundWhistle();
   const rep = slice(c).reports[slice(c).reports.length - 1]!;
-  ok(box === c.now() && noted >= 1 && !(rep.passed ?? []).some((t) => /^(THE COMPANY|THE TOWN|YOUR CREW|A NEIGHBOUR): /.test(t)) && /did no work/.test(rep.yours ?? ""), `R4: offers passed are not reprinted under PASSED (${rep.passed?.length ?? 0} lines for ${noted} offers) ${tag}`);
+  ok(box === c.now() && noted >= 1 && !(rep.passed ?? []).some((t) => /^(THE COMPANY|THE TOWN|YOUR CREW|A NEIGHBOUR): /.test(t)) && /box was open/.test(rep.yours ?? ""), `R4: offers passed are not reprinted under PASSED (${rep.passed?.length ?? 0} lines for ${noted} offers) ${tag}`);
   ok(N.returned?.lines.some((d) => d.key === "check.fetched") === true, `the return report names who did what ${tag}`);
   ok(putStamp(c, { key: "check.fetched", who: mate.id }, "OBLIGED"), `OBLIGED goes beside its line ${tag}`);
   // A posting taken from an offer is no PASSED line.
@@ -528,10 +531,10 @@ for (const people of [6, 24]) {
   ok(c.pinOf("you") === "checkwants.room" && sw.flags["pin.you"] === "checkwants.room", "EV.pin keeps the pin in state.flags[pin.you], read by ctx.pinOf");
   const row = yoursRow(c, openBox(c))!;
   ok(!!row && row.head === "The CHECK room: 3 of 8 plate in store, 340 of 700 cr", `YOURS states the want and how far along it is (${row?.head})`);
-  ok(!!row && (!!row.trade || /No posting brings plate home/.test(row.text)), `and offers the carry home that advances it most, or says none does (${row?.text})`);
+  ok(!!row && (!!row.trade || !!row.postWant || /No posting brings plate home/.test(row.text)), `and offers the carry home that advances it most, or says none does (${row?.text})`);
   c.emit(EV.pin, { who: "you", id: "checkwants.post" });
   const row2 = yoursRow(c, openBox(c))!;
-  ok(row2.post?.ref === "chk" && /CHECK share/.test(row2.text), "a want's own posting is the one YOURS offers");
+  ok((row2.post?.ref === "chk" && /CHECK share/.test(row2.text)) || /town.s posting/.test(row2.alts ?? ""), "a want's own posting is the one YOURS offers");
   c.emit(EV.pin, { who: "you", id: "checkwants.room" });
   meetIt = true; w.soundWhistle();
   ok(pins(c).met.you === 1 && c.pinOf("you") === null, "a pin whose want is met is counted and cleared at the whistle");
@@ -580,10 +583,12 @@ for (const people of [6, 24]) {
   ok(n3.some((t) => t.startsWith(`${mate.name} declined your slip: `)) && !n3.some((t) => t.startsWith(`Your slip to ${mate.name} lapsed`)), "a refusal reads as declined, never as a lapse");
   // R4: a crew-mate's stand slip to you let lapse: their claim went in at the lower form.
   const standText = `Stand TIN OPENER for the claim on Line 7-C (plate), heard Saturday 22.00. Filed with BRADAWL, form 38%. Yours stands at 61%. The fee and the charge are paid. It costs you nothing. If you leave it, BRADAWL fights.`;
-  c.emit(EV.ask, { id: "check.stand.r4", from: mate.id, to: "you", kind: "stand", text: standText, until: c.now() + 1, ref: "fx" });
+  // R10: a crew-mate sent the newcomer a slip on their first day, so the stand comes from one with no slip open to you.
+  const filer = sw.residents.find((r) => r.crewId === sw.player.crewId && r.id !== "you" && cannotSend(c, r.id, "you", "stand") === null) ?? mate;
+  c.emit(EV.ask, { id: "check.stand.r4", from: filer.id, to: "you", kind: "stand", text: standText, until: c.now() + 1, ref: "fx" });
   w.soundWhistle(); w.soundWhistle();
   const p4 = slice(c).reports.slice(-2).flatMap((r) => r.passed ?? []);
-  ok(p4.includes(`${mate.name}'s claim on Line 7-C goes in with BRADAWL at 38%, where your machine stood at 61%.`), `a stand let lapse prints what came of it under PASSED (${p4.join(" | ")})`);
+  ok(p4.includes(`${filer.name}'s claim on Line 7-C goes in with BRADAWL at 38%, where your machine stood at 61%.`), `a stand let lapse prints what came of it under PASSED (${p4.join(" | ")})`);
   // Understudies pin by temperament and keep it; their pin is on their card.
   for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
   const pinned = sw.residents.filter((r) => r.id !== "you" && c.pinOf(r.id));
@@ -626,13 +631,22 @@ for (const people of [6, 24]) {
   pinYours(c, door);
   const b1 = TR.firstOpenBox(c, "you")!;
   const r1 = yoursRow(c, b1)!;
-  ok(!!(r1.trade || r1.post) && /cr short again/.test(r1.pay ?? ""), `fix5 1: a carry home that lays out more than the spare credits says the want is then short (${r1.text} | ${r1.pay})`);
-  ok((r1.trade ? TR.postOffer(c, "you", b1, r1.trade) : c.post("you", b1, r1.post!)).ok, "fix5 1: the carry is posted");
+  // R8: the lead may be a carry home (a box) or a want posted for a hold home (no box); either lays out credits.
+  ok(!!(r1.trade || r1.post || r1.postWant) && /cr short again/.test(r1.pay ?? ""), `fix5 1: a way home that lays out more than the spare credits says the want is then short (${r1.text} | ${r1.pay})`);
+  const wantsBefore = TR.slice(c).wants.length;
+  ok(r1.postWant ? TR.postHomeWant(c, "you", r1.postWant) === null : (r1.trade ? TR.postOffer(c, "you", b1, r1.trade) : c.post("you", b1, r1.post!)).ok, "fix5 1: the way is taken");
   const r2 = yoursRow(c, TR.firstOpenBox(c, "you")!)!;
-  ok(!/in hand/.test(r2.text) && /Only credits now: \d+ cr to go, about \d+ paid box/.test(r2.text), `fix5 1: the next box counts the outlay against the door's credits (${r2.text})`);
-  // Design call: only credits wanted: the row says how far and offers the best-paid posting as one of any paid row.
-  ok(r2.anyPaid === true && !!r2.trade && !r2.pay && !offers(c).some((o) => o.text === r2.text), "fix5: a credits-only row is not a copy of a row on the sheet, and keeps its posting press");
+  ok(!/in hand/.test(r2.text) && (/short again|No way/.test(`${r2.pay ?? ""} ${r2.text}`) || Number((/(\d+) of \d+ cr/.exec(r2.pay ?? "") ?? [])[1] ?? doorCr) < doorCr), `fix5 1: the next box counts the outlay against the door's credits (${r2.text} | ${r2.pay})`);
   c.unpost("you", b1);
+  if (TR.slice(c).wants.length > wantsBefore) TR.slice(c).wants.splice(wantsBefore);
+  // Design call: only credits wanted: the row says how far and offers the best-paid posting as one of any paid row.
+  // The door's crates are staged in the store, so that only its credits are wanting.
+  for (const n of door.needs) if (n.of === "crates" && n.good) c.addGoods(n.good, n.need);
+  c.spendCredits(sw.player.credits - Math.floor(doorCr / 2), "check: half the door's credits");
+  const r3 = yoursRow(c, TR.firstOpenBox(c, "you")!)!;
+  ok(/Only credits now: \d+ cr to go, about \d+ paid box/.test(r3.text), `fix5: only credits wanting, the row says how far in paid boxes (${r3.text})`);
+  ok(r3.anyPaid === true && !!r3.trade && !r3.pay && !offers(c).some((o) => o.text === r3.text), "fix5: a credits-only row is not a copy of a row on the sheet, and keeps its posting press");
+  for (const n of door.needs) if (n.of === "crates" && n.good) c.takeGoods(n.good, n.need);
   // 2. The shed, tool steel: the crew's dock first when it holds the good; never an offer the purse cannot pay for.
   const shed = wantsOf(c, "you").find((x) => x.id === "town.room.shed");
   const tsLine = sw.lines.find((l) => l.good === "toolsteel" && l.holder === sw.player.crewId);

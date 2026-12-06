@@ -313,19 +313,24 @@ export const PRIZE_BY_KEY = Object.fromEntries(PRIZES.map((p) => [p.key, p])) as
 
 export interface RoomDef { key: string; name: string; goods: Partial<Record<Good, number>>; credits: number; gives: string }
 /**
- * What a house may be fitted with, each once, with crates and credits, kept through the Audit. Every crate a room takes
- * is carried home from the gate on a posting (the town's own, for the house), so nothing here waits on a good nobody
- * supplies. A room is mostly credits, and its crates are a hold or two (keeper three: carrying many holds home cost a
- * pinned resident too many wageless boxes). The front door and the glasshouse are town5's: a first thing to want in a
- * first week, and a use for lenses.
+ * What a house may be fitted with, each once, with crates and credits, kept through the Audit. Keeper four, ruling R8:
+ * a room is built in kind, from several hands. Each asks three or four holds of two or three goods and about a third of
+ * keeper three's credits. At most one of its goods is grit or coolant, the two the gate always sells; the others come off
+ * docks (a crew's own, or the Company's at the call), from a want posted for a hold home, or from a neighbour on a slip.
+ * No two rooms share two goods, so no two ask the same pair. The front door and the glasshouse are town5's.
  */
 export const ROOMS: RoomDef[] = [
-  { key: "door", name: "Front door and step", goods: { grit: 2 }, credits: 320, gives: "Your door painted in your street's colour, a scrubbed step and a cast number. Anyone walking the street sees it." },
-  { key: "kitchen", name: "Back kitchen", goods: { coolant: 2 }, credits: 760, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
-  { key: "attic", name: "Attic", goods: { windings: 2 }, credits: 1000, gives: "Boarded and shelved. Your store holds twenty more crates." },
-  { key: "shed", name: "Shed", goods: { toolsteel: 2 }, credits: 760, gives: "Your machine stands at the shed door where the street can see it." },
-  { key: "glasshouse", name: "Glasshouse", goods: { lenses: 2 }, credits: 880, gives: "A lean-to of glass against the back wall, with tomatoes in it by the summer. It shows from the street." },
+  { key: "door", name: "Front door and step", goods: { grit: 2, plate: 4 }, credits: 110, gives: "Your door painted in your street's colour, a scrubbed step and a cast number. Anyone walking the street sees it." },
+  { key: "kitchen", name: "Back kitchen", goods: { coolant: 2, cells: 2, windings: 2 }, credits: 250, gives: "A range and a dresser. What you bring home has a second room to stand in, where anyone who knocks can see it." },
+  { key: "attic", name: "Attic", goods: { plate: 4, windings: 2, toolsteel: 2 }, credits: 330, gives: "Boarded and shelved. Your store holds twenty more crates." },
+  { key: "shed", name: "Shed", goods: { toolsteel: 4, cells: 2, grit: 2 }, credits: 250, gives: "Your machine stands at the shed door where the street can see it." },
+  { key: "glasshouse", name: "Glasshouse", goods: { lenses: 4, coolant: 2, plate: 2 }, credits: 290, gives: "A lean-to of glass against the back wall, with tomatoes in it by the summer. It shows from the street." },
 ];
+/**
+ * R8: a course of the monument laid by one resident, in kind: crates of three goods and a third of the 960 cr the list
+ * takes for a course in credits. Laid, it raises the monument a whole course under that resident's name.
+ */
+export const COURSE_BILL: { goods: Partial<Record<Good, number>>; credits: number } = { goods: { windings: 4, lenses: 2, grit: 2 }, credits: 320 };
 export const ROOM_BY_KEY = Object.fromEntries(ROOMS.map((r) => [r.key, r])) as Record<string, RoomDef>;
 
 /**

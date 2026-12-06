@@ -50,10 +50,16 @@ function era(n: number): { perWeek: number; tickets: number; wants: number; fill
     // or a crew dock's crates came home, and nothing else; the gate's stock is printed for the record.
     if ([0, 2, 5].map((k) => k * SHIFTS_PER_WEEK).includes(st.clock.shift)) {
       const at = ctx.now() + 1, wk = st.clock.shift / SHIFTS_PER_WEEK + 1;
-      const none = GOODS.filter((g) => !R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.to === "store"));
-      check(none.length === 0, `${n} people, week ${wk}: no posting brings ${none.join(", ")} home`);
+      // Keeper four, R8: the gate sells grit and coolant only for a hold home. Every good still comes home: by a posting
+      // (the gate, the crew's dock, a Company dock at the call) or by a want posted for a hold home, which takes no box,
+      // and which a neighbour carries or the Company's carters bring.
+      const byPost = GOODS.filter((g) => R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.to === "store"));
+      const gateSold = GOODS.filter((g) => R.homeOffers(ctx, "you", at, g).some((o) => o.posting.data?.from === "gate"));
+      check(gateSold.every((g) => g === "grit" || g === "coolant") && gateSold.length === 2, `${n} people, week ${wk}: the gate sells home ${gateSold.join(", ")} (wants grit and coolant only)`);
+      const priced = GOODS.filter((g) => R.homeWantPrice(ctx, "you", g) > 0);
+      check(priced.length === GOODS.length, `${n} people, week ${wk}: a want for a hold home cannot be priced for ${GOODS.filter((g) => !priced.includes(g)).join(", ")}`);
       const old = GOODS.filter((g) => !st.lines.some((l) => l.good === g && l.holder === st.player.crewId));
-      supply.push(`week ${wk}: all 7 goods by a posting home (${R.homeOffers(ctx, "you", at, "toolsteel")[0]?.text ?? "none"}); the old sheet carried home none of ${old.join(", ")}; the gate held ${GOODS.map((g) => `${s().gate[g] ?? 0} ${g}`).join(", ")}`);
+      supply.push(`week ${wk}: ${byPost.length} of 7 goods by a posting home (${byPost.join(", ")}), every good by a want (tool steel ${R.homeWantPrice(ctx, "you", "toolsteel")} cr); the crew's docks alone carried home none of ${old.join(", ")}; the gate held ${GOODS.map((g) => `${s().gate[g] ?? 0} ${g}`).join(", ")}`);
     }
     // The person: the Company's offer in the next box, and a box that is taken refuses a second post.
     const at = ctx.now() + 1;
@@ -132,7 +138,8 @@ function laterBoxes(): string {
   const co2 = R.threeOffers(ctx, "you").company!;
   check(R.postOffer(ctx, "you", b2, co2).ok, "the Company's offer could not be posted in box 2");
   const co3 = R.threeOffers(ctx, "you").company;
-  check(!!co3 && co3.posting.ref !== co2.posting.ref, `box 3's Company offer repeated box 2's posting: ${co3?.text}`);
+  // Gate carriage is always open, so it may stand for box 3 as for box 2; a waybill may not.
+  check(!!co3 && (co3.posting.ref !== co2.posting.ref || co2.posting.ref === "gate"), `box 3's Company offer repeated box 2's posting: ${co3?.text}`);
   // A feed from the store posted in box 1 leaves the store short for box 3: its feed comes from elsewhere, or not at all.
   const fl = st.lines.find((x) => x.holder === "crew0" && R.RECIPE[x.good].length)!, fg = R.RECIPE[fl.good][0]!;
   s.lines[fl.id]!.bin[fg] = 0;
@@ -240,7 +247,10 @@ function pins(): string {
     for (const r of st.residents) if (!r.isPlayer) { if (ctx.held(r.id, "toolsteel") > 0) ctx.unstock(r.id, "toolsteel", ctx.held(r.id, "toolsteel")); if (ctx.present(r.id)) looked[r.id] = (looked[r.id] ?? 0) + 1; }
     // Each box is counted once, at the whistle that settles it.
     for (const { who, p } of ctx.postingsAt(ctx.now() + 1, "trade")) if (p.kind === "crew" && String(p.ref).startsWith("home:") && p.data?.good === "toolsteel") homes[who] = (homes[who] ?? 0) + 1;
+    // R8: a want posted for a hold home is the other way an understudy brings crates home for its pin.
+    const had = new Set(R.slice(ctx).wants.map((x) => x.id));
     w.soundWhistle();
+    for (const x of R.slice(ctx).wants) if (!had.has(x.id) && x.home && x.who && x.good === "toolsteel") homes[x.who] = (homes[x.who] ?? 0) + 1;
   }
   const rate = (t: string) => (tempers[t] ?? []).reduce((a, id) => a + (homes[id] ?? 0), 0) / Math.max(1, (tempers[t] ?? []).length) / days * 7;
   const keen = rate("keen"), steady = rate("steady"), weekly = rate("weekly");
@@ -266,11 +276,15 @@ function orderOfCall(): string {
   const a = order.find((x) => x !== "you")!, b = "you";
   const first = order.indexOf(a) < order.indexOf(b) ? a : b, second = first === a ? b : a;
   for (const who of [a, b]) ctx.unpost(who, at);
-  // Every other resident's box at that whistle is cleared, so nobody else contends.
+  // Every other resident's box at that whistle is cleared and their lamps put out, so nobody else contends (R9: an open
+  // box with a lit lamp is worked on the Company's waybill at the call).
   for (const r of st.residents) if (r.id !== a && r.id !== b) ctx.unpost(r.id, at);
   const p: R.Offer = R.companyOffers(ctx).find((o) => o.posting.ref === t.key)!;
   check(R.postOffer(ctx, a, at, p).ok && R.postOffer(ctx, b, at, p).ok, "two residents could not post the same ticket");
+  const lit = ctx.lampLit.bind(ctx);
+  ctx.lampLit = (who: string) => (who === a || who === b ? lit(who) : false);
   w.soundWhistle();
+  ctx.lampLit = lit;
   const done = R.slice(ctx).done;
   const d1 = done.find((d) => d.who === first), d2 = done.find((d) => d.who === second);
   const next = tickets.find((y) => y.key === t.key && y.rank === 1)!;
@@ -324,9 +338,12 @@ function ticketGone(): string {
   const p = R.companyOffers(ctx).find((o) => o.posting.ref === key)!;
   for (const who of two) check(R.postOffer(ctx, who, at, p).ok, `${who} could not post ${key}`);
   const best = tickets.filter((t) => t.key !== key).sort((a, b) => b.pay - a.pay)[0];
+  const lit = ctx.lampLit.bind(ctx);
+  ctx.lampLit = (who: string) => (two.includes(who) ? lit(who) : false);
   w.soundWhistle();
+  ctx.lampLit = lit;
   const d = R.slice(ctx).done.find((x) => x.who === two[1]);
-  check(!!d && d.net > R.GATE_CARRIAGE && /best waybill left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
+  check(!!d && d.net >= R.GATE_CARRIAGE && /best waybill left/.test(d.note ?? ""), `the second name on a single ticket was not paid the best ticket left: ${d?.label} ${d?.net} ${d?.note}`);
   check(!!d && d.net <= p.pay, `the second name on a single ticket printed at ${p.pay} cr was paid ${d?.net} cr, more than the job it replaced`);
   return `A ticket gone: the second name on ${key} took the best ticket left, ${d?.net} cr (printed best ${best?.pay ?? 0} cr), not ${R.GATE_CARRIAGE} cr at the gate`;
 }

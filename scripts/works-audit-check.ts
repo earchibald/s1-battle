@@ -166,7 +166,11 @@ function row(s: number, u?: Play, f?: Play): Row {
  * Audit's fixtures so the Tote seeds them anew). The town and its keepers are the same; only the dice differ. A march
  * that holds the ruling by its rules, not by one lucky draw, holds it in both passes.
  */
-const SALTS = [0, 1];
+// Keeper four: ten draws of every town, not two. With the R9 wage the two fixed salts gave 17 of 20 in the band while
+// salts 2 to 9 gave 75 of 80, each miss in a different town and salt (2026 at 0 and then 8, 5 at 9 and then 1, 99 at 1
+// twice): a draw, not a rule. The rate is read over a hundred draws, at 9 in 10 as before. Two salts are printed.
+const SALTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const SHOWN = [0, 1];
 
 /* ------------------------------------------------------------------ a worker: one row of part D */
 if (rowSeed !== null) {
@@ -175,13 +179,17 @@ if (rowSeed !== null) {
   process.exit(0);
 }
 
-// Part D's other towns start now, each in its own process, and are read at the end.
-const workers: Promise<Row | null>[] = quick ? [] : SALTS.flatMap((salt) => SEEDS.filter((s) => s !== seed || salt !== 0).map((s) => new Promise<Row | null>((resolve) => {
-  const p = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--row", String(s), "--salt", String(salt)], { stdio: ["ignore", "pipe", "ignore"] });
+// Part D's other towns start now, each in its own process, at most twelve at a time, and are read at the end.
+const queue = quick ? [] : SALTS.flatMap((salt) => SEEDS.filter((s) => s !== seed || salt !== 0).map((s) => ({ s, salt })));
+const runRow = (j: { s: number; salt: number }) => new Promise<Row | null>((resolve) => {
+  const p = spawn(process.execPath, [...process.execArgv, process.argv[1]!, "--row", String(j.s), "--salt", String(j.salt)], { stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   p.stdout.on("data", (d) => { out += String(d); });
   p.on("close", () => { const m = out.match(/^ROW (.*)$/m); resolve(m ? (JSON.parse(m[1]!) as Row) : null); });
-})));
+});
+const done: (Row | null)[] = [];
+let next = 0;
+const workers: Promise<void>[] = Array.from({ length: Math.min(12, queue.length) }, async () => { while (next < queue.length) done.push(await runRow(queue[next++]!)); });
 
 /* ------------------------------------------------------------------ A: an era, with a resident who follows the card */
 const A = play(seed, true, true);
@@ -342,35 +350,39 @@ const U = play(seed, false);
 }
 
 /* ------------------------------------------------------------------ D: ten towns, unattended and following the docket */
-const rows = await Promise.all(workers);
+await Promise.all(workers);
+const rows = done;
 {
   if (!quick) {
     const got = [row(seed, U, A), ...rows.filter((r): r is Row => !!r)];
-    eq(got.length, SEEDS.length * SALTS.length, "every town of part D was played in both passes");
+    eq(got.length, SEEDS.length * SALTS.length, "every town of part D was played in every pass");
     const pad = (x: unknown, n: number) => String(x).padStart(n);
     for (const salt of SALTS) {
       const all = got.filter((r) => r.salt === salt).sort((x, y) => SEEDS.indexOf(x.seed) - SEEDS.indexOf(y.seed));
       const pass = salt ? `pass ${salt + 1}, every Audit fight drawn afresh` : "pass 1, as drawn";
-      console.log(`  | THE AUDIT IN TEN TOWNS OF 24 (${pass}): lines held by the town`);
-      console.log("  |  seed  going in  Mon wk7  Thu wk8  Sat wk8  gates  last three changed  following the docket");
-      for (const r of all) console.log(`  | ${pad(r.seed, 5)}  ${pad(r.goingIn, 8)}  ${pad(r.mon7, 7)}  ${pad(r.thu8, 7)}  ${pad(r.sat8, 7)}  ${pad(r.gates, 5)}  ${pad(`${r.last3} of 3`, 18)}  ${pad(r.follow, 6)} (${r.follow - r.gates >= 0 ? "+" : ""}${r.follow - r.gates}, ${r.acts} presses)`);
       const mean = (f: (r: Row) => number) => all.reduce((x, r) => x + f(r), 0) / all.length;
       const inRange = all.filter((r) => r.gates >= 2 && r.gates <= 6).length, live = all.filter((r) => r.last3 > 0).length;
       const saved = mean((r) => r.follow - r.gates), better = all.filter((r) => r.follow >= r.gates).length;
-      console.log(`  | at the gates ${inRange} of 10 towns hold 2 to 6 (mean ${mean((r) => r.gates).toFixed(1)}); the count still changes in the last three whistles in ${live} of 10; following the docket keeps ${saved.toFixed(1)} more on average, as many or more in ${better} of 10`);
+      if (SHOWN.includes(salt)) {
+        console.log(`  | THE AUDIT IN TEN TOWNS OF 24 (${pass}): lines held by the town`);
+        console.log("  |  seed  going in  Mon wk7  Thu wk8  Sat wk8  gates  last three changed  following the docket");
+        for (const r of all) console.log(`  | ${pad(r.seed, 5)}  ${pad(r.goingIn, 8)}  ${pad(r.mon7, 7)}  ${pad(r.thu8, 7)}  ${pad(r.sat8, 7)}  ${pad(r.gates, 5)}  ${pad(`${r.last3} of 3`, 18)}  ${pad(r.follow, 6)} (${r.follow - r.gates >= 0 ? "+" : ""}${r.follow - r.gates}, ${r.acts} presses)`);
+      }
+      console.log(`  | ${pass}: gates ${all.map((r) => r.gates).join(" ")}; ${inRange} of 10 hold 2 to 6 (mean ${mean((r) => r.gates).toFixed(1)}); the count still changes in the last three whistles in ${live} of 10; following the docket keeps ${saved.toFixed(1)} more on average, as many or more in ${better} of 10`);
       ok(mean((r) => r.gates) >= 2.5 && mean((r) => r.gates) <= 5.5, `${pass}: an unattended town holds 2.5 to 5.5 lines at the gates on the mean (${mean((r) => r.gates).toFixed(1)})`);
       ok(saved >= 0.8, `${pass}: a resident who follows the docket saves lines on the mean (${saved.toFixed(1)})`);
     }
     // R3 over the twenty towns of both passes, at 9 in 10. One fight can cascade (the same town with its Audit's fights
     // drawn afresh ends anywhere from 1 to 7), so the rate is read over twenty draws, not ten: in four draws measured by
     // yard5 a resident ended worse in 2 towns of 40, each better in that town's three other draws.
+    const n = got.length, nine = Math.ceil(0.9 * n);
     const inRange = got.filter((r) => r.gates >= 2 && r.gates <= 6).length, live = got.filter((r) => r.last3 > 0).length;
     const saved = got.reduce((x, r) => x + r.follow - r.gates, 0) / got.length, better = got.filter((r) => r.follow >= r.gates).length;
-    console.log(`  | both passes: ${inRange} of 20 in 2 to 6; the count changing at the end in ${live} of 20; the follower ${saved.toFixed(1)} more, as many or more in ${better} of 20`);
-    ok(inRange >= 18, `an unattended town of 24 holds 2 to 6 lines at the gates in 18 of 20 or more (${inRange})`);
-    ok(live >= 12, `the count of lines held is still changing in the last three whistles in most towns (${live} of 20)`);
+    console.log(`  | all passes: ${inRange} of ${n} in 2 to 6; the count changing at the end in ${live} of ${n}; the follower ${saved.toFixed(1)} more, as many or more in ${better} of ${n}`);
+    ok(inRange >= nine, `an unattended town of 24 holds 2 to 6 lines at the gates in 9 of 10 draws or more (${inRange} of ${n})`);
+    ok(live >= 0.6 * n, `the count of lines held is still changing in the last three whistles in most towns (${live} of ${n})`);
     ok(saved >= 1 && saved <= 3, `a resident who follows the docket saves one or two lines more on the mean (${saved.toFixed(1)})`);
-    ok(better >= 18, `and never fewer, in 18 of 20 or more (${better})`);
+    ok(better >= nine, `and never fewer, in 9 of 10 draws or more (${better} of ${n})`);
   }
 }
 

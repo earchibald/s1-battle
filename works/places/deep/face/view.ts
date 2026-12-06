@@ -84,6 +84,33 @@ const CSS = `
 .face-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 1000px) { .face-main { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .face-choice { grid-template-columns: minmax(0, 1fr); } }
+/* A phone: the head in two lines, the floor first and held at the top while the lamp, the strip and the orders scroll
+   under it, the condition and the beat report after the orders, buttons a thumb can press, the card inside the floor. */
+@media (max-width: 700px) {
+  .face-head { gap: 2px 14px; padding: 6px 10px; font-size: 11.5px; }
+  .face-head b { flex-basis: 100%; font-size: 22px; margin-bottom: 2px; }
+  .face-head span::before { content: none; }
+  .face-main { padding: 8px 6px; gap: 8px; }
+  .face-left, .face-side { display: contents; }
+  .face-floor { order: 0; }
+  .face-side > * { order: 1; }
+  .face-log { order: 2; }
+  .face-side > .face-cond { order: 3; }
+  .face-m { grid-template-columns: 10px minmax(0, 1fr); }
+  .face-sw { grid-row: span 3; height: auto; align-self: stretch; }
+  .face-mname small { display: block; margin: 3px 0 0; }
+  .face-bar { grid-column: 2; width: 100%; }
+  .face-mwhere { grid-column: 2; }
+  .face .btn { min-height: 38px; }
+  .face-over { align-items: flex-start; overflow-y: auto; padding: 6px 0; }
+  .face-card { padding: 10px 12px; width: 96%; }
+  .face-card h3 { font-size: 24px; }
+  .face-card p { font-size: 13px; margin-bottom: 5px; }
+}
+@media (max-width: 700px) and (min-height: 600px) {
+  .face-floor { position: sticky; top: 0; z-index: 2; justify-self: center; width: min(100%, calc((100vh - 150px) * 0.5 * 620 / 648)); background: var(--bg2, #1a2e28); padding-bottom: 4px; }
+}
+@media (hover: none) { .face-key { display: none; } }
 `;
 
 function injectStyle() {
@@ -251,7 +278,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     }
 
     function machinesBox(): HTMLElement {
-      const box = h("div.face-box", h("div.face-cap", "Condition"));
+      const box = h("div.face-box.face-cond", h("div.face-cap", "Condition"));
       const live = phase === "play";
       for (let i = 0; i < face.ids.length; i++) {
         const b = face.bot(i);

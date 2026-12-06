@@ -6,7 +6,7 @@ import { EV } from "../../core/keys";
 import { GOODS, HOLD, SHIFTS_PER_ERA, type Ctx, type Good } from "../../core/types";
 import { bar, button, facts, fold, h, modal, note, panel, para, screen, table, tag, toast } from "../../ui/kit";
 import {
-  BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, POSTING, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
+  BYLAW_BY_KEY, CHAIR_DOES, CHAIR_NAME, CHARTERS, CHARTER_BY_KEY, COURSE_BILL, POSTING, PRIZE_BY_KEY, ROOMS, SCHEMES, SCHEME_BY_KEY, STREET_COLOURS, CHEST_COLOUR, T, WORKS, WORK_BY_KEY,
   type ChairKey, type Scheme, type SchemeDef,
 } from "./model";
 import {
@@ -15,7 +15,7 @@ import {
   raiseCharter, slotCount, stand, stillNeeds, streetIdx, subscribe, subscribeCrates, subscribed, tally, town, trainPays, trainTerms, vote, voteBylaw, whenShort,
   plural, qty, whoOf, agenda, demoWallDone, monumentCourses, placeMonument, stampArticles, march, monumentOpen,
   townOffer, postTown, charterFee, openWeek, weekOpen, boutsOnGround, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
-  clerkMayPick, drawLeft, whenIn, occupiedStreets, roomsOf, roomWant, WANT, opensAt, weekBook, shelfLabel,
+  clerkMayPick, drawLeft, whenIn, occupiedStreets, roomsOf, roomWant, WANT, opensAt, weekBook, shelfLabel, layCourse,
 } from "./rules";
 import { colourOf, drawPlaque, drawSchemeGrid, drawWall, svg } from "./wall";
 
@@ -342,10 +342,16 @@ function listPanel(el: HTMLElement, ctx: Ctx): void {
   const total = m?.total ?? 0;
   const toClose = T.course - (total % T.course);
   const mine = m?.rising?.you ?? 0;
+  const bill = Object.entries(COURSE_BILL.goods).map(([g, n]) => `${n} ${goodName(g as Good)}`).join(", ");
+  const store = ctx.state.player.store;
+  const canLay = Object.entries(COURSE_BILL.goods).every(([g, n]) => (store[g as Good] ?? 0) >= (n ?? 0)) && credits >= COURSE_BILL.credits;
   const p = panel("The monument's list",
     para(`Open all era. ${worth} cr is a crate's worth of height on the monument, ${worth * T.course} cr a course, under the giver's name. What is left in a purse at the Audit is cancelled; what is on the list stands.`),
-    h("div.row", para(h("b", `Course ${Math.floor(total / T.course) + 1}: `), `${T.course - toClose} of ${T.course} crates' worth given, ${toClose * worth} cr to close it.${mine ? ` Yours in it: ${mine}.` : ""}`), pinButton(ctx, WANT.monument, `Course ${Math.floor(total / T.course) + 1} of the monument`)),
+    h("div.row", para(h("b", `Course ${Math.floor(total / T.course) + 1}: `), `${T.course - toClose} of ${T.course} crates' worth given, ${toClose * worth} cr to close it.${mine ? ` Yours in it: ${mine}.` : ""}`)),
     h("div.row", [1, 5, T.course].map((n) => button(`Give ${n * worth} cr`, () => done(ctx, giveMonument(ctx, "you", n * worth), `${n * worth} cr on the monument's list, under your name.`), { disabled: credits < n * worth }))),
+    h("div.row", para(h("b", "A course of your own: "), `${bill} and ${COURSE_BILL.credits} cr lay a whole course under your name.`),
+      button("Lay a course", () => done(ctx, layCourse(ctx, "you"), "A course laid under your name."), { tone: "go", disabled: !canLay }),
+      pinButton(ctx, WANT.monument, "A course of the monument")),
     listed.length ? table(["Giver", "Given"], listed.slice(0, 10).map(([w, n]) => [whoOf(ctx, w), `${n} cr`])) : note("Nobody has given to the list this era."),
   );
   el.append(...foldIf(ctx.newcomer(), "The list for the last building", [p]));
@@ -729,8 +735,10 @@ function houseTab(el: HTMLElement, ctx: Ctx): void {
       nc ? null : note(`Locker: ${p.kit.length} piece${p.kit.length === 1 ? "" : "s"} of kit.`),
     ),
     panel("Rooms",
-      para("A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. No room adds charge, a machine or a fight. Every crate a room takes can be carried home from the gate on a posting."),
-      h("div.tw-cards", ROOMS.map((r) => {
+      para(nc ? "A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. Pin a room and the day sheet lays out the ways to its crates."
+        : "A house starts with a front room. Each other room is fitted out once, with crates and credits, and stays from era to era. No room adds charge, a machine or a fight. The gate sells grit and coolant. Every other crate comes off a dock, on a want you post, or from a neighbour: pin the room and the day sheet lays out the ways."),
+      // A newcomer sees the first room open and the rest folded: five bills name every good in the works (keeper four).
+      ...((cards: HTMLElement[]) => nc ? [h("div.tw-cards", cards[0]!), ...foldIf(true, "The other rooms", [h("div.tw-cards", cards.slice(1))])] : [h("div.tw-cards", cards)])(ROOMS.map((r) => {
         if (s.house.rooms.includes(r.key)) return h("div.tw-card", h("b", r.name), " ", tag("fitted", "good"), para(r.gives));
         // What the room takes against what is in hand, and the hold that would bring the shortest good home.
         const takes = [...Object.entries(r.goods).map(([g, n]) => `${Math.min(st[g as Good] ?? 0, n ?? 0)} of ${n} ${goodName(g as Good)}`), `${Math.min(p.credits, r.credits)} of ${r.credits} cr`].join(", ");

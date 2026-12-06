@@ -1,0 +1,262 @@
+# Named things a newcomer must learn in The Works. Read by scripts/works-nouns-check.ts.
+#
+# One term a line; variants after " | ". A variant is a word or phrase (whole word, any case, plural s/es
+# allowed) or /a regular expression/ where the word needs context to mean the game's thing; such a term is
+# written "name = variants". A line starting "~ " is one member of a set (a horizon, a department, a main,
+# a machine kind, a grade, a trade, a house room, a piece of kit): it is counted, and the count is also
+# given without these.
+#
+# Built from the visible text of the before build (dist-k3-before, a first walk) and the term tables of
+# company.md. Counted: the game's nouns and terms of art, the places a resident goes, goods, kinds and
+# grades, kit, offices and chairs, named events. Not counted: residents', machines', units' and streets'
+# names, the town's name, single schemes on the wall list, single rooms of an Offices floor, single pit
+# officials, old hands and tickets by name (each is counted once by its kind: scheme, pit official, old
+# hand, ticket), numbers, times, ordinary English (offer, board, room, floor, fee, record, neighbour, stand).
+
+# ---- the frame of the game: time, pay, the strip
+the Works | Works
+the Company | Company
+era
+shift
+whistle
+charge
+credits | cr
+brass
+punch tape | tape
+crew | crew-mate
+Branch
+hooter
+resident
+machine
+hand | new hand
+the Audit | Audit
+letter of engagement
+standing order
+
+# ---- the places (the tabs and what the strip names)
+docket
+yard
+Trade | operator trade
+town
+Deep
+Offices
+Tote | totalisator
+ticket
+State of the Works = State of the Works | /state/
+
+# ---- the docket
+day sheet
+box
+posting
+the call | on the call | order of call
+Register
+notice board
+Shift Report
+ambition
+pin | pinned
+Induction card | Induction
+article
+pattern
+points
+slip
+stamp
+OBLIGED
+COMMENDED
+lamp
+peg board = peg board | pegs
+carriage clock
+Lost Property
+claim
+hearing
+line
+waybill
+bin
+gate
+crate
+plate
+train | goods train
+share
+the wall
+store
+hold = a hold | hold of | holds of
+cage
+inset
+level
+strongroom
+night watchman | watchman
+tube
+charter
+Clerk of Works
+subscription
+by-law
+vote
+street
+practical
+
+# ---- the yard
+bench
+shed
+certificate | certified
+unit
+gang
+class
+~ saw
+~ ram
+~ flipper
+~ spinner
+~ grabber
+~ torch
+~ hammer
+entry
+seal | sealed
+stake
+fight
+bout
+trial
+keeper
+
+# ---- goods and the works plan
+grit
+coolant
+windings | winding
+cells | cell
+lenses | lens
+tool steel
+district
+crusher
+brine wells | wells
+toll
+feed | fed | unfed
+dock
+works plan
+want
+favour
+gift
+ledger
+rate | schedule of rates
+premium
+roll
+carriage = /carriage(?! clock)/
+
+# ---- the town and the house
+chest = /chest(?:'s)? (?:\d|and|commission)/ | town chest | the chest
+town meeting | meeting hall
+scheme
+bay
+monument
+bond
+footings
+frame
+fit-out | fit out
+holding
+star
+topping out | tops out
+name plate
+mantelpiece
+locker
+kit
+~ front room
+~ back kitchen
+~ attic
+working floors
+
+# ---- the Deep
+chamber
+cab
+winder
+shaft
+horizon
+~ the Old Stores
+~ the Wet Levels
+~ the Hot End
+~ the Old Workings
+plant
+cache
+salvage
+~ stores issue
+~ works-modified
+~ pattern shop
+face
+refuge
+bucket
+descent
+era card
+lamp room = /lamp room(?! annexe)/
+~ Stores lamp
+~ pea whistle
+~ weld gun | weld charge
+~ fusee
+pit head
+stray
+hatch
+old hand
+the mains | main
+~ stores conveyor
+~ pumps
+~ dampers
+~ shutters
+No. 4 Seam
+pit official
+
+# ---- the Offices
+tender
+time card
+department
+~ Enquiries
+~ Personnel
+~ Timekeeper's Office
+~ Boiler House
+~ Secretary's Office
+~ Post Room
+~ Drawing Office
+~ Registry
+~ Accounts
+~ Board floor
+lift
+round = /(?:a|one|each|machine's|his|its|the) rounds?/
+tick
+beat = /(?:a|one|three|each|the same) beats?/
+briefing sheet
+Minutes
+folio
+pending file
+plaque
+
+# ---- the Tote
+Grandstand
+bet
+betting slip
+pool
+early price
+form card
+exhibition
+town ground
+bell
+
+# ---- tickets
+ticket office
+tape reader
+examiner's list
+brass plate
+fork
+~ Lampman
+~ Foreman
+~ Fitter
+~ Shot-firer
+~ Signalman
+~ report book
+~ canary cage
+~ boiler patcher
+~ banksman's cable
+~ tally tin
+~ shot-firer's battery
+~ signal bell
+
+# ---- State of the Works
+town counts
+Head Office
+Inspector's party
+posted reward
+order of march
+bounty
+kill plate

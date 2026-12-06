@@ -72,7 +72,12 @@ export function offers(ctx: Ctx, _ext: unknown = null): Offer[] {
   const three = threeOffers(ctx, "you");
   const wrap = (asker: Asker, label: string, o: TradeOffer): Offer => ({ asker, label, text: o.text.replace(/\.$/, ""), at, ...(money(o.pay) ? { pay: `${floats(o) && o.pay > 0 ? "about " : ""}${money(o.pay)}` } : {}), post: o.posting, trade: o });
   const out: Offer[] = [];
-  if (three.company) out.push(wrap("company", "THE COMPANY", three.company));
+  // Keeper four, ruling R9: a box left open is worked on the Company's waybill as the call gives it, so the Company's
+  // row is said, not offered: nobody need press for the ordinary wage.
+  if (three.company) {
+    const c = callPlace(ctx, at);
+    out.push({ asker: "company", label: "LEFT OPEN", at, text: `The Company's waybill at the call${c ? `, ${ordinal(c.n)} of ${c.of}` : ""}. The best now pays ${three.company.pay} cr; an earlier name may take it first`, pay: `about ${three.company.pay} cr` });
+  }
   if (three.town) out.push(wrap("town", "THE TOWN", three.town));
   const ask = openTo(nb(ctx), "you").sort((a, b) => a.until - b.until)[0];
   if (ask) {
@@ -150,7 +155,7 @@ export function settleOffers(ctx: Ctx, at: number): { yours: string; passed: str
   const heard = !mine && p ? hearingWords(ctx, p) : null;
   const yours = mine
     ? `${bot} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : spent}` : ""}${mine.note ? ` (${mine.note})` : ""}.`
-    : heard ?? (p ? `${bot}: ${p.label}.` : `The box was open. ${bot} did no work this shift.`);
+    : heard ?? (p ? `${bot}: ${p.label}.` : `The box was open, and your lamp out: a house whose lamp is out works no boxes.`);
   const noted = s.offers?.[String(at)] ?? [];
   const passed: string[] = [];
   for (const o of noted) {
