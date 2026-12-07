@@ -27,14 +27,21 @@ export const ruleOfThumb: Operator = {
     const gap = Math.hypot(own.p.x - unit.p.x, own.p.y - unit.p.y);
     const lamp = u;
     const can = (act: Order["act"], on = lamp) => !face.illegal({ lamp: on, act });
+    // 1. Plant: only with a unit on it and your own machine, and a neighbour's, off it.
+    const order: PlantKey[] = ["pit", "plates", "kick", "cutw", "cute", "burners"];
+    const plant = (): Order | null => {
+      for (const k of order) {
+        if (!face.plantReady().includes(k)) continue;
+        if (face.unitsAlive().some((i) => inArea(face.bot(i), k)) && !face.oursAlive().some((i) => inArea(face.bot(i), k))) return { lamp, act: k };
+      }
+      return null;
+    };
+    // Your machine out and a neighbour's still fighting: the levers and the fusee are all that is left to you.
+    if (!own.alive) return plant() ?? (can("fusee", u) && unit.stun <= 0.5 ? { lamp: u, act: "fusee" } : { lamp, act: "wait" });
     // A live floor says so under the orders: on the beat it discharges, hold.
     if (face.dischargeIn(face.beats)) return { lamp, act: "hold" };
-    // 1. Plant: only with a unit on it and your own machine off it.
-    const order: PlantKey[] = ["pit", "plates", "kick", "cutw", "cute", "burners"];
-    for (const k of order) {
-      if (!face.plantReady().includes(k)) continue;
-      if (face.unitsAlive().some((i) => inArea(face.bot(i), k)) && !inArea(own, k)) return { lamp, act: k };
-    }
+    const worked = plant();
+    if (worked) return worked;
     // The lamp, when it is on the marked unit: what that unit does to your machine if you say nothing.
     const read = face.lamp === u && !face.lampBlind(u) ? forecast(face, u, "wait") : null;
     // 2. A fusee when the unit is about to hurt your machine.
@@ -72,6 +79,7 @@ function firstOn(path: { x: number; y: number }[], areas: { x: number; y: number
 export const practised: Operator = {
   name: "practised",
   pick(face, last) {
+    if (!face.own.alive) return ruleOfThumb.pick(face, last);
     const own = face.own;
     const u = face.markIndex();
     const unit = face.bot(u);

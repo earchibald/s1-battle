@@ -4,7 +4,7 @@
  */
 import type { System } from "../../core/types";
 import { markedCount, ownLines, slice, startOfWhistle, subscribe } from "./rules";
-import { goalWants } from "./pin";
+import { goalWants, standIn } from "./pin";
 import { mount } from "./view";
 
 export const goals: System = {
@@ -35,5 +35,10 @@ export const goals: System = {
   // What may be pinned here: the next step of the person's ambition, and a neighbour's open slip (pin.ts).
   wants(ctx, who) {
     return goalWants(ctx, who);
+  },
+  // The person's stand-in while time is moved on for them ("keeps its sheet"): each open box takes the YOURS row's
+  // posting, if it leads with one. Postings only (pin.ts standIn).
+  standIn(ctx) {
+    standIn(ctx);
   },
 };

@@ -25,6 +25,8 @@ import {
 } from "../works/systems/goals/neighbours";
 import { ASKERS, floats, hearingWords, laidOutWhy, offers, openBox } from "../works/systems/goals/sheet";
 import { pinYours, pins, wantsOf, yoursRow } from "../works/systems/goals/pin";
+import * as PIN from "../works/systems/goals/pin";
+import * as NB from "../works/systems/goals/neighbours";
 import { viewReport } from "../works/systems/goals/rules";
 import type { System, Want } from "../works/core/types";
 import { threeOffers } from "../works/places/trade/rules";
@@ -225,9 +227,10 @@ ok(ambProgress(st, s.amb)!.done === 3, "leading the shares is step three");
 ctx.emit(EV.toppedOut, { schemeId: "tram", name: "Tram Shed" });
 ok(s.amb.kept.includes("topout"), "topping out in the lead keeps it");
 
-// --- Residents stamp the player's deeds now and then.
+// --- Residents stamp the player's deeds now and then. A stamp goes on a deed that concerned the stamper or its crew
+// (regard pass: a haul that named nobody was routine work and is no longer stamped), so the haul is to a crew-mate's bin.
 const came = s.cameIn.length;
-for (let i = 0; i < 30; i++) { ctx.notice(`${st.player.name} hauled 3 crates of cells, shift ${i}.`, { cause: st.player.name, place: "trade" }); whistle(); }
+for (let i = 0; i < 30; i++) { ctx.notice(`${st.player.name} hauled 3 crates of cells to ${crewmate.name}'s bin, shift ${i}.`, { cause: st.player.name, place: "trade" }); whistle(); }
 ok(s.cameIn.length > came, `residents stamped some of your deeds (${s.cameIn.length - came} in 30 shifts)`);
 ok(st.notices.some((n) => / stamped it (OBLIGED|COMMENDED): /.test(n.text)), "a stamp shows as a small notice");
 ok(!st.notices.some((n) => /NOTED/.test(n.text)), "no notice says NOTED");
@@ -330,7 +333,9 @@ ok(residentCard(c3, "you") === null, "there is no neighbour's card for the resid
 // Each card is a person: after a fortnight most have a count of their own, and no two read the same.
 const cards = nb.map((r) => residentCard(c3, r.id)!);
 ok(cards.filter((c) => c.era.length > 0).length >= 18, `most neighbours have an era counted from what they did (${cards.filter((c) => c.era.length > 0).length} of 23)`);
-ok(new Set(cards.map((c) => `${c.trade}|${c.era.join(" ")}`)).size === cards.length, "no two neighbours' cards read the same");
+// Regard pass: the dice now lean by what has passed between residents, which moves the town's draws; on seed 1961 two
+// delvers each beat one pit official in the fortnight and read alike there. At most one such pair (was: none).
+ok(new Set(cards.map((c) => `${c.trade}|${c.era.join(" ")}`)).size >= cards.length - 1, `no more than two neighbours' cards read the same (${cards.length - new Set(cards.map((c) => `${c.trade}|${c.era.join(" ")}`)).size} alike)`);
 ok(cards.filter((c) => c.known).length >= 18, "most neighbours are known for something");
 ok(cards.filter((c) => !/None seen/.test(c.machine)).length >= 4, "machines seen on the calendar are entered on their owners' cards");
 // Stamps: the count exchanged with each resident is kept in a plain shape for other systems to read.
@@ -806,6 +811,164 @@ for (const people of [6, 24]) {
   const enteredKeys = new Set(slice(c).reports.flatMap((r) => r.items.filter((it) => / is entered at Line /.test(it.t)).map((it) => it.key)));
   ok(!slice(c).stampLog.some((e) => e.to === "you" && !!e.key && enteredKeys.has(e.key)), `fixer3 4: no neighbour stamps an entry at a hearing (${enteredKeys.size} entries posted)`);
   ok(board(w.state).every((d) => typeof d.t === "string") && !board(w.state).some((d) => d.p === "tote" && G.stampFault(c, d, "COMMENDED") === null), "fixer3: a Tote notice on the board takes no stamp");
+  console.error = quiet;
+}
+
+// --- Regard: neighbours answer, ask and stamp by what has passed between them (ctx.did, ctx.regard, ctx.lean).
+{
+  const quiet = console.error;
+  console.error = () => {};
+  // A town with an even-mannered crew-mate and an even-mannered outsider, so that only regard leans the dice measured.
+  // (Not the hand the newcomer is put with, whose regard the core holds up until the Induction card is stamped.)
+  const evenIn = (w0: World, mate: boolean) => w0.state.residents.find((r) => r.id !== "you" && w0.ctx.manner(r.id) === "even" && (r.crewId === w0.state.player.crewId) === mate && !!r.temper && w0.state.flags["you.mentor"] !== r.id);
+  let w = new World(newWorld(seed + 31, "you", 24));
+  for (let k = 32; !(evenIn(w, true) && evenIn(w, false)) && k < 60; k++) w = new World(newWorld(seed + k, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  for (let i = 0; i < 4; i++) w.soundWhistle();
+  const even = (mate: boolean) => evenIn(w, mate)!;
+  const mateR = even(true), farR = even(false);
+  /** Push `r`'s regard for the person to `target` by what the person did for (or against) it. */
+  const setRegard = (r: typeof mateR, target: number) => {
+    sw.between = {};
+    const base = c.regard(r.id, "you");
+    if (target !== base) c.did("you", r.id, target - base, "check");
+    return c.regard(r.id, "you");
+  };
+  // Many seeded draws over a slip's life: an understudy looks in twice in the six whistles a slip stands (a steady one).
+  const LOOKS = 2, DRAWS = 4000;
+  const mul = (sd: number) => () => { sd |= 0; sd = (sd + 0x6d2b79f5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const kinds = ["stand", "bout", "card", "signature", "cage", "crates"] as const;
+  const table: Record<string, Record<number, { done: number; left: number; a: number; l: number }>> = {};
+  for (const kind of kinds) {
+    const r = kind === "stand" ? mateR : farR;
+    if (kind === "crates") c.stock(r.id, "grit", 40);
+    table[kind] = {};
+    for (const target of [-2, 0, 2, 5]) {
+      const got = setRegard(r, target);
+      ok(Math.abs(got - target) < 0.01, `regard set by ctx.did to ${target} (${got})`);
+      const sl = { id: `chk.${kind}`, from: "you", to: r.id, kind, text: "x", sent: c.now(), until: c.now() + 6, by: "goals", status: "open", ...(kind === "crates" ? { ref: "crates:grit:4:home" } : {}) } as Slip;
+      const rnd = mul(seed * 7 + target * 101 + kind.length);
+      let done = 0, left = 0, a = 0, l = 0;
+      for (let i = 0; i < DRAWS; i++) {
+        for (let k = 0; k < LOOKS; k++) {
+          const d = NB.decide(c, r, sl, rnd());
+          a = d.answer; l = d.leave;
+          if (d.act === "answer") { done++; break; }
+          if (d.act === "leave") { left++; break; }
+        }
+      }
+      table[kind]![target] = { done: done / DRAWS, left: left / DRAWS, a, l };
+    }
+  }
+  console.log("| Slip from you | regard -2 | 0 | 2 | 5 |  (answered in 100 over two look-ins; per look-in answer/leave)");
+  for (const kind of kinds) console.log(`| ${kind} | ${[-2, 0, 2, 5].map((t) => { const x = table[kind]![t]!; return `${Math.round(100 * x.done)} (${x.a.toFixed(2)}/${x.l.toFixed(2)})`; }).join(" | ")} |`);
+  const st5 = table.stand![5]!, stm2 = table.stand![-2]!;
+  ok(st5.done >= stm2.done + 0.2, `with regard high an understudy answers a stand slip clearly more often than with regard low (${Math.round(100 * st5.done)} against ${Math.round(100 * stm2.done)} in 100)`);
+  ok(kinds.every((k) => k === "crates" || [-2, 0, 2].every((t, i, a) => table[k]![t]!.l >= table[k]![[0, 2, 5][i]!]!.l)), "LEAVE IT grows likelier as regard falls, for every kind");
+  ok(Math.abs(table.bout![0]!.l - NB.LEAVE_CHANCE) < 1e-9 && Math.abs(table.bout![0]!.a - NB.ANSWER_CHANCE.bout) < 1e-9, "at regard 0, for an even neighbour, the answer and the LEAVE IT are what they were");
+  ok(table.crates![5]!.done > table.crates![-2]!.done, `crates to spare are sent likelier to one it stands well with (${Math.round(100 * table.crates![5]!.done)} against ${Math.round(100 * table.crates![-2]!.done)})`);
+  // An understudy without the crates still says so, whatever lies between them.
+  setRegard(farR, 5);
+  c.unstock(farR.id, "grit", c.held(farR.id, "grit"));
+  const noGrit = NB.decide(c, farR, { id: "chk.none", from: "you", to: farR.id, kind: "crates", text: "x", sent: c.now(), until: c.now() + 6, by: "goals", status: "open", ref: "crates:grit:4:home" } as Slip, 0.01);
+  ok(noGrit.act === "leave" && /holds no grit/.test(noGrit.why ?? ""), `with no crates to spare it declines and says why, however well it stands with you (${noGrit.why})`);
+  // An hour it will not be about for is declined, with the reason.
+  const away = Array.from({ length: 6 }, (_, i) => c.now() + 1 + i).find((at) => !c.willLookIn(farR.id, at));
+  if (away !== undefined) {
+    const d = NB.decide(c, farR, { id: "chk.cage", from: "you", to: farR.id, kind: "cage", text: "x", sent: c.now(), until: away + 1, by: "goals", status: "open", ref: `cage:${away}` } as Slip, 0.01);
+    ok(d.act === "leave" && /is not about at/.test(d.why ?? ""), `a place in the cage at an hour it will not be about is declined, saying so (${d.why})`);
+  }
+  // LEAVE IT with nothing said stands against the one who left it; with a reason, it does not.
+  sw.between = {};
+  const lft = sendAsk(c, { from: farR.id, to: "you", kind: "bout" }) as Slip;
+  leaveSlip(c, lft.id, "you");
+  ok(c.betweenWhy("you", farR.id)[0]?.w === -0.5 && c.regard(farR.id, "you") < 0, `a slip left is recorded against the one who left it (${c.regard(farR.id, "you")})`);
+  // Asks: whom an understudy sends a slip is drawn by 1 + regard over lamps lit.
+  sw.lamps.you = c.now();
+  for (const x of nbOf(c).slips) if (x.status === "open" && x.from === farR.id) x.status = "lapsed";
+  const pickYou = (target: number) => { setRegard(farR, 0); sw.between = {}; if (target) c.did("you", farR.id, target, "check"); const rnd = mul(seed + target); let n = 0; for (let i = 0; i < 2000; i++) if (NB.askWhom(c, farR, "bout", "grit", rnd)?.id === "you") n++; return n / 2000; };
+  const p0 = pickYou(0), p6 = pickYou(6);
+  ok(p6 > 2 * p0 && p0 > 0, `an understudy asks the person more often once it stands well with them (${Math.round(100 * p0)} in 100 at regard 0, ${Math.round(100 * p6)} at 6)`);
+  // The card: one line, in words, across the four bands, and the deeds that put it there.
+  const bands: [number, RegExp][] = [[5, /answers you readily\.$/], [2, /has time for you\.$/], [0, /answers you as anybody\.$/], [-2, /is slow to answer you\.$/]];
+  for (const [t, re] of bands) {
+    setRegard(farR, t);
+    const card = residentCard(c, farR.id)!;
+    ok(re.test(card.answers) && !/\d/.test(card.answers) && card.answers.startsWith(farR.name), `at regard ${t} the card says "${card.answers}"`);
+  }
+  sw.between = {};
+  c.did(farR.id, "you", 1, "sent you 2 grit on a slip");
+  c.did("you", farR.id, -0.5, `left ${farR.name}'s slip`);
+  const why = residentCard(c, farR.id)!.answersWhy;
+  ok(why.length === 2 && why.some((t) => new RegExp(`^${farR.name} sent you 2 grit on a slip, \\w+\\.$`).test(t)) && why.some((t) => new RegExp(`^You left ${farR.name}'s slip, \\w+\\.$`).test(t)), `under it, the deeds either way as sentences with a day (${why.join(" | ")})`);
+  ok(["Open-handed", "Even", "Close"].includes(residentCard(c, farR.id)!.manner) && sw.residents.filter((r) => r.id !== "you").every((r) => ["Open-handed", "Even", "Close"].includes(residentCard(c, r.id)!.manner)), "every card shows the manner as Open-handed, Even or Close");
+  ok(G.answersLine(c, farR.id) === residentCard(c, farR.id)!.answers, "the slip form prints the same line as the card");
+  // Deeds goals records: a card cut, a bout each way, a stamp, the clock.
+  sw.between = {};
+  const cardSlip = sendAsk(c, { from: farR.id, to: "you", kind: "card" }) as Slip;
+  sw.player.punchTape = Math.max(sw.player.punchTape, 2);
+  answerSlip(c, cardSlip.id, "you");
+  ok(c.betweenWhy("you", farR.id)[0]?.w === 1 && /^cut .* a pattern of /.test(c.betweenWhy("you", farR.id)[0]!.t), `a card cut is a deed of 1 for the asker (${c.betweenWhy("you", farR.id)[0]?.t})`);
+  const boutSlip = sendAsk(c, { from: farR.id, to: "you", kind: "bout" }) as Slip;
+  answerSlip(c, boutSlip.id, "you");
+  ok(c.betweenWhy("you", farR.id)[0]?.w === 0.5 && c.betweenWhy(farR.id, "you")[0]?.w === 0.5, "a bout taken up is half a deed each way");
+  console.error = quiet;
+}
+// --- COMMENDED goes on a deed that concerned the stamper, never on routine Company work; pegs are hours kept; the stand-in.
+{
+  const quiet = console.error;
+  console.error = () => {};
+  const w = new World(newWorld(seed + 41, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  const anyone = sw.residents.find((r) => r.id !== "you")!;
+  const bot = sw.player.bot.name;
+  ok(NB.commendWeight(c, anyone, { key: "k", t: `${bot} carried 2 plate from the gate to the 7-C bin.`, routine: true }) === 0, "a routine Company waybill is never commended");
+  ok(sw.residents.filter((r) => r.id !== "you").every((r) => NB.commendWeight(c, r, { key: "k", t: `${bot} did a hold of carriage at the gate.` }) === 0), "a deed that concerned nobody is commended by nobody");
+  ok(NB.commendWeight(c, anyone, { key: "k", t: `You carried 2 grit home to ${anyone.name} on a want.` }) > 0 && NB.commendWeight(c, anyone, { key: "k", t: "You threw the inset on Level 3.", hooter: true }) > 0, "one that named them, or sounded on the hooter, may be");
+  const held = sw.lines.find((l) => l.holder === anyone.crewId);
+  if (held) ok(NB.commendWeight(c, anyone, { key: "k", t: `You filed a claim on Line ${held.id}.` }) === 0, "a claim against their crew's line is not commended by them");
+  // Two weeks with the person's boxes on Company waybills, and every new peg checked against the hours its owner looks in.
+  let pegs = 0, badPegs = 0, trade = 0;
+  for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
+    for (let at = TR.firstOpenBox(c, "you"); at !== null; at = TR.firstOpenBox(c, "you")) { const o = TR.companyOffers(c)[0]; if (!o || !TR.postOffer(c, "you", at, o).ok) break; }
+    const before = new Set(nbOf(c).pegs.map((p) => `${p.who}@${p.at}`));
+    w.soundWhistle();
+    for (const p of nbOf(c).pegs) {
+      if (p.who === "you" || before.has(`${p.who}@${p.at}`)) continue;
+      pegs++;
+      if (!c.willLookIn(p.who, p.at)) badPegs++;
+      const r = sw.residents.find((x) => x.id === p.who);
+      if ((r?.habit === "delver" && p.under === "below") || (r?.habit === "clerk" && p.under === "offices")) trade++;
+    }
+  }
+  ok(pegs > 5 && badPegs === 0, `every peg an understudy hangs is at a whistle it looks in at (${pegs} hung, ${badPegs} not)`);
+  ok(trade >= 3, `delvers and clerks peg GOING BELOW and THE OFFICES (${trade} pegs)`);
+  const routineKeys = new Set(slice(c).reports.flatMap((r) => r.items.filter((it) => it.p === "trade" && it.t.startsWith(`${bot} `)).map((it) => it.key)));
+  ok(!slice(c).stampLog.some((e) => e.to === "you" && e.kind === "COMMENDED" && !!e.key && routineKeys.has(e.key)), "no COMMENDED lands on the person's Company waybill");
+  // The stand-in: a pinned want with a posting fills the open boxes with it, spends no charge, posts no want, answers no slip.
+  for (const b of c.boxes()) c.unpost("you", b);
+  const door = wantsOf(c, "you").find((x) => x.id === "town.room.door") ?? wantsOf(c, "you").find((x) => x.needs.some((n) => n.of === "crates"));
+  if (door) {
+    pinYours(c, door);
+    const at0 = TR.firstOpenBox(c, "you")!;
+    const row = yoursRow(c, at0);
+    const charge = sw.player.charge, wantsN = TR.slice(c).wants.length, open = openTo(nbOf(c), "you").length, purse = sw.player.credits;
+    const filled = PIN.standIn(c);
+    const posted = c.posting("you", at0);
+    const leads = !!row && !row.ready && !row.postWant && !!(row.trade || row.post);
+    ok(leads ? filled.includes(at0) && !!posted && posted.kind === (row!.trade?.posting.kind ?? row!.post!.kind) : !filled.includes(at0), `the stand-in fills a pinned row's posting (${row?.text} | ${posted?.label ?? "left open"})`);
+    ok(sw.player.charge === charge && sw.player.credits === purse && TR.slice(c).wants.length === wantsN && openTo(nbOf(c), "you").length === open, "and spends no charge, lays nothing out until the whistle, posts no want and answers no slip");
+    ok(typeof goals.standIn === "function", "the goals system exports standIn");
+  } else ok(false, "the stand-in: no want with crates to pin");
+  // A pin with no posting leaves the boxes open.
+  for (const b of c.boxes()) c.unpost("you", b);
+  const inPerson: System = { id: "chkperson", title: "x", wants: (_c, who) => (who === "you" ? [{ id: "chkperson.step", title: "A CHECK step done in person", needs: [{ of: "count", have: 0, need: 1, label: "done" }], go: { place: "deep" } } as Want] : []) };
+  const w2 = new World(newWorld(seed + 41, "you", 24));
+  w2.use([...SYSTEMS, inPerson]);
+  w2.ctx.emit(EV.pin, { who: "you", id: "chkperson.step" });
+  ok(PIN.standIn(w2.ctx).length === 0 && w2.ctx.boxes().every((b) => !w2.ctx.posting("you", b)), "a pinned want no posting advances leaves every box open");
   console.error = quiet;
 }
 

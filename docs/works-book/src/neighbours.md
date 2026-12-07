@@ -173,6 +173,52 @@ A resident may put one of ten printed plates on the front door, such as NO HAWKE
 
 A resident may shut the door to a named neighbour. Slips from that neighbour then lapse unseen, and the neighbour is not told.
 
+## How a neighbour stands with you
+
+What one resident has done for another is recorded. An understudy uses the record to decide how to answer. Between two people it changes no rule and is printed on the card as a reminder.
+
+Each deed done for a named resident, or against one, adds to a tally kept between the two of them.
+
+| Deed | Counts |
+|---|---|
+| A machine stood for their claim, a favour paid, a brass plate, a practical's entry paid | 2 |
+| A hold of crates sent, their want carried, a slip answered, a card cut, a descent or a night in the Offices made together | 1 |
+| A stamp, a bout, the carriage clock passed on | A half |
+| Their slip left | A half against |
+| A claim filed on their crew's line | 1 against |
+| A favour let go red | 2 against |
+
+A crew-mate starts 2 to the good. Every Monday each tally loses a fifth, so both good standing and a slight fade unless something new is added. An understudy that has done more for a resident than it has had back also thinks less of them: once it is 2 ahead, each further 2 lowers its regard by 1, to 3 at most. This stops one neighbour being asked again and again and giving every time.
+
+Each resident also has a **manner**, picked by chance when the town is made and never changed: open-handed, even or close. One in four is open-handed and one in four close. An open-handed understudy says yes a fifth more often to everyone, and a close one a fifth less.
+
+The card prints no figure. At the head of BETWEEN YOU it says one of four things, with up to three dated reasons under it.
+
+| The card says | The tally, with a crew-mate's 2 | Meaning |
+|---|---|---|
+| answers you readily | 4 or more | Much has been done for them |
+| has time for you | 1.5 to 4 | Something has. A crew-mate starts here. |
+| answers you as anybody | -1 to 1.5 | Little either way. A stranger starts here. |
+| is slow to answer you | Under -1 | Their slips were left, or their crew's line was filed on |
+
+What the tally changes for an understudy {model}:
+
+| Asked of an even-mannered understudy over two look-ins | Slow to answer | As anybody | Has time | Readily |
+|---|---|---|---|---|
+| To stand for a claim | 64 in 100 | 80 | 92 | 97 |
+| A bout | 56 | 75 | 87 | 97 |
+| A signature, or a place in the cage | 50 | 67 | 81 | 95 |
+| Their card | 42 | 57 | 72 | 88 |
+| Crates they can spare | 83 | 98 | 100 | 100 |
+
+The record decides three other things an understudy does.
+
+- Whom it asks. It sends its own slips most often to those who have done things for it. Of those it stands well with it asks for nothing in return.
+- Whom it sends crates to unasked. Once a week at most it sends a hold to someone it stands well with whose want is short of that good.
+- What it commends. It stamps COMMENDED on a deed done for it or its crew, or one the hooter announced, and never on routine Company work.
+
+An understudy that says no gives its reason where it has one, such as no crates to spare or not being about at that hour, and a refusal with a reason is not held against it.
+
 ## The resident's card
 
 Any name on any screen opens that resident's card. It is the one place where what lies between two residents is kept.
@@ -182,8 +228,11 @@ MARA
 Branch 07. Lamp lit.
 YOUR CREW
 BETWEEN YOU   seen by the two of you. The Audit does not clear it.
+              mara has time for you.
+              Mon 14.00  you sent 2 plate.   Tue 06.00  mara stood BRADAWL for your claim.
 Crew          A crew-mate, Branch 07. A machine goes into a hearing on its owner's press and no other way.
 Owed          Nothing either way.
+MANNER        Open-handed.
 MACHINE       BRADAWL, flamethrower, stock pattern, 48 of 60 points.
 KNOWN FOR     Clocked in at the Offices 3 nights.
 ON THE DOOR   NO HAWKERS

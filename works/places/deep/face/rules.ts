@@ -27,11 +27,14 @@ import type { HitWeapon, SimEvent } from "../../../../src/sim/events";
 import { applyDamage, releaseHold, type WeaponContext } from "../../../../src/sim/weapons";
 import { World } from "../../../../src/sim/world";
 import type { Fighter } from "../../../engine/api";
-import { EDGE, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
-import { machineFor, policyOf, theNet, type Machine } from "./machines";
+import { EDGE, EDGE_MATE, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
+import { machineFor, policyOf, theNet, type Machine, type Sees } from "./machines";
 import type { FaceOutcome } from "./types";
 
-export { EDGE, EDGE_PAIR, FLOORS, PIECES, floorFor, pieceOf, type FloorDef, type FloorKey, type Ground, type PieceDef, type PieceKey } from "./floors";
+export { EDGE, EDGE_MATE, EDGE_PAIR, FLOORS, PIECES, floorFor, pieceOf, type FloorDef, type FloorKey, type Ground, type PieceDef, type PieceKey } from "./floors";
+
+/** Which face a world belongs to, for the brains, which are made once and shared with the lamp's copies of the fight. */
+const FACES = new WeakMap<World, Face>();
 
 export const BEAT_TICKS = 300;
 export const BEAT_SECONDS = BEAT_TICKS / 60;
@@ -183,6 +186,8 @@ export interface FaceSetup {
   seed: number;
   player: Fighter;
   units: Fighter[];
+  /** A neighbour's machine on the player's side, at most one, cast after the units (FaceConfig.mates). */
+  mates?: Fighter[];
   tools: { weld: number; fusee: number };
   refuge: RefugeKey;
   /** Metres added to the fusee's reach. */
@@ -319,8 +324,12 @@ const FIRE_MEND = 0.05;
 export class Face {
   d: SeatDriver;
   machines: Machine[];
-  /** World ids: [0] is the player's machine, the rest are the units. */
+  /** World ids: [0] is the player's machine, then the units, then a neighbour's machine if one rides with the player. */
   ids: string[];
+  /** Each machine's side: 0 the player's (its own machine and a neighbour's), 1 the Company's. */
+  side: number[] = [];
+  /** The machine the player's lamp is on during the beat being stepped: a neighbour's machine goes for it if it is a unit. */
+  aim = -1;
   refuge: RefugeKey;
   reach: number;
   welds: number;
@@ -376,19 +385,23 @@ export class Face {
   constructor(setup: FaceSetup) {
     this.level = setup.level ?? 1;
     const seed = Math.abs(Math.floor(setup.seed)) % 2147483647;
-    const cast = [setup.player, ...setup.units.slice(0, 2)];
+    const units = setup.units.slice(0, 2);
+    const mates = (setup.mates ?? []).slice(0, 1);
+    const cast = [setup.player, ...units, ...mates];
+    this.side = cast.map((_, i) => (i >= 1 && i <= units.length ? 1 : 0));
     const net = setup.net === undefined ? theNet() : setup.net;
     this.machines = cast.map((f, i) => machineFor(f, i, net));
     this.piece = setup.piece ?? null;
     this.floor = setup.floor ?? (this.piece ? PIECES[this.piece].floor : "aisle");
     this.horizon = horizonFor(setup.level ?? 1);
-    // The Company's ground: what its units carry by class, by number and by floor. A fight made with no level is even.
+    // The Company's ground: what its units carry by class, by number and by floor, and against two machines. A fight
+    // made with no level is even. The player's side fights at its own build's condition.
     this.edges = cast.map((f, i) => {
-      if (i === 0) return 1;
+      if (this.side[i] === 0) return 1;
       if (setup.edge !== undefined) return setup.edge;
       if (setup.level === undefined && !this.piece) return 1;
       const post = this.piece && i === 1 ? PIECES[this.piece].edge : 1;
-      return (EDGE[f.grade ?? ""] ?? 1) * (cast.length > 2 ? EDGE_PAIR : 1) * FLOORS[this.floor].edge * post;
+      return (EDGE[f.grade ?? ""] ?? 1) * (units.length > 1 ? EDGE_PAIR : 1) * (mates.length ? EDGE_MATE : 1) * FLOORS[this.floor].edge * post;
     });
     this.machines.forEach((m, i) => {
       const e = this.edges[i]!;
@@ -406,20 +419,31 @@ export class Face {
     const seats = perms[seed % perms.length]!;
     const lineup: BotDef[] = [];
     this.machines.forEach((m, role) => (lineup[seats[role]!] = m.def));
-    const told = cast.length > 2;
+    // The engine has no sides. Alone, two units are both shown only the player's machine. With a neighbour's machine on
+    // the floor each side is shown only the other's machines, and the neighbour's only the unit it is going for.
     const policies = new Map<string, Policy>();
-    this.machines.forEach((m, role) => policies.set(m.id, policyOf(m, role, seed, net, told && role > 0 ? this.ids[0] : undefined)));
+    const unitIds = this.ids.filter((_, i) => this.side[i] === 1);
+    const ourIds = this.ids.filter((_, i) => this.side[i] === 0);
+    const sees = (role: number): Sees | undefined => {
+      if (!mates.length) return units.length > 1 && role > 0 ? this.ids[0] : undefined;
+      if (this.side[role] === 1) return () => ourIds;
+      if (role === 0) return () => unitIds;
+      return (b, w) => [(FACES.get(w) ?? this).mateTarget(b)];
+    };
+    this.machines.forEach((m, role) => policies.set(m.id, policyOf(m, role, seed, net, sees(role))));
     const w = new World(lineup, seed);
     this.d = new SeatDriver(w, (b) => policies.get(b.id)!, { nudges: true });
     for (const m of this.machines) if (m.cadence !== undefined) this.d.cad.set(m.id, m.cadence);
     w.bots.forEach((b, i) => this.d.timers.set(b.id, (((seed * 7 + i * 13) % 10) / 10) * this.d.cadenceOf(b)));
-    // A racked floor has its own marks for the bell: the machines face one another across it.
+    // A racked floor has its own marks for the bell: the machines face one another across it. A neighbour's machine
+    // starts beside the player's.
     const st = FLOORS[this.floor].starts;
     if (st) {
       this.ids.forEach((id, i) => {
         const b = w.bot(id)!;
-        const p = i === 0 ? st.own : st.units[i - 1] ?? st.units[0]!;
-        const to = i === 0 ? st.units[0]! : st.own;
+        const ours = this.side[i] === 0;
+        const p = i === 0 ? st.own : ours ? st.mate : st.units[i - 1] ?? st.units[0]!;
+        const to = ours ? st.units[0]! : st.own;
         b.p = { ...p };
         b.heading = Math.atan2(to.y - p.y, to.x - p.x);
       });
@@ -429,6 +453,7 @@ export class Face {
   }
 
   private install() {
+    FACES.set(this.d.world, this);
     this.d.world.seam = (b, w) => {
       this.steer(b, w);
       this.postSteer(b, w);
@@ -475,10 +500,42 @@ export class Face {
     const i = this.ids.indexOf(id);
     return i < 0 ? "the chamber" : this.name(i);
   }
+  /** Is machine i one of the Company's? */
+  isUnit(i: number): boolean {
+    return this.side[i] === 1;
+  }
+  /** The Company's machines, standing or not. */
+  units(): number[] {
+    return this.ids.map((_, i) => i).filter((i) => this.side[i] === 1);
+  }
   unitsAlive(): number[] {
-    const out: number[] = [];
-    for (let i = 1; i < this.ids.length; i++) if (this.bot(i).alive) out.push(i);
-    return out;
+    return this.units().filter((i) => this.bot(i).alive);
+  }
+  /** A neighbour's machine on the player's side, if one is on the floor (at most one). */
+  mates(): number[] {
+    return this.ids.map((_, i) => i).filter((i) => i > 0 && this.side[i] === 0);
+  }
+  /** The player's side still standing: its own machine and a neighbour's. */
+  oursAlive(): number[] {
+    return this.ids.map((_, i) => i).filter((i) => this.side[i] === 0 && this.bot(i).alive);
+  }
+  /** The machine a unit is told to go for this moment: the player's while it stands, else the neighbour's. */
+  private ourTarget(): string {
+    return this.ids[this.oursAlive()[0] ?? 0]!;
+  }
+  /**
+   * What a neighbour's machine goes for: the unit the player's lamp is on in this beat, or with the lamp on no standing
+   * unit, the nearest standing unit to it.
+   */
+  mateTarget(b: Bot): string {
+    if (this.isUnit(this.aim) && this.bot(this.aim).alive) return this.ids[this.aim]!;
+    let best = "", far = Infinity;
+    for (const i of this.unitsAlive()) {
+      const u = this.bot(i);
+      const d = Math.hypot(u.p.x - b.p.x, u.p.y - b.p.y);
+      if (d < far) { far = d; best = this.ids[i]!; }
+    }
+    return best;
   }
   /** The marked unit if it stands, else the first that does. */
   markIndex(): number {
@@ -654,8 +711,7 @@ export class Face {
   private postSteer(b: Bot, w: World) {
     if (!this.piece || b.id !== this.ids[1] || !b.controllable) return;
     if (this.piece === "overman" && this.phase === 1) {
-      const own = this.own;
-      if (own.alive && Math.hypot(own.p.x - b.p.x, own.p.y - b.p.y) <= HIGH_GROUND_LET) return;
+      if (this.oursAlive().some((i) => Math.hypot(this.bot(i).p.x - b.p.x, this.bot(i).p.y - b.p.y) <= HIGH_GROUND_LET)) return;
       driveTo(b, HIGH_GROUND);
     } else if (this.piece === "item" && this.answering(this.beats)) {
       driveTo(b, ARENA.pit.center);
@@ -679,7 +735,7 @@ export class Face {
     if (!unit.alive) return;
     const who = this.name(1);
     if (this.piece === "overman" && this.phase === 2) {
-      this.pin(unit, this.ids[0]!, "engage", BEAT_SECONDS, "the Overman charges");
+      this.pin(unit, this.ourTarget(), "engage", BEAT_SECONDS, "the Overman charges");
     } else if (this.piece === "storekeeper" && this.phase === 2 && unit.holding) {
       this.pin(unit, unit.holding.id, "drag_to_pit", BEAT_SECONDS, "the Storekeeper carries it to the pit");
       rep.notes.push(`${who} has ${this.nameOf(unit.holding.id)} in his grip and is carrying it to the pit.`);
@@ -772,6 +828,9 @@ export class Face {
       if (!this.flag(FACE_TICKETS.draw)) return "the draw wants the Flagman's ticket";
       if (this.drawUsed) return "the floor has been drawn on once this fight already";
     }
+    // With a neighbour's machine still fighting, the face goes on after the player's is out: calls and the weld gun
+    // were for the player's own machine only.
+    if ((isCall(act) || act === "weld") && !this.own.alive) return `${this.name(0)} is out: ${act === "weld" ? "the weld gun has nothing of yours to mend" : "there is no machine of yours to call"}`;
     if (act === "switch" && this.unitsAlive().length < 2) return "there is no second unit to switch to";
     if ((act === "weld" || act === "fusee") && this.piece === "storekeeper" && this.phaseIn(this.beats) === 1 && this.bot(1).alive) return `${this.name(1)} issues nothing without a chit: the kit stays in the cab until he comes round the counter`;
     if (act === "weld" && this.welds <= 0) return "the weld gun is empty";
@@ -843,6 +902,7 @@ export class Face {
     const w = this.world;
     const act = this.resolve(o.act);
     const n = this.ids.length;
+    this.aim = o.lamp;
     const rep: BeatReport = {
       beat: this.beats + 1,
       act,
@@ -988,9 +1048,10 @@ export class Face {
   private settle(): boolean {
     if (this.outcome) return true;
     const w = this.world;
-    const own = this.own;
-    if (w.result) this.outcome = { win: w.result.winner === own.id, reason: w.result.reason, fightTime: w.fightTime };
-    else if (!own.alive) this.outcome = { win: false, reason: this.unitsAlive().length ? "last_standing" : "draw", fightTime: w.fightTime };
+    // Won when no unit is left, whichever of the player's side is standing; lost when the player's side is all out.
+    const ours = this.ids.filter((_, i) => this.side[i] === 0);
+    if (w.result) this.outcome = { win: w.result.winner !== null && ours.includes(w.result.winner), reason: w.result.reason, fightTime: w.fightTime };
+    else if (!this.oursAlive().length) this.outcome = { win: false, reason: this.unitsAlive().length ? "last_standing" : "draw", fightTime: w.fightTime };
     else if (!this.unitsAlive().length) this.outcome = { win: true, reason: "last_standing", fightTime: w.fightTime };
     return this.outcome !== null;
   }
@@ -1171,7 +1232,7 @@ export class Face {
     const o = this.outcome;
     const beaten: string[] = [];
     const pitted: string[] = [];
-    for (let i = 1; i < this.ids.length; i++) {
+    for (const i of this.units()) {
       const b = this.bot(i);
       const id = fighterIds[i] ?? this.machines[i]!.fighter.id;
       if (b.eliminated === "pitted") pitted.push(id);
@@ -1179,6 +1240,13 @@ export class Face {
     }
     const won = !!o?.win;
     const how: FaceOutcome["how"] = !o || o.reason === "withdrew" ? "withdrew" : o.reason === "judges" ? "clock" : !won ? "lost" : beaten.length ? "knockout" : "pit";
-    return { won, how, beats: this.beats, toolsLeft: { weld: this.welds, fusee: this.fusees }, condition: this.own.alive ? this.own.hpFrac : 0, beaten, pitted };
+    const out: FaceOutcome = { won, how, beats: this.beats, toolsLeft: { weld: this.welds, fusee: this.fusees }, condition: this.own.alive ? this.own.hpFrac : 0, beaten, pitted };
+    const mates = this.mates();
+    if (mates.length) {
+      out.mateCondition = mates.map((i) => (this.bot(i).alive ? this.bot(i).hpFrac : 0));
+      const by = mates.find((i) => this.bot(i).alive);
+      if (won && !this.own.alive && by !== undefined) out.finishedBy = this.name(by);
+    }
+    return out;
   }
 }

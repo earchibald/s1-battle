@@ -955,6 +955,113 @@ console.log("\nA place in the cage, answered (R2)");
     check(why === null && !!bk && bk.at === R.absWhistle(ctx) + 3 && bk.riders[0] === "you" && bk.riders[1] === mate.id, `a slip sent and answered through goals books the place (${made.ref}): ${bk ? `riders ${bk.riders.join(", ")} at ${bk.at}` : `nothing booked (${why})`}`);
     void w;
   }
+  // 6. Going below with a neighbour. A booked rider waits at the cage, rides down with the person and stays the whole
+  //    descent; its machine is in every face's config; a face won pays the person exactly as alone and the neighbour its
+  //    own salvage into its purse; the person's machine out and the neighbour's finishing the face is a face won.
+  {
+    /** The same town twice, one with the crew-mate booked and come, one alone, both at the threshold of the first face. */
+    const toFace = (booked: boolean) => {
+      const S = setup(); const at = S.comes[0] ?? -1;
+      if (booked) S.ctx.emit(EV.answer, { id: "ask-m", who: S.mate.id, kind: "cage", ref: `cage:${at}`, from: "you" });
+      goTo(S.w, at - 1);
+      const prog = () => { const r = S.s.res[S.mate.id]; return r ? (r.insets ?? []).length + (r.officials ?? []).length + (r.bosses ?? []).length + Object.keys(r.threw ?? {}).length : 0; };
+      const res0 = prog(), notices0 = S.w.state.notices.filter((n) => n.cause === S.mate.name).length;
+      goTo(S.w, at);
+      const row = S.s.belowNow.find((b) => b.who === S.mate.id);
+      // Nothing of its own descent settled: no progress below, no notice in its name.
+      const still = prog() === res0 && S.w.state.notices.filter((n) => n.cause === S.mate.name).length === notices0;
+      const waiting = { row: row?.note ?? "", wait: !!(S.s.cage ?? []).find((b) => b.id === "ask-m")?.wait, purse: S.ctx.purse(S.mate.id), still };
+      R.startDescent(S.ctx, 1);
+      const plan = R.planOf(S.ctx, 1); const d = S.s.descent!;
+      for (const c of plan.chambers.filter((x) => x.route !== undefined).sort((a, b) => a.route! - b.route!).slice(1)) {
+        const r = R.move(S.ctx, c.id);
+        if (!r.ok || r.what !== "moved") break;
+      }
+      return { ...S, d, waiting, at };
+    };
+    const A = toFace(true), B = toFace(false);
+    const cfgA = R.faceConfig(A.ctx), cfgB = R.faceConfig(B.ctx);
+    check(/waiting for you/.test(A.waiting.row) && A.waiting.wait && A.waiting.still,
+      `a booked rider waits at the cage: the cage list reads "${A.waiting.row}", its errand is kept, and nothing of its own descent is settled before the person presses`);
+    check(!!A.d.mate && A.d.mate.machine.name.length > 0 && A.d.mate.level === 1 && !(A.s.cage ?? []).some((b) => b.wait) && /fights beside it at every face/.test(A.d.log.join(" ")),
+      `the person rides and the neighbour rides with them: ${A.d.mate?.name} with ${A.d.mate?.machine.name}, "with you" on Level ${A.d.mate?.level}`);
+    check(!!cfgA && cfgA.mates?.length === 1 && cfgA.mates[0]!.owner === A.mate.id && cfgA.mateKeepers?.[0] === A.mate.name && !!cfgB && !cfgB.mates,
+      `the neighbour's machine is in the face's config (${cfgA?.mates?.[0]?.name}, kept by ${cfgA?.mateKeepers?.[0]}), and not in the face fought alone`);
+    // The face replays exactly from its record with the neighbour on the floor.
+    if (cfgA) {
+      const live = new Face(setupOf(cfgA, "B")); const codes: string[] = []; let last = null;
+      while (!live.outcome) { const o = ruleOfThumb.pick(live, last); last = live.runBeat(o); codes.push(orderCode(o)); }
+      check(replay(cfgA, "B", codes).hash() === live.hash() && live.ids.length === cfgA.units.length + 2, `a face with a neighbour replays exactly from its record (${codes.length} orders)`);
+    }
+    // The same face won the same way, with the neighbour and without: the person's pay is unchanged, the neighbour is paid.
+    if (cfgA && cfgB) {
+      const won = (cfg: FaceConfig, extra: Partial<FaceOutcome>): FaceOutcome => ({ won: true, how: "knockout", beats: 6, toolsLeft: { ...cfg.tools }, condition: 0.6, beaten: cfg.units.map((u) => u.id), pitted: [], ...extra });
+      const purse0 = A.ctx.purse(A.mate.id), sal0 = A.d.carried.salvage, br0 = A.d.carried.brass;
+      R.resolveFace(A.ctx, won(cfgA, { mateCondition: [0.5] }));
+      R.resolveFace(B.ctx, won(cfgB, {}));
+      const paid = A.ctx.purse(A.mate.id) - purse0;
+      check(A.d.carried.salvage - sal0 === B.d.carried.salvage && A.d.carried.brass - br0 === B.d.carried.brass && paid > 0 && A.d.mate!.took === paid && A.d.mate!.faces === 1 && A.d.mate!.condition < 1,
+        `a face won with a neighbour pays the person exactly as alone (salvage ${B.d.carried.salvage} cr, brass ${B.d.carried.brass}) and the neighbour ${paid} cr into its own purse, with wear (${R.pct(A.d.mate!.condition)})`);
+      // The person's machine out, the neighbour's finishing the next face: won, not wrecked, and the slate says whose machine finished it.
+      const plan = R.planOf(A.ctx, 1);
+      let cfg2: FaceConfig | null = null;
+      for (const c of plan.chambers.filter((x) => x.route !== undefined).sort((a, b) => a.route! - b.route!)) {
+        if (A.d.visit.seen.includes(c.id)) continue;
+        const r = R.move(A.ctx, c.id);
+        if (!r.ok) break;
+        if (r.what !== "moved") { cfg2 = R.faceConfig(A.ctx); break; }
+      }
+      if (cfg2) {
+        R.resolveFace(A.ctx, won(cfg2, { condition: 0, finishedBy: cfg2.mates?.[0]?.name, mateCondition: [0.4] }));
+        check(!!A.s.descent && A.s.descent.facesWon === 2 && A.d.log.some((l) => l.includes(`finished the face`)) && A.d.mate!.faces === 2,
+          `the person's machine out and the neighbour's winning: the face is won and the slate says "${A.d.log.find((l) => l.includes("finished the face"))}"`);
+      } else check(false, "no second face on the road to try the neighbour finishing it");
+      R.act(A.ctx, "ring");
+      const slipNote = A.s.last?.notes.find((n) => n.startsWith(`${A.mate.name} rode down with you`)) ?? "";
+      const notice = A.w.state.notices.some((n) => n.text.startsWith(`${A.mate.name} rode the cage with`) && /cr of salvage/.test(n.text));
+      check(/took home \d+ cr/.test(slipNote) && notice, `the return slip and the Shift Report say what the neighbour took home: "${slipNote}"`);
+    }
+  }
+  // 7. The person never rides: the neighbour who waited goes down alone at the next whistle, settled as its own descent.
+  {
+    const { w, ctx, s, mate, comes, done } = setup();
+    const at = comes[0] ?? -1;
+    ctx.emit(EV.answer, { id: "ask-7", who: mate.id, kind: "cage", ref: `cage:${at}`, from: "you" });
+    goTo(w, at);
+    const waited = !!(s.cage ?? []).find((b) => b.id === "ask-7")?.wait;
+    w.soundWhistle();
+    const sd = done.find((p) => p.id === "ask-7");
+    const alone = w.state.notices.find((n) => n.text.startsWith(`${mate.name} waited at the cage for you`));
+    check(waited && !!alone && !!sd && sd.asker.startsWith(`${mate.name} rode down alone`) === false && sd.asker.startsWith("You did not come to the cage") && !(s.cage ?? []).some((b) => b.id === "ask-7"),
+      `the person never rode: at the next whistle the neighbour went down alone ("${alone?.text}"), and the slip says "${sd?.asker}"`);
+  }
+  // 8. Asking on the spot at the pit top: a crew-mate comes, the press is used for the shift, and one who comes is booked.
+  {
+    const S = setup();
+    let found = false;
+    for (let k = 0; k < 12 && !found; k++) {
+      S.w.soundWhistle(); S.w.state.player.charge = S.w.state.player.chargeMax;
+      const here = R.atPitTop(S.ctx);
+      const crew = here.find((x) => x.crew);
+      const other = here.find((x) => !x.crew);
+      if (!crew && !other) continue;
+      if (other) {
+        const r = R.askToRide(S.ctx, other.id);
+        const again = R.askToRide(S.ctx, other.id);
+        check(typeof r !== "string" && typeof again === "string" && (r.came ? !!R.cageToday(S.ctx)?.came : /will not come|would come/.test(r.line)),
+          `asking a neighbour at the pit top: one die, the press used for the shift ("${typeof r === "string" ? r : r.line}"; again: "${again}")`);
+        if (typeof r !== "string" && r.came) { found = true; continue; }
+      }
+      const c = R.atPitTop(S.ctx).find((x) => x.crew);
+      if (!c) continue;
+      const r = R.askToRide(S.ctx, c.id);
+      const today = R.cageToday(S.ctx);
+      check(typeof r !== "string" && (r.came ? !!today?.came && today.mate === c.id && !!(S.s.cage ?? []).find((b) => b.at === R.absWhistle(S.ctx))?.wait : /short of/.test(r.line)),
+        `a crew-mate asked at the pit top comes and is booked as a slip would book them ("${typeof r === "string" ? r : r.line}")`);
+      found = true;
+    }
+    check(found, "someone was at the pit top to ask within twelve whistles");
+  }
 }
 {
   // The day sheet: a machine does one job a shift. A visit takes the next box, whatever was posted in it; one visit

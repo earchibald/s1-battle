@@ -6,7 +6,8 @@
  *   view.ts    the pit top, the kit locker, the section and plan of a descent
  *   face/      a fight at a face with the operator (another owner); called through mountFace
  *
- * Sub routes: #deep/demo (a descent in progress on Level 2), #deep/face-demo (straight into a face), #deep/locker.
+ * Sub routes: #deep/demo (a descent in progress on Level 2), #deep/face-demo (straight into a face), #deep/mate-demo and
+ * #deep/face-mate-demo (the same with a neighbour riding with you), #deep/locker.
  */
 import type { System } from "../../core/types";
 import * as R from "./rules";

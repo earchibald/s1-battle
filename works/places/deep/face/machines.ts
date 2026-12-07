@@ -62,14 +62,22 @@ function mix(a: number, b: number, c: number): number {
 }
 
 /**
- * The brain for one machine. `only`, when given, is the one machine this brain is shown besides itself (two units are
- * both told to go for the player's machine: the engine has no sides).
+ * The machines a brain is shown besides itself: one by its simulator id, or a list worked out each time it decides.
+ * The engine has no sides, so a face makes them here: two units are both told to go for the player's machine, and with
+ * a neighbour's machine on the floor each side is shown only the other.
  */
-export function policyOf(m: Machine, role: number, seed: number, net: TrainedNet | null, only?: string): Policy {
+export type Sees = string | ((b: Bot, w: World) => string[]);
+
+/** The brain for one machine. `only`, when given, is what it is shown besides itself (see `Sees`). */
+export function policyOf(m: Machine, role: number, seed: number, net: TrainedNet | null, only?: Sees): Policy {
   const view = (b: Bot, w: World): { bots: Bot[]; fightTime: number; timeLeft: number } => {
     if (!only) return w;
-    const pl = w.bot(only);
-    return pl && pl.alive ? { bots: [b, pl], fightTime: w.fightTime, timeLeft: w.timeLeft } : w;
+    if (typeof only === "string") {
+      const pl = w.bot(only);
+      return pl && pl.alive ? { bots: [b, pl], fightTime: w.fightTime, timeLeft: w.timeLeft } : w;
+    }
+    const others = only(b, w).map((id) => w.bot(id)).filter((x): x is Bot => !!x && x.alive && x !== b);
+    return others.length ? { bots: [b, ...others], fightTime: w.fightTime, timeLeft: w.timeLeft } : w;
   };
   if (m.brain !== "net" || !net) {
     if (!only) return baselinePolicy;

@@ -6,7 +6,7 @@
  * URL: `?fresh=1` ignores the saved game (and does not save), `?seed=N` picks the town with ?fresh, `?skip=N` sounds the
  * whistle N times on load, `?kit=1` draws the kit samples in the place area. Hash: `#place/sub` (the sub may hold
  * further slashes). Back and Forward walk the places and sub-views visited, and put the page back where it was.
- * Keys: 1 to 7 open the places in the order of the tabs, W sounds the whistle, ? opens How this works, Esc closes a sheet.
+ * Keys: 1 to 7 open the places in the order of the tabs, W sounds the whistle, T opens the clock, ? opens the rule book (the handbook system) at the place the resident is on, Esc closes a sheet.
  *
  * Seven places (ruling R5, see route.ts). Trade and the Tote are not tabs: `#trade/...` and `#tote/...` open their
  * screens as a sheet over the place the resident is on (cold, over the docket and the yard). The sheet is the place's
@@ -157,7 +157,7 @@ export function startShell(root: HTMLElement): World {
     const sys = world.systems.find((s) => s.id === sheet!.id);
     if (sheetEl && sheetEl.id !== sheet.id) dropSheet();
     if (!sheetEl) {
-      const made = shellSheet(SHEET_PLACES[sheet.id]?.title ?? sys?.title ?? sheet.id, closeSheet, "place-sheet");
+      const made = shellSheet(SHEET_PLACES[sheet.id]?.title || sys?.title || sheet.id, closeSheet, "place-sheet");
       made.wrap.dataset.place = sheet.id;
       sheetEl = { ...made, id: sheet.id, sub: sheet.sub };
       document.body.append(made.wrap);
@@ -171,7 +171,7 @@ export function startShell(root: HTMLElement): World {
     sheetEl.body.style.minHeight = `${sheetEl.body.offsetHeight}px`;
     clear(sheetEl.body);
     sheetEl.body.dataset.place = sheet.id;
-    document.title = `${SHEET_PLACES[sheet.id]?.title ?? sys?.title ?? sheet.id} | ${APP}`;
+    document.title = `${SHEET_PLACES[sheet.id]?.title || sys?.title || sheet.id} | ${APP}`;
     if (!sys?.mount) sheetEl.body.append(faultPanel(sys, new Error(`no place called "${sheet.id}"`)));
     else {
       try { sheetCleanup = sys.mount(sheetEl.body, world.ctx, sheet.sub); }
@@ -336,7 +336,7 @@ export function startShell(root: HTMLElement): World {
       h("div.strip-row",
         h("div.cell.brand",
           h("div.brand-text", h("span.title", APP), h("span.town", st.town.name)),
-          h("button.help", { type: "button", title: "How this works (?)", "aria-label": "How this works", "aria-keyshortcuts": "?",onclick: () => howThisWorks(world) }, "?")),
+          h("button.help", { type: "button", title: "The rule book, at this place (?)", "aria-label": "The rule book", "aria-keyshortcuts": "?", onclick: () => openBook() }, "?")),
         cell("clock-cell", null,
           h("span.clock-line", h("span.clock", ctx.when()), lamps, h("span.sr-only", `, shift ${w + 1} of ${SHIFTS_PER_DAY} today`)),
           h("span.clock-line.weekline", h("span.cell-label", `Week ${ctx.week()} of ${WEEKS_PER_ERA}`), pips)),
@@ -435,6 +435,7 @@ export function startShell(root: HTMLElement): World {
     clear(foot).append(h("div.foot-row",
       h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  This test page starts a fresh town and saves nothing.") : null),
       h("div.foot-tools",
+        button("This page", () => howThisWorks(world), { title: "The keys, the clock and what the prototype stands in for" }),
         button("The clock", () => openClock(), { title: "How the whistle sounds, and moving time on (T)" }),
         button("New town", () => newGameSheet(world)),
         button("Keep a copy", () => exportSheet(world)),
@@ -561,6 +562,13 @@ export function startShell(root: HTMLElement): World {
     }, reduce ? 0 : BLAST_LEAD);
   };
 
+  /** The rule book the hand was issued, opened at the part for the place they are on. Without the book, the help sheet. */
+  const openBook = () => {
+    if (!world.systems.some((x) => x.id === "handbook")) { howThisWorks(world); return; }
+    const on = sheet ? `${sheet.id}${sheet.sub ? `/${sheet.sub}` : ""}` : `${current}${sub ? `/${sub}` : ""}`;
+    go("handbook", sheet?.id === "handbook" ? sheet.sub : `at:${on}`);
+  };
+
   // ---- the clock: how the whistle is sounded, and moving time on (clock.ts has the rules, clocksheet.ts the sheet)
   /** A move under way: whistles being sounded one after another. */
   let moving: { stop: boolean } | null = null;
@@ -671,7 +679,7 @@ export function startShell(root: HTMLElement): World {
     } else if (e.key === "?") {
       if (own) return;
       e.preventDefault();
-      howThisWorks(world);
+      openBook();
     } else if (e.key === "t" || e.key === "T") {
       if (own || e.repeat) return;
       e.preventDefault();

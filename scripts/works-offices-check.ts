@@ -16,7 +16,7 @@ import { EV } from "../works/core/keys";
 import * as E from "../works/places/offices/model";
 import * as N from "../works/places/offices/night";
 import { offices } from "../works/places/offices/index";
-import { scriptedVisit } from "../works/places/offices/policy";
+import { advise, coversOf, partnerPlan, scriptedVisit } from "../works/places/offices/policy";
 import { SHIFT_WAGE, STARTING_PURSE } from "../works/core/types";
 
 let failures = 0;
@@ -554,25 +554,45 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   }
   console.log(`  memos stamped at a head's desk and brought out by the careful caller: ${memos} in ${NIGHTS * 9} visits; credited ${(creditedAll / 9).toFixed(1)} cr a visit across the nine departments`);
   ok(creditedAll / 9 <= SHIFT_WAGE, `across the departments a careful visit is credited less than a posting pays (${(creditedAll / 9).toFixed(1)} cr)`);
-  // The same careful caller with a neighbour's signature on tonight's docket: the second signature on every seal that asks for two.
-  console.log(`\nThe careful fixer with a second signature on the docket, ${NIGHTS} nights a department: strongroom opened, head's safe opened, and the neighbour's share of the packets.`);
-  for (const id of ["enquiries", "personnel", "registry", "boiler"]) {
-    const dept = N.deptById(id);
-    let sr = 0, safe = 0, share = 0, sr1 = 0;
-    for (let seed = 1; seed <= NIGHTS; seed++) {
-      const [s1] = nightOf(dept, seed);
-      scriptedVisit(s1, "you"); sr1 += Number(E.strongroomOf(s1).open);
-      const [s] = nightOf(dept, seed);
-      E.cosign(s, "mara");
-      scriptedVisit(s, "you");
-      sr += Number(E.strongroomOf(s).open); safe += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open));
-      share += s.people.find((q) => q.name === "mara")!.drawn;
-    }
-    console.log(`  ${dept.name.padEnd(24)} strongroom ${Math.round((100 * sr) / NIGHTS)} in 100 (alone ${Math.round((100 * sr1) / NIGHTS)}), head's safe ${Math.round((100 * safe) / NIGHTS)} in 100, mara's share ${(share / NIGHTS).toFixed(1)} cr a night`);
-    if (id === "registry") ok(sr1 === 0 && sr >= NIGHTS / 10, `Registry's press opens to two signatures where a caller alone does not (${sr} against ${sr1} of ${NIGHTS})`);
-    ok(safe >= NIGHTS / 10, `${dept.name}: with two signatures the careful caller opens the head's safe (${safe} of ${NIGHTS})`);
-  }
   ok(memos > 0, "the scripted caller stamps a form into a memo at the head's desk when it has a stamp to spare");
+}
+
+// ---- a pair: the careful fixer with a neighbour signed in beside them (a porter), on KEEP WITH ME, against the same fixer alone
+{
+  const PER = Math.max(25, Math.ceil(225 / 9));
+  console.log(`\nA pair against one alone, ${PER} nights a department (${PER * 9} in all): valued a charge, credited at the hatch a charge, the head's safe, shown out.`);
+  console.log("  The partner's charge is a tally on its card and is never spent: 'a charge spent' is the person's; 'both cards' adds the partner's tally.");
+  const tot = { aPay: 0, aCh: 0, aCr: 0, pPay: 0, qPay: 0, pCh: 0, qCh: 0, pCr: 0, qCr: 0, safe: 0, sr: 0, srA: 0, shown: 0, qShown: 0, aShown: 0, n: 0 };
+  for (const dept of [...N.ROTA, N.BASEMENT]) {
+    const r = { aPay: 0, aCh: 0, aCr: 0, pPay: 0, qPay: 0, pCh: 0, qCh: 0, pCr: 0, qCr: 0, safe: 0, sr: 0, srA: 0, shown: 0, qShown: 0, aShown: 0, n: 0 };
+    for (let seed = 1; seed <= PER; seed++) {
+      const [a] = nightOf(dept, seed), ya = a.people[0]!;
+      scriptedVisit(a, "you");
+      r.aPay += E.pay(ya); r.aCh += ya.charge; r.aCr += N.takeHome(ya).credits; r.aShown += Number(ya.out === "shown out"); r.srA += Number(E.strongroomOf(a).open);
+      const [s, you] = nightOf(dept, seed), q = E.newPerson("Mara Pell", "porter");
+      q.boxes = you.boxes; E.join(s, q);
+      try { scriptedVisit(s, "you", { partner: q.name }); } catch (e) { failures++; console.error(`pair ${dept.id} ${seed}:`, e); continue; }
+      // The card's arithmetic in check() is the ground floor's (12 boxes, 5 from the clock); elsewhere only the articles are counted.
+      if (N.cardOf(dept) === E.CARD && E.clockAddsOf(s) === E.CLOCK_ADDS) check(s, `pair ${dept.id} ${seed}`);
+      else {
+        const ids = [...s.rooms.flatMap((rm) => [...rm.floor, ...(rm.shelf ?? []), ...E.boxesOf(rm).flatMap((b) => b.layers.slice(b.searched).flat())]), ...s.people.flatMap((x) => [...E.carried(x), ...x.sent]), ...s.ring].map((a) => a.id);
+        ok(ids.length === new Set(ids).size, `an article is in two places: pair ${dept.id} ${seed}`);
+      }
+      ok(you.out !== null && q.out !== null, `pair ${dept.id} ${seed}: both are out at the end (person ${you.out} in ${you.room}, partner ${q.out} in ${q.room})`);
+      r.n++; r.pPay += E.pay(you); r.qPay += E.pay(q); r.pCh += you.charge; r.qCh += q.charge; r.pCr += N.takeHome(you).credits; r.qCr += N.takeHome(q).credits;
+      r.safe += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open)); r.sr += Number(E.strongroomOf(s).open);
+      r.shown += Number(you.out === "shown out"); r.qShown += Number(q.out === "shown out");
+    }
+    for (const k of Object.keys(tot) as (keyof typeof tot)[]) tot[k] += r[k];
+    const pc = (x: number) => `${Math.round((100 * x) / Math.max(1, r.n))}%`.padStart(4);
+    console.log(`  ${dept.name.padEnd(24)} alone ${(r.aPay / r.aCh).toFixed(1).padStart(4)} valued, ${(r.aCr / r.aCh).toFixed(1)} cr a charge   pair ${((r.pPay + r.qPay) / r.pCh).toFixed(1).padStart(4)} valued, ${((r.pCr + r.qCr) / r.pCh).toFixed(1)} cr a charge spent (both cards ${((r.pPay + r.qPay) / (r.pCh + r.qCh)).toFixed(1)}), person ${(r.pCr / r.pCh).toFixed(1)} cr and partner ${(r.qCr / r.pCh).toFixed(1)} cr of it   safe ${pc(r.safe)}  strongroom ${pc(r.sr)} (alone ${pc(r.srA)})  shown out: person ${pc(r.shown)}, partner ${pc(r.qShown)} (alone ${pc(r.aShown)})`);
+  }
+  const n = tot.n, perA = tot.aPay / tot.aCh, perP = (tot.pPay + tot.qPay) / tot.pCh;
+  console.log(`  ALL ${n} nights: alone ${perA.toFixed(1)} valued and ${(tot.aCr / tot.aCh).toFixed(1)} cr a charge; pair ${perP.toFixed(1)} valued and ${((tot.pCr + tot.qCr) / tot.pCh).toFixed(1)} cr a charge spent (both cards ${((tot.pPay + tot.qPay) / (tot.pCh + tot.qCh)).toFixed(1)} valued); head's safe ${Math.round((100 * tot.safe) / n)}%; strongroom ${Math.round((100 * tot.sr) / n)}% (alone ${Math.round((100 * tot.srA) / n)}%); shown out: person ${Math.round((100 * tot.shown) / n)}%, partner ${Math.round((100 * tot.qShown) / n)}% (alone ${Math.round((100 * tot.aShown) / n)}%).`);
+  ok(n >= 200, `the pair table covers at least 200 nights (${n})`);
+  ok(perP > perA, `a pair earns more a charge spent than one alone (${perP.toFixed(1)} against ${perA.toFixed(1)})`);
+  ok(tot.qShown / n <= 1.5 * (tot.shown / n) + 0.01, `the partner is shown out no more than half as often again as the person (${tot.qShown} against ${tot.shown} of ${n}, one night in a hundred allowed for)`);
+  ok(tot.safe > 0, "a pair opens the head's safe");
 }
 
 // The dictaphone: in Personnel a careful caller with the saw keeps its tread for the strongroom's cuts and saws nothing aloud.
@@ -595,11 +615,12 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   const nights = [2, 5, 8, 11, 14, 17, 20];
   const comes = (w: World, id: string, at: number) => looksIn(w.state, w.state.residents.find((r) => r.id === id)!, 1, at);
   const until = (w: World, at: number) => { while (w.ctx.now() < at) w.soundWhistle(); };
-  /** Into the back office with the machines gone and the watchman at the far end of his round, as the memo checks do. */
+  /** Into the back office with the machines gone and the watchman at the far end of his round, as the memo checks do. Everyone inside goes. */
   const toBack = (w: World) => {
     const S = N.sl(w.ctx), s = S.night!.visit, p = N.me(w.ctx)!;
     for (const r of s.rooms) { r.door = null; for (const t of r.things) if (t.t === "machine") t.gone = true; }
-    p.room = 6; p.entered = [0, 1, 2, 3, 4, 5, 6]; s.watch = 0; s.rest = 2; s.dir = 1;
+    for (const q of s.people.filter((x) => x.out === null)) { q.room = 6; q.entered = [0, 1, 2, 3, 4, 5, 6]; }
+    s.watch = 0; s.rest = 2; s.dir = 1;
     return { S, s, p };
   };
   const signSafe = (w: World) => N.playTurn(w.ctx, { me: [["sign", N.SAFE], ["search", N.SAFE], ["stay", null]], bot: null });
@@ -630,14 +651,21 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
       `${asker}: the signature is told both sides at the whistle it takes effect (${signedSaid ? mine(signedSaid) : "nothing said"})`);
     const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
     ok(d.ok && N.sl(ctx).night!.partner?.id === hit.id && d.text.some((l) => l.includes(`${name} signed the gatehouse docket`)), `${asker}: clocking in that night finds ${name}'s signature on the docket`);
+    // The slip, then clocking in: a live second Person at the lift, with a card of their own, and no name on any seal yet.
+    const mate = N.mateOf(ctx);
+    ok(!!mate && mate.out === null && !mate.you && mate.name === name && mate.room === 0 && mate.boxes === N.me(ctx)!.boxes && N.sl(ctx).night!.visit.people.length === 2,
+      `${asker}: ${name} comes in as a second person in the visit, at the lift with a card of their own`);
+    const credits0 = w.state.player.credits;
     const { S, s } = toBack(w);
-    ok(E.strongroomOf(s).sigs.includes(name) && safeOf(s).sigs.includes(name), `${asker}: ${name}'s name stands as a signature on the strongroom and the head's safe`);
+    ok(!E.strongroomOf(s).sigs.includes(name) && !safeOf(s).sigs.includes(name), `${asker}: ${name}'s name goes on a seal only when ${name} signs it`);
     const tape0 = w.state.player.punchTape;
-    ok(signSafe(w).ok && safeOf(s).open, `${asker}: one signature of the person's own opens the head's safe`);
+    ok(signSafe(w).ok && safeOf(s).open && safeOf(s).sigs.includes(name) && safeOf(s).sigs.includes("you"), `${asker}: the person signs the head's safe, ${name} signs it on the same beat, and it opens`);
     s.people.find((q) => q.you)!.room = 3;
     ok(N.free(ctx, "leave").ok && N.me(ctx) === null, `${asker}: out by the second landing`);
-    const db = S.debrief!, share = db.partner?.share ?? 0;
-    ok(share > 0 && ctx.purse(hit.id) === purse0 + share, `${asker}: ${name} is paid a share of the safe's packet into their own purse (${share} cr)`);
+    ok(mate!.out !== null, `${asker}: when the person leaves, ${name} is sent home before anything is settled (${mate!.out})`);
+    const db = S.debrief!, share = db.partner?.share ?? 0, mateCr = db.partner?.credits ?? -1;
+    ok(share > 0 && mateCr >= share && ctx.purse(hit.id) === purse0 + mateCr, `${asker}: ${name} takes home into their own purse what they drew and carried (${mateCr} cr, of it ${share} cr packet)`);
+    ok(w.state.player.credits - credits0 === db.credits, `${asker}: the person is credited their own take and nothing of ${name}'s (${w.state.player.credits - credits0} against ${db.credits})`);
     // R7: a wage packet printed is the packet credited ("a wage packet of 42 cr, paid at once" had credited 4).
     const packet = S.log.map((l) => l.match(/wage packet of (\d+) cr: (\d+) cr to /)).find((m) => !!m);
     ok(!!packet && Number(packet[2]) === db.wages && Number(packet[1]) === 2 * Number(packet[2]) && Number(packet[2]) === share,
@@ -747,6 +775,145 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     const w2 = town(45), c2 = w2.ctx;
     c2.post("you", c2.boxes()[0]!, { kind: "below", by: "deep", label: "below, Level 2" }, { force: true });
     ok(!N.clockIn(c2, N.openTonight(c2)[0]!.id).ok && w2.state.player.charge === 27, "no visit while the machine is below in that box, and no charge taken");
+  }
+}
+
+// ---- the partner in play: a neighbour who signed in works the visit beside the person, under rule
+{
+  /** A town where a neighbour has signed in with the person this shift, and the person has clocked in. */
+  const pairTown = (seed: number) => {
+    const w = new World(newWorld(seed, "you", people));
+    w.use([offices]);
+    const ctx = w.ctx;
+    N.demoTwo(ctx);
+    const d = N.clockIn(ctx, N.openTonight(ctx)[0]!.id);
+    const S = N.sl(ctx), s = S.night!.visit, p = N.me(ctx)!, q = N.mateOf(ctx)!;
+    for (const r of s.rooms) r.door = null;
+    return { w, ctx, S, s, p, q, d };
+  };
+  const quiet = (s: E.Visit) => { for (const r of s.rooms) for (const t of r.things) if (t.t === "machine") t.gone = true; s.watch = 0; s.rest = 2; s.dir = 1; };
+  {
+    const { ctx, s, p, q, d } = pairTown(201);
+    ok(d.ok && !!q && q.out === null && N.orderOf(ctx) === "with", "a signed neighbour is a live second person, on KEEP WITH ME");
+    quiet(s);
+    const watch0 = s.watch, ch0 = ctx.state.player.charge;
+    ok(N.walk(ctx, 1).ok && p.room === 1 && q.room === 1 && p.walks === 1 && q.walks === 1, "one walk under KEEP WITH ME moves both");
+    ok(ctx.state.player.charge === ch0 - E.CH_ROOM && q.charge === E.CH_IN + E.CH_ROOM, "the walk costs the person their own room charge only; the partner's is its own tally");
+    ok(s.watch !== watch0 || s.rest !== 2, "the walk for two is one tick");
+    const turns0 = [p.turns, q.turns], log0 = N.sl(ctx).log.length;
+    const open = E.boxesOf(s.rooms[1]!).filter((b) => b.open && b.searched < b.layers.length).map((b) => b.name);
+    const mine: E.Plan = { me: [["search", open[0] ?? null], ["stay", null], ["stay", null]], bot: null };
+    const theirs = N.matePlan(ctx, mine);
+    ok(!!theirs && N.playTurn(ctx, mine).ok && p.turns === turns0[0]! + 1 && q.turns === turns0[1]! + 1, "one turn resolves both plans: each fills one box");
+    ok(N.sl(ctx).log.slice(log0).some((l) => l.includes(q.name)), "the night book tells the partner's beats in the third person");
+    // WAIT HERE is for a landing only; GO HOME takes the partner to the lift and out, on its own walks, and nothing of the person's is spent.
+    ok(!N.setOrder(ctx, "wait").ok, "WAIT HERE is refused off a landing");
+    ok(N.setOrder(ctx, "home").ok && N.orderOf(ctx) === "home", "GO HOME is one press");
+    const ch1 = ctx.state.player.charge, cr1 = ctx.state.player.credits;
+    const room1 = p.room;
+    for (let i = 0; i < 4 && q.out === null && N.me(ctx); i++) N.playTurn(ctx, { me: [["hide", null], ["hide", null], ["hide", null]], bot: null });
+    ok(q.out === "walked out" && p.room === room1, `GO HOME: the partner walks to a lift and leaves, and the person stays where they are (${q.out}, room ${q.room})`);
+    ok(ctx.state.player.credits === cr1 && ch1 - ctx.state.player.charge <= 4 * E.CH_AGAIN, "the partner's going home spends nothing of the person's");
+  }
+  {
+    // Its own going home: when its boxes fall to its walk out and one, it goes home by itself and says so.
+    const { ctx, s, p, q } = pairTown(202);
+    quiet(s);
+    N.walk(ctx, 1); N.walk(ctx, 2);
+    q.boxes = E.walksOut(s, q.room) + 2;
+    p.boxes = 12;
+    N.playTurn(ctx, { me: [["stay", null], ["stay", null], ["stay", null]], bot: null });
+    ok(N.orderOf(ctx) === "home" && N.sl(ctx).log.some((l) => new RegExp(`${q.name} has .* and starts for home`).test(l)), "the partner goes home by itself when its card is down to its walk out and one, and says so");
+    for (let i = 0; i < 4 && q.out === null && N.me(ctx); i++) N.playTurn(ctx, { me: [["stay", null], ["stay", null], ["stay", null]], bot: null });
+    ok(q.out === "walked out", `and it gets out (${q.out})`);
+  }
+  {
+    // Held: a partner left on the second landing with the watchman walking in plays a hiding turn there, so the person is never held up.
+    const { ctx, s, p, q } = pairTown(203);
+    quiet(s);
+    for (const j of [1, 2, 3]) N.walk(ctx, j);
+    ok(N.setOrder(ctx, "wait").ok, "WAIT HERE on a landing");
+    N.walk(ctx, 4);
+    ok(q.room === 3 && p.room === 4, "the person walks on alone; the partner waits on the landing");
+    s.watch = 2; s.dir = 1; s.rest = 0; s.divert = null;
+    const t0 = q.turns;
+    N.playTurn(ctx, { me: [["stay", null], ["stay", null], ["stay", null]], bot: null });
+    ok(E.heldUp(s, p.room) === null && q.turns >= t0 + (s.watch === 3 ? 0 : 1), `the watchman on the partner's landing never holds the person up (watchman in ${s.watch}, partner turns ${q.turns - t0})`);
+    ok(N.walk(ctx, "back").ok || E.wmIn(s, p.room), "and the person can walk on");
+  }
+  {
+    // The whistle shows out both, and the debrief says what each took.
+    const { w, ctx, S, q } = pairTown(204);
+    N.walk(ctx, 1);
+    w.soundWhistle();
+    ok(!S.inside && S.debrief?.shownOut === true && q.out === "shown out" && /shown out/.test(S.debrief?.partner?.how ?? ""), "the whistle shows out the person and the partner both");
+  }
+  {
+    // Drawers and cover: the partner's turn never searches a drawer the person's turn will empty, never takes what the person
+    // takes, and never wants the cover the person is in on that beat. Checked on the careful caller's turns in many rooms.
+    let tried = 0, clash = 0, empties = 0;
+    for (let seed = 1; seed <= 60; seed++) for (const j of [1, 2, 4, 5, 6]) {
+      const [s, you] = nightOf(N.deptById(seed % 2 ? "enquiries" : "post"), seed), q = E.newPerson("Mara Pell", "porter");
+      E.join(s, q);
+      for (const x of [you, q]) { x.room = j; x.entered = [0, 1, 2, 3, 4, 5, 6]; }
+      if (seed % 3 === 0) { s.watch = j; s.wmRound = [seed % 3, (seed + 1) % 3, 0]; } else { s.watch = 0; s.rest = 2; }
+      const mine = advise(s, you, q)?.plan;
+      if (!mine) continue;
+      const theirs = partnerPlan(s, q, you, mine, "with");
+      if (!theirs) continue;
+      tried++;
+      const room = s.rooms[j]!, cv = coversOf(s, you, mine.me);
+      for (const b of E.boxesOf(room)) {
+        const n = [...mine.me, ...theirs.me].filter(([v, t]) => v === "search" && t === b.name).length;
+        if (b.open && n > b.layers.length - b.searched) clash++;
+      }
+      for (const [v, t] of theirs.me) if (v === "take" && mine.me.some(([v2, t2]) => v2 === "take" && t2 === t)) clash++;
+      theirs.me.forEach(([v, t], c) => { if (v === "hide" && t !== null && t === cv[c]) clash++; });
+      const out = E.resolve(s, { you: mine, [q.name]: theirs });
+      empties += out.filter((l) => /searched the .*: empty|You looked for cover and none was free/.test(l)).length;
+      check(s, `drawers and cover ${seed}/${j}`);
+    }
+    ok(tried > 100 && clash === 0 && empties === 0, `the two never go for the same drawer, the same article or the same cover (${tried} turns, ${clash} clashes, ${empties} empty drawers or covers for the person)`);
+  }
+  {
+    // A shoulder is two shoulders, and a beat helping the partner's tender is a beat it forces the door.
+    const [s, you] = nightOf(N.deptById("enquiries"), 9), q = E.newPerson("Mara Pell", "shover");
+    E.join(s, q);
+    const j = s.rooms.findIndex((r, i) => i > 0 && i < 6 && r.door !== null);
+    if (j > 0) {
+      for (const x of [you, q]) { x.room = j; x.entered = [0, 1, 2, 3, 4, 5, 6]; }
+      const sh = partnerPlan(s, q, you, { me: [["shoulder", "door"], ["stay", null], ["stay", null]], bot: null }, "with")!;
+      ok(sh.me[0]![0] === "shoulder", "a shoulder from the person is a shoulder from the partner on the same beat");
+      const hp = partnerPlan(s, q, you, { me: [["stay", null], ["help", q.name], ["stay", null]], bot: null }, "with")!;
+      ok(hp.me[1]![0] === "help" && hp.bot !== null && hp.bot[0] === 1 && hp.bot[2] === "door", "helping the partner's tender puts it to the far door on that beat");
+    }
+  }
+  {
+    // Asking on the spot: the lift hall lists who looked in, lamp lit and box free; one press each a night.
+    let asked = 0, came = 0, crew = 0, listedRight = true;
+    for (let seed = 300; seed < 330; seed++) {
+      const w = new World(newWorld(seed, "you", people));
+      w.use([offices]);
+      const ctx = w.ctx;
+      w.soundWhistle(); w.soundWhistle();
+      const hall = N.liftHall(ctx);
+      for (const r of hall) if (!(ctx.present(r.id) && ctx.lampLit(r.id) && N.nextBoxFree(ctx, r.id).ok)) listedRight = false;
+      const r = hall.find((x) => x.crewMate) ?? hall[0];
+      if (!r) continue;
+      const box = ctx.boxes()[0]!;
+      const d = N.askNow(ctx, r.id);
+      asked++;
+      if (r.crewMate) crew++;
+      ok(d.ok && !N.liftHall(ctx).some((x) => x.id === r.id) && !N.askNow(ctx, r.id).ok, "the press is used up for that neighbour for the night");
+      if (N.signedIn(ctx, r.id)) {
+        came++;
+        ok(N.partnerOf(ctx, "you") === r.id && ctx.posting(r.id, box)?.kind === "offices", "one who comes is booked as an answered slip books them, and their box is taken");
+        ok(N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok && N.mateOf(ctx)?.name === r.name, "and comes in with the person");
+      } else ok(ctx.posting(r.id, box)?.kind !== "offices", "one who says not tonight keeps their box");
+      if (r.crewMate) ok(N.signedIn(ctx, r.id), "a crew-mate asked in the lift hall comes");
+    }
+    console.log(`  asked in the lift hall: ${asked} asked, ${crew} of them crew-mates, ${came} came.`);
+    ok(listedRight && asked > 5 && came > 0, `the lift hall lists only neighbours present, lamp lit and free, and some come (${asked} asked, ${came} came)`);
   }
 }
 

@@ -141,6 +141,30 @@ type free text: they speak through printed forms, the ask slips and two stamps (
 - **Asks.** `EV.ask` / `EV.answer` / `EV.answered` (keys.ts): goals keeps the slips; the place that owns the deed does it.
 - **Exception.** goals may import trade's day-sheet functions from `works/places/trade/rules.ts`; nothing else crosses.
 
+## Round four: one person, a town of understudies, and a clock that moves
+
+The prototype is played by one person with every other house worked by rule, and that is how it will be played for now.
+
+- **What has passed between two residents.** `ctx.did(by, forWho, weight, what)` records a deed done for (or against) a
+  named resident, in a few words the card prints after the doer's name. `ctx.regard(of, toward)` reads it back (about -3
+  to 8; a stranger is 0, a crew-mate starts at 2), `ctx.lean(p, of, toward)` leans a chance by it and by the resident's
+  manner (`ctx.manner`: open, even, close). Every die an understudy throws over a named resident goes through `lean`.
+  The place that does a deed records it, once: crates, wants and favours are trade's; a machine stood and claims are
+  lines'; a card cut, a bout, stamps, the carriage clock and a slip left are goals'; plates, entries and patterns are
+  progress's; a charter subscribed to is the town's; the cage is the deep's and the second signature the offices'.
+- **Together, within the shift.** An understudy acts only at a whistle it looks in at, with one exception: one who has
+  taken a place in the cage or signed second for the Offices acts with the person within that shift, on the person's
+  presses, under its own rule.
+- **Hours that are kept.** `ctx.willLookIn(who, at)` says whether an understudy will look in at a whistle to come, so a
+  peg or an hour it names is one it keeps.
+- **The hand a newcomer is put with.** `state.flags["you.mentor"]`: a crew-mate who looks in at every whistle of the
+  person's first fortnight and stands well with them. `works/systems/handbook/` owns what they do with it.
+- **The clock.** `state.clockwork` says how the whistle is sounded (by hand, on a timer, by the real clock). Only the
+  shell reads it; no rule may. `World.advance(n, as)` sounds `n` whistles with nobody at the page: `as` is "away"
+  (nothing pressed), "lamp" (the person is seen at each whistle) or "sheet" (seen, and each system's `standIn(ctx)` fills
+  the person's boxes by rule: postings only, nothing bought, no slip answered, no charge spent). The address takes
+  `skip=12`, `skip=1w3d`, `as=lamp` and `clock=real`.
+
 The game is free and non-commercial. Nothing is sold, there is no premium currency, no streaks, no daily login reward,
 no timers that punish absence. Every goal says what it pays before the player commits.
 

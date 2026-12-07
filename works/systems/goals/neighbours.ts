@@ -35,16 +35,22 @@ const KEEP = { slips: 20, bouts: 40, done: 40, news: 12, patterns: 24 };
 /** A deed's print is kept to this length in the list of deeds done for someone. */
 const DONE_TEXT = 140;
 
-/** How an understudy answers a slip at a whistle it looks in: the chance it does the thing, and the chance it leaves it. */
-const ANSWER_CHANCE: Record<AskKind, number> = { stand: 0.7, crates: 0.3, signature: 0.5, cage: 0.5, card: 0.4, bout: 0.6 };
-const LEAVE_CHANCE = 0.15;
+/**
+ * How an understudy answers a slip at a whistle it looks in: the chance it does the thing, and the chance it leaves it,
+ * both before what lies between it and the asker. The chance it does the thing is leaned by its regard for the asker
+ * and its manner (ctx.lean); the chance it leaves it rises as that regard falls (leaveChance).
+ */
+export const ANSWER_CHANCE: Record<AskKind, number> = { stand: 0.7, crates: 0.3, signature: 0.5, cage: 0.5, card: 0.4, bout: 0.6 };
+export const LEAVE_CHANCE = 0.15;
+/** How much each point of regard moves the chance of a printed LEAVE IT: up as regard falls, down as it rises. */
+const LEAVE_PER_REGARD = 0.15;
 /**
  * A crates slip is answered by what the understudy holds, not by a flat chance (ANSWER_CHANCE.crates is left for a slip
  * whose terms cannot be read). With the crates to spare, held and not wanted by its own pinned want, it sends them at
  * CRATES_SEND by temperament; without, it says no at CRATES_REFUSE, with the reason, or lets the slip stand. So asking a
  * neighbour who holds spare crates is a fair bet, and one who needs them for their own want declines.
  */
-const CRATES_SEND: Record<Temper, number> = { keen: 0.95, steady: 0.85, weekly: 0.75 };
+export const CRATES_SEND: Record<Temper, number> = { keen: 0.95, steady: 0.85, weekly: 0.75 };
 const CRATES_REFUSE: Record<Temper, number> = { keen: 0.7, steady: 0.5, weekly: 0.35 };
 /**
  * R10, a neighbour on the first day: by this many whistles after the person arrives (`flags["you.arrived"]`), one of their
@@ -53,16 +59,27 @@ const CRATES_REFUSE: Record<Temper, number> = { keen: 0.7, steady: 0.5, weekly: 
 export const FIRST_DAY_WHISTLES = 2;
 /** Who comes round first on the newcomer's first day, when more than one crew-mate has a need they could help with. */
 const TEMPER_ORDER: Record<Temper, number> = { keen: 0, steady: 1, weekly: 2 };
-/** At a whistle it looks in: the chance an understudy hangs a peg, offers on the clock, takes an offered clock. How often it sends a slip is in pin.ts (sendsSlip), about one a week by temperament. */
+/**
+ * At a whistle it looks in: the chance an understudy hangs a peg, offers on the clock, takes an offered clock. A delver
+ * or a clerk with no peg up hangs one at PEG_CHANCE_TRADE, so the board under GOING BELOW and THE OFFICES has names on
+ * it. A peg only ever goes against a whistle the understudy will look in at. How often it sends a slip is in pin.ts
+ * (sendsSlip), about one a week by temperament.
+ */
 const PEG_CHANCE = 0.08;
+const PEG_CHANCE_TRADE = 0.25;
 const CLOCK_HAND_ON = 0.3;
 const CLOCK_HOLD_MIN = 6;
 const CLOCK_TAKE = 0.75;
-/** At a whistle it looks in: the chance an understudy puts OBLIGED on a deed done for it, and COMMENDED on one of yours. */
+/**
+ * At a whistle it looks in: the chance an understudy puts OBLIGED on a deed done for it, and COMMENDED on a deed of the
+ * person's that concerned it or its crew or sounded on the hooter. Both leaned by its regard for the person.
+ */
 const OBLIGE_CHANCE = 0.5;
-const COMMEND_CHANCE = 0.08;
-/** The person is the one the town is for: an understudy picks them this many times as often as another neighbour. */
-const PERSON_WEIGHT = 2;
+export const COMMEND_CHANCE = 0.12;
+/** An understudy asks for crates "for nothing" of a neighbour it stands this well with, "for a favour" of anyone else. */
+export const ASK_FREE_REGARD = 3;
+/** What passes between two residents on the deeds goals does (ctx.did weights, as the core's table has them). */
+export const DID = { card: 1, bout: 0.5, stamp: 0.5, clock: 0.5, left: -0.5 };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Types kept in the goals slice
@@ -200,6 +217,13 @@ export function nameOf(st: WorldState, id: string): string {
   if (id === "you") return st.player.name;
   if (id === "lost") return "Lost Property";
   return st.residents.find((r) => r.id === id)?.name ?? id;
+}
+/** A resident as the object of a deed's words, which only the person reads: "you" for the person, else the name. */
+export const whom = (st: WorldState, id: string) => (id === "you" ? "you" : nameOf(st, id));
+export const whose = (st: WorldState, id: string) => (id === "you" ? "your" : `${nameOf(st, id)}'s`);
+/** Record a deed of goals' own between two residents (ctx.did), defensively: the core may not have it yet. */
+export function did(ctx: Ctx, by: string, forWho: string, w: number, what: string): void {
+  try { ctx.did?.(by, forWho, w, what); } catch { /* the core's service is missing or faulted: nothing is recorded */ }
 }
 const isResident = (st: WorldState, id: unknown): id is string => typeof id === "string" && st.residents.some((r) => r.id === id);
 const crewOf = (st: WorldState, id: string) => st.residents.find((r) => r.id === id)?.crewId;
@@ -433,19 +457,27 @@ export function answerSlip(ctx: Ctx, id: string, who: string): string | null {
   if (why || !sl) return why ?? "That slip is closed.";
   if (who === "you") ctx.seen("you");
   const now = abs(st);
-  let did: { asker: string; answerer: string } | null = null;
-  if (sl.kind === "bout") did = boutWords(st, runBout(ctx, sl));
+  let said: { asker: string; answerer: string } | null = null;
+  if (sl.kind === "bout") {
+    said = boutWords(st, runBout(ctx, sl));
+    // A bout taken up is a turn done each way: the asker offered it, the answerer took it up.
+    did(ctx, who, sl.from, DID.bout, `took up ${whose(st, sl.from)} bout on the town ground`);
+    did(ctx, sl.from, who, DID.bout, `offered ${whom(st, who)} a bout on the town ground`);
+  }
   if (sl.kind === "cage" || sl.kind === "signature") {
     const at = Number((sl.ref ?? "").split(":")[1]);
     const when = Number.isFinite(at) && at > now ? at : now + 1;
-    for (const r of [sl.from, sl.to]) hang(n, r, when, sl.kind === "cage" ? "below" : "offices");
+    // Both are pegged for the hour, the person always, an understudy only for an hour it will be about (it answers only
+    // then: understudiesAct).
+    for (const r of [sl.from, sl.to]) if (r === "you" || willBeAbout(ctx, r, when)) hang(n, r, when, sl.kind === "cage" ? "below" : "offices");
   }
   if (sl.kind === "card") {
     if (who === "you") st.player.punchTape -= PATTERN_TAPE;
     const m = machineFor(ctx, who);
     n.patterns.push({ from: who, to: sl.from, name: m.name, kind: m.kind, ...(m.build !== undefined ? { build: m.build } : {}), abs: now });
     prune(n.patterns, KEEP.patterns);
-    did = {
+    did(ctx, who, sl.from, DID.card, `cut ${whom(st, sl.from)} a pattern of ${m.name}`);
+    said = {
       asker: `${nameOf(st, who)} cut you a pattern of ${m.name}. You can read it and fight it on your bench.`,
       answerer: `You cut ${nameOf(st, sl.from)} a pattern of ${m.name}${who === "you" ? `, for ${PATTERN_TAPE} punch tape` : ""}. They can read it and fight it on their bench, never field it.`,
     };
@@ -455,14 +487,22 @@ export function answerSlip(ctx: Ctx, id: string, who: string): string | null {
   const crates = cg && GOODS.includes(cg) ? cg : undefined;
   const before = crates ? ctx.held(sl.from, crates) : 0;
   ctx.emit(EV.answer, { id: sl.id, who, kind: sl.kind, ref: sl.ref ?? null, from: sl.from });
-  if (crates) did = crateWords(ctx, sl, who, crates, ctx.held(sl.from, crates) - before);
+  if (crates) said = crateWords(ctx, sl, who, crates, ctx.held(sl.from, crates) - before);
   recordDone(ctx, { key: `slip.${sl.id}`, by: who, for: sl.from, text: `${nameOf(st, who)} answered ${sl.from === "you" ? "your" : `${nameOf(st, sl.from)}'s`} slip: ${sl.text.split("\n")[0]}`, abs: now });
   close(ctx, sl, "done");
   // A neighbour's open slip may have been pinned: answering it meets that want.
   ctx.emit(EV.wantMet, { who, id: `goals.slip.${sl.id}` });
   // The bout and the card are done here, so goals says what they did (R2); the places that do the others say it themselves.
-  if (did) ctx.emit(EV.slipDone, { id: sl.id, kind: sl.kind, from: sl.from, to: sl.to, ...did });
+  if (said) ctx.emit(EV.slipDone, { id: sl.id, kind: sl.kind, from: sl.from, to: sl.to, ...said });
   return null;
+}
+/** Will a resident be about at an absolute whistle: the person always; an understudy when it will look in then. */
+export function willBeAbout(ctx: Ctx, who: string, at: number): boolean {
+  if (who === "you") return true;
+  try { return ctx.willLookIn(who, at); } catch {
+    const r = ctx.state.residents.find((x) => x.id === who);
+    return !!r && looksIn(ctx.state, r, Math.floor(at / SHIFTS_PER_ERA) + 1, at % SHIFTS_PER_ERA);
+  }
 }
 /** A bout's result in print, once from the asker's side and once from the answerer's. */
 function boutWords(st: WorldState, b: Bout): { asker: string; answerer: string } {
@@ -492,6 +532,9 @@ export function leaveSlip(ctx: Ctx, id: string, who: string, why?: string): bool
   const sl = nb(ctx).slips.find((s) => s.id === id);
   if (!sl || sl.status !== "open" || sl.to !== who) return false;
   if (who === "you") ctx.seen("you");
+  // LEAVE IT with nothing said is a slight, and stands between the two. A slip declined with a reason (no crates to
+  // spare, not about at that hour) is not held against the one who could not do it.
+  if (!why) did(ctx, who, sl.from, DID.left, `left ${whose(ctx.state, sl.from)} slip`);
   close(ctx, sl, "left", why);
   return true;
 }
@@ -588,6 +631,7 @@ export function takeClock(ctx: Ctx, who: string): boolean {
   // Checked again at the taking: the rule holds whatever happened since the offer.
   if (c.holders.some((h) => h.era === st.clock.era && h.who === who)) { c.offer = null; return false; }
   if (who === "you") ctx.seen("you");
+  if (c.offer.from !== "lost") did(ctx, c.offer.from, who, DID.clock, `handed ${whom(st, who)} the carriage clock`);
   c.holders.push({ who, from: c.offer.from, era: st.clock.era, shift: st.clock.shift });
   if (c.holders.length > 60) c.holders.splice(0, c.holders.length - 60);
   c.holder = who; c.since = abs(st); c.offer = null;
@@ -717,27 +761,63 @@ export type StampFn = (to: string, from: string, kind: "OBLIGED" | "COMMENDED", 
  * want needs of that good is kept back), declined with the reason when it does not, or left to stand, by temperament.
  */
 function answerCratesSlip(ctx: Ctx, r: Resident, sl: Slip, x: number): void {
-  const st = ctx.state, m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
-  const g = m?.[1] as Good | undefined, asked = Number(m?.[2]);
-  if (!g || !GOODS.includes(g) || !(asked > 0)) {
-    if (x < ANSWER_CHANCE.crates) answerSlip(ctx, sl.id, r.id);
-    else if (x < ANSWER_CHANCE.crates + LEAVE_CHANCE) leaveSlip(ctx, sl.id, r.id);
-    return;
+  const d = decide(ctx, r, sl, x);
+  if (d.act === "answer") answerSlip(ctx, sl.id, r.id);
+  else if (d.act === "leave") leaveSlip(ctx, sl.id, r.id, d.why);
+}
+/**
+ * The chance of a printed LEAVE IT from `of` on a slip from `asker`, at a look-in: LEAVE_CHANCE at regard 0, more as
+ * regard falls, less as it rises, never under 0.03.
+ */
+export function leaveChance(ctx: Ctx, of: string, asker: string): number {
+  let reg = 0;
+  try { reg = ctx.regard(of, asker); } catch { reg = 0; }
+  return Math.max(0.03, Math.min(0.4, LEAVE_CHANCE * (1 - LEAVE_PER_REGARD * reg)));
+}
+/** A chance leaned by what lies between two residents (ctx.lean), or the chance itself when the core has no lean. */
+export function leaned(ctx: Ctx, p: number, of: string, toward: string): number {
+  try { const x = ctx.lean(p, of, toward); return Number.isFinite(x) ? x : p; } catch { return p; }
+}
+/** What an understudy does with a slip at a look-in, on the die `x`: what it would do, and why when it declines. */
+export interface Decision { act: "answer" | "leave" | "wait"; why?: string; answer: number; leave: number }
+/**
+ * How an understudy answers a slip at a whistle it looks in, on one die. Every chance is leaned by its regard for the
+ * asker (ctx.lean): it does the thing below `answer`, prints LEAVE IT below `answer + leave`, and otherwise lets it
+ * stand. Crates go by what it holds: with them to spare (its own pinned want's share kept back) it sends at CRATES_SEND
+ * by temperament, leaned; without, it says no with the reason at CRATES_REFUSE, whatever lies between them. A place in
+ * the cage or a second signature for an hour it will not be about is declined, with that reason. DOM-free, no effects.
+ */
+export function decide(ctx: Ctx, r: Resident, sl: Slip, x: number): Decision {
+  const st = ctx.state, asker = sl.from;
+  const leave = leaveChance(ctx, r.id, asker);
+  const plain = (base: number): Decision => {
+    const a = leaned(ctx, base, r.id, asker), l = Math.min(leave, Math.max(0, 1 - a));
+    return { act: x < a ? "answer" : x < a + l ? "leave" : "wait", answer: a, leave: l };
+  };
+  if (sl.kind === "crates") {
+    const m = (sl.ref ?? "").match(/^crates:(\w+):(\d+)/);
+    const g = m?.[1] as Good | undefined, asked = Number(m?.[2]);
+    if (!g || !GOODS.includes(g) || !(asked > 0)) return plain(ANSWER_CHANCE.crates);
+    const t: Temper = r.temper ?? "steady", held = ctx.held(r.id, g), G = GOOD_LABEL[g];
+    let pin: Want | null = null;
+    try { pin = pinnedWant(ctx, r.id); } catch { pin = null; }
+    // Only a want of their own keeps crates back: a pin on a slip (this one, or another neighbour's ask for the same good)
+    // is the want of answering it, and the slip that is answered first has them.
+    if (pin?.id.startsWith("goals.slip.")) pin = null;
+    const pn = pin?.needs.find((nd) => nd.of === "crates" && nd.good === g);
+    const keep = pn ? Math.min(held, pn.need) : 0;
+    if (held - keep >= asked) { const a = leaned(ctx, CRATES_SEND[t], r.id, asker); return { act: x < a ? "answer" : "wait", answer: a, leave: 0 }; }
+    const why = held <= 0 ? `${r.name} holds no ${G}.`
+      : keep > 0 ? `${r.name} holds ${held} ${G} and needs ${keep} for ${wantFor(st, pin!, r.id)}.`
+        : `${r.name} holds ${held} ${G}, not ${asked}.`;
+    return { act: x < CRATES_REFUSE[t] ? "leave" : "wait", why, answer: 0, leave: CRATES_REFUSE[t] };
   }
-  const t: Temper = r.temper ?? "steady", held = ctx.held(r.id, g), G = GOOD_LABEL[g];
-  let pin: Want | null = null;
-  try { pin = pinnedWant(ctx, r.id); } catch { pin = null; }
-  // Only a want of their own keeps crates back: a pin on a slip (this one, or another neighbour's ask for the same good)
-  // is the want of answering it, and the slip that is answered first has them.
-  if (pin?.id.startsWith("goals.slip.")) pin = null;
-  const pn = pin?.needs.find((nd) => nd.of === "crates" && nd.good === g);
-  const keep = pn ? Math.min(held, pn.need) : 0;
-  if (held - keep >= asked) { if (x < CRATES_SEND[t]) answerSlip(ctx, sl.id, r.id); return; }
-  if (x >= CRATES_REFUSE[t]) return;
-  const why = held <= 0 ? `${r.name} holds no ${G}.`
-    : keep > 0 ? `${r.name} holds ${held} ${G} and needs ${keep} for ${wantFor(st, pin!, r.id)}.`
-      : `${r.name} holds ${held} ${G}, not ${asked}.`;
-  leaveSlip(ctx, sl.id, r.id, why);
+  // An hour it will not keep is not promised: it says so (the pegs it hangs are only for hours it is about).
+  const hour = Number((String(sl.ref ?? "").match(/^(?:cage|sig):(\d+)$/) ?? [])[1]);
+  if ((sl.kind === "cage" || sl.kind === "signature") && Number.isInteger(hour) && hour > abs(st) && !willBeAbout(ctx, r.id, hour)) {
+    return { act: "leave", why: `${r.name} is not about at ${dayHour(st, hour)}.`, answer: 0, leave: 1 };
+  }
+  return plain(ANSWER_CHANCE[sl.kind]);
 }
 /**
  * At the start of a whistle, before the places act for anyone (goals runs first): each understudy who looks in answers
@@ -768,8 +848,11 @@ export function firstDay(ctx: Ctx): Slip | null {
   const arrived = st.flags["you.arrived"];
   if (typeof arrived !== "number" || n.firstDay !== null || now <= arrived) return null;
   if (now - arrived > FIRST_DAY_WHISTLES) { n.firstDay = ""; return null; }
-  // A slip from a crew-mate since the person arrived (the yard's ask to stand, sent when a mate filed) is the day's.
-  const had = n.slips.find((s) => s.to === "you" && s.sent >= arrived && !s.shut && mates(st, s.from, "you"));
+  // A slip from a crew-mate since the person arrived (the yard's ask to stand, sent when a mate filed) is the day's,
+  // so long as it is still open and will be when the first day is over. A stand slip for a hearing whose docket closes
+  // at the next whistle would lapse before a newcomer had read it, and is no first slip.
+  const had = n.slips.find((s) => s.to === "you" && s.sent >= arrived && !s.shut && mates(st, s.from, "you")
+    && s.status === "open" && s.until > arrived + FIRST_DAY_WHISTLES);
   if (had) { n.firstDay = had.id; return null; }
   const rnd = ctx.rng("goals.nb.firstday");
   const box = firstOpenBox(ctx, "you") ?? ctx.boxes()[0]!;
@@ -849,7 +932,7 @@ export function firstDay(ctx: Ctx): Slip | null {
   return made;
 }
 
-export function understudiesAct(ctx: Ctx, yourDeeds: { key: string; t: string }[], stamp: StampFn): void {
+export function understudiesAct(ctx: Ctx, yourDeeds: YourDeed[], stamp: StampFn): void {
   const st = ctx.state, n = nb(ctx), now = abs(st);
   firstDay(ctx);
   for (const r of st.residents) {
@@ -862,52 +945,106 @@ export function understudiesAct(ctx: Ctx, yourDeeds: { key: string; t: string }[
     for (const sl of openTo(n, r.id)) {
       const x = rnd();
       if (sl.kind === "crates") continue;
-      if (x < ANSWER_CHANCE[sl.kind]) answerSlip(ctx, sl.id, r.id);
-      else if (x < ANSWER_CHANCE[sl.kind] + LEAVE_CHANCE) leaveSlip(ctx, sl.id, r.id);
+      const d = decide(ctx, r, sl, x);
+      if (d.act === "answer") answerSlip(ctx, sl.id, r.id);
+      else if (d.act === "leave") leaveSlip(ctx, sl.id, r.id, d.why);
     }
-    // The clock: take it or refuse it if it is offered; hand it on now and then.
-    if (n.clock.offer?.to === r.id) { if (rnd() < CLOCK_TAKE) takeClock(ctx, r.id); else refuseClock(ctx, r.id); }
+    // The clock: take it or refuse it if it is offered; hand it on now and then, likelier to one it stands well with.
+    if (n.clock.offer?.to === r.id) { if (rnd() < leaned(ctx, CLOCK_TAKE, r.id, n.clock.offer.from)) takeClock(ctx, r.id); else refuseClock(ctx, r.id); }
     else if (n.clock.holder === r.id && !n.clock.offer && now - n.clock.since >= CLOCK_HOLD_MIN && rnd() < CLOCK_HAND_ON) {
-      const to = pick(rnd, clockEligible(ctx).filter((x) => ctx.lampLit(x.id)), (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
+      const to = pick(rnd, clockEligible(ctx).filter((x) => ctx.lampLit(x.id)), (x) => standing(ctx, r.id, x.id));
       if (to) offerClock(ctx, r.id, to.id);
     }
-    // A peg against an hour others have pegged, or one of their own trade.
-    if (rnd() < PEG_CHANCE) {
-      const near = n.pegs.filter((p) => p.who !== r.id && p.at > now && p.at <= now + PEG_WHISTLES);
-      const join = near.length && rnd() < 0.5 ? near[Math.floor(rnd() * near.length)]! : null;
-      hang(n, r.id, join ? join.at : now + 1 + Math.floor(rnd() * PEG_WHISTLES), join ? join.under : PEG_BY_HABIT[r.habit]);
-    }
+    hangOwnPeg(ctx, r, rnd);
     // A slip to a neighbour, about one a week by temperament, under the limits a person sends under, of the kind the
     // week calls for: crates when their pinned want is short of a good, a place in the cage or a second signature when
     // they are going below or to the Offices, otherwise what their habit asks. (A stand is sent by the yard when they
-    // file a claim.)
+    // file a claim.) Whom it asks is drawn by how it stands with each lamp lit, 1 + regard (the person counts as anybody
+    // does); crates first of those who hold them. It asks for nothing of one it stands well with, for a favour of others.
     if (sendsSlip(ctx, r, rnd)) {
       const want = pinnedShort(ctx, r.id);
       const trip = ctx.boxes().map((at) => ({ at, p: ctx.posting(r.id, at) })).find((x) => x.p?.kind === "below" || x.p?.kind === "offices");
       const kinds = ASK_BY_HABIT[r.habit];
       const kind: AskKind = want ? "crates" : trip ? (trip.p!.kind === "below" ? "cage" : "signature") : kinds[Math.floor(rnd() * kinds.length)]!;
       const good = want ?? GOODS[Math.floor(rnd() * GOODS.length)]!;
-      // Crates are asked of a neighbour who holds them; the rest of anyone whose lamp is lit.
-      const can = others(st, r.id).filter((x) => ctx.lampLit(x.id) && !cannotSend(ctx, r.id, x.id, kind));
-      const holding = kind === "crates" ? can.filter((x) => ctx.held(x.id, good) >= CRATES_ASKED) : [];
-      const to = pick(rnd, holding.length ? holding : can, (x) => (x.id === "you" ? PERSON_WEIGHT : 1));
+      // A place in the cage at an hour it will be about: the trip's, or one of the next six it looks in at.
+      const hours = Array.from({ length: PEG_WHISTLES }, (_, i) => now + 1 + i).filter((at) => willBeAbout(ctx, r.id, at));
+      const at = trip?.at ?? (hours.length ? hours[Math.floor(rnd() * hours.length)]! : null);
+      // A second signature tonight is asked only on a night it will be at the Offices itself.
+      const away = (kind === "cage" && at === null) || (kind === "signature" && !trip && !willBeAbout(ctx, r.id, nextTonight(now)));
+      const to = away ? undefined : askWhom(ctx, r, kind, good, rnd);
       if (to) {
-        const made = askText(ctx, kind, { good, terms: rnd() < 0.5 ? "favour" : "nothing", at: trip?.at ?? now + 1 + Math.floor(rnd() * PEG_WHISTLES) });
+        const terms = standing(ctx, r.id, to.id) - 1 >= ASK_FREE_REGARD ? "nothing" : "favour";
+        const made = askText(ctx, kind, { good, terms, at: at ?? now + 1 });
         const ref = kind === "signature" && trip ? `sig:${trip.at}` : made.ref;
         const text = kind === "signature" && trip ? `A second signature wanted at the Offices, ${dayHour(st, trip.at)}.` : made.text;
         sendAsk(ctx, { from: r.id, to: to.id, kind, text, ref, by: "goals" });
       }
     }
-    // OBLIGED on a deed the person did for them or their crew; COMMENDED, three a week, on one of the person's deeds.
+    // OBLIGED on a deed the person did for them or their crew; COMMENDED, three a week, on a deed of the person's that
+    // concerned them or their crew or sounded on the hooter, never on routine work. Both leaned by their regard for the person.
     for (const d of n.done) {
       if (d.by !== "you" || !(d.for === r.id || d.for === r.crewId || mates(st, d.for, r.id))) continue;
-      if (now - d.abs > SHIFTS_PER_WEEK || rnd() >= OBLIGE_CHANCE) continue;
+      if (now - d.abs > SHIFTS_PER_WEEK || rnd() >= leaned(ctx, OBLIGE_CHANCE, r.id, "you")) continue;
       stamp("you", r.id, "OBLIGED", d.key, d.text);
     }
-    if (yourDeeds.length && commendedThisWeek(ctx, r.id) < COMMENDED_A_WEEK && rnd() < COMMEND_CHANCE) {
-      const d = yourDeeds[Math.floor(rnd() * yourDeeds.length)]!;
+    const worth = yourDeeds.map((d) => ({ d, w: commendWeight(ctx, r, d) })).filter((x) => x.w > 0);
+    if (worth.length && commendedThisWeek(ctx, r.id) < COMMENDED_A_WEEK && rnd() < leaned(ctx, COMMEND_CHANCE, r.id, "you")) {
+      const d = pick(rnd, worth, (x) => x.w)!.d;
       stamp("you", r.id, "COMMENDED", d.key, d.t);
     }
   }
   lostProperty(ctx, ctx.rng("goals.nb.lost"));
+}
+
+/** How an understudy stands with a neighbour, as a weight for whom it picks: 1 + regard, never under 1. */
+export function standing(ctx: Ctx, of: string, toward: string): number {
+  let reg = 0;
+  try { reg = ctx.regard(of, toward); } catch { reg = 0; }
+  return 1 + Math.max(0, Number.isFinite(reg) ? reg : 0);
+}
+/** Whom an understudy sends a slip of this kind: a lamp lit it may send to, by standing; crates first of those holding them. */
+export function askWhom(ctx: Ctx, r: Resident, kind: AskKind, good: Good, rnd: () => number): Resident | undefined {
+  const st = ctx.state;
+  const can = others(st, r.id).filter((x) => ctx.lampLit(x.id) && !cannotSend(ctx, r.id, x.id, kind));
+  const holding = kind === "crates" ? can.filter((x) => ctx.held(x.id, good) >= CRATES_ASKED) : [];
+  return pick(rnd, holding.length ? holding : can, (x) => standing(ctx, r.id, x.id));
+}
+/**
+ * Hang a peg, at a whistle it will look in at and no other: join an hour someone else has pegged that it will be about
+ * for, or one of its own trade. A delver or a clerk with no peg up hangs one at PEG_CHANCE_TRADE, the rest at PEG_CHANCE.
+ */
+export function hangOwnPeg(ctx: Ctx, r: Resident, rnd: () => number): void {
+  const n = nb(ctx), now = abs(ctx.state);
+  const own = n.pegs.some((p) => p.who === r.id && p.at > now);
+  const chance = (r.habit === "delver" || r.habit === "clerk") && !own ? PEG_CHANCE_TRADE : PEG_CHANCE;
+  if (rnd() >= chance) return;
+  const near = n.pegs.filter((p) => p.who !== r.id && p.at > now && p.at <= now + PEG_WHISTLES && willBeAbout(ctx, r.id, p.at));
+  const join = near.length && rnd() < 0.5 ? near[Math.floor(rnd() * near.length)]! : null;
+  if (join) { hang(n, r.id, join.at, join.under); return; }
+  const hours = Array.from({ length: PEG_WHISTLES }, (_, i) => now + 1 + i).filter((at) => willBeAbout(ctx, r.id, at));
+  if (hours.length) hang(n, r.id, hours[Math.floor(rnd() * hours.length)]!, PEG_BY_HABIT[r.habit]);
+}
+/** One of the person's deeds as the commending understudy reads it (rules.ts yourRecentDeeds). */
+export interface YourDeed { key: string; t: string; who?: string; for?: string; k?: string; p?: string; hooter?: boolean; routine?: boolean }
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const says = (text: string, word: string) => !!word && new RegExp(`(?<![A-Za-z0-9-])${esc(word)}(?![A-Za-z0-9-])`, "i").test(text);
+/**
+ * Whether, and how much, a deed of the person's is one this understudy would commend: 0 for routine Company work or a
+ * deed that concerned nobody it knows; otherwise a weight, highest for one done for it or its crew. It concerned them
+ * when it was done for them or their crew, or names them, their crew, a line their crew holds or a want of their own.
+ * A deed that sounded on the hooter is the town's news, and any understudy may commend it.
+ */
+export function commendWeight(ctx: Ctx, r: Resident, d: YourDeed): number {
+  const st = ctx.state;
+  if (d.routine) return 0;
+  if (d.for && (d.for === r.id || d.for === r.crewId || mates(st, d.for, r.id))) return 3;
+  const crew = st.crews.find((c) => c.id === r.crewId);
+  const touches = says(d.t, r.name) || (!!crew && says(d.t, crew.name)) || st.lines.some((l) => l.holder === r.crewId && says(d.t, l.id));
+  // A deed against them or their crew (a claim on their line, a fight their machine lost) is not one they commend.
+  if (touches) return AGAINST.test(d.t) ? 0 : 2;
+  let w: Want | null = null;
+  try { w = pinnedWant(ctx, r.id); } catch { w = null; }
+  if (w && !w.id.startsWith("goals.slip.") && w.title.length > 6 && d.t.toLowerCase().includes(wantFor(st, w, r.id).toLowerCase())) return 2;
+  return d.hooter ? 1 : 0;
 }

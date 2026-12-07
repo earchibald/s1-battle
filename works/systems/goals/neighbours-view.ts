@@ -12,7 +12,7 @@ import {
   sendAsk, setDoor, setPlate, slipLines, slipPosting, spanWords, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
 } from "./neighbours";
 import { boxHead, callPlace, noteOffers, offers, openBox, ordinal, sheetRows, takeOffer, type Offer } from "./sheet";
-import { putStamp, slice, stampFault } from "./rules";
+import { answersLine, putStamp, slice, stampFault } from "./rules";
 
 type Names = (text: string) => (Node | string)[];
 
@@ -351,7 +351,9 @@ export function sendFromCard(ctx: Ctx, id: string): HTMLElement {
   const shut = doorShut(n, "you", id);
   return h("div.g-who-sec.n-send",
     h("div.g-k", `A SLIP TO ${name.toUpperCase()}`),
-    h("div.g-who-line.g-dim", "Printed slips only. Two open at a time, and one to any one neighbour. A slip lapses after six whistles, and you are told only that it lapsed."),
+    // How they answer you, before you ask: the line at the head of BETWEEN YOU.
+    h("div.g-who-line.n-send-answers", answersLine(ctx, id)),
+    h("div.g-who-line.g-dim","Printed slips only. Two open at a time, and one to any one neighbour. A slip lapses after six whistles, and you are told only that it lapsed."),
     blocked ? h("div.g-who-line.n-blocked", blocked) : null,
     rows,
     h("div.n-door", h("span.g-k", "YOUR DOOR"),

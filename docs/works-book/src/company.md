@@ -61,6 +61,8 @@ Names follow four rules.
 | Buttons and headings | Brass plates and yard stencils: the shortest exact word | Software's words, and words added for colour |
 | A refusal | A storeman behind a wire hatch, saying what failed and what is missing | Apology |
 | The letter of engagement and the Induction card | Personnel, writing to a new hand who has not yet signed | A welcome, and any mention of a game |
+| The rule book, printed | The Company's rules department: numbered, exact, every figure given, no reason offered | Advice, and anything that is not so |
+| The rule book, in pencil | The hand who held the copy before: what they would do, in a line, and sometimes what it cost them | The rule said over again, and cheer |
 | This book | One engineer writing to another: the rule, the reason, the risk | Slogans |
 
 ## Rules of the voice

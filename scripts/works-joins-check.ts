@@ -108,7 +108,7 @@ const S = () => world.state;
 const P = () => world.state.player;
 const ind = () => G.slice(ctx).ind;
 const store = (g: Good) => P().store[g] ?? 0;
-const NAV = new Set(world.systems.filter((s) => s.nav || s.id === "trade" || s.id === "tote").map((s) => s.id)); // R5: trade and the Tote open as sheets
+const NAV = new Set(world.systems.filter((s) => s.nav || s.id === "trade" || s.id === "tote" || s.id === "handbook").map((s) => s.id)); // R5: trade and the Tote open as sheets, and so does the rule book
 const MINE = new Set(["goals", "lines", "trade", "town", "tote"]);
 
 const heard: Record<string, any[]> = {};

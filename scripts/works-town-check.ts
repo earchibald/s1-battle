@@ -22,7 +22,7 @@ import {
   available, badge, current, demo, docket, holdings, lend, openSlots, playerLoad, playerPlace, raiseCharter, subscribe, town, buyHatch,
   agenda, voteBylaw, orderOptions, giveOrder, buyWork, wallRoom, weekBook, footingsRoom, layFootings, footGoods, rollLines, postTown, giveMonument, layCourse,
   charterRoom, filledCount, slotCount, stillNeeds, released, schemeSize, cutTrain, openWeek, weekOpen, boutsOnGround,
-  wants, fitRoom, roomsOf, gate, townOffer, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, bylawTieWords, onRunSold, shelfLabel, drawLeft, trainRoom,
+  wants, fitRoom, roomsOf, gate, townOffer, WANT, clerkMayPick, clerkPick, whenIn, bylawStreets, bylawTieWords, onRunSold, shelfLabel, drawLeft, trainRoom, simVote,
 } from "../works/places/town/rules";
 import { COURSE_BILL, POSTING, ROOMS, ROOM_BY_KEY, SHARES, T } from "../works/places/town/model";
 
@@ -239,7 +239,46 @@ for (const people of [3, 12]) {
   check(wk1 === Math.min(SHARES.charterWeek * c.share!, third), "a charter takes two shares a week from one resident, or a third of its fee if that is less");
   check(room2 === -1 || room2 <= Math.min(SHARES.charterWeek * c.share!, third - wk1), "the next week opens two shares more, never past a third of the fee");
   check(c.fee === Math.ceil((c.plan! * c.hands!) / 24 / 10) * 10, "the fee is the plan times lamps lit over 24");
+  // A subscription to a charter another resident raised is a deed done for the raiser, recorded once a charter.
+  const subs = Object.keys(c.subs).filter((x) => x !== "you");
+  const once = subs.filter((x) => ctx.betweenWhy(x, "you").filter((d) => /subscribed to your charter/.test(d.t)).length === 1);
+  console.log(`  ${subs.length} understudies subscribed to the person's charter; ${once.length} recorded once each for the person`);
+  check(once.length === subs.length && !ctx.betweenWhy("you", "you").length, "each understudy's subscription to the person's charter is recorded once for the person, and the person's own is not");
   conserved(w, base, `after the charter at ${people} people`);
+}
+
+// ---------------------------------------------------------------- the Mayor's vote, leaned by regard
+{
+  // A voter with no candidate of its own crew votes for the candidate it stands best with when any stands above
+  // VOTE_REGARD with it. Pushed high toward one candidate, the voters outside both crews carry that candidate clearly
+  // more often than with it pushed low.
+  const tally = (push: number): { a: number; n: number } => {
+    let a = 0, n = 0;
+    for (const sd of [seed0, seed0 + 1, seed0 + 2]) {
+      const w = new World(newWorld(sd, "you", 24)).use([townSystem]);
+      const ctx = w.ctx, rs = ctx.state.residents.filter((r) => !r.isPlayer);
+      const A = rs[0]!, B = rs.find((r) => r.crewId !== A.crewId)!;
+      const voters = rs.filter((r) => r.crewId !== A.crewId && r.crewId !== B.crewId);
+      for (const v of voters) {
+        ctx.did(A.id, v.id, push, push > 0 ? "a check's deed" : "a check's slight");
+        // B listed first, so a tie on crates placed falls to B: the lean is all A has.
+        if (simVote(ctx, v.id, [B.id, A.id], ctx.rng(`check.vote.${v.id}`)) === A.id) a++;
+        n++;
+      }
+    }
+    return { a, n };
+  };
+  const hi = tally(3), lo = tally(-3);
+  console.log(`Mayor's vote outside the candidates' crews: ${hi.a} of ${hi.n} for the candidate with regard pushed high, ${lo.a} of ${lo.n} pushed low`);
+  check(hi.n > 20 && hi.a / hi.n > lo.a / lo.n + 0.4, `voters outside the candidates' crews carry the candidate they stand well with clearly more often (${hi.a}/${hi.n} against ${lo.a}/${lo.n})`);
+  // Own crew still comes first.
+  const w = new World(newWorld(seed0, "you", 24)).use([townSystem]);
+  const ctx = w.ctx, rs = ctx.state.residents.filter((r) => !r.isPlayer);
+  const v = rs[0]!, mate = rs.find((r) => r.id !== v.id && r.crewId === v.crewId), other = rs.find((r) => r.crewId !== v.crewId)!;
+  if (mate) {
+    ctx.did(other.id, v.id, 6, "a check's deed");
+    check(simVote(ctx, v.id, [other.id, mate.id], ctx.rng("check.vote.crew")) === mate.id, "a voter with a candidate of its own crew votes for them, whatever passed with another");
+  }
 }
 
 // ---------------------------------------------------------------- meetings

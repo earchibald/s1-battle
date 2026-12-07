@@ -227,6 +227,8 @@ export interface TradeSlice {
   standing?: { sent: number; missed?: number } | null;
   /** How each want ended, and at which absolute whistle, for PASSED (the last 40). */
   wantLog?: WantEnd[];
+  /** The week (absolute whistle over SHIFTS_PER_WEEK) each understudy last sent a hold unasked. */
+  unasked?: Record<string, number>;
 }
 export interface WantEnd { id: string; by: string; who?: string; lineId: string; good: Good; qty: number; end: "filled" | "lapsed" | "carters"; filler?: string; at: number }
 function logWant(ctx: Ctx, w: Want, end: WantEnd["end"], filler?: string): void {
@@ -737,22 +739,10 @@ export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
         text: `Feed ${l.id}: its ${GOOD_LABEL[g]} bin holds ${have} of ${BIN_CAP}. ${HOLD} from ${srcLabel(ctx, sup.spec.from)}${sup.q.buy ? `, ${sup.q.buy} cr out` : ""}${kept ? `, which ${kept} is waiting on` : ""}. Fed, the line makes ${FEED_ADDS} crates more, about ${added} cr.` });
     }
     if (mayCarry(ctx, l, who) && dockNow >= HOLD) {
-      const tos = ["gate", "store", ...st.lines.filter((x) => RECIPE[x.good].includes(l.good) && (x.holder === null || x.holder === crewId)).map((x) => `bin:${x.id}`)];
-      const worthOf = (spec: RunSpec, q: Quote) => q.feeds ? feedWorth(ctx, lineById(st, spec.to.slice(4))!) : spec.to === "store" ? HOME_WORTH * HOLD * gatePay(st, s, l.good) : q.net;
-      let best: { spec: RunSpec; q: Quote; w: number } | null = null;
-      for (const to of tos) {
-        const spec: RunSpec = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to };
-        if (pend.mine.has(postKey(crewPosting(ctx, spec, "")))) continue;
-        if (to.startsWith("bin:") && (s.lines[to.slice(4)]?.bin[l.good] ?? 0) + (pend.binIn[`${to.slice(4)}:${l.good}`] ?? 0) + HOLD > BIN_CAP && lineById(st, to.slice(4))?.holder === crewId) continue;
-        const q = quoteRun(ctx, spec, who);
-        if (!q.ok) continue;
-        const w = worthOf(spec, q);
-        if (!best || w > best.w) best = { spec, q, w };
-      }
+      const best = dockSale(ctx, who, l, pend, true);
       if (best) {
         const full = dockNow >= DOCK_CAP - HOLD;
-        out.push({ asker: "crew", need: full ? 6 : 2, pay: best.q.net,
-          posting: crewPosting(ctx, best.spec, `${l.id} dock to ${best.spec.to === "store" ? "home" : best.spec.to === "gate" ? "the gate" : best.spec.to.slice(4)}`),
+        out.push({ asker: "crew", need: full ? 6 : 2, pay: best.q.net, posting: dockPosting(ctx, l, best.spec),
           text: `The ${l.id} dock holds ${ls.dock} of ${DOCK_CAP}${out0 ? `, ${out0} already posted` : ""}${ls.dock >= DOCK_CAP ? ", full: the line has stopped" : full ? ", nearly full: a full dock stops the line" : ""}. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}${best.q.pay ? `, ${best.q.pay} cr${best.q.toll ? ` less ${best.q.toll} cr in tolls` : ""}` : best.q.feeds ? ", feeding it" : ""}.` });
       }
       // The crew's crates are the resident's to carry home as well as to sell (R1a): on the board beside the sale.
@@ -765,6 +755,82 @@ export function crewOffers(ctx: Ctx, who: string, at?: number): Offer[] {
     }
   }
   return out.sort((a, b) => b.need - a.need || b.pay - a.pay);
+}
+/**
+ * Where a hold off `l`'s dock does most good for `who`: the gate, a bin of the crew's or the Company's that eats it, or (with
+ * `home`) `who`'s store, reckoned at HOME_WORTH. A bin of the crew's that the crew's postings will fill is passed over;
+ * with `pend.mine`, so is a carry `who` has posted already.
+ */
+function dockSale(ctx: Ctx, who: string, l: WorksLine, pend: Pending | null, home: boolean): { spec: RunSpec; q: Quote; w: number } | null {
+  const st = ctx.state, s = slice(ctx), crewId = crewOf(ctx, who);
+  const tos = ["gate", ...(home ? ["store"] : []), ...st.lines.filter((x) => RECIPE[x.good].includes(l.good) && (x.holder === null || x.holder === crewId)).map((x) => `bin:${x.id}`)];
+  const worthOf = (spec: RunSpec, q: Quote) => q.feeds ? feedWorth(ctx, lineById(st, spec.to.slice(4))!) : spec.to === "store" ? HOME_WORTH * HOLD * gatePay(st, s, l.good) : q.net;
+  let best: { spec: RunSpec; q: Quote; w: number } | null = null;
+  for (const to of tos) {
+    const spec: RunSpec = { from: `dock:${l.id}`, good: l.good, crates: HOLD, to };
+    if (pend?.mine.has(postKey(crewPosting(ctx, spec, "")))) continue;
+    if (to.startsWith("bin:") && (s.lines[to.slice(4)]?.bin[l.good] ?? 0) + (pend?.binIn[`${to.slice(4)}:${l.good}`] ?? 0) + HOLD > BIN_CAP && lineById(st, to.slice(4))?.holder === crewId) continue;
+    const q = quoteRun(ctx, spec, who);
+    if (!q.ok) continue;
+    const w = worthOf(spec, q);
+    if (!best || w > best.w) best = { spec, q, w };
+  }
+  return best;
+}
+function dockPosting(ctx: Ctx, l: WorksLine, spec: RunSpec): Box {
+  return crewPosting(ctx, spec, `${l.id} dock to ${spec.to === "store" ? "home" : spec.to === "gate" ? "the gate" : spec.to.slice(4)}`);
+}
+/**
+ * A crew's dock standing at this many crates or more at a whistle with no carry off it posted by any member is carried by
+ * the first crew-mate who looks in, in its first open box, ahead of everything else it might post: the crew shares the
+ * carrying, so that a member who is away does not find the line stopped.
+ */
+export const CREW_DOCK_CALL = 8;
+/** With a carry off the dock posted for a whistle already, a second crew-mate carries too while this many would be left. */
+export const CREW_DOCK_SECOND = 2 * HOLD;
+/** Carries off `lineId`'s dock that members of `crewId` have posted for the whistle `at` (a hold home among them). */
+export function crewCarriesAt(ctx: Ctx, crewId: string, lineId: string, at: number): number {
+  let n = 0;
+  for (const m of ctx.crew(crewId)?.members ?? []) {
+    const p = ctx.posting(m, at);
+    if (p?.kind === "crew" && p.by === "trade" && String(p.data?.from ?? "") === `dock:${lineId}`) n++;
+  }
+  return n;
+}
+/**
+ * The crates on a held line's dock when the call reaches the whistle `at`, as its holder's postings stand: what it makes
+ * at each whistle up to `at` (a full dock makes nothing), less the crew's carries off it posted for the whistles before.
+ */
+export function dockAt(ctx: Ctx, l: WorksLine, at: number): number {
+  const ls = slice(ctx).lines[l.id];
+  if (!ls) return 0;
+  const made = RECIPE[l.good].every((g) => (ls.bin[g] ?? 0) >= FEED) ? OUT_FED : OUT_UNFED;
+  let d = ls.dock;
+  for (let b = nowAbs(ctx.state) + 1; b <= at; b++) {
+    if (d < DOCK_CAP) d = Math.min(DOCK_CAP, d + made);
+    if (b < at && l.holder) d = Math.max(0, d - HOLD * crewCarriesAt(ctx, l.holder, l.id, b));
+  }
+  return d;
+}
+/**
+ * The crew's call on `who`'s box at `at`: a carry off a dock of the crew's that will stand at CREW_DOCK_CALL or more at that
+ * whistle with no member's carry posted for it, to the best sale or feed (never home). Null when no dock calls.
+ */
+export function crewDockCall(ctx: Ctx, who: string, at: number): Offer | null {
+  const crewId = crewOf(ctx, who);
+  for (const l of ctx.state.lines) {
+    if (l.holder !== crewId || !mayCarry(ctx, l, who)) continue;
+    // What the crew has posted for that whistle already is taken off first. A second hand at the same whistle carries
+    // while two holds would still stand after the first: two hands in at once take the dock down, so that it has room
+    // for the whistles when nobody in the crew is in.
+    const posted = crewCarriesAt(ctx, crewId, l.id, at), left = dockAt(ctx, l, at) - HOLD * posted;
+    if (left < (posted ? CREW_DOCK_SECOND : CREW_DOCK_CALL)) continue;
+    const best = dockSale(ctx, who, l, null, false);
+    if (!best) continue;
+    return { asker: "crew", need: 6, pay: best.q.net, posting: dockPosting(ctx, l, best.spec),
+      text: `The ${l.id} dock will hold ${dockAt(ctx, l, at)} of ${DOCK_CAP} at ${boxHead(ctx, at)} and nobody in the crew has posted a carry off it. Carry ${HOLD} ${GOOD_LABEL[l.good]} to ${dstLabel(ctx, best.spec.to)}.` };
+  }
+  return null;
 }
 /**
  * The pinned want of `who` that taking `n` crates of `g` out of their store would leave short ("the front door and step"),
@@ -1170,11 +1236,23 @@ export function settle(ctx: Ctx): Done[] {
       else { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, "every waybill was gone"); }
     } else if (p.kind === "crew") {
       const spec: RunSpec = { from: String(p.data?.from ?? ""), good: String(p.data?.good ?? "grit") as Good, crates: HOLD, to: String(p.data?.to ?? "") };
-      const q = carry(ctx, spec, who);
+      let q = carry(ctx, spec, who), moved = spec, note: string | undefined;
+      // A carry off the crew's own dock whose bin is gone by its whistle (the line changed hands, the bin filled) still
+      // clears the dock: the best sale left for the hold, at no more than the job printed (and never under the day rate).
+      const dockLine = spec.from.startsWith("dock:") && spec.to !== "store" ? lineById(st, spec.from.slice(5)) : undefined;
+      if (!q.ok && dockLine && dockLine.holder === crewOf(ctx, who)) {
+        const cap = Math.max(printedWorth(p), GATE_CARRIAGE), was = q.why;
+        const alt = [dockSale(ctx, who, dockLine, null, false)?.spec, { ...spec, to: "gate" }].find((x) => {
+          if (!x || x.to === spec.to) return false;
+          const a = quoteRun(ctx, x, who);
+          return a.ok && a.pay - a.buy - a.toll <= cap;
+        });
+        if (alt) { q = carry(ctx, alt, who); moved = alt; note = `${was ?? "the bin was gone"}; carried to ${dstLabel(ctx, alt.to)} instead`; }
+      }
       if (!q.ok) { instead(q.why ?? "the crew's job could not go"); continue; }
       if (q.pay) credit(ctx, who, q.pay, "the crew's crates sold");
-      rec("crew", `carried ${q.label}`, q.pay - q.buy - q.toll, q.feeds ? "feeding the crew's line" : undefined);
-      heard(spec.good, q.crates, q.pay, spec.from, spec.to);
+      rec("crew", `carried ${q.label}`, q.pay - q.buy - q.toll, q.feeds ? "feeding the crew's line" : note);
+      heard(moved.good, q.crates, q.pay, moved.from, moved.to);
     } else if (p.kind === "want") {
       const fid = p.data?.favour;
       if (fid !== undefined) {
@@ -1191,6 +1269,7 @@ export function settle(ctx: Ctx): Done[] {
       const q = carry(ctx, sup.spec, who);
       if (!q.ok) { instead(q.why ?? "the want could not be carried"); continue; }
       fillWant(ctx, w, who, q.crates);
+      if (w.who) ctx.did(who, w.who, 1, `carried ${q.crates} ${GOOD_LABEL[w.good]} ${w.home ? "home" : `to the ${w.lineId} bin`} on a want`);
       if (!w.favour) credit(ctx, who, w.price, "a neighbour's want");
       rec("want", `carried ${q.label} on ${w.who ? `${nameOf(ctx, w.who)}'s` : `${crewName(ctx, w.by)}'s`} want`, (w.favour ? 0 : w.price) - q.buy - q.toll, w.favour ? "for a favour" : undefined);
       heard(w.good, q.crates, w.favour ? 0 : w.price, sup.spec.from, sup.spec.to);
@@ -1576,6 +1655,8 @@ function payFavour(ctx: Ctx, f: Favour, who: string): { ok: boolean; why?: strin
   }
   f.paid = st.clock.shift; f.paidBy = who; f.red = false;
   if (who !== f.owedBy) f.gift = true;
+  ctx.did(who, f.heldBy, 2, `paid a favour: ${callText(ctx, f)}`);
+  if (who !== f.owedBy) ctx.did(who, f.owedBy, 1, `paid the favour owed to ${f.heldBy === "you" ? st.player.name : nameOf(ctx, f.heldBy)}`);
   if (f.heldBy === "you" || f.owedBy === "you" || who === "you" || mates(ctx, "you", f.owedBy)) {
     const payer = who === "you" ? st.player.name : whoName(ctx, who);
     ctx.notice(who === f.owedBy
@@ -1585,7 +1666,16 @@ function payFavour(ctx: Ctx, f: Favour, who: string): { ok: boolean; why?: strin
   }
   return { ok: true, cost };
 }
-/** Frozen while the debtor's lamp is out; a holder who looks in calls theirs; a missed week goes red. */
+/** A holder's chance, at a look-in, of calling in a favour six shifts old or more, before regard. */
+export const FAVOUR_CALL = 0.3;
+/**
+ * The chance `holder` calls in a favour `debtor` owes, at a look-in: FAVOUR_CALL at regard 0, later for a debtor it stands
+ * well with, sooner for one it does not (0.14 at the warmest, 0.55 at the coldest).
+ */
+export function callChance(ctx: Ctx, holder: string, debtor: string): number {
+  return clamp(FAVOUR_CALL / Math.max(0.1, 1 + REGARD_LEAN * ctx.regard(holder, debtor)), 0.03, 0.97);
+}
+/** Frozen while the debtor's lamp is out; a holder who looks in calls theirs, by regard; a missed week goes red. */
 function favoursTick(ctx: Ctx): void {
   const st = ctx.state, s = slice(ctx), shift = st.clock.shift, now = nowAbs(st);
   const rnd = ctx.rng("trade.favours");
@@ -1601,7 +1691,7 @@ function favoursTick(ctx: Ctx): void {
     }
     if (f.frozen !== undefined) continue;
     if (!f.call) {
-      if (f.heldBy === "you" || !ctx.present(f.heldBy) || shift - f.shift < 6 || rnd() >= 0.3) continue;
+      if (f.heldBy === "you" || !ctx.present(f.heldBy) || shift - f.shift < 6 || rnd() >= callChance(ctx, f.heldBy, f.owedBy)) continue;
       const service: Service = rnd() < 0.8 ? "haul" : "guard";
       const c = serviceFor(ctx, crewOf(ctx, f.heldBy), service) ?? serviceFor(ctx, crewOf(ctx, f.heldBy), "haul");
       if (!c) continue;
@@ -1611,6 +1701,7 @@ function favoursTick(ctx: Ctx): void {
     }
     if (shift > f.call.due && !f.red) {
       f.red = true;
+      ctx.did(f.owedBy, f.heldBy, -2, `let a favour owed go red: ${callText(ctx, f)}`);
       if (f.owedBy === "you" || f.heldBy === "you" || mates(ctx, "you", f.owedBy))
         ctx.notice(`${NameOf(ctx, f.owedBy)} missed the week on a favour owed to ${f.heldBy === "you" ? "you" : whoName(ctx, f.heldBy)}. It stands in red, and ${f.owedBy === "you" ? "you" : nameOf(ctx, f.owedBy)} may ask no favour until it is paid.`, { place: "trade", cause: whoName(ctx, f.owedBy) });
     }
@@ -1644,9 +1735,10 @@ export function giftRoom(ctx: Ctx, from: string, to: string): number {
 /**
  * Give crates from your own store to another resident's, on a docket that names who gave it: three holds a week to
  * residents outside your crew, and no limit to a crew-mate. It is the giver's press, and their crates. Credits are never
- * given. `why` is the docket's reason when there is one ("on a slip").
+ * given. `why` is the docket's reason when there is one ("on a slip"). `unasked` names what the receiver wants the crates
+ * for when nobody asked ("the attic"): the docket then reads as a slip's answer does, "mara sent you 2 plate for the attic".
  */
-export function giveCrates(ctx: Ctx, from: string, to: string, g: Good, n: number, why?: string): string | null {
+export function giveCrates(ctx: Ctx, from: string, to: string, g: Good, n: number, why?: string, unasked?: string): string | null {
   const st = ctx.state, s = slice(ctx);
   n = Math.floor(n);
   if (from === to) return "Not to yourself";
@@ -1661,9 +1753,66 @@ export function giveCrates(ctx: Ctx, from: string, to: string, g: Good, n: numbe
   const now = nowAbs(st);
   s.gifts = [...s.gifts, { from, to, good: g, n, at: now, week: Math.floor(now / SHIFTS_PER_WEEK) }].slice(-40);
   const giver = from === "you" ? st.player.name : whoName(ctx, from);
+  // A hold given is a deed of the giver's for the receiver, recorded here once whichever way the crates were sent.
+  ctx.did(from, to, n / HOLD, unasked ? `sent ${n} ${GOOD_LABEL[g]} unasked, for ${unasked}` : why ? `sent ${n} ${GOOD_LABEL[g]} ${why}` : `gave ${n} ${GOOD_LABEL[g]}`);
   if (from === "you" || to === "you" || mates(ctx, "you", from) || mates(ctx, "you", to))
-    ctx.notice(`Given: ${n} ${GOOD_LABEL[g]} from ${giver} to ${to === "you" ? "you" : whoName(ctx, to)}${why ? `, ${why}` : ""}. The ledger at the gate records who gave it.`, { place: "trade", cause: giver });
+    ctx.notice(unasked
+      ? `${from === "you" ? "You" : nameOf(ctx, from)} sent ${to === "you" ? "you" : nameOf(ctx, to)} ${n} ${GOOD_LABEL[g]} for ${unasked}. Nobody asked; the ledger at the gate records who gave it.`
+      : `Given: ${n} ${GOOD_LABEL[g]} from ${giver} to ${to === "you" ? "you" : whoName(ctx, to)}${why ? `, ${why}` : ""}. The ledger at the gate records who gave it.`, { place: "trade", cause: giver });
   return null;
+}
+/** An understudy's chance, at a look-in, of sending a hold unasked to a resident it stands well with, before lean. */
+export const UNASKED_CHANCE = 0.25;
+/** The regard an understudy must have for a resident before it sends them crates unasked. */
+export const UNASKED_REGARD = 2;
+interface PinRead { id: string; title: string; needs: { good: Good; need: number; have: number }[] }
+/** A resident's pinned want and its crate needs, read through ctx.wants defensively, or null. */
+function pinRead(ctx: Ctx, who: string): PinRead | null {
+  let id: string | null = null, list: unknown[] = [];
+  try { id = ctx.pinOf(who); } catch { id = null; }
+  if (!id) return null;
+  try { list = ctx.wants(who) ?? []; } catch { list = []; }
+  const w = (Array.isArray(list) ? list : []).find((x) => (x as { id?: unknown })?.id === id) as { title?: unknown; needs?: { of?: string; good?: Good; have?: number; need?: number }[] } | undefined;
+  if (!w) return null;
+  const needs = (Array.isArray(w.needs) ? w.needs : []).filter((n) => n && n.of === "crates" && n.good && GOODS.includes(n.good))
+    .map((n) => ({ good: n.good!, need: Number(n.need) || 0, have: Number(n.have) || 0 }));
+  return { id, title: typeof w.title === "string" && w.title ? w.title : "the want pinned", needs };
+}
+/** A pinned want's title as the docket names it for `to`: "the attic", "your share of the Baths", "ox's share of the Baths". */
+function wantWords(ctx: Ctx, title: string, to: string): string {
+  if (/^Your\b/.test(title)) return to === "you" ? title.replace(/^Your/, "your") : `${nameOf(ctx, to)}'s${title.slice(4)}`;
+  return title.replace(/^(The|A|An)\b/, (m) => m.toLowerCase());
+}
+/**
+ * Unasked help: an understudy who looks in, and holds a hold or more of a good beyond what its own pinned want needs (and
+ * what it has posted out of its store), sends one hold of it to the resident it stands best with, at regard
+ * UNASKED_REGARD or more, whose pinned want is short of that good, at ctx.lean(UNASKED_CHANCE). Once a week a giver at
+ * most, within the gift limits (giveCrates keeps them). Between understudies as toward the person.
+ */
+export function giveUnasked(ctx: Ctx): void {
+  const st = ctx.state, s = slice(ctx), wk = Math.floor(nowAbs(st) / SHIFTS_PER_WEEK);
+  const pins = new Map<string, PinRead | null>();
+  const pinOf = (who: string) => { if (!pins.has(who)) pins.set(who, pinRead(ctx, who)); return pins.get(who) ?? null; };
+  const rnd = ctx.rng("trade.unasked");
+  for (const r of st.residents) {
+    if (r.isPlayer || !ctx.present(r.id) || (s.unasked?.[r.id] ?? -1) === wk) continue;
+    const own = pinOf(r.id), out = pendingFor(ctx, r.id).storeOut;
+    const spare = GOODS.filter((g) => ctx.held(r.id, g) - (out[g] ?? 0) - (own?.needs.filter((n) => n.good === g).reduce((a, n) => a + n.need, 0) ?? 0) >= HOLD);
+    if (!spare.length) continue;
+    let best: { to: string; g: Good; words: string; reg: number } | null = null;
+    for (const x of st.residents) {
+      if (x.id === r.id) continue;
+      const reg = ctx.regard(r.id, x.id);
+      if (reg < UNASKED_REGARD || (best && reg <= best.reg)) continue;
+      const p = pinOf(x.id);
+      // A pin on a slip is an ask: the slip is answered as a slip.
+      if (!p || p.id.startsWith("goals.slip.") || giftRoom(ctx, r.id, x.id) < HOLD) continue;
+      const n = p.needs.find((nd) => nd.need > nd.have && spare.includes(nd.good));
+      if (n) best = { to: x.id, g: n.good, words: wantWords(ctx, p.title, x.id), reg };
+    }
+    if (!best || rnd() >= ctx.lean(UNASKED_CHANCE, r.id, best.to)) continue;
+    if (giveCrates(ctx, r.id, best.to, best.g, HOLD, undefined, best.words) === null) (s.unasked ??= {})[r.id] = wk;
+  }
 }
 /**
  * The crates ask (neighbours.md, "Ask, by name", slip 2), answered: `who` pressed to send the crates `from` asked for.
@@ -1782,6 +1931,17 @@ export function pinShort(ctx: Ctx, who: string): { good: Good; short: number } |
   const left = Number(short.need) - Number(short.have) - posted;
   return left > 0 ? { good: short.good!, short: left } : null;
 }
+/** How far a step of regard leans an understudy's weight on carrying a named resident's want, and its call on a favour. */
+export const REGARD_LEAN = 0.15;
+/**
+ * What an understudy reckons a neighbour's want worth carrying: its pay, leaned by how `carrier` stands toward the wanter
+ * (unchanged at regard 0, about a third more for a crew-mate, about half for a cold one). A want with no named wanter, and
+ * a want that pays nothing, is weighed at its pay.
+ */
+export function wantWeight(ctx: Ctx, carrier: string, o: Offer): number {
+  if (o.posting.kind !== "want" || !o.who || o.pay <= 0) return o.pay;
+  return o.pay * Math.max(0, 1 + REGARD_LEAN * ctx.regard(carrier, o.who));
+}
 /**
  * An understudy who looks in fills its open boxes, under exactly the person's rules: one posting a box, chosen among the
  * same offers the person is shown, each box's offers taking account of the boxes filled before it. A hauler takes the
@@ -1792,6 +1952,13 @@ export function simPost(ctx: Ctx): void {
   const st = ctx.state, rnd = ctx.rng("trade.sheets"), prnd = ctx.rng("trade.pin");
   for (const r of st.residents) {
     if (r.isPlayer || !ctx.present(r.id)) continue;
+    // The crew shares the carrying: a dock of the crew's that will stand at CREW_DOCK_CALL or more at a whistle nobody in
+    // the crew has posted a carry for is carried by the first who looks in, ahead of town shares and waybills.
+    for (const at of ctx.boxes()) {
+      if (ctx.posting(r.id, at)) continue;
+      const call = crewDockCall(ctx, r.id, at);
+      if (call) postOffer(ctx, r.id, at, call);
+    }
     // A hand's share at the wall and the train is held for them: an understudy who is in carries for it first.
     const needs = townNeeds(ctx, r.id);
     for (const at of ctx.boxes()) {
@@ -1819,9 +1986,16 @@ export function simPost(ctx: Ctx): void {
       // A hold home is taken for a pin, above; here the crew's offers are its feeds and sales.
       const crew = crewOffers(ctx, r.id, at).filter((o) => o.posting.data?.to !== "store"), nb = neighbourOffers(ctx, r.id, at), co = companyOffers(ctx, r.id, at), town = townOffer(ctx);
       const opts: { o: Offer | null; w: number }[] = [];
-      for (const o of crew.slice(0, 2)) opts.push({ o, w: o.pay + (/nearly full|full: the line has stopped/.test(o.text) ? 40 : 0) + (r.habit === "hauler" ? 0 : 15) });
-      // A debt of their own is an obligation: it comes before pay. A crew-mate's, now and then, as a gift.
-      for (const o of nb.slice(0, 2)) opts.push({ o, w: o.pay + (o.need === 5 ? 150 : o.need === 4 ? 30 : 0) });
+      // Feeds come first in the crew's order of need; a carry off the crew's dock is weighed beside them, never crowded out.
+      const considered = crew.slice(0, 2);
+      for (const o of crew) if (!considered.includes(o) && String(o.posting.data?.from ?? "").startsWith("dock:")) considered.push(o);
+      for (const o of considered) opts.push({ o, w: o.pay + (/nearly full|full: the line has stopped/.test(o.text) ? 40 : 0) + (r.habit === "hauler" ? 0 : 15) });
+      // A debt of their own is an obligation: it comes before pay. A crew-mate's, now and then, as a gift. A neighbour's
+      // want is weighed by how the carrier stands toward the wanter: those who have helped them come first, and what
+      // nobody will carry is left to the Company's carters.
+      const nbw = nb.map((o) => ({ o, w: o.need === 5 || o.need === 4 ? o.pay + (o.need === 5 ? 150 : 30) : wantWeight(ctx, r.id, o) }))
+        .sort((a, b) => (b.o.need ?? 0) - (a.o.need ?? 0) || b.w - a.w);
+      for (const x of nbw.slice(0, 2)) opts.push(x);
       // R9: the Company's work needs no press. A box left open is worked on its waybill at the call, so an understudy
       // weighs the best waybill as the open box and leaves the box open when nothing else is worth more.
       opts.push({ o: null, w: co[0]?.pay ?? GATE_CARRIAGE });
@@ -1880,6 +2054,7 @@ export function onWhistle(ctx: Ctx): void {
   postWants(ctx);
   carters(ctx);
   favoursTick(ctx);
+  giveUnasked(ctx);
   simPost(ctx);
   tally(ctx);
   postEarly(ctx);

@@ -33,6 +33,7 @@ Every line has one hearing a week, at a fixed day and whistle, and can change ha
 - A crew files one claim at a hearing and none on a line it holds.
 - No crew files against a crew that holds fewer lines than it does. A crew that lost a line to another crew may reply for it at the line's next hearing whatever the count. So the crew that wins may not press, the crew that loses may always answer, and the crew with most lines is the one everybody may go for.
 - The Company's gangs file against anyone.
+- Each crew has one crew across the way, fixed when the town is built: Branch 07 and Branch 19, Branch 12 and Branch 23, Branch 31 and Branch 36. The yard's docket names it and says what it holds. It changes no rule about who may file. It is there so that a crew has one other crew to watch. In the prototype an understudy weighs the lines of the crew across the way first ([The prototype](#prototype)), and in an era with 24 houses let a line passes between crews 41 times {model}.
 - The docket for a hearing closes three whistles before it, which is a day. Entries are sealed then: the machine fights as it was fitted at that moment, and until the bell a claimant's entry is shown to other crews only as "entry sealed". The day's notice also lets the Tote open a market on the fight (see [The Tote](#tote)).
 - A claim may be withdrawn while the docket is open. The charge is not returned.
 - If the claim falls void because the claimant's own crew took the line first, the charge and the fee come back.

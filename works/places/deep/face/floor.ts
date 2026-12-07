@@ -17,6 +17,14 @@ export const C = {
 };
 /** The player's machine, then the units. */
 export const SEAT = ["#f0b63a", "#e2694f", "#b9a2f2"];
+/** A neighbour's machine on the player's side: the friendly colour, not the player's own amber. */
+export const FRIEND = "#6fd3b4";
+/** The colour machine i is drawn and listed in: amber for the player's, the friendly green for a neighbour's, then the units'. */
+export function seatColour(face: Face, i: number): string {
+  if (i === 0) return SEAT[0]!;
+  if (!face.isUnit(i)) return FRIEND;
+  return SEAT[face.units().indexOf(i) + 1] ?? SEAT[1]!;
+}
 const MONO = `"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
 const HEAD = `"Bebas Neue", "Oswald", "Arial Narrow", sans-serif`;
 const TAU = Math.PI * 2;
@@ -107,6 +115,7 @@ export class Floor {
   private S = 27.6;
   private dpr = 1;
   private names: string[];
+  private cols: string[];
   private stat: { front: number; back: number; half: number; radius: number; kind: string; torchRange: number; torchHalf: number; full: number }[];
   private rng = makeRng(0xface);
   private sparks: Spark[] = [];
@@ -124,6 +133,7 @@ export class Floor {
     this.ground = face.ground;
     this.liveFloor = !!FLOORS[face.floor].live;
     this.names = face.ids.map((_, i) => face.name(i));
+    this.cols = face.ids.map((_, i) => seatColour(face, i));
     this.stat = face.ids.map((_, i) => {
       const b: Bot = face.bot(i);
       const f = b.footprint;
@@ -738,7 +748,7 @@ export class Floor {
     const { S } = this;
     const b = snap.bots[i]!;
     const st = this.stat[i]!;
-    const col = SEAT[i] ?? SEAT[1]!;
+    const col = this.cols[i] ?? SEAT[1]!;
     if (b.out === "pitted" && b.pitFall >= 1) return;
     const px = this.sx(b.x), py = this.sy(b.y);
     const lift = 1 + b.z * 0.14;
@@ -941,7 +951,7 @@ export class Floor {
     const b = snap.bots[i]!;
     const st = this.stat[i]!;
     if (b.out === "pitted") return;
-    const col = SEAT[i] ?? SEAT[1]!;
+    const col = this.cols[i] ?? SEAT[1]!;
     const px = this.sx(b.x);
     let py = this.sy(b.y) - (st.radius + 0.55) * S - b.z * 4;
     const below = this.sy(b.y) + (st.radius + 0.55) * S + 22;

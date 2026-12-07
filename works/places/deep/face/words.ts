@@ -160,7 +160,9 @@ export function forecast(face: Face, i: number, act: ActKey = "wait"): Forecast 
   });
   const aimId = [...aims.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   if (f.bot(i).eliminated !== "pitted") path.push({ ...f.bot(i).p });
-  const other = i === 0 ? f.markIndex() : 0;
+  // Gaps are read against the other side: the player's machine against the marked unit, a neighbour's against the unit
+  // it goes for, a unit against the player's machine (or the neighbour's once the player's is out).
+  const other = i === 0 ? f.markIndex() : f.isUnit(i) ? (f.oursAlive()[0] ?? 0) : Math.max(0, f.ids.indexOf(f.mateTarget(f.bot(i))));
   const gap = (ps: { x: number; y: number }[]) => Math.hypot(ps[i]!.x - ps[other]!.x, ps[i]!.y - ps[other]!.y);
   const g0 = gap(rep.pos0);
   const g1 = gap(rep.pos1);
@@ -254,17 +256,24 @@ export function resultWords(face: Face): { head: string; lines: string[] } {
     lines.push(`Every machine is out at ${at}.`);
   } else if (o.win) {
     head = "The face is yours";
-    lines.push(`The Company's machines are out at ${at}.`);
+    const by = face.mates().find((i) => face.bot(i).alive);
+    lines.push(!face.own.alive && by !== undefined ? `The Company's machines are out at ${at}. ${face.name(0)} was out before the end: ${face.name(by)} finished the face.` : `The Company's machines are out at ${at}.`);
   } else {
     head = "The face is lost";
-    lines.push(`${face.name(0)} is out at ${at}. It is winched home for repair and the cab is pulled back to the inset.`);
+    const mates = face.mates().map((i) => face.name(i));
+    lines.push(mates.length ? `${face.name(0)} and ${mates.join(" and ")} are both out at ${at}. Both are winched home for repair and the cab is pulled back to the inset.` : `${face.name(0)} is out at ${at}. It is winched home for repair and the cab is pulled back to the inset.`);
   }
-  for (let i = 1; i < face.ids.length; i++) {
+  for (const i of face.units()) {
     const b = face.bot(i);
     if (b.eliminated === "pitted") lines.push(`${face.name(i)} went down the pit. A unit down the trapdoor leaves no salvage and no plate on the floor. It will turn up a level lower.${o.win && face.level <= PIT_BRASS_TO_LEVEL ? ` On Level ${face.level} the face's brass is paid all the same.` : ""}`);
     else if (b.eliminated === "destroyed") lines.push(`${face.name(i)} was beaten on the floor. Its salvage is yours.`);
     else if (o.win && o.reason === "judges") lines.push(`${face.name(i)} stood down on the clock. Its salvage is yours.`);
   }
   if (face.own.alive) lines.push(`${face.name(0)} leaves the floor at ${Math.round(face.own.hpFrac * 100)}% condition. Weld gun ${face.welds} left, fusees ${face.fusees} left.`);
+  for (const i of face.mates()) {
+    const b = face.bot(i);
+    const paid = o.win ? " Its own salvage for the face goes to its keeper." : "";
+    lines.push(b.alive ? `${face.name(i)}, with you, leaves the floor at ${Math.round(b.hpFrac * 100)}% condition.${paid}` : `${face.name(i)}, with you, is out${b.eliminated === "pitted" ? ", down the pit" : ""}. It is winched back to the cab.${paid}`);
+  }
   return { head, lines };
 }

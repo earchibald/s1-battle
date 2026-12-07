@@ -413,6 +413,11 @@ export interface Desk {
   crewOf(who: string): string | undefined;
   /** A careful reader's chance that `a` wins, from the form book. Only the simulated residents use it. */
   read?(f: Fixture): number;
+  /**
+   * How far `of` leans toward backing `toward`'s machine: the core's lean on an even chance (0.5 for a stranger of even
+   * manner, more for a friend, less after a slight), or null when `toward` is nobody in town (the Company, a gang).
+   */
+  lean?(of: string, toward: string): number | null;
 }
 
 export interface SlipRequest { who: string; legs: { fid: string; side: Side; pool?: boolean }[]; stake: number }
@@ -666,6 +671,19 @@ export const PUNTER = {
 const spare = (d: Desk, who: string) => (d.purse.held ? Math.max(0, d.purse.held(who) - PUNTER.keepBack) : Infinity);
 
 /**
+ * How a punter leans between the two sides on regard alone, as the chance of backing side a: with a resident's machine
+ * on each side, the lean toward one owner against the lean toward the other; with one, the lean toward that owner (for
+ * its side) or against them; null where neither side is a resident's.
+ */
+export function regardShare(d: Desk, who: string, f: Fixture): number | null {
+  if (!d.lean) return null;
+  const la = f.a.owner ? d.lean(who, f.a.owner) : null, lb = f.b.owner ? d.lean(who, f.b.owner) : null;
+  if (la === null && lb === null) return null;
+  if (la !== null && lb !== null) return la + lb > 0 ? la / (la + lb) : 0.5;
+  return la !== null ? la : 1 - lb!;
+}
+
+/**
  * The residents' bets for one shift, by name. The caller passes only the understudies who look in at this whistle, and
  * each bets as a person would: through `place`, so every limit a person meets (a fight, a week, a slip's return, never
  * against their own crew) holds for them too. Each forms a view from the form book and their own fancy, takes the
@@ -699,7 +717,10 @@ export function punterBets(t: ToteState, d: Desk, residents: Resident[], rnd: ()
       const book = logit(clampP(m.pA)), reading = logit(clampP(d.read ? d.read(f) : m.pA));
       const fancy = (rnd() + rnd() + rnd() - 1.5) * 1.3 * (1 - skill);
       const view = clampP(sigmoid(book + skill * (reading - book) + fancy));
-      let side: Side = view >= 0.5 ? "a" : "b";
+      // Where a resident's machine is on the card, the punter leans to the side whose owner it stands better with: a
+      // close fight goes to the friend, and a slight tips it the other way. A clear favourite on the form still tells.
+      const share = regardShare(d, r.id, f);
+      let side: Side = logit(view) + (share === null ? 0 : logit(clampP(share))) >= 0 ? "a" : "b";
       if (barred === side) side = side === "a" ? "b" : "a";
       const pv = side === "a" ? view : 1 - view;
       const fr = earlyOpen(f, d.now) ? offer(m, side) : null;

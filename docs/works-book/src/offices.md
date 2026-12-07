@@ -18,7 +18,17 @@ A resident goes for punch tape, for articles to stand on the mantelpiece, and fo
 
 **Going in as a pair.** The Offices are designed for two callers on one docket, talking as they go. Each has a time card, hands, pockets and a tender of their own. Both plan the same room, and the three beats play when both plans are in. Each keeps what they personally carry out or send up a tube. The watchman, the keys and what has been read are shared. A piece of cover hides one person, so two callers in a room with the watchman need two hiding places. A seal that asks for two signatures takes one from each, and its wage packet is shared between the names on it and paid even to a caller who is later shown out. Articles can be handed over between turns or left on a landing's shelf for the other. A pair may split up, one waiting on a landing while the other goes on. Unsettled: what a pair should be paid, since two callers have twice the hands for the same boxes.
 
-In the prototype: one caller is in the rooms. The second signature is a neighbour's name on the docket, asked for by a slip. The neighbour signs at the gatehouse at that night's 22.00, which takes their box, and until the next whistle their name stands second on every seal that wants two, the head's safe opens to the two of you, and the packets on those seals are shared. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are made by understudies and reported on a panel of callers (see [Neighbours](#neighbours)).
+In the prototype: the second caller is a neighbour who signed, and the neighbour is an understudy. They are asked by a signature slip, or in the lift hall, which lists who is about that evening. They come in with the tender that goes with their habit and a time card as long as the person's. They follow one of five printed orders, and the person can change the order at any time at no charge.
+
+| Order | The neighbour |
+|---|---|
+| KEEP WITH ME | Walks with the person and works the same room |
+| WORK THE ROOM | Stays to finish the room when the person walks on, then follows |
+| KEEP WATCH | Walks with the person and calls the watchman's torch |
+| WAIT HERE | Stays on the landing |
+| GO HOME | Makes for the lift |
+
+Their next three beats are shown before the person commits their own, and are planned round the person's: they leave the drawers the person will take and the cover the person will be in. A seal that wants two signatures opens when both have signed it, and the head's safe opens to the two of them. Each takes home what they carried, and a packet is split among the names on its seal. When the person leaves, the neighbour makes for the lift. A scripted pair brought out 55 cr of valuation for each charge the person spent, against 33 alone, and opened the head's safe on 79 nights in 100 {model}. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are reported on a panel of callers (see [The prototype](#prototype)).
 
 ```
 WHAT YOU ARE AFTER   About 240 cr at the hatch in all, the most in room 6, the back

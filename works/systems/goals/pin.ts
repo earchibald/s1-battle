@@ -11,7 +11,7 @@
 import { EV } from "../../core/keys";
 import { GOOD_LABEL, HOLD, SHIFTS_PER_WEEK, type Ctx, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
 import {
-  bestPaidOffer, callPlace, GATE_CARRIAGE, homeOffers, homeWantPrice, neighbourOffers, ordinal, pendingHome, pendingOutlay, postingOutlay, slice as tradeSlice, townOffer, type Offer as TradeOffer,
+  bestPaidOffer, callPlace, GATE_CARRIAGE, homeOffers, homeWantPrice, neighbourOffers, ordinal, pendingHome, pendingOutlay, postingOutlay, postOffer, slice as tradeSlice, townOffer, type Offer as TradeOffer,
 } from "../../places/trade/rules";
 import { cannotSend, nameOf, nb, nowAbs, openTo, sendAsk } from "./neighbours";
 import { ambProgress, slice } from "./rules";
@@ -422,6 +422,27 @@ export function sendsSlip(ctx: Ctx, r: Resident, rnd: () => number): boolean {
   if (rnd() >= (TEMPER_SEND[r.temper ?? "steady"] ?? 0.2)) return false;
   p.sent[r.id] = { week: wk, n: (sent?.week === wk ? sent.n : 0) + 1 };
   return true;
+}
+/**
+ * The person's stand-in (StandIn "sheet"), before a whistle they are not at the page for: each open box takes the posting
+ * the YOURS row leads with, as the row's press would post it (trade's postOffer, or ctx.post), and lays out from the purse
+ * what that posting lays out when it is worked. A box the row has no posting for is left open, and is worked on the
+ * Company's waybill at the call. It never posts a want, never buys or does the pinned thing, never answers a slip and
+ * never spends charge. Returns the boxes filled.
+ */
+export function standIn(ctx: Ctx): number[] {
+  const filled: number[] = [];
+  if (!pinOf(ctx, "you")) return filled;
+  for (const at of ctx.boxes()) {
+    if (ctx.posting("you", at)) continue;
+    let row: YoursRow | null = null;
+    try { row = yoursRow(ctx, at); } catch { row = null; }
+    if (!row || row.ready || row.postWant || !(row.trade || row.post)) continue;
+    let r: { ok: boolean } = { ok: false };
+    try { r = row.trade ? postOffer(ctx, "you", at, row.trade) : ctx.post("you", at, row.post!); } catch { r = { ok: false }; }
+    if (r.ok) filled.push(at);
+  }
+  return filled;
 }
 /** What an understudy's pinned want is most short of, in crates, for a crates slip. */
 export function pinnedShort(ctx: Ctx, who: string): Good | undefined {

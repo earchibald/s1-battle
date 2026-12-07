@@ -11,7 +11,7 @@ import {
   whoName, yourClaims, type Bout, type Machine,
   STAND_CHARGE, auditClaims, auditLine, auditSealed, canStand, march, refreshAudit, standFor, byRuleClass, byRuleLine, fileByRule,
   askStand, claimantFighter, feeFor, freeText, freeToStand, keeperOf, matesOf, relieve, residentFighter, residentMachine, scoutedBy, standDown, unkept, strayPay,
-  mayCover, lineWants, heardDaily, classIdx, claimFixture,
+  mayCover, lineWants, heardDaily, classIdx, claimFixture, acrossText,
 } from "./rules";
 import { EV } from "../../core/keys";
 import { drawWorkbench, whenIdle } from "./bench-view";
@@ -185,6 +185,9 @@ function drawBoard(el: HTMLElement, ctx: Ctx): void {
       )));
   }
   if (!docketRows.length) docketRows.push(para("Nothing filed. File a claim on a line below: your machine fights its holder at the line's hearing."));
+  // The crew across the way, said once beside the crew's own lines.
+  const across = acrossText(ctx);
+  if (across) docketRows.push(para(h("span.dim", across)));
   // Entries by rule: the order names the claim, and the resident files it with one press. Nothing is filed at the whistle.
   const cap = byRuleClass(ctx);
   if (cap) {

@@ -55,6 +55,8 @@ Shift Report
 ambition
 pin | pinned
 Induction card | Induction
+rule book | Works Rule Book
+minder
 article
 pattern
 points

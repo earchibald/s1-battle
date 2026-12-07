@@ -10,7 +10,11 @@
  * debt freezes while its debtor's lamp is out and lapses at the Audit if it is still out; no stamp changes any trade
  * figure; the Company's carters never take a want younger than two whistles; a gift outside the crew is three holds a
  * week, to a crew-mate unlimited, and is docketed; a crates slip answered moves the answerer's crates within that limit
- * and enters a favour when asked for one; the stocktake stands three shifts. Prints what the Company's tickets pay.
+ * and enters a favour when asked for one; the stocktake stands three shifts. The crew shares the carrying: a fed line's
+ * dock stands full under one whistle in ten wherever the crew-mates' sheets reach the whistles, and never oftener than
+ * the whistles they do not reach. An understudy sends a hold unasked toward a pinned want only at regard 2 or more, once
+ * a week, inside the gift limits, docketed as a slip's answer is; a slip's crates are one deed, recorded once; a favour
+ * paid and gone red are deeds; regard leans the favour call and the weight on a want. Prints what the Company's tickets pay.
  *
  *   npx tsx scripts/works-trade-check.ts [--seed N] [--people N]
  */
@@ -494,6 +498,158 @@ function stocktake(): string {
   return "Stocktake: posted with the dock and bin, three shifts on the board";
 }
 
+// ---------------------------------------------------------------- the crew shares the carrying
+/**
+ * The person's crew holds one fed line (its bins kept full by script) and the person never carries; the town's call on
+ * every hand's box is staged as a scheme and a train always short, so that town shares press on every box as they do
+ * with the town in play. Over weeks 2 to 4, the share of whistles at which the line's dock stood full. Before this rule
+ * (town staged the same way, trade alone): 24 people 0.76, 0.38, 0.62 and 6 people 0.89, 0.57, 0.86 for seeds 1961, 7,
+ * 42. With every system in play and no staging, before: 24 people 0.65, 0.29, 0.14; 6 people 0.83, 0.68, 0.84.
+ *
+ * A crew-mate's sheet reaches the three whistles after it looks in, and a fed line makes a hold a whistle, so the dock
+ * can be kept clear only at whistles some crew-mate's sheet reaches. Where the sheets reach nine whistles in ten or more
+ * the dock stands full under one whistle in ten; everywhere it stands full no oftener than the whistles no sheet reached.
+ */
+function dockShare(): string {
+  const out: string[] = [];
+  for (const n of [24, 6]) for (const sd of [1961, 7, 42]) {
+    const w = new World(newWorld(sd, "you", n)); w.use([trade]);
+    const ctx = w.ctx, st = w.state;
+    const l = st.lines.find((x) => x.district === R.homeDistrict(st, "crew0"))!;
+    l.holder = "crew0"; l.heldSince = 0;
+    const mates = ctx.crew("crew0")!.members.filter((m) => m !== "you");
+    let full = 0, whistles = 0, reached = 0;
+    for (let i = 0; i < 4 * SHIFTS_PER_WEEK; i++) {
+      st.places.town = { schemes: [{ cut: { share: 2 }, rows: [{ slots: Array.from({ length: 40 }, () => ({ g: "coolant", by: null })) }] }],
+        orders: [{ id: "o1", leaves: st.clock.shift + 30, share: 2, goods: [{ g: "grit", need: 40, loaded: 0 }] }] };
+      const ls = R.slice(ctx).lines[l.id]!;
+      for (const g of R.RECIPE[l.good]) ls.bin[g] = R.BIN_CAP;
+      for (const at of ctx.boxes()) ctx.unpost("you", at);
+      if (st.clock.shift >= SHIFTS_PER_WEEK) {
+        whistles++;
+        if (ls.dock >= R.DOCK_CAP) full++;
+        if (mates.some((m) => [1, 2, 3].some((k) => ctx.willLookIn(m, ctx.now() - k)))) reached++;
+      }
+      w.soundWhistle();
+    }
+    const share = full / whistles;
+    if (reached >= 0.9 * whistles) check(share < 0.1, `${n} people, seed ${sd}: the crew's fed line stood full at ${full} of ${whistles} whistles, its mates' sheets reaching ${reached}`);
+    check(full <= whistles - reached, `${n} people, seed ${sd}: the dock stood full at ${full} whistles, more than the ${whistles - reached} no crew-mate's sheet reached`);
+    out.push(`${n}/${sd} ${full} of ${whistles} (${share.toFixed(2)}), sheets reaching ${reached}`);
+  }
+  return `Crew dock: a fed line, the person never carrying, the town pressing; full at ${out.join("; ")}`;
+}
+
+// ---------------------------------------------------------------- unasked help, deeds and regard
+/** A world whose residents' pins are read from `pins` (who: good short of), the attic standing for each. */
+function pinned(pins: Record<string, Good>): World {
+  const w = mk(), ctx = w.ctx, st = w.state;
+  for (const who of Object.keys(pins)) st.flags[`pin.${who}`] = "test.attic";
+  ctx.wants = (who: string) => pins[who] ? [{ id: "test.attic", title: "The attic", needs: [{ of: "crates", good: pins[who]!, have: ctx.held(who, pins[who]!), need: ctx.held(who, pins[who]!) + 8 }] }] : [];
+  return w;
+}
+function unasked(): string {
+  const run = (giver: (w: World) => string, deeds: number, weeks = 4) => {
+    const w = pinned({ you: "plate" }), ctx = w.ctx, st = w.state;
+    const g = giver(w);
+    if (deeds) ctx.did("you", g, deeds, "carried 2 grit home on a want");
+    let holds = 0;
+    for (let i = 0; i < weeks * SHIFTS_PER_WEEK; i++) {
+      // The giver named holds plate to spare, and nobody else.
+      if (ctx.held(g, "plate") < 10) ctx.stock(g, "plate", 10 - ctx.held(g, "plate"));
+      w.soundWhistle();
+      holds += R.slice(ctx).gifts.filter((x) => x.at === ctx.now() && x.to === "you" && x.from === g).length;
+      check(R.givenThisWeek(ctx, g) <= R.GIFT_WEEK, `${g} gave ${R.givenThisWeek(ctx, g)} crates outside the crew in a week`);
+    }
+    const weekly = R.slice(ctx).gifts.filter((x) => x.from === g && x.to === "you");
+    const perWeek: Record<number, number> = {};
+    for (const x of weekly) perWeek[x.week] = (perWeek[x.week] ?? 0) + 1;
+    check(Object.values(perWeek).every((k) => k <= 1), `${g} sent more than one hold unasked in a week`);
+    return { holds, regard: ctx.regard(g, "you"), notice: st.notices.find((x) => / sent you 2 plate for the attic\./.test(x.text))?.text, w, g };
+  };
+  const out: string[] = [];
+  // A crew-mate and a neighbour outside the crew who each look in most days.
+  const often = (w: World, crew: string) => w.state.residents.find((r) => r.crewId === crew && !r.isPlayer && r.temper !== "weekly")!.id;
+  const mateOf = (w: World) => often(w, "crew0"), outsider = (w: World) => often(w, "crew1");
+  const base = run(mateOf, 0), warm = run(mateOf, 4), cold = run(outsider, 1.5), told = run(outsider, 4);
+  check(warm.holds >= 1, `a crew-mate the person has done ${4} holds of good for sent nothing unasked in four weeks`);
+  check(cold.holds === 0, `a resident at regard ${cold.regard} sent ${cold.holds} holds unasked`);
+  check(told.holds >= 1, "a resident outside the crew the person has helped sent nothing unasked in four weeks");
+  check(!!warm.notice && /^\w+ sent you 2 plate for the attic\./.test(warm.notice), `the unasked gift's docket did not read as a slip's answer: ${warm.notice}`);
+  // The gift limit outside the crew holds for an unasked gift: a giver who has given three holds outside the crew this
+  // week sends nothing more.
+  {
+    const w = pinned({ you: "plate" }), ctx = w.ctx, st = w.state, g = outsider(w);
+    ctx.did("you", g, 6, "test");
+    ctx.stock(g, "plate", 20);
+    const third = st.residents.find((r) => r.crewId !== "crew0" && r.id !== g)!.id;
+    check(R.giveCrates(ctx, g, third, "plate", R.GIFT_WEEK) === null, "a giver could not give its week's crates outside the crew");
+    ctx.present = (who: string) => who === g;
+    for (let i = 0; i < 2; i++) R.giveUnasked(ctx);
+    check(ctx.held("you", "plate") === 0, `a giver past the week's limit outside the crew sent ${ctx.held("you", "plate")} plate unasked`);
+  }
+  // Between understudies too: two in three pinned short of grit; the third holds plate to spare for a fortnight, then grit.
+  {
+    const pins: Record<string, Good> = {};
+    const giver = (id: string) => Number(id.slice(1)) % 3 === 0;
+    for (const r of mk().state.residents) if (!r.isPlayer && !giver(r.id)) pins[r.id] = "grit";
+    const w = pinned(pins), ctx = w.ctx, st = w.state;
+    const spell = (g: Good) => {
+      let n = 0;
+      for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
+        for (const r of st.residents) if (!r.isPlayer && giver(r.id) && ctx.held(r.id, g) < 6) ctx.stock(r.id, g, 6 - ctx.held(r.id, g));
+        w.soundWhistle();
+        n += R.slice(ctx).gifts.filter((x) => x.at === ctx.now() && x.from !== "you" && x.to !== "you").length;
+      }
+      return n;
+    };
+    // Plate is nobody's pin here, so none moves: an unasked hold goes only toward a want short of that good.
+    const plate = spell("plate");
+    check(plate === 0, `${plate} unasked holds went to residents whose pins want none of them`);
+    const grit = spell("grit");
+    check(grit >= 1, "no understudy sent another a hold of grit unasked, every pin short of it");
+    out.push(`${grit} holds of grit went unasked between understudies in a fortnight, none of plate that no pin wanted`);
+  }
+  return `Unasked: in four weeks the person had ${base.holds} holds from a crew-mate at regard 2, ${warm.holds} from one at ${4 + 2} (now ${warm.regard}), ${told.holds} from an outsider at 4, ${cold.holds} from one at ${1.5}; ${out.join("; ")}. "${warm.notice}"`;
+}
+function deeds(): string {
+  // A slip's crates: one deed, the giver's for the asker, recorded once (giveCrates is the only place that records it).
+  const w = mk(), ctx = w.ctx, st = w.state;
+  const giver = st.residents.find((r) => r.crewId !== "crew0")!.id;
+  ctx.stock(giver, "plate", 6);
+  st.places.goals = { nb: { slips: [{ id: "s1", text: "Crates wanted: 4 plate at the sidings by Friday, for nothing." }] } };
+  const n = R.answerCrates(ctx, { id: "s1", who: giver, from: "you", ref: "crates:plate:4:sidings" });
+  const why = ctx.betweenWhy(giver, "you");
+  check(n === 4 && why.length === 1 && /sent 4 plate on a slip/.test(why[0]!.t) && why[0]!.w === 2, `a slip's crates were not recorded once as a deed of ${giver}'s: ${JSON.stringify(why)}`);
+  check(ctx.regard("you", giver) === 2, `the person's regard for the slip's answerer is ${ctx.regard("you", giver)}, not 2`);
+  // A favour paid, and one gone red.
+  const w2 = mk(), c2 = w2.ctx, s2 = w2.state, t2 = R.slice(c2);
+  holdOut(s2);
+  c2.lampLit = () => true;
+  const holder = s2.residents.find((r) => r.crewId === "crew1")!.id, debtor = s2.residents.find((r) => r.crewId === "crew0" && !r.isPlayer)!.id;
+  const line = s2.lines.find((l) => l.holder === "crew1" && R.RECIPE[l.good].length)!;
+  t2.lines[line.id]!.bin[R.RECIPE[line.good][0]!] = 0;
+  t2.favours.push({ id: "fd1", owedBy: debtor, heldBy: holder, earned: "test", shift: 0, call: { service: "haul", due: s2.clock.shift + 9, at: 0, lineId: line.id, good: R.RECIPE[line.good][0]! } });
+  s2.purses[debtor] = 500;
+  const at = c2.now() + 1;
+  for (const r of s2.residents) c2.unpost(r.id, at);
+  c2.post(debtor, at, { kind: "want", by: "trade", label: "favour", ref: "fd1", data: { favour: "fd1" } });
+  w2.soundWhistle();
+  const paid = c2.betweenWhy(debtor, holder);
+  check(!!t2.favours.find((f) => f.id === "fd1")?.paid && paid.some((x) => x.w === 2 && /paid a favour/.test(x.t)), `a favour paid was not recorded as a deed of 2: ${JSON.stringify(paid)}`);
+  t2.favours.push({ id: "fd2", owedBy: holder, heldBy: debtor, earned: "test", shift: 0, call: { service: "haul", due: s2.clock.shift - 1, at: 0, lineId: line.id, good: R.RECIPE[line.good][0]! } });
+  w2.soundWhistle();
+  check(c2.betweenWhy(holder, debtor).some((x) => x.w === -2 && /red/.test(x.t)), "a favour gone red was not recorded against the holder");
+  // Regard leans the call on a favour the other way, unchanged at 0, and the weight on carrying a want with it.
+  const c3 = mk().ctx;
+  const calls = [-3, 0, 2, 8].map((g) => { c3.regard = () => g; return R.callChance(c3, "a", "b"); });
+  check(calls[1] === R.FAVOUR_CALL && calls.every((x, i) => i === 0 || x < calls[i - 1]!), `the favour call does not fall with regard, ${R.FAVOUR_CALL} at 0: ${calls.map((x) => x.toFixed(2)).join(", ")}`);
+  const o: R.Offer = { asker: "neighbour", pay: 60, who: "rX", text: "", posting: { kind: "want", by: "trade", label: "want", ref: "w1" } };
+  const ws = [-3, 0, 2, 8].map((g) => { c3.regard = () => g; return R.wantWeight(c3, "a", o); });
+  check(ws[1] === 60 && ws.every((x, i) => i === 0 || x > ws[i - 1]!), `a want's weight does not rise with regard: ${ws.join(", ")}`);
+  return `Deeds: a slip's 4 plate recorded once ("${why[0]?.t}", 2); a favour paid ("${paid[0]?.t}", 2) and gone red (-2); a favour called at ${calls.map((x) => x.toFixed(2)).join(", ")} for regard -3, 0, 2, 8; a want of 60 cr weighed ${ws.map((x) => x.toFixed(0)).join(", ")}`;
+}
+
 console.log(`Trade check, seed ${seed}, the trade system alone`);
 for (const n of people === 24 ? [24, 6] : [people]) {
   const r = era(n);
@@ -501,6 +657,6 @@ for (const n of people === 24 ? [24, 6] : [people]) {
   for (const x of r.supply) console.log(`   ${x}`);
   // The band on a week of tickets is the economy check's, with every place in play; trade alone has no other work for anyone.
 }
-for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins]) console.log(f());
+for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins, dockShare, unasked, deeds]) console.log(f());
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

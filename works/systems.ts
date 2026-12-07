@@ -12,3 +12,4 @@ import { tote } from "./places/tote/index";
 export const SYSTEMS: System[] = [goals, lines, trade, town, deep, offices, tote, knockon];
 import { audit } from "./systems/audit/index"; SYSTEMS.push(audit);
 import { progress } from "./systems/progress/index"; SYSTEMS.push(progress);
+import { handbook } from "./systems/handbook/index"; SYSTEMS.push(handbook);

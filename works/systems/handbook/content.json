@@ -1,0 +1,374 @@
+{
+  "terms": {
+    "book": "Works Rule Book",
+    "mentor": "minder"
+  },
+  "titlePage": [
+    "THE WORKS",
+    "WORKS RULE BOOK",
+    "General Rules and Regulations for Hands Engaged at the Gate",
+    "Form R.1. Revised 1958. Issued by Order of the Company.",
+    "This book remains the property of the Company and must be produced on demand.",
+    "Town: {town}. {branch}.",
+    "Issued to: {name} (over bess, half rubbed out).",
+    "Put with {mentor} as minder for the first fortnight."
+  ],
+  "parts": [
+    {
+      "id": "engagement",
+      "title": "ENGAGEMENT AND ATTENDANCE"
+    },
+    {
+      "id": "daysheet",
+      "title": "THE DAY SHEET AND CARRIAGE"
+    },
+    {
+      "id": "yard",
+      "title": "THE YARD AND HEARINGS"
+    },
+    {
+      "id": "town",
+      "title": "THE TOWN OUTSIDE THE GATE"
+    },
+    {
+      "id": "below",
+      "title": "THE DEEP AND NO. 2 SHAFT"
+    },
+    {
+      "id": "offices",
+      "title": "THE OFFICES AFTER HOURS"
+    },
+    {
+      "id": "neighbours",
+      "title": "DEALINGS BETWEEN HANDS"
+    },
+    {
+      "id": "era",
+      "title": "TICKETS, MAINS AND THE AUDIT"
+    }
+  ],
+  "rules": [
+    {
+      "id": "letter",
+      "title": "Letter of engagement",
+      "printed": "On engagement Personnel issues a letter of engagement addressed to \"the new hand\", setting out the terms at the gate. Until the letter is signed, you stand on the Company's books and every list as \"you\". Sign once with a name of up to 12 letters, lower case, letters only, and that name stands on every docket, crate and entry in the Register.",
+      "margin": "Pick something short. You will see it stamped on half the town before the Audit comes round.",
+      "goLabel": "OPEN THE DOCKET"
+    },
+    {
+      "id": "whistle",
+      "title": "The whistle",
+      "printed": "The Works sounds three whistles a day, at 06.00, 14.00 and 22.00. The stretch from one whistle to the next is a shift. Seven days make a week of 21 shifts, and eight weeks make an era of 168 shifts. Nothing moves between whistles; all work arranged for a shift is settled when the whistle sounds.",
+      "margin": "Three whistles a day, and the yard never hurries for anyone. Looking in once a day is plenty."
+    },
+    {
+      "id": "charge",
+      "title": "Charge",
+      "printed": "Every resident receives 27 charge at each whistle, up to a bank of 81. Charge is spent only on business carried out in person, such as filing a claim, going below, clocking in at the Offices or refitting at the bench. Putting a posting on the day sheet costs no charge. Nothing buys more charge.",
+      "margin": "81 is a whole day's bank, so do not fret if you miss a whistle. Let it fill before an evening below."
+    },
+    {
+      "id": "lamp",
+      "title": "The door lamp",
+      "printed": "The lamp over your door stays lit while you have made a press that changes something within the last 21 whistles. Reading alone does not light it. Once the lamp is out, open boxes on the day sheet are not worked, no chair passes to you, favours you owe are frozen and a crew-mate may stand their machine on your line.",
+      "margin": "Touch one thing a week and the lamp stays lit. Nothing you own is taken while it is out, mind."
+    },
+    {
+      "id": "crew",
+      "title": "Streets and crews",
+      "printed": "The four houses of one street form a crew, known on the Company's books as a branch. Lines won at hearings, their docks and the street's single vote belong to the crew, and members read one another's day sheets. Credits, the store at home, the machine, tickets, kit, articles and the house remain each member's own.",
+      "margin": "Nobody can spend your purse or touch your machine, and nobody can turn you out of the street. Read their rows on the day sheet before you post."
+    },
+    {
+      "id": "mentor",
+      "title": "Your minder",
+      "printed": "For your first fortnight Personnel puts you with a crew-mate as minder, who looks in at every whistle and may turn down one corner each time. In the first days they send a slip for the cage and one for a second signature; take either up and you go together. Whenever your Induction card is stamped, Personnel pays them 80 cr and enters it in the Register.",
+      "margin": "Read the corners they turn down. Nobody here talks except on paper, so a folded page is them tapping your elbow."
+    },
+    {
+      "id": "induction",
+      "title": "The Induction card",
+      "printed": "The Induction card lists eight deeds: file a claim, carry a neighbour's want, place a crate on the wall, throw the Level 1 inset, finish an Offices visit by lift or shown out, put on a bet, give a say on a main and attend a meeting. Filing ticks the row, refunding 300 cr only if a fee was paid. The other seven pay 40 cr each. Nothing lapses.",
+      "margin": "Do not wait up for the main row. Nobody can give a say until somebody throws the Level 3 inset.",
+      "goLabel": "OPEN THE DOCKET"
+    },
+    {
+      "id": "one-job",
+      "title": "One job a shift",
+      "printed": "Each resident is issued one machine and does one job a shift. A second machine may be bought for the shed for 8 brass, though it cannot file a claim or keep a line. The day sheet carries a box for each of the next three whistles, each holding one posting. A posting costs no charge and may be cleared until the whistle sounds.",
+      "margin": "Three shifts a day, same as everybody else on the street. You cannot buy a fourth.",
+      "goLabel": "OPEN THE DOCKET"
+    },
+    {
+      "id": "open-box",
+      "title": "A box left open",
+      "printed": "A box left open on the day sheet is worked at the whistle on the best Company waybill still untaken when your name is called, paying from 34 cr upward by district. Only when no waybill remains is the box paid the day rate of 40 cr at the gate. An open box is worked only while the lamp over your door is lit.",
+      "margin": "Leave it open."
+    },
+    {
+      "id": "offers",
+      "title": "The three offers",
+      "printed": "Under an open box the day sheet prints up to three offers: one from the Company for a box left open, one from the town, and one from your crew or a neighbour. Any with no work open prints no line. Offers are never sorted by pay, and each states what it pays or costs before any posting is committed.",
+      "margin": "The best wage is seldom the thing that wants doing most. Read every row shown before you settle on one."
+    },
+    {
+      "id": "pin",
+      "title": "Pinning a job",
+      "printed": "You may pin one job you are working toward, such as a room, a share on the wall, a practical or a neighbour's slip. Press [ PIN ] where it is offered, or pick it from the sheet. It then stands on the YOURS row above the offers, showing what is still short and each way to fetch it.",
+      "margin": "Pin one thing and let the YOURS row do the arithmetic. I used to scribble crate counts on my cuff until I learned that."
+    },
+    {
+      "id": "hold",
+      "title": "A hold and store",
+      "printed": "A machine carries one hold of 2 crates on a posting. Crates carried home wait in your store, which holds 12 crates for each member of your crew. For a resident's own use the gate sells grit and coolant only. Plate, windings, cells, lenses and tool steel come off a dock, on a want or from a neighbour.",
+      "margin": "You will walk to the gate for plate once, find none on the counter, and never make that trip twice.",
+      "goLabel": "OPEN THE WHOLE BOARD"
+    },
+    {
+      "id": "dock",
+      "title": "A held line's dock",
+      "printed": "A held line makes 2 crates a whistle when fed and 1 when unfed, stacked onto a dock holding 12. A full dock stops the line. Each crate belongs to whichever crew-mate's machine carries it off. When a dock stands at 8 or more and no crew-mate has posted the carry, a crew-mate who looks in takes it.",
+      "margin": "Never let a dock hit 12. Half our street used to leave it to the next man until the line went quiet.",
+      "goLabel": "OPEN THE WHOLE BOARD"
+    },
+    {
+      "id": "want",
+      "title": "Wants and carters",
+      "printed": "A resident may post a want for one hold carried to a bin or home, putting up the credits with the Company, or asking a bin carry for a favour. Any neighbour may carry it for the pay printed. The Company's carters fill a credit want left untaken after two whistles at a bin or five at home.",
+      "margin": "If a neighbour puts up a want, carry it if you can. The carters bring it late and keep the credits.",
+      "goLabel": "OPEN THE WHOLE BOARD"
+    },
+    {
+      "id": "report",
+      "title": "Chit and Shift Report",
+      "printed": "When a whistle sounds, a chit issues under the top strip stating what your posting did and every change in charge, credits, crates and articles. The Shift Report on the docket prints the full handover: YOURS first, then PASSED where an offer you left came to something, then notices naming you and the town's hooter.",
+      "margin": "Read the PASSED lines without flinching. That is the only place the yard tells you what your choice cost somebody else."
+    },
+    {
+      "id": "lines",
+      "title": "The twelve lines",
+      "printed": "The Works has 12 production lines in four districts, numbered 7, 12, 17 and 23 out from the yard. Each line makes one good. At the start of an era a Company gang holds every line at a posted class on the scale from A to I, stronger farther from the yard, with your machine's form printed beside it.",
+      "margin": "Start in District 7. The gangs down in 23 will chew a stock machine into scrap before the minute is out.",
+      "goLabel": "GO TO THE YARD"
+    },
+    {
+      "id": "claim",
+      "title": "Filing a claim",
+      "printed": "Filing a claim on a line costs 12 charge and a transfer fee of 300 cr from the filer's purse. A crew holding no line files one claim a week free of the fee, paying only the charge. No crew may file against a crew holding fewer lines, though it may file back for a line just lost at that line's next hearing only.",
+      "margin": "Use the free claim in your first week if your street holds nothing. Waiting for 300 cr only loses you a week of crates.",
+      "goLabel": "GO TO THE YARD"
+    },
+    {
+      "id": "hearing",
+      "title": "Hearings",
+      "printed": "As a rule every line has one hearing a week at its fixed whistle. The yard's docket closes three whistles ahead and both entries are sealed as then fitted. A hearing takes that whistle's box on the day sheet of every resident whose machine fights, and runs on each machine's rule card alone. The yard keeps the last 12 hearings to watch again.",
+      "margin": "You do not have to sit up for the 22.00 bell. Watch it over breakfast with a mug of tea."
+    },
+    {
+      "id": "stand",
+      "title": "Standing for a mate",
+      "printed": "When filing a claim, you may send a slip asking one crew-mate to stand their machine in place of yours. If they press [ STAND ] before the docket closes, their machine fights as fitted at no cost to them. If they leave it, your machine fights. A machine stands for one crew-mate's claim a week.",
+      "margin": "Check the form figures on the slip. Sometimes a newcomer's plain saw beats a gang my SAD IRON could not touch."
+    },
+    {
+      "id": "bench",
+      "title": "The bench",
+      "printed": "At the bench a machine is built from 60 points across ten parts and its techniques, governed by a rule card of up to ten rules read from the top. Fifty unwatched trials cost no charge, and one watched trial costs 3 charge. Fitting a changed build costs 6 charge and starts the machine's certificate again.",
+      "margin": "Run the fifty trials before you spend 6 charge to fit. I once refitted blind on a Thursday and threw away Line 7-B.",
+      "goLabel": "GO TO THE BENCH"
+    },
+    {
+      "id": "keeping",
+      "title": "Keeping a line",
+      "printed": "The machine that took a line stays as its keeper and defends it as last fitted until its owner stands it down. The Company files to take held lines back, more often and a class stronger each week a line is held. A crew-mate may put their own machine in whenever the line has no keeper or the keeper's lamp is out.",
+      "margin": "Taking a line is only half of it. By week three the gang they send back is a different beast altogether."
+    },
+    {
+      "id": "strays",
+      "title": "Strays",
+      "printed": "A stray wakes when a hand withdraws, loses or is still fighting at the whistle, climbing a level a whistle to den beside that crew's line; with none held, it waits three shifts at the pit top, then dens beside any held line or returns below. Unguarded, it hoards half each shift's output, up to 12 crates. Fighting it from the yard costs 9 charge, winning hoard and bounty.",
+      "margin": "I woke one on Level 2 in my first era and walked away from it. It sat on our plate line till Friday, and my street never let me forget the name."
+    },
+    {
+      "id": "tote",
+      "title": "The Tote",
+      "printed": "The Tote quotes prices as fractions, such as 5/6 or 7/4, on hearings and town ground bouts. At the early price the Company fixes the odds from public form until entries close; in the pool residents share the stakes less a 5 in 100 rake. Limits are 100 cr a fight, 300 cr a week and 300 cr return. Never bet against your crew.",
+      "margin": "Never lost a house at the Tote, only a week's grit money. The early price never knows if a neighbour refitted yesterday.",
+      "goLabel": "OPEN THE GRANDSTAND"
+    },
+    {
+      "id": "rival",
+      "title": "Across the way",
+      "printed": "Every branch is paired on the Company's books with the branch across the way: Branch 07 with Branch 19, Branch 12 with Branch 23, and Branch 31 with Branch 36. The yard's docket names the branch across the way and lists the lines it holds. This pairing changes no rule about which crew may file against another.",
+      "margin": "No rule makes them, mind, yet most streets still file on the street across the way first, and after that on whoever filed against them last. Watch their hearing hours."
+    },
+    {
+      "id": "wall",
+      "title": "The town wall",
+      "printed": "One scheme stands under scaffold on the wall at a time, cut each Monday into equal shares. One share is held for each hand until Thursday 22.00, and a second opens from Friday 06.00. Crates are placed by hand from your store; a crate set beside or directly above another street's adds 1 holding to each of the two residents. The last crate tops the scheme out for good.",
+      "margin": "Put your crate beside or right over another street's when you can. Costs you nothing extra and does both of you a good turn.",
+      "goLabel": "GO TO THE TOWN"
+    },
+    {
+      "id": "train",
+      "title": "The Friday train",
+      "printed": "The Despatch Office posts an export order each Monday for Friday's 22.00 train, except in the Audit's fortnight. Shares hold to Thursday 22.00; postings load straight from the gate, taking nothing from your store. A full train pays a quarter over the best bin rate per crate, plus a tenth of the load's gate value into the town chest. A short train pays four fifths of the gate price.",
+      "margin": "Look at the manifest on Thursday night before you load. A short train hurts everybody on the list."
+    },
+    {
+      "id": "house",
+      "title": "Your house",
+      "printed": "Every resident holds a house starting with a front room and its mantelpiece. Five further rooms may be fitted once, in any order, against bills of 6 to 8 crates and 110 to 330 cr: front door and step, back kitchen, attic, shed and glasshouse. The attic adds 20 crates to your own store; the shed room is separate from a shed machine. Houses are kept across every era.",
+      "margin": "The crates take far longer than the credits, since the gate sells no plate or lenses for home. Pin a room early, and fit the attic before saving for a glasshouse.",
+      "goLabel": "GO TO YOUR HOUSE"
+    },
+    {
+      "id": "meetings",
+      "title": "Town meetings",
+      "printed": "The town meets at 14.00 on the last Sunday of each fortnight. Chairs and institutions are founded by charter, one on the table at a time, paid by subscription in shares. No resident gives more than two shares a week or a third of the fee. If the fee is met at the meeting, the founding passes; if short, every subscription returns.",
+      "margin": "Put a share on the charter table early. Nobody has to sit in the hall at 14.00 for it to count.",
+      "goLabel": "GO TO THE MEETING HALL"
+    },
+    {
+      "id": "cage",
+      "title": "The cage",
+      "printed": "The cage in No. 2 Shaft takes you and your machine into the Deep. A ride costs the 40 cr winder's check plus 8 charge to Level 1 and 1 more for each level below, and spends the next box on your day sheet. The cab's cells start at 18, spending one a chamber. Signal the winder between fights to come up.",
+      "margin": "Count the cab's cells going in, not coming back. A dead cab is a long walk that never happens.",
+      "goLabel": "GO TO THE DEEP"
+    },
+    {
+      "id": "face",
+      "title": "At a face",
+      "printed": "The cab parks in a refuge working nearby plant; where two exist, choose which plant is in reach (your first face gives no choice). Fights run up to 36 five-second beats. Each beat aim the cab's lamp and order a free call ([ PRESS ], [ TO ME ], [ HOLD ], or [ SWITCH TARGET ] against two or more units), kit, plant or [ WITHDRAW ].",
+      "margin": "Watch the cab's lamp before you shout. A machine left alone loses half the fights a quiet hand would win."
+    },
+    {
+      "id": "inset",
+      "title": "Throwing the inset",
+      "printed": "Until a level's inset is thrown, the cage lands at its shaft foot and you cross to the inset. Throw the switch there and the cage starts your later descents at that inset for the rest of the era, while its bucket takes up what you carry. Throwing the inset on Level 3, 6, 9 or 12 also opens that horizon's main to the town.",
+      "margin": "Follow the cable hum and throw the switch first. Everything else on a level can wait till next shift."
+    },
+    {
+      "id": "banking",
+      "title": "Banking below",
+      "printed": "Salvage, brass and kit found below are carried in the cab until you bank them at a refuge or send them up in an inset bucket. If your machine is wrecked at a face, the cage brings you up with only what was banked and everything unbanked stays below. Signalling the winder between fights brings up both carried and banked goods.",
+      "margin": "Come up early."
+    },
+    {
+      "id": "below-together",
+      "title": "Going below together",
+      "printed": "A cage slip brings a neighbour if present, free and able to pay, halving the 40 cr check, not charge; else you ride alone. Their machine fights by its own rule against your lamped or nearest unit. Weapons and plant hit any machine; clearing all wins, both out loses. You are paid as alone; they take salvage. At the pit top, a crew-mate comes if able; others may not.",
+      "margin": "Mind the burners when a mate is on the floor with you. Fire does not read branch numbers."
+    },
+    {
+      "id": "brass",
+      "title": "Brass",
+      "printed": "Brass comes up from faces, caches and old hands in the Deep and is kept through the Audit. Credits cannot buy it. Brass pays entry fees for practicals at the ticket office, buys kit at the Stores hatch, buys a second machine for the shed at 8 brass, or pays for a neighbour's brass plate at 2 brass or practical entry.",
+      "margin": "Save your first 2 brass for a practical before you start casting brass plates. Though a brass plate on a mate's shelf lasts longer than any line.",
+      "goLabel": "GO TO THE TICKET OFFICE"
+    },
+    {
+      "id": "clock-in",
+      "title": "Clocking in",
+      "printed": "Clocking in on the clock by a department's lift costs 6 charge and the next box on your day sheet. Each new room costs 2 charge, and each later turn there costs 1. Your time card holds 12 boxes; punching a landing's clock adds 5 once. Entering a room fills a box, as does a turn of three beats for you and one act for your tender.",
+      "margin": "Count the walk back to the lift before you open another cabinet. The lift does not come down the corridor to fetch you.",
+      "goLabel": "GO TO THE OFFICES"
+    },
+    {
+      "id": "watchman",
+      "title": "The night watchman",
+      "printed": "The watchman walks a room a tick, rests two in his cubby and shines his torch on one spot each beat. Out of cover, you are shown out with only wage packets and whatever went by tube; leaving by the lift keeps everything. Where his book hangs by the lift, his round and torch show on the plan. On a full time card he leaves his round for you.",
+      "margin": "Check the plan before you step into a corridor. I tried to beat him on overtime once and he showed me out with nothing left in my coat."
+    },
+    {
+      "id": "second-signature",
+      "title": "Second signature",
+      "printed": "A neighbour by signature slip or from the lift hall works the visit with you. Order [ KEEP WITH ME ], [ WORK THE ROOM ], [ KEEP WATCH ], [ WAIT HERE ] or [ GO HOME ]; their three beats show first. Each keeps what they carry, packets split by signature, the head's safe opens only for two, and they leave when their time card runs short.",
+      "margin": "Mind the cover. One cupboard will not hide two coats when the watchman swings his torch."
+    },
+    {
+      "id": "tape",
+      "title": "Tape and articles",
+      "printed": "Each reel brought out of the Offices is 1 punch tape. A department's strongroom pays 2 your first opening each era, plus 2 more to the first resident in town to open it. Tape pays for Foreman and upper practicals, a neighbour's pattern cut at 1 tape, or a crew scouting report at 1 tape. Articles stand on your mantelpiece with their docket and survive the Audit.",
+      "margin": "You will want a shelf of articles long before you know what to do with them. Put the good ones where callers can see."
+    },
+    {
+      "id": "slips",
+      "title": "Printed slips",
+      "printed": "Dealings between residents pass on six printed slips: stand a machine, crates wanted, a second signature, a place in the cage, cut me your card and a bout. A resident holds two open at once, at most one to any neighbour. Slips are answered with one press, declined with [ LEAVE IT ], or lapse after six whistles, except a stand slip, which stands until that hearing's docket closes.",
+      "margin": "A lapsed slip does not say whether they read it. Do not chew on it.",
+      "goLabel": "OPEN THE DOCKET"
+    },
+    {
+      "id": "gifts",
+      "title": "Sending crates",
+      "printed": "You may send crates from your store to any named resident's store, up to the room they have. Outside your crew the limit is three holds, or 6 crates, a week; inside your crew there is no weekly limit. Every gift travels on a docket naming the giver. Credits never pass from one purse to another.",
+      "margin": "If your store is filling up before the Audit, send what you cannot use down the street."
+    },
+    {
+      "id": "favours",
+      "title": "Favours",
+      "printed": "A favour is one posting owed between two named residents, called in as a hold of feed or a guard shift at a line, and never signed over. A resident holds five at most and owes two at most. A called favour unpaid within its week goes red and the debtor may ask no favour until paid, though a crew-mate may pay it for them.",
+      "margin": "Pay it inside the week. Red ink on the gate ledger sticks in people's minds longer than you expect."
+    },
+    {
+      "id": "stamps",
+      "title": "Stamps of thanks",
+      "printed": "Deeds entered in the log may carry two stamps. [ OBLIGED ] is placed without limit by the resident a deed was done for, or a member of their crew. [ COMMENDED ] may be placed by any resident on any deed but their own, up to three a week. A stamp buys nothing; it stands on the deed and on each resident's card.",
+      "margin": "Costs nothing. Use them."
+    },
+    {
+      "id": "regard",
+      "title": "How neighbours answer",
+      "printed": "A neighbour answers by what passed between you: slips answered or left, crates sent, a machine stood, favours paid or gone red, and claims on their crew. A resident's card prints no figure, only: answers you readily, has time for you, answers you as anybody, or is slow to answer you. It fades a little each week; each resident's manner, open-handed, even or close, never changes.",
+      "margin": "A close neighbour is not sore at you, just made that way. Keep your own side clean and they come round."
+    },
+    {
+      "id": "pegs",
+      "title": "The peg board",
+      "printed": "At the pit head stands the peg board. Each resident may hang one peg against any of the next six whistles under GOING BELOW, THE OFFICES, THE MAINS or THE TRAIN, so neighbours know who intends to go at that hour. A peg binds nobody.",
+      "margin": "Hang one for company."
+    },
+    {
+      "id": "tickets",
+      "title": "Tickets and practicals",
+      "printed": "Tickets are certificates of competence in four operator trades, Lampman, Fitter, Shot-firer and Signalman, plus Foreman for standing orders. Each is struck by passing its practical in the place itself after paying the fee in brass, punch tape, or both on the upper rungs, with up to two entries open. Carry three operator trades on your book; Foreman stands beside. No ticket acts on a hearing floor.",
+      "margin": "Take Lampman first if you hate walking blind, or Fitter if your machine comes up bent. You can always swap a trade back later.",
+      "goLabel": "GO TO THE TICKET OFFICE"
+    },
+    {
+      "id": "mains",
+      "title": "The four mains",
+      "printed": "Four mains govern the Works: the stores conveyor on Level 3, the pumps on Level 6, the dampers on Level 9 and the shutters on Level 12. Once a main is opened, every resident has one say a week at no charge, counted Sunday at 22.00 for Monday 06.00. A main thrown by hand in person holds the other setting for three shifts.",
+      "margin": "Somebody is always cross whichever way the conveyor runs. Give your say all the same.",
+      "goLabel": "GO TO THE STATE OF THE WORKS"
+    },
+    {
+      "id": "audit",
+      "title": "The Audit",
+      "printed": "From Monday of week 7 the Company files Audit claims against held lines, one a whistle in week 7 and two in week 8, heard three whistles later. Crews cease filing against each other, and any resident with higher form may stand for another crew's line for 9 charge. In week 8 every resident has one say on the next era's resolution before the gates shut.",
+      "margin": "Forget old scores in week 7. Stand for the street across the way if your machine has the better form.",
+      "goLabel": "GO TO THE STATE OF THE WORKS"
+    },
+    {
+      "id": "kept",
+      "title": "What is kept",
+      "printed": "At the gates the Audit clears every purse to 100 cr, empties stores, returns all 12 lines to the Company, resets mains and insets, reclaims Registered kit and strikes older Register entries. Kept are the wall, founded chairs and institutions, monument, the Register for this era and the two before it, your house and rooms, brass, punch tape, tickets, your own kit, articles, brass plates, patterns and active favours.",
+      "margin": "Put your spare credits into the monument in week 8, or a room if you have the crates. Everything left sitting in your purse at the last whistle goes back to an empty office."
+    }
+  ],
+  "forms": {
+    "putWith": "PERSONNEL. On engagement you are put with {mentor} of {branch} as your minder for your first fortnight. {mentor} will turn down corners in your Works Rule Book as occasion calls. By Order.",
+    "marked": "{mentor} has turned down the corner of Rule {n}: {title}.",
+    "markedDocket": "{mentor} turned a corner: Rule {n}, {title}.",
+    "cornerHead": "CORNERS TURNED DOWN",
+    "closedRule": "Not yet visited",
+    "inducted": "PERSONNEL. Your Induction card is stamped complete. An instructing allowance of {cr} has been paid to {mentor} and entered in the Register. By Order.",
+    "showedRound": "stood as your minder",
+    "laterMarked": "{mate} turned down the corner of Rule {n}: {title}.",
+    "noMentor": "No minder appointed for the first fortnight.",
+    "indexHead": "INDEX OF RULES",
+    "cornerPay": "no charge, no credits"
+  },
+  "queries": []
+}

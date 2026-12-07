@@ -9,7 +9,7 @@ import { button, fold, h, note, panel, table, tag, toast } from "../../ui/kit";
 import * as E from "./model";
 import type { Act, Art, BotAct, Box, Machine, Person, Room, Visit } from "./model";
 import * as N from "./night";
-import { advise } from "./policy";
+import { advise, follows, ORDERS } from "./policy";
 
 // ---- transient screen state (not saved)
 interface Draft { me: (Act | null)[]; bot: BotAct | null }
@@ -103,6 +103,13 @@ const CSS = `
 @media (max-width: 700px) { .ofc-sheet .ofc-three td { display: block; padding: 1px 0; border-bottom: none; } .ofc-sheet .ofc-three td:first-child { padding-top: 7px; } .ofc-sheet .ofc-three tr { display: block; border-bottom: 1px dotted #9a927a; } }
 .ofc-keys { font: 11px var(--mono); color: var(--dim); margin-top: 6px; } .ofc-keys b { color: var(--amber); font-weight: 600; }
 .ofc-scroll { overflow-x: auto; max-width: 100%; } .ofc-scroll .btn { white-space: nowrap; }
+.ofc-mate { border: 1px solid #6fb7e6; border-radius: 4px; padding: 7px 10px; margin-bottom: 10px; background: rgba(111,183,230,0.07); font: 12.5px var(--mono); }
+.ofc-mate .hd { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; } .ofc-mate .hd b { color: #8fc8ee; font-weight: 600; letter-spacing: 0.04em; }
+.ofc-mate .orders { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; } .ofc-mate .orders .btn { padding: 3px 7px; font-size: 12px; }
+.ofc-mate .carry { color: var(--dim); margin-top: 3px; }
+.ofc-matebeats { font: 12.5px var(--mono); border: 1px dashed #6fb7e6; border-radius: 4px; padding: 6px 9px; margin: 2px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ofc-matebeats b { color: #8fc8ee; font-weight: 600; }
+.ofc-hall div.row { margin: 3px 0; }
 @media (max-width: 700px) { .ofc-sheet { padding: 12px 10px; } .ofc-sheet td, .ofc-sheet th { padding-right: 6px; } }
 `;
 function style(): void {
@@ -133,6 +140,10 @@ function watchToken(x: number, y: number, r: number): SVGElement {
 function youToken(x: number, y: number, r: number, hidden = false): SVGElement {
   return sv("g", { opacity: hidden ? 0.55 : 1 }, sv("circle", { cx: x, cy: y, r, fill: "#f0b63a", stroke: "#1b1405", "stroke-width": 1.5 }), txt(x, y + 3, "YOU", "ofc-ink", { "text-anchor": "middle", "font-size": Math.max(6, r * 0.62) }));
 }
+/** The neighbour signed in with you: a blue disc with their initial. */
+function mateToken(x: number, y: number, r: number, name: string, hidden = false): SVGElement {
+  return sv("g", { opacity: hidden ? 0.55 : 1 }, sv("circle", { cx: x, cy: y, r, fill: "#6fb7e6", stroke: "#1b1405", "stroke-width": 1.5 }), txt(x, y + 3.5, name.slice(0, 1).toUpperCase(), "ofc-ink", { "text-anchor": "middle", "font-size": Math.max(7, r * 0.9) }));
+}
 function tenderToken(x: number, y: number, r: number): SVGElement {
   return sv("g", {}, sv("rect", { x: x - r, y: y - r * 0.7, width: 2 * r, height: r * 1.3, rx: 3, fill: "#3f8a6d", stroke: "#e6eee3" }), sv("circle", { cx: x - r * 0.5, cy: y + r * 0.75, r: r * 0.3, fill: "#e6eee3" }), sv("circle", { cx: x + r * 0.5, cy: y + r * 0.75, r: r * 0.3, fill: "#e6eee3" }));
 }
@@ -149,7 +160,7 @@ const fit = (x: number, y: number, s: string, n: number, cls: string, extra: Rec
 
 // ---- the department as a plan
 
-function deptPlan(s: Visit, p: Person | null): SVGElement {
+function deptPlan(s: Visit, p: Person | null, q: Person | null = null): SVGElement {
   const W = 1180, x0 = 10, gap = 18, top = 30, H = 98;
   const main = [0, 1, 2, 3, 4, 5, 6];
   const units = main.reduce((a, j) => a + s.rooms[j]!.spots.length, 0), u = (W - 2 * x0 - gap * 6) / units;
@@ -217,6 +228,11 @@ function deptPlan(s: Visit, p: Person | null): SVGElement {
     const r = s.rooms[p.room]!, sc = p.room === 7 ? Wd[7]! / r.spots.length : u;
     const px = X[p.room]! + (p.spot + 0.5) * sc - 10, py = Y[p.room]! + (p.room === 7 ? 34 : 70);
     svg.append(tenderToken(px + 22, py - 2, 7), youToken(px, py - 4, 11, p.cover !== null));
+  }
+  if (q && q.out === null) {
+    const r = s.rooms[q.room]!, sc = q.room === 7 ? Wd[7]! / r.spots.length : u;
+    const qx = X[q.room]! + (q.spot + 0.5) * sc - 10, qy = Y[q.room]! + (q.room === 7 ? 16 : 46);
+    svg.append(mateToken(qx, qy, 9, q.name, q.cover !== null), txt(qx + 13, qy + 4, q.name.split(" ")[0]!, "ofc-s", { fill: "#8fc8ee" }));
   }
   return svg;
 }
@@ -287,6 +303,7 @@ const actText = (a: Act, room: Room, p: Person): string => {
   if (v === "operate") return "punch the time clock";
   if (v === "shoulder") return "shoulder the far door";
   if (v === "memo") return `stamp ${named} at the desk`;
+  if (v === "help") return tg === "you" || tg === p.name ? "help your tender" : `help ${tg}'s tender`;
   return `${v} ${named}`;
 };
 const botText = (b: BotAct, p: Person, room: Room): string => {
@@ -301,16 +318,16 @@ const botText = (b: BotAct, p: Person, room: Room): string => {
 
 type Group = "take" | "seal" | "move" | "hide";
 const GROUPS: [Group, string][] = [["take", "Search and take"], ["seal", "Seals"], ["move", "Move, and clear the way"], ["hide", "Wait and hide"]];
-const GROUP_OF: Record<string, Group> = { search: "take", read: "take", take: "take", sign: "seal", stamp: "seal", operate: "seal", memo: "seal", stay: "move", shoulder: "move", feed: "move", hide: "hide" };
+const GROUP_OF: Record<string, Group> = { search: "take", read: "take", take: "take", sign: "seal", stamp: "seal", operate: "seal", memo: "seal", stay: "move", shoulder: "move", feed: "move", help: "move", hide: "hide" };
 interface Opt { key: string; label: string; hint?: string; act: Act; group: Group }
-function personOptions(s: Visit, p: Person): Opt[] {
+function personOptions(s: Visit, p: Person, q: Person | null = null): Opt[] {
   const room = s.rooms[p.room]!, out: Opt[] = [];
   const add = (label: string, act: Act, hint?: string) => out.push({ key: "", label, act, hint, group: GROUP_OF[act[0]] ?? "move" });
   for (const t of room.things) {
     if (t.t === "box") {
       const left = t.layers.length - t.searched;
       if (!t.open) {
-        if (t.wants.includes("two") && !t.sigs.includes(p.name) && t.sigs.length < 2) add(`sign ${t.name}`, ["sign", t.name], t.pair ? (t.sigs.length ? `${t.sigs[0]}'s signature is on it: yours opens it` : "it wants a second caller's signature as well") : "your signature on the seal");
+        if (t.wants.includes("two") && !t.sigs.includes(p.name) && t.sigs.length < 2) add(`sign ${t.name}`, ["sign", t.name], t.pair ? (t.sigs.length ? `${t.sigs[0]}'s signature is on it: yours opens it` : q ? `${q.name} signs it beside you` : "it wants a second caller's signature as well") : q && !t.sigs.includes(q.name) ? `your signature; ${q.name} signs it beside you` : "your signature on the seal");
         const stampUse = (t.wants.includes("stamp") && !t.stamped) || (t.wants.includes("two") && !t.pair && t.sigs.length < 2 && !t.sigs.includes("a counter-stamp"));
         if (stampUse) add(`stamp ${t.name}`, ["stamp", t.name], E.stampsOf(p) ? "uses a stamp" : "you have no stamp yet");
       }
@@ -321,7 +338,15 @@ function personOptions(s: Visit, p: Person): Opt[] {
   for (const a of room.floor) add(`take ${E.worth(a)}`, ["take", `#${a.id}`], `on the floor at ${E.atThe(room, a.spot ?? 1)}`);
   if (room.kind === "back office") for (const a of E.carried(p).filter((x) => x.memo && !x.stamped)) add(`stamp ${a.name} at the desk`, ["memo", `#${a.id}`], `${N.MEMO[a.memo!].title}: uses a stamp`);
   if (E.cardsOf(p)) for (const m of E.liveMachines(room)) add(`feed the ${m.name}`, ["feed", m.name], "uses a punch card: it leaves for good");
-  if (room.door && !E.hasKey(s, p.room)) add("shoulder the far door", ["shoulder", "door"], `LOUD: adds 1 against force ${room.door.force}`);
+  // With a neighbour in the room, a shoulder is two shoulders, and a beat spent helping their tender is a beat they help too.
+  const withQ = q && q.out === null && q.room === p.room ? q : null;
+  if (room.door && !E.hasKey(s, p.room)) add(withQ ? `shoulder the far door with ${withQ.name}` : "shoulder the far door", ["shoulder", "door"], `LOUD: adds ${withQ ? 2 : 1} against force ${room.door.force}`);
+  const forceable = (room.door && !E.hasKey(s, p.room)) || E.boxesOf(room).some((b) => !b.open && b.brute.force !== undefined && !b.wants.includes("two"));
+  if (forceable && p.tender.motors > 0) add("help your tender", ["help", "you"], "adds 1 to your tender's force or jack on that beat");
+  if (forceable && withQ) {
+    const t = withQ.tender, base = t.tool === "jack" && t.uses > 0 ? t.motors + 2 : t.motors, against = room.door && !E.hasKey(s, p.room) ? `the far door, force ${room.door.force}` : "the strongbox";
+    add(`help ${withQ.name}'s ${t.name}`, ["help", withQ.name], `${withQ.name}'s ${t.name} ${t.tool === "jack" && t.uses > 0 ? "jacks" : "forces"} ${against} on that beat, ${withQ.name} helping too: ${base + 2} in all`);
+  }
   for (const cv of room.cover) add(`hide: ${cv.name}`, ["hide", cv.name], `cover at ${E.atThe(room, cv.spot)}`);
   for (const sp of room.spots) add(`stand at the ${sp}`, ["stay", sp]);
   // Lettered in the order the planner shows them: a group at a time.
@@ -371,7 +396,7 @@ function tenderOptions(s: Visit, p: Person): BotOpt[] {
 
 // ---- the room: a floor, and a timetable of three beats
 
-function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAct | null, pick: (a: Act) => void, pickBeat: (c: number) => void): SVGElement {
+function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAct | null, pick: (a: Act) => void, pickBeat: (c: number) => void, mate: { q: Person; steps: Step[] | null } | null = null): SVGElement {
   const idx = p.room, room = s.rooms[idx]!, n = room.spots.length;
   const W = 860, gx = 62, fw = W - gx - 30, sw = fw / n, fy = 30, fh = 200, ly = fy + fh + 26, lh = 54;
   const chars = Math.floor((sw - 30) / 6.7);
@@ -450,6 +475,10 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
   // Who is on the floor now.
   const px = cx(p.spot) - 14, py = fy + fh - 48 + (room.cover.some((c) => c.spot === p.spot) ? 0 : 22);
   svg.append(tenderToken(px + 26, py - 2, 9), youToken(px, py - 4, 13, p.cover !== null));
+  if (mate) {
+    const qx = cx(mate.q.spot) + 14, qy = fy + fh - 78;
+    svg.append(mateToken(qx, qy, 11, mate.q.name, mate.q.cover !== null), txt(qx, qy - 15, mate.q.name.split(" ")[0]!, "ofc-s", { "text-anchor": "middle", fill: "#8fc8ee" }));
+  }
   if (wm) svg.append(watchToken(gx - 32, fy + 22, 13), txt(gx - 32, fy + 50, "watchman", "ofc-s", { "text-anchor": "middle", fill: "#f0d36a" }), txt(gx + 8, fy + 28, s.book ? "" : "torch not known", "ofc-amb"));
   // The timetable: a lane a beat.
   const prior: Record<string, number[]> = { "mail cart": [0, 1, 2], "floor polisher": room.kind === "back office" ? [1, 2] : [1, 2, 3], shredder: [2, 3], "franking machine": [1, 2], commissionaire: [3, 4] };
@@ -481,6 +510,12 @@ function roomPlan(s: Visit, p: Person, steps: Step[], hz: Hazard[][], bot: BotAc
         svg.append(sv("line", { x1: x + (x2 > x ? 9 : x2 < x ? -9 : 0), y1: y + 11, x2: x2 + (x2 > x ? -9 : x2 < x ? 9 : 0), y2: y2 - 12, stroke: M_COL[m.name], "stroke-width": 2, "marker-end": `url(#ofc-arr-${m.name.replace(/\W/g, "")})` }));
       }
     }
+  });
+  // The partner's beats, as Play would resolve them beside yours.
+  mate?.steps?.forEach((st, c) => {
+    const x = cx(st.spot) - sw * 0.28, y = lcy(c);
+    svg.append(mateToken(x, y - 8, 8, mate.q.name, st.cover !== null && !st.entering));
+    if (st.spot !== steps[c]!.spot) svg.append(fit(x, y + 20, st.cover ? `in ${st.cover}` : actText(st.act, room, mate.q).replace(/^stand at the .*|^stand where you are$/, "stands"), Math.floor(sw * 0.5 / 6.7), "ofc-s", { "text-anchor": "middle", fill: "#8fc8ee" }));
   });
   steps.forEach((st, c) => {
     const x = cx(st.spot) + sw * 0.2, y = lcy(c), bad = hz[c]!.some((z) => z.bad);
@@ -534,6 +569,21 @@ function carryPanel(ctx: Ctx, s: Visit, p: Person, doFree: (what: N.FreeAct, id?
     h("div.ofc-lab", "Safe whatever happens"), h("div", `${N.homeText(N.takeHome(p, false))}: ${E.num(p.sent.length, "thing")} up the tube, ${p.drawn} cr drawn on wage packets.`),
     h("div.ofc-lab", "If you walk out now"), h("div", `${N.homeText(N.takeHome(p, true))}, for ${p.charge} charge`));
 }
+/** The neighbour signed in with you: who, their card, where, what they carry, and the five printed orders. */
+function mateStrip(ctx: Ctx, s: Visit, p: Person, q: Person): HTMLElement {
+  const order = N.orderOf(ctx), w = E.walksOut(s, q.room), carry = E.carried(q).filter((a) => a.name !== "door key");
+  const where = q.out !== null ? `${E.howLeft(q)}` : q.room === p.room ? `beside you in room ${q.room}${q.cover ? `, in the ${q.cover}` : ""}` : `in room ${q.room}, the ${s.rooms[q.room]!.name}`;
+  const btns = ORDERS.map((o) => {
+    const why = N.orderRefused(ctx, o);
+    return button(N.ORDER_LABEL[o], () => { const d = N.setOrder(ctx, o); if (!d.ok) toast(d.text[0] ?? "That cannot be done.", "bad"); ctx.redraw(); },
+      { tone: order === o ? "go" : "plain", disabled: q.out !== null || (!!why && order !== o), title: why || `${q.name} ${N.ORDER_TEXT[o]}. One press, no charge.` });
+  });
+  return h("div.ofc-mate",
+    h("div.hd", h("b", `SIGNED IN WITH YOU: ${q.name.toUpperCase()}`), h("span", `the ${q.tender.name}`),
+      q.out === null ? h("span", `${E.num(q.boxes, "box")} left, ${E.num(w, "walk")} to a lift${q.over ? ", ON OVERTIME" : ""}`) : null, h("span", where), h("span", `order: ${N.ORDER_LABEL[order]}`)),
+    h("div.carry", carry.length ? `Carries ${carry.map(E.worth).join(", ")}. ` : "Carries nothing yet. ", `Safe whatever happens: ${N.homeText(N.takeHome(q, false))}. Each of you takes home what you carry; a seal that asks for two opens when you have both signed it.`),
+    q.out === null ? h("div.orders", btns) : null);
+}
 function logPanel(lines: string[]): HTMLElement {
   const box = h("div.ofc-log", lines.slice(-40).map((l) => {
     const cls = /^TURN /.test(l) ? "turn" : /^Beat \d/.test(l) ? "beat" : /shown out|knocked|LOUD|OVERTIME|WATCHMAN IS|took .* out of|could not get near|held\.$|it held/i.test(l) ? "bad" : /picked up|pocketed|wage packet|It opens|Sent up|found the key|punched|sawed through|forced the|jacked|slipped a key|more boxes/.test(l) ? "good" : "";
@@ -550,8 +600,13 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
   const key = `${S.night!.shift}:${p.room}:${p.turns}:${p.walks}:${p.overWalks}`;
   if (key !== draftKey) { draft = { me: [null, null, null], bot: null }; sel = 0; draftKey = key; }
   if (draft.bot && !tenderOptions(s, p).some((o) => o.verb === draft.bot![1] && o.target === draft.bot![2])) draft.bot = null;
-  const acts = resolved(p, draft), steps = project(s, p, acts), hz = hazards(s, p, steps, draft.bot);
+  // The neighbour signed in with you: under KEEP WATCH, in your room, they call the torch, so you see it as the book would show it.
+  const q = N.mateOf(ctx), called = N.torchCalled(ctx), tv: Visit = called && !s.book ? { ...s, book: true } : s;
+  const acts = resolved(p, draft), steps = project(s, p, acts), hz = hazards(tv, p, steps, draft.bot);
   const plan: E.Plan = { me: acts, bot: draft.bot };
+  let qPlan: E.Plan | null = null;
+  try { qPlan = q ? N.matePlan(ctx, plan) : null; } catch { qPlan = null; }
+  const qSteps = q && qPlan ? project(s, q, qPlan.me) : null;
   const redraw = () => ctx.redraw();
   const tell = (d: E.Done) => { if (!d.ok) toast(d.text[0] ?? "That cannot be done.", "bad"); redraw(); };
   const pick = (a: Act) => { if (p.over) return; const c = sel === "bot" ? 0 : sel; draft.me[c] = a; sel = c < 2 ? c + 1 : c; redraw(); };
@@ -567,7 +622,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     h("div.ofc-sub", h("b", "WATCHMAN  "), wmHere ? h("span.bad", "HERE, in this room") : `${E.wmWhere(s)}, ${E.num(d, "room")} from you`, `, ${E.watchText(s)}. A tick is any turn played or room walked.`),
     h("div.ofc-sub", h("b", `${N.KNOWN[dept.id]?.label ?? "FILED HERE"}  `), N.KNOWN[dept.id]?.text ?? dept.filed,
       dept.floor === "Ground floor" ? null : [h("br"), h("b", `${dept.floor.toUpperCase()}: ${N.FLOOR[dept.floor]!.ask.label}  `), N.FLOOR[dept.floor]!.ask.text]));
-  if (S.night!.partner) el.append(h("div.ofc-sub", h("b", "TWO SIGNATURES  "), `${S.night!.partner.name} signed the gatehouse docket. Their name stands second on every seal that asks for two on this visit, and they share its wage packet. The ${N.SAFE} in room 6 opens to the two of you: sign it and it opens.`));
+  if (q) el.append(mateStrip(ctx, s, p, q));
   if (p.over) el.append(h("div.ofc-banner.bad", `CARD FULL: ON OVERTIME. You can walk and do free things, but not play a turn. The watchman needs ${E.num(d, "tick")} to reach you; the nearest lift is ${E.num(E.walksOut(s, p.room), "walk")} away. Reach it first and you keep everything.`));
   else if (wmHere) el.append(h("div.ofc-banner.bad", "THE NIGHT WATCHMAN IS IN THE ROOM. Nobody walks out until a turn has been played here. Anyone on the spot his torch falls on, and not in cover, is shown out. A turn of only hiding or standing costs no charge, and fills a box."));
   else if (hunt === null && E.projectWatch(s, 1)[0] === p.room && p.room !== 0) el.append(h("div.ofc-banner", "The watchman walks into this room on the next tick. If you are still here he will stand over the turn after this one."));
@@ -578,17 +633,17 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     h("p", h("b", "The watchman. "), "His round is posted and he moves a room for each box you fill, which is a tick: under each room the plan says, in blue, in how many ticks he is due there, so be out of that room by then, or in cover."),
     h("p", h("b", "The tube. "), `On a landing, paper and small things go up the tube at no cost, ${E.tubeOf(s)} a landing, and what goes up is yours whatever happens afterwards.`)));
   if (!p.over) for (const line of roughLines(s, p)) el.append(h("div.ofc-banner", line));
-  el.append(deptPlan(s, p), timeCard(ctx, s, p));
+  el.append(deptPlan(s, p, q), timeCard(ctx, s, p));
 
   // The plan for this turn.
   const cost = E.turnCharge(s, p, plan), bad = hz.some((x) => x.some((z) => z.bad));
   const slot = (c: number) => h(`div.ofc-slot${sel === c ? ".sel" : ""}`, { onclick: () => pickBeat(c) }, h("span.k", `Beat ${c + 1}${draft.me[c] ? "" : " (as you are)"}`), steps[c]!.cover && !steps[c]!.entering ? `stay in the ${steps[c]!.cover}` : actText(acts[c]!, room, p),
     hz[c]!.map((z) => h(`span.${z.bad ? "warn" : z.unsure ? "unsure" : "ok"}`, z.text)));
   const botSlot = h(`div.ofc-slot${sel === "bot" ? ".sel" : ""}`, { onclick: () => { sel = "bot"; redraw(); } }, h("span.k", `Tender: one act${draft.bot ? `, on beat ${draft.bot[0] + 1}` : ""}`), draft.bot ? botText(draft.bot, p, room) : "nothing");
-  const opts = personOptions(s, p), bots = tenderOptions(s, p);
+  const opts = personOptions(s, p, q), bots = tenderOptions(s, p);
   // What a careful caller would do with this turn: marked on the acts, and offered whole.
   let careful: ReturnType<typeof advise> = null;
-  if (!p.over) { try { careful = advise(s, p); } catch { careful = null; } }
+  if (!p.over) { try { careful = advise(s, p, q, called); } catch { careful = null; } }
   const same = (a: Act, b: Act) => a[0] === b[0] && (a[1] ?? null) === (b[1] ?? null);
   const showCareful = careful !== null && (careful.worth || wmHere);
   const beatsFor = (o: Opt) => (showCareful ? [0, 1, 2].filter((c) => same(careful!.plan.me[c]!, o.act)) : []);
@@ -630,6 +685,10 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     (() => { const b = button("", () => { sel = "bot"; redraw(); }, { title: `${E.num(bots.length, "act")} on offer here` }); b.replaceChildren("[ ", h("b", "4"), "choose its one act ]"); return b; })()));
   const planBody = p.over ? [note("No turn can be played on a full card. Walk for a lift.")] : [
     h("div.ofc-slots", slot(0), slot(1), slot(2), botSlot),
+    q && qPlan ? h("div.ofc-matebeats", h("b", `${q.name}, beside you:`), qPlan.me.map((a, c) => h("span", `${c + 1} ${qSteps?.[c]?.cover && !qSteps[c]!.entering ? `stays in the ${qSteps[c]!.cover}` : actText(a, room, q)}`)),
+      qPlan.bot ? h("span", `${q.tender.name}, beat ${qPlan.bot[0] + 1}: ${botText(qPlan.bot, q, room).replace("shield you", `shield ${q.name}`)}`) : null,
+      called ? h("span", { style: { color: "#f0d36a" } }, "calling the torch") : null)
+      : q && q.out === null && q.room !== p.room ? h("div.ofc-matebeats", h("b", `${q.name}`), `is in room ${q.room}, not in this turn.`) : null,
     sel === "bot" ? [
       h("div.ofc-lab", "The tender's one act this turn"),
       h("div.ofc-acts", bots.map((o) => button(o.label + (o.hint ? `: ${o.hint}` : ""), () => pickBot(o), { tone: draft.bot && draft.bot[1] === o.verb && draft.bot[2] === o.target ? "go" : "plain" })), button("nothing", () => { draft.bot = null; redraw(); })),
@@ -649,7 +708,8 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     const r = s.rooms[j]!, on = to !== "back", shut = on && j !== 7 && room.door !== null && !E.hasKey(s, p.room), ch = E.walkCharge(p, j);
     const warn = w1 === j && j !== 0 ? (p.over ? "he will be there: SHOWN OUT" : "he will be in that room") : s.watch === j && w1 === p.room ? (p.over ? "you meet him in the doorway: SHOWN OUT" : "you pass him in the doorway") : "";
     const b = button(`${keyName}  ${on ? "Walk on" : "Walk back"} to room ${j}, ${r.name}`, () => doWalk(to), { disabled: wmHere || shut, tone: warn.includes("SHOWN") ? "warn" : "plain", title: shut ? E.doorText(s, p.room) : undefined });
-    const out = [h("div.row", b, h("span.ofc-cost", shut ? E.doorText(s, p.room) : `${p.boxes > 0 ? "1 box" : "no box: overtime"}, ${ch} charge${warn ? `; ${warn}` : ""}`))];
+    const along = q && follows(N.orderOf(ctx), q, p, s, to) ? `; ${q.name} walks with you` : "";
+    const out = [h("div.row", b, h("span.ofc-cost", shut ? E.doorText(s, p.room) : `${p.boxes > 0 ? "1 box" : "no box: overtime"}, ${ch} charge${warn ? `; ${warn}` : ""}${along}`))];
     if (shut && s.passkeys > 0) out.push(h("div.row", button(`Use a pass key on the far door (${s.passkeys})`, () => doWalk(to, true), { disabled: wmHere })));
     return out;
   };
@@ -669,7 +729,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
   const dirRows = E.directory(s).map((r) => [String(r.room), r.name, r.note]);
   const sr = E.strongroomOf(s), prize = E.prizeIn(s);
   el.append(h("div.ofc-cols",
-    h("div", roomPlan(s, p, steps, hz, draft.bot, pick, pickBeat), panel("This turn", planBody),
+    h("div", roomPlan(tv, p, steps, hz, draft.bot, pick, pickBeat, q && q.out === null && q.room === p.room ? { q, steps: qSteps } : null), panel("This turn", planBody),
       h("div.ofc-keys", h("b", "1 2 3"), " beat  ", h("b", "4"), " tender  ", h("b", "a to z"), " the act  ", h("b", "Enter"), " play  ", h("b", "Backspace"), " clear  ", h("b", "shift W B D"), " walk on, back, side door  ", h("b", "shift S T C L"), " stow, tube, clock, leave")),
     h("div", panel("Between turns: free", freeBody), panel("What you carry", carryPanel(ctx, s, p, doFree)))));
   el.append(panel("The night book", logPanel(S.log)));
@@ -751,14 +811,20 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   const ahead = N.pairsAhead(ctx)[0];
   if (ahead) {
     const now = ahead.at === ctx.now(), mate = N.partnerOf(ctx, "you", ahead.at), came = now && !!mate && N.signedIn(ctx, mate);
-    if (came && s !== S.night?.visit) E.cosign(s, ahead.with);
     el.append(h(`div.ofc-banner${now && !came ? ".bad" : ""}`, h("b", "TWO SIGNATURES. "), now
-      ? (came ? `${ahead.with} signed the gatehouse docket at the ${N.hourOf(ahead.at)} whistle and waits on yours until the next. Clock in and it is one visit with two signatures: ${ahead.with}'s name stands second on every seal that asks for two, the ${N.SAFE} in room 6 opens to the two of you, and ${ahead.with} shares the wage packets on those seals. The visit takes ${N.visitBox(ctx)}.`
+      ? (came ? `${ahead.with} signed the gatehouse docket at the ${N.hourOf(ahead.at)} whistle and waits on you until the next. Clock in and ${ahead.with} comes in with you and works the visit beside you, on your orders: a seal that asks for two opens when you have both signed it, the ${N.SAFE} in room 6 opens to the two of you, and each of you takes home what you carry. The visit takes ${N.visitBox(ctx)}.`
         : `${ahead.with} was booked to sign with you at the ${N.hourOf(ahead.at)} whistle and did not come in. The docket has your name alone.`)
       : `${ahead.with} is booked to sign with you after the ${N.nightName(ctx, ahead.at)} whistle. If they come in, that visit has two signatures and takes your ${N.hourOf(ahead.at + 1)} box.`));
   }
   const sigs = signatures(ctx, !!ahead && ahead.at === ctx.now());
   if (sigs) el.append(sigs);
+  // Asking on the spot: the neighbours who looked in at this whistle and are free, at the lift before you clock in.
+  const hall = N.liftHall(ctx), noes = (S.asked ?? []).filter((x) => x.at === ctx.now() && !x.came);
+  if (hall.length || noes.length) el.append(h("div.ofc-sheet.ofc-hall", h("h4", { style: { marginTop: "0" } }, "In the lift hall this evening"),
+    h("div", "Neighbours who looked in this shift, lamp lit, machine free. Ask one for a second signature: one press, once a night for each. A crew-mate comes. Anyone else may say not tonight, about one in two. One who comes signs the gatehouse docket, their machine is in for the shift, and they work the visit beside you."),
+    hall.map((r) => h("div.row", h("span", `${r.name}${r.crewMate ? ", of your crew" : ""}, with the ${N.tenderFor(ctx, r.id)}.`),
+      button("Ask for a second signature", () => { const d = N.askNow(ctx, r.id); toast(d.text[0] ?? "", d.ok && !/not tonight/.test(d.text[0] ?? "") ? "good" : "bad"); ctx.redraw(); }))),
+    noes.map((x) => h("div", `${ctx.resident(x.who)?.name ?? x.who} said not tonight.`))));
   const sheet = h("div.ofc-sheet");
   const known = N.KNOWN[dept.id];
   sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", hour ? `${hour} BOX` : "NEXT BOX")));
@@ -872,6 +938,12 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   sheet.append(h("h4", "Brought out"), d.items.length || d.wages ? h("table", h("thead", h("tr", h("th", "Article"), h("th", "How"), h("th", "Disposal"), h("th.num", "Credited"))), h("tbody", rows, h("tr", h("th", "Total"), h("th"), h("th"), h("th.num", `${d.credits} cr`)))) : h("div", "Nothing."));
   // The second signature first: what the neighbour's name did, the safe or the seal it opened (ruling R2).
   if (d.two) sheet.append(h("h4", "Two signatures"), h("div", d.two));
+  const pt = d.partner;
+  if (pt && pt.credits !== undefined) sheet.append(h("h4", "What each of you took"),
+    h("div", `You: ${N.homeText({ credits: d.credits, tape: d.tape, kept })}.`),
+    h("div", `${pt.name}: ${pt.how ?? "left"}, with ${N.homeText({ credits: pt.credits, tape: pt.tape ?? 0, kept: pt.kept ?? 0 })}, into ${pt.name}'s own purse and onto ${pt.name}'s own mantelpiece.`
+      + (pt.items?.length ? ` Brought out: ${pt.items.join(", ")}.` : "") + (pt.share ? ` Of that, ${pt.share} cr was ${pt.name}'s share of the wage packets.` : "")
+      + ` ${pt.name}'s card shows ${pt.charge ?? 0} charge, ${pt.name}'s own tally: none of it was yours.`));
   if (d.advice?.length) sheet.append(h("h4", "Another time"), ...d.advice.map((a, i) => h("div", `${i + 1}. ${a}`)));
   if (d.files?.length) sheet.append(h("h4", "The town's papers: pending files, the Minutes, the resolution"), ...d.files.map((a) => h("div", a)));
   if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${E.cr(a.value)})`).join(", ") + `: ${E.cr(d.fell.reduce((n, a) => n + a.value, 0))} that stayed behind.`));
@@ -892,6 +964,15 @@ export function mountOffices(el: HTMLElement, ctx: Ctx, sub?: string): void | ((
   const demoOk = /[?&]fresh/.test(location.search);
   if (sub === "demo-out" && demoOk) N.demoOut(ctx);
   if (sub === "demo-two" && demoOk) N.demoTwo(ctx);
+  if (sub === "pair-demo" && demoOk && !S.inside) {
+    N.demoPair(ctx);
+    const p0 = N.me(ctx);
+    if (p0) {
+      draftKey = `${S.night!.shift}:${p0.room}:${p0.turns}:${p0.walks}:${p0.overWalks}`;
+      draft = { me: [["operate", "time clock"], ["sign", "strongroom"], ["search", "director's desk"]], bot: [1, "hold", "floor polisher"] };
+      sel = 2;
+    }
+  }
   if (sub === "demo" && demoOk && !S.inside) {
     N.demo(ctx);
     const p0 = N.me(ctx);

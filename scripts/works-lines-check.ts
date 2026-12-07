@@ -5,9 +5,12 @@
  *
  * Asserts: lines change hands; every hearing is posted at least three shifts ahead and has its result filled when due;
  * old fixtures are pruned; the player's stock machine wins the easy lines (Class A to C) far more often than the hard ones
- * (Class F and up); strays at the lines can be cleared; the demo board builds; state stays JSON.
+ * (Class F and up); strays at the lines can be cleared; the demo board builds; state stays JSON. Rivals: each crew has
+ * the crew across the way; an understudy weighs that crew's lines first, then a crew it bears a grudge, and a crew already
+ * facing a resident's claim that week last; deeds go to ctx.did once each; the Tote's punters lean by regard; and an idle
+ * era is measured for lines passing between crews and the claims a crew's lines face.
  */
-import { World, newWorld } from "../works/core/world";
+import { World, mulberry, newWorld } from "../works/core/world";
 import { EV, MOD } from "../works/core/keys";
 import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
 import { CLASSES } from "../works/engine/api";
@@ -15,6 +18,7 @@ import { lines } from "../works/places/lines/index";
 import { audit } from "../works/systems/audit/index";
 import { tote } from "../works/places/tote/index";
 import * as TM from "../works/places/tote/model";
+import * as TT from "../works/places/tote/rules";
 import * as R from "../works/places/lines/rules";
 import * as Bench from "../works/places/lines/bench";
 import * as EB from "../works/engine/bench";
@@ -598,6 +602,187 @@ for (const people of [3, 6, 12, 24]) {
   const fy = yours && R.claimFixture(ctx, yours), ft = theirs && R.claimFixture(ctx, theirs);
   check(!!fy && !!ft && fy.id !== ft.id && fy.a.owner === "you" && ft.a.owner === pim, `each claim joins its own hearing (${fy?.a.name} against ${fy?.b.name}; ${ft?.a.name} against ${ft?.b.name})`);
   check(!!fy && TM.barredWhy(ctx, fy, "a") === undefined, `the person may back their own entry on their own hearing (${fy && TM.barredWhy(ctx, fy, "a")})`);
+}
+
+// ---------------------------------------------------------------- rivals: the crew across the way, aimed claims, deeds
+
+// The streets that face each other, from the town as built: Branch 07 and 19, 12 and 23, 31 and 36; an empty street has none.
+{
+  const w6 = new World(newWorld(42, "you", 6)), c6 = w6.use([lines]).ctx;
+  check(R.rivalOf(c6, "crew0") === "crew1" && R.rivalOf(c6, "crew1") === "crew0", `Branch 07 and Branch 19 face each other (${R.rivalOf(c6, "crew0")})`);
+  check(R.acrossText(c6) === "Across the way: Branch 19, no line.", `the yard says it once: "${R.acrossText(c6)}"`);
+  const w24 = new World(newWorld(42, "you", 24)), c24 = w24.use([lines]).ctx;
+  const pairs = c24.state.crews.map((c) => `${c.branch}:${c24.crew(R.rivalOf(c24, c.id) ?? "")?.branch}`).join(" ");
+  check(pairs === "7:19 19:7 12:23 23:12 31:36 36:31", `every crew of 24 has its rival (${pairs})`);
+  const w3 = new World(newWorld(42, "you", 3)), c3 = w3.use([lines]).ctx;
+  check(c3.state.crews.every((c) => !R.rivalOf(c3, c.id) || c3.state.crews.some((x) => x.id === R.rivalOf(c3, c.id))) && R.acrossText(c3) === (R.rivalOf(c3, c3.state.player.crewId) ? R.acrossText(c3) : ""), "a crew whose street opposite is empty has no rival, and the yard says nothing");
+}
+
+// A rival's line is weighed first where mayFile allows; then a crew held in grudge; a crew already facing a resident's claim that week, last.
+{
+  const world = new World(newWorld(42, "you", 24));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  const mara = ctx.state.residents.find((r) => r.crewId === "crew0" && !r.isPlayer)!.id;
+  const fileable = ctx.state.lines.filter((l) => !l.holder && R.fileableHearing(ctx, l) !== null);
+  const [lr, lg, lx] = fileable;
+  lr!.holder = "crew1"; lg!.holder = "crew2"; lx!.holder = "crew4";
+  check(R.mayFile(ctx, "crew0", lr!).ok && R.mayFile(ctx, "crew0", lg!).ok, "the person's crew may file on both");
+  let first = 0, n = 0;
+  for (let k = 0; k < 200; k++) { n++; if (R.weighs(ctx, mara, mulberry(k))[0]?.id === lr!.id) first++; }
+  check(first === n, `Branch 19's line is weighed first every time (${first} of ${n})`);
+  // A grudge against Branch 12: a slight from each of its members.
+  for (const m of ctx.crew("crew2")!.members) ctx.did(m, mara, -2, "check: a slight");
+  check(R.regardCrew(ctx, mara, "crew2") < 0 && R.regardCrew(ctx, mara, "crew4") === 0, `mara bears Branch 12 a grudge (${R.regardCrew(ctx, mara, "crew2")})`);
+  let second = 0;
+  for (let k = 0; k < 200; k++) { const look = R.weighs(ctx, mara, mulberry(k)); if (look[1]?.id === lg!.id) second++; }
+  check(second === 200, `then the line of the crew held in grudge (${second} of 200)`);
+  // Branch 19's line now faces a resident's claim heard that week: nobody piles on, and it goes to the back.
+  const pim = ctx.crew("crew3")!.members[0]!;
+  ctx.credit(pim, R.CLAIM_FEE, "check: fee in hand");
+  check(!!R.understudyFile(ctx, pim, lr!.id), "Branch 23 files on Branch 19's line");
+  let last = 0;
+  for (let k = 0; k < 200; k++) { const look = R.weighs(ctx, mara, mulberry(k)); if (look[0]?.id === lg!.id && !look.slice(0, 2).some((l) => l.id === lr!.id)) last++; }
+  check(last === 200, `a crew already facing a resident's claim that week is weighed after the rest (${last} of 200)`);
+  // mayFile still rules: once the person's crew holds more lines than Branch 19, its line is not weighed at all.
+  const more = ctx.state.lines.filter((l) => !l.holder).slice(0, 2);
+  for (const l of more) l.holder = "crew0";
+  check(!R.weighs(ctx, mara, mulberry(1)).some((l) => l.id === lr!.id), "a rival holding fewer lines than the crew is not weighed (mayFile is unchanged)");
+}
+
+// ctx.did is recorded once for a claim against a held line, once more when the line is taken, and once for a stand.
+{
+  const world = new World(newWorld(42, "you", 6));
+  world.use([lines]);
+  const ctx: Ctx = world.ctx;
+  const mara = ctx.state.residents.find((r) => r.name === "mara")!.id;
+  const them = ctx.crew("crew1")!.members;
+  const now = ctx.state.clock.shift;
+  const line = ctx.state.lines.find((l) => !l.holder && R.fileableHearing(ctx, l) === R.hearingAfter(l, now) && R.hearingAfter(l, now) - now >= 5)!;
+  line.holder = "crew1"; line.heldSince = now;
+  R.slice(ctx).keptBy[line.id] = "";
+  const tally = (by: string, to: string) => ctx.state.between?.[`${by}>${to}`];
+  const c = R.understudyFile(ctx, mara, line.id, "you")!;
+  check(!!c && them.every((m) => tally(mara, m)?.n === -1 && tally(mara, m)?.why.length === 1 && tally(mara, m)?.why[0]?.t === `filed against Line ${line.id}`), `a claim on Branch 19's line is one deed against each of its members (${JSON.stringify(tally(mara, them[0]!))})`);
+  check(them.every((m) => ctx.regard(m, mara) < 0), `and cools them toward mara (${ctx.regard(them[0]!, mara)})`);
+  const ask = c.ask!;
+  ctx.emit(EV.answer, { id: ask.id, who: "you", kind: "stand", ref: ask.ref, from: mara });
+  const stood = tally("you", mara);
+  check(stood?.n === 2 && stood.why.length === 1 && /^stood \S.* for your claim on /.test(stood.why[0]!.t), `a stand is one deed of 2 for the filer (${JSON.stringify(stood)})`);
+  check(ctx.regard(mara, "you") === 4, `and warms mara toward the person: crew-mates at 2, and 2 more (${ctx.regard(mara, "you")})`);
+  ctx.emit(EV.answer, { id: ask.id, who: "you", kind: "stand", ref: ask.ref, from: mara });
+  check(tally("you", mara)?.why.length === 1, "a second press records nothing more");
+  const fx = ctx.state.fixtures.find((f) => f.id === c.fixtureId)!;
+  while (!fx.result) world.soundWhistle();
+  check(line.holder === "crew0", `the line nobody kept is walked over (${fx.result.summary})`);
+  check(them.every((m) => tally(mara, m)?.n === -2 && tally(mara, m)?.why.length === 2 && tally(mara, m)?.why[0]?.t === `took Line ${line.id} from your crew`), `taken, it is one deed more against each (${JSON.stringify(tally(mara, them[0]!))})`);
+  check(!tally("you", them[0]!), "the person, who stood and did not file, did nothing against Branch 19");
+  // Keeping a mate's line while their lamp is out, and clearing a stray beside another crew's line, are deeds done for them.
+  const mine = ctx.state.lines.find((l) => l.holder === "crew0")!;
+  R.slice(ctx).keptBy[mine.id] = mara;
+  ctx.state.lamps[mara] = ctx.now() - 30;
+  check(R.relieve(ctx, mine.id, "you").ok && tally("you", mara)?.n === 3 && tally("you", mara)?.why[0]?.t === `kept Line ${mine.id} for you while your lamp was out`, `keeping mara's line with her lamp out is a deed for her (${JSON.stringify(tally("you", mara))})`);
+  const theirs = ctx.state.lines.find((l) => !l.holder)!;
+  theirs.holder = "crew1";
+  ctx.state.strays.push({ name: "OLD NICK", kind: "saw", grade: "A", wokenBy: "crew1", level: 0, lineId: theirs.id, hoard: {}, bounty: 0 });
+  for (let k = 0; k < 8 && ctx.state.strays.length; k++) { ctx.state.player.charge = 81; R.clearStray(ctx, "OLD NICK"); }
+  check(!ctx.state.strays.length && them.every((m) => tally("you", m)?.n === 1), "clearing a stray beside Branch 19's line is a deed for each of its members");
+}
+
+// Item 5 of the rivals brief: an idle era at 6, 12 and 24 people, the yard and the Audit in play, each understudy in town
+// paid a shift's wage as the main loop above does (with no trade, nobody could pay a fee). How many lines pass between
+// crews, how many residents' claims the person's crew's lines face when it is made to hold two from week 2, and the
+// most claims any crew's lines face. Measured on seeds 1961, 7 and 42 with every system (--all), one tree of other places
+// held still: before the claims were aimed, 1, 12 and 31 lines passed between crews at 6, 12 and 24 people; after, 5, 11
+// and 41. The person's crew holding two lines faced 4, 7 and 12 residents' claims in the era before, 5, 10 and 16 after
+// (at 24, 0.76 a week held). The idle (no-wage) era above still shows 0 or 1: there nobody can pay a fee once their crew
+// holds a line.
+{
+  const SEEDS = all ? [1961, 7, 42] : [1961, 7];
+  for (const hold of [false, true]) {
+    for (const people of [6, 12, 24]) {
+      let between = 0, simClaims = 0, vsHeld = 0, rival = 0, yours = 0, crewWeeks = 0, crewClaims = 0, worstLine = 0, worstCrew = 0;
+      const pooled: Record<string, { n: number; lw: number }> = {};
+      for (const seed of SEEDS) {
+        const world = new World(newWorld(seed, "you", people));
+        world.use(all ? SYSTEMS : [audit, lines]);
+        const ctx: Ctx = world.ctx, crew0 = ctx.state.player.crewId;
+        ctx.on(EV.lineTaken, (p: { crewId: string; fromCrewId: string | null }) => { if (p.fromCrewId && p.crewId !== "company") between++; });
+        const seen = new Set<string>(), faced: Record<string, number> = {}, weeks: Record<string, Set<number>> = {}, lineWh: Record<string, number> = {};
+        for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
+          if (hold && ctx.state.clock.shift === SHIFTS_PER_WEEK) {
+            for (const l of ctx.state.lines.filter((x) => !x.holder).slice(0, 2)) { l.holder = crew0; l.heldSince = ctx.state.clock.shift; R.slice(ctx).keptBy[l.id] = "you"; }
+          }
+          world.soundWhistle();
+          if (!all) for (const r of ctx.state.residents) if (!r.isPlayer && ctx.present(r.id)) ctx.credit(r.id, SHIFT_WAGE, "check: a shift's wage");
+          for (const l of ctx.state.lines) if (l.holder) { (weeks[l.holder] ??= new Set()).add(ctx.week()); lineWh[l.holder] = (lineWh[l.holder] ?? 0) + 1; }
+          for (const c of R.slice(ctx).claims) {
+            if (c.crewId === "company" || c.who === "you" || seen.has(c.id)) continue;
+            seen.add(c.id);
+            simClaims++;
+            const h = ctx.state.lines.find((l) => l.id === c.lineId)?.holder;
+            if (!h || h === c.crewId) continue;
+            vsHeld++;
+            faced[h] = (faced[h] ?? 0) + 1;
+            if (h === crew0) yours++;
+            if (R.rivalOf(ctx, c.crewId) === h) rival++;
+          }
+        }
+        for (const cr of Object.keys(weeks)) {
+          crewClaims += faced[cr] ?? 0; crewWeeks += weeks[cr]!.size;
+          worstCrew = Math.max(worstCrew, (faced[cr] ?? 0) / weeks[cr]!.size);
+          pooled[cr] = { n: (pooled[cr]?.n ?? 0) + (faced[cr] ?? 0), lw: (pooled[cr]?.lw ?? 0) + lineWh[cr]! / SHIFTS_PER_WEEK };
+        }
+      }
+      // A line a week, each crew's figure over the towns together: one crew that held a line for a few whistles and met a
+      // claim in them is not a crew pressed every week.
+      for (const p of Object.values(pooled)) worstLine = Math.max(worstLine, p.n / p.lw);
+      const yourWeeks = hold ? SEEDS.length * 7 : 0;
+      console.log(`rivals, ${hold ? "the person's crew holding two lines from week 2" : "idle era"}, ${people} people, ${SEEDS.length} seeds: ${simClaims} understudy claims, ${vsHeld} against a held line (${rival} against the rival), ${between} lines passed between crews; the person's crew faced ${yours}${hold ? ` (${(yours / yourWeeks).toFixed(2)} a week held)` : ""}; any crew ${(crewClaims / Math.max(1, crewWeeks)).toFixed(2)} a week held on the mean, the most for one crew in one town ${worstCrew.toFixed(2)} a week; the most for one crew over the towns ${worstLine.toFixed(2)} a line a week`);
+      if (people >= 12) check(between >= SEEDS.length, `${people} people: lines pass between crews in an idle era (${between} over ${SEEDS.length} towns)`);
+      if (people >= 12) check(rival >= 1, `${people} people: crews file on the crew across the way (${rival})`);
+      if (hold) check(yours / yourWeeks <= 1, `${people} people: the person's crew's two lines face no more than one residents' claim a week on the mean (${yours} in ${yourWeeks} weeks)`);
+      check(crewClaims / Math.max(1, crewWeeks) <= 1, `${people} people: a crew's lines face no more than one residents' claim a week on the mean (${(crewClaims / Math.max(1, crewWeeks)).toFixed(2)})`);
+      check(worstLine <= 1, `${people} people: no crew's lines face more than one residents' claim a line a week over the towns (${worstLine.toFixed(2)})`);
+    }
+  }
+}
+
+// The Tote: a punter who stands well with a machine's owner backs it clearly more often than one who has been slighted.
+{
+  const world = new World(newWorld(42, "you", 24));
+  world.use([lines, tote]);
+  const ctx: Ctx = world.ctx;
+  const byCrew = (id: string) => ctx.crew(id)!.members.filter((m) => m !== "you");
+  const punter = { ...ctx.resident(byCrew("crew2")[0]!)!, habit: "punter" as const };
+  const ownerA = byCrew("crew3")[0]!, ownerB = byCrew("crew4")[0]!;
+  const fx = { id: "rivals.check", shift: ctx.state.clock.shift + 9, title: "Exhibition, the town ground", by: "check", stake: "", seed: 1,
+    a: ctx.engine.stock("saw", { id: "ra", name: "RA", owner: ownerA }), b: ctx.engine.stock("saw", { id: "rb", name: "RB", owner: ownerB }) };
+  ctx.state.fixtures.push(fx);
+  const backsA = (weight: number, other = fx.b.owner) => {
+    ctx.state.between = {};
+    if (weight) ctx.did(ownerA, punter.id, weight, "check");
+    fx.b.owner = other;
+    let a = 0, n = 0;
+    for (let k = 0; k < 400; k++) {
+      const t = TT.newTote();
+      t.markets[fx.id] = TT.openMarket(fx.id, 0.5);
+      ctx.credit(punter.id, 500, "check: stake in hand");
+      for (const s of TT.punterBets(t, TM.desk(ctx), [punter], mulberry(9000 + k))) { n++; if (s.legs[0]!.side === "a") a++; }
+    }
+    return { a, n, r: a / Math.max(1, n) };
+  };
+  const hi = backsA(6), lo = backsA(-3), even = backsA(0);
+  console.log(`tote: a punter backs the machine of an owner it stands well with ${Math.round(hi.r * 100)}% of ${hi.n} slips, a stranger's ${Math.round(even.r * 100)}%, one who slighted it ${Math.round(lo.r * 100)}%`);
+  check(hi.n > 200 && lo.n > 200, `enough slips to judge (${hi.n}, ${lo.n})`);
+  check(hi.r >= lo.r + 0.3, `high regard backs the owner's machine clearly more often than low (${Math.round(hi.r * 100)}% to ${Math.round(lo.r * 100)}%)`);
+  check(hi.r > even.r && even.r > lo.r, "and a stranger's in between");
+  // One resident-owned machine against the Company's unit: backed or opposed by that one regard.
+  const one = backsA(6, "company"), cold = backsA(-3, "company");
+  check(one.r >= cold.r + 0.3, `one resident's machine against a Company unit is backed by regard alone (${Math.round(one.r * 100)}% to ${Math.round(cold.r * 100)}%)`);
+  // Nothing about a fight between two Company units changes: the side is the form's, as before.
+  fx.a.owner = "company"; fx.b.owner = "company";
+  check(TT.regardShare(TM.desk(ctx), punter.id, fx) === null, "a fight with no resident's machine is not leaned at all");
 }
 
 console.log(failures ? `FAILED: ${failures}` : "ok");

@@ -440,8 +440,11 @@ export interface Slice {
   res: Record<string, ResBook>;
   /** What each simulated resident did this whistle, as the bus reported it. Emptied at the whistle. */
   deeds: Record<string, string[]>;
-  /** A neighbour standing by the player this shift, on one ticket. */
-  stand: { who: string; ticket: string; era: number; shift: number } | null;
+  /**
+   * A neighbour standing by the player this shift, on one ticket. `beside`: false when, asked under the school's rule,
+   * they stood by and did not sit beside the practical (the die is leaned by how they stand toward the person).
+   */
+  stand: { who: string; ticket: string; era: number; shift: number; beside?: boolean } | null;
   /** Resident id to the era and week they last stood by. */
   stoodWeek: Record<string, number>;
   /** Neighbours who have asked the player to sit beside their practical (the school). */
@@ -614,7 +617,7 @@ export function schoolOpen(st: WorldState): boolean { return !!st.flags["town.fo
 /** A holder sits beside a newcomer's practical: the school's rule, for a trade's first two tickets. */
 export function easedFor(ctx: Ctx, t: TicketDef): boolean {
   const by = standing(ctx);
-  return !!by && by.ticket === t.id && t.rung <= 2 && !!t.practical.eased && schoolOpen(ctx.state);
+  return !!by && by.ticket === t.id && by.beside !== false && t.rung <= 2 && !!t.practical.eased && schoolOpen(ctx.state);
 }
 
 /** Strike a ticket for a resident: they passed its practical. Exported for the check; places never call it. */
@@ -991,8 +994,13 @@ export function askStandBy(ctx: Ctx, id: string): string | null {
   if (!can.ok || !can.who || !t) return can.why;
   s.stand = { who: can.who.id, ticket: id, era: st.clock.era, shift: st.clock.shift };
   s.stoodWeek[can.who.id] = weekKey(ctx);
-  const sits = easedFor(ctx, t) && entered(s, id) >= 0;
-  ctx.notice(`${can.who.name} stands by ${st.player.name} until the whistle as ${short(t)}${sits ? `, and sits beside the practical: ${t.practical.eased}` : ""}.`, { cause: can.who.name, place: ID });
+  // Under the school's rule the holder may also sit beside the practical: a die leaned by how they stand toward you.
+  const could = easedFor(ctx, t);
+  if (could && ctx.rng("progress.beside")() >= ctx.lean(US_P_SIT, can.who.id, "you")) s.stand.beside = false;
+  const sits = could && s.stand.beside !== false && entered(s, id) >= 0;
+  const declined = could && s.stand.beside === false;
+  ctx.notice(`${can.who.name} stands by ${st.player.name} until the whistle as ${short(t)}${sits ? `, and sits beside the practical: ${t.practical.eased}` : declined ? `, and does not sit beside the practical this shift` : ""}.`, { cause: can.who.name, place: ID });
+  ctx.did(can.who.id, "you", 1, sits ? `sat beside your practical for ${short(t)}` : `stood by you as ${short(t)}`);
   sync(ctx);
   return null;
 }
@@ -1007,6 +1015,7 @@ export function sitBeside(ctx: Ctx, who: string): string | null {
   s.asks = s.asks.filter((a) => a !== ask);
   s.taught.push({ who, ticket: t.id, shift: st.clock.shift, era: st.clock.era });
   if (s.taught.length > 30) s.taught.splice(0, s.taught.length - 30);
+  ctx.did("you", who, 1, `sat beside your practical for ${short(t)}`);
   strike(ctx, who, t, { beside: st.player.name });
   ctx.enter("Sat beside a neighbour's practical", st.player.name, { place: ID });
   return null;
@@ -1134,15 +1143,25 @@ function simResidents(ctx: Ctx): void {
     delete s.deeds[r.id];
   }
 }
-/** Monday, with a school in the town: one neighbour working toward a ticket the player holds asks them to sit beside. */
+/**
+ * Chance an understudy working toward a ticket the person holds asks them to sit beside its practical, and chance a
+ * holder the person asks to stand by also sits beside theirs. Both are leaned by regard and manner (ctx.lean). Guesses.
+ */
+export const US_P_ASK = 0.5, US_P_SIT = 0.7;
+/**
+ * Monday, with a school in the town: a neighbour working toward a ticket the player holds may ask them to sit beside,
+ * one a week. Each in turn, in a drawn order, asks on a die leaned by how it stands toward the person.
+ */
 function postAsks(ctx: Ctx): void {
   const st = ctx.state, s = slice(ctx);
   s.asks = s.asks.filter((a) => a.era === st.clock.era && a.until > st.clock.shift && !s.res[a.who]?.held.includes(a.ticket));
   if (!schoolOpen(st) || ctx.day() !== 0 || ctx.whistle() !== 0 || s.asks.length) return;
   const rnd = ctx.rng("progress.asks");
-  const want = st.residents.filter((r) => !r.isPlayer && ctx.present(r.id) && s.res[r.id]?.toward && holds(st, s.res[r.id]!.toward!) && (ticket(s.res[r.id]!.toward!)?.rung ?? 9) <= 2);
-  if (!want.length) return;
-  const r = want[Math.floor(rnd() * want.length)]!, t = ticket(s.res[r.id]!.toward!)!;
+  const want = st.residents.filter((r) => !r.isPlayer && ctx.present(r.id) && s.res[r.id]?.toward && holds(st, s.res[r.id]!.toward!) && (ticket(s.res[r.id]!.toward!)?.rung ?? 9) <= 2)
+    .map((r) => ({ r, k: rnd() })).sort((a, b) => a.k - b.k).map((x) => x.r);
+  const r = want.find((x) => rnd() < ctx.lean(US_P_ASK, x.id, "you"));
+  if (!r) return;
+  const t = ticket(s.res[r.id]!.toward!)!;
   s.asks.push({ who: r.id, ticket: t.id, era: st.clock.era, until: st.clock.shift + SHIFTS_PER_WEEK });
   ctx.notice(`${r.name} sits the practical for ${short(t)} this week and asks ${st.player.name}, who holds it, to sit beside. The school allows it once a week.`, { cause: r.name, place: ID, kind: "board" });
 }
@@ -1274,6 +1293,7 @@ export function castPlate(ctx: Ctx, from: string, to: string, deedKey: string): 
       docket: `A brass plate, cast by ${fn} for ${tn}, ${ctx.when()}. For the deed of ${when}: ${deed.text}` });
   }
   record(ctx, { kind: "plate", from, to, deed: deed.text, text: `${fn} cast a brass plate for ${tn}, for the deed of ${when}.` });
+  ctx.did(from, to, 2, `cast you a brass plate for the deed of ${when}`);
   ctx.notice(`${fn} cast a brass plate for ${tn}, for the deed of ${when}: ${deed.text.length > 90 ? `${deed.text.slice(0, 87)}...` : deed.text} It is fixed on ${tn === "you" ? "your" : `${tn}'s`} mantelpiece with both names.`,
     { cause: fn, place: ID, kind: to === "you" ? "hooter" : "board" });
   return null;
@@ -1341,6 +1361,7 @@ export function givePattern(ctx: Ctx, from: string, to: string): string | null {
   s.patterns[to] = list;
   const fn = nameOf(ctx, from), tn = nameOf(ctx, to);
   record(ctx, { kind: "pattern", from, to, text: `${fn} cut a pattern of ${m.name} for ${tn}.` });
+  ctx.did(from, to, 1, `cut you a pattern of ${m.name}`);
   ctx.notice(`${fn} cut a pattern of ${m.name} for ${tn}: its build and rule card as they stand. ${tn} may read it and fight it in trials at the bench, and may not field it.`,
     { cause: fn, place: ID, kind: to === "you" ? "hooter" : "report" });
   return null;
@@ -1418,6 +1439,7 @@ export function payEntry(ctx: Ctx, from: string, to: string): string | null {
     rb.toward = t.id;
   }
   record(ctx, { kind: "entry", from, to, ticket: t.id, text: `${fn} entered ${tn} for ${short(t)}, paying ${feeText(t.fee)}.` });
+  ctx.did(from, to, 2, `paid your entry for ${short(t)}`);
   ctx.notice(`${fn} paid ${feeText(t.fee)} and entered ${tn} for the practical for ${short(t)}. The ticket will record "entered by ${fn}".`,
     { cause: fn, place: ID, kind: to === "you" ? "hooter" : "report" });
   return null;
@@ -1448,12 +1470,16 @@ function onGive(ctx: Ctx, p: unknown): void {
 
 // ---- The understudies' gifts
 
-/** How much a giver leans toward a neighbour: a crew-mate, and anyone who has given or stamped them before. */
-function leaning(ctx: Ctx, giver: string, to: string): number {
-  const s = slice(ctx);
-  const back = s.gifts.filter((g) => g.from === to && g.to === giver).length;
-  const stamps = arr(obj(ctx.state.places.goals)?.stampLog).filter((x) => obj(x)?.from === to && obj(x)?.to === giver).length;
-  return 1 + (crewMates(ctx, giver, to) ? 2 : 0) + 2 * Math.min(3, back + stamps);
+/**
+ * How much a giver leans toward a neighbour, as a weight for whom it gives to: 1, plus how it stands toward them
+ * (ctx.regard: a crew-mate starts at 2, and it rises with what they have done for the giver), never below 1.
+ */
+export function leaning(ctx: Ctx, giver: string, to: string): number {
+  return 1 + Math.max(0, ctx.regard(giver, to));
+}
+/** An understudy's choice of whom to give to among `xs`, weighted by leaning (exported for the check). */
+export function giftTo<T>(ctx: Ctx, giver: string, rnd: () => number, xs: T[], who: (x: T) => string): T | undefined {
+  return pickBy(rnd, xs, (x) => leaning(ctx, giver, who(x)));
 }
 function pickBy<T>(rnd: () => number, xs: T[], w: (x: T) => number): T | undefined {
   const total = xs.reduce((a, x) => a + w(x), 0);
@@ -1472,7 +1498,7 @@ function simGifts(ctx: Ctx): void {
     if (s.lastWeek[`plate:${r.id}`] !== wk && purse.brass >= PLATE_BRASS + US_KEEP_BRASS && rnd() < US_P_PLATE) {
       // Only a deed that sounded on the hooter, and one plate an era (canPlate holds both).
       const list = deeds(ctx, { since: weekStart, limit: 40 }).filter((d) => d.hooter && d.who !== r.id && ctx.lampLit(d.who) && !canPlate(ctx, r.id, d.who, d.key));
-      const d = pickBy(rnd, list, (x) => leaning(ctx, r.id, x.who));
+      const d = giftTo(ctx, r.id, rnd, list, (x) => x.who);
       if (d) castPlate(ctx, r.id, d.who, d.key);
     }
     if (s.lastWeek[`entry:${r.id}`] !== wk && rnd() < US_P_ENTRY) {
@@ -1484,12 +1510,12 @@ function simGifts(ctx: Ctx): void {
         if (id === "you" && s.gotEntry === wk) return false;
         return !affords(purseOf(ctx, id), t.fee);
       });
-      const to = pickBy(rnd, list, (id) => leaning(ctx, r.id, id));
+      const to = giftTo(ctx, r.id, rnd, list, (id) => id);
       if (to) payEntry(ctx, r.id, to);
     }
     if (s.lastWeek[`pattern:${r.id}`] !== wk && rnd() < US_P_PATTERN && machineOfResident(ctx, r.id)) {
       const list = others(r.id).filter((id) => !canPattern(ctx, r.id, id) && !patternsHeld(ctx, id).some((p) => p.from === r.id && p.era === st.clock.era));
-      const to = pickBy(rnd, list, (id) => leaning(ctx, r.id, id));
+      const to = giftTo(ctx, r.id, rnd, list, (id) => id);
       if (to) givePattern(ctx, r.id, to);
     }
   }

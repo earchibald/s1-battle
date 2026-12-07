@@ -312,8 +312,11 @@ export function newVisit(seed: number, rooms: Room[], party: Person[], opts: Nig
 export function postRounds(s: Visit): void {
   s.rooms.forEach((room, j) => { for (const m of liveMachines(room)) m.round.forEach((sp, c) => { s.known[`${j}:${m.name}:c${c}`] = sp; }); });
 }
-/** Another caller arrives at the lift (the crew relay): the rooms stay as the last one left them. */
-export function join(s: Visit, p: Person): void { s.people.push(p); lampSees(s, 0); }
+/**
+ * Another caller arrives at the lift (the crew relay, or a neighbour who signed in to work the visit beside the person): the
+ * rooms stay as the last one left them, and the newcomer starts at the lift landing.
+ */
+export function join(s: Visit, p: Person): void { s.people.push(p); lampSees(s, p.room); }
 
 // ---- small queries
 
@@ -986,7 +989,7 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   if (!s.seen.includes(j)) s.seen.push(j);
   const note: string[] = [];
   if (s.wet?.includes(j)) {                              // ADDED: standing water. Wading in is a noise, unless a tender's tread takes it.
-    note.push(`Room ${j} stands in water, and you wade in.`);
+    note.push(say(ps[0]!, `Room ${j} stands in water, and {n} wade{s} in.`));
     noise(s, j, note, null, ps[0]!.tender);
   }
   lampSees(s, j);
@@ -995,7 +998,7 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   tick(s, note, moved);
   const left = ps.filter((p) => p.out === null);
   const text = [msg + `Room ${j}, the ${s.rooms[j]!.name}.`];
-  if (was === j && j !== 0 && s.watch === idx && left.length) text.push("You passed the watchman in the doorway. He took no notice.");
+  if (was === j && j !== 0 && s.watch === idx && left.length) text.push(say(left[0]!, "{N} passed the watchman in the doorway. He took no notice."));
   text.push(...note);
   if (wmIn(s, j) && left.length) text.push("THE WATCHMAN IS IN THIS ROOM. Nobody walks out until a turn has been played here.");
   return { ok: true, text };

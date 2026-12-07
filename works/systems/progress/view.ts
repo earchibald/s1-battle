@@ -94,7 +94,7 @@ function neighbourButton(ctx: Ctx, t: TicketDef): HTMLElement | null {
   if (!can.ok || !can.who) return null;
   const eases = R.schoolOpen(ctx.state) && t.rung <= 2 && !!t.practical.eased && R.entered(R.slice(ctx), t.id) >= 0;
   return button(`Ask ${can.who.name} to stand by`, () => act(ctx, () => R.askStandBy(ctx, t.id)), {
-    title: eases ? `Until the whistle ${can.who.name}'s ticket is in force for you, and they sit beside the practical: ${t.practical.eased}` : `Until the whistle ${can.who.name}'s ticket is in force for you, as if it were on your book. Once a week for each neighbour.`,
+    title: eases ? `Until the whistle ${can.who.name}'s ticket is in force for you, and they may sit beside the practical: ${t.practical.eased}. One who stands well with you is the likelier to.` : `Until the whistle ${can.who.name}'s ticket is in force for you, as if it were on your book. Once a week for each neighbour.`,
   });
 }
 function practicalBlock(ctx: Ctx, t: TicketDef): HTMLElement[] {

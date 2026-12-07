@@ -23,6 +23,7 @@ export function setupOf(cfg: FaceConfig, refuge?: RefugeKey): FaceSetup {
   const f = cfg.flags ?? {};
   const setup: FaceSetup = {
     seed: cfg.seed, player: cfg.player, units: cfg.units, tools: { ...cfg.tools },
+    ...(cfg.mates?.length ? { mates: cfg.mates.slice(0, 1) } : {}),
     refuge: refuge ?? cfg.refuge ?? (lesson ? "A" : "B"), reachBonus: cfg.lampBonus, floor, level, piece,
     govern: f["order.foreman.deep.1"] ? Number(f["order.foreman.deep.1.below"] ?? 0) : 0,
     flags: f,
@@ -70,5 +71,7 @@ export function fightOn(cfg: FaceConfig, refuge?: RefugeKey, codes: string[] = [
   const face = replay(cfg, refuge, codes);
   const ordered = face.beats;
   playOut(face, sayNothing);
-  return { ...face.result([cfg.player.id, ...cfg.units.map((u) => u.id)]), ordered };
+  return { ...face.result(castIds(cfg)), ordered };
 }
+/** The fighters' ids in the order the face casts them: the player's, the units', the mates'. */
+export const castIds = (cfg: FaceConfig): string[] => [cfg.player.id, ...cfg.units.slice(0, 2).map((u) => u.id), ...(cfg.mates ?? []).slice(0, 1).map((m) => m.id)];

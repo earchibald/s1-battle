@@ -17,7 +17,13 @@ How the design came to be what the book now states, newest first. Each entry giv
 
 No decision below has been confirmed by the commissioner unless its call says "Commissioner".
 
-## 6 December 2026
+## 6 December 2026, evening: one person and a town worked by rule
+
+### The game must be playable alone, and its clock must be movable
+The book's next step had been three friends on a server for five evenings. The commissioner asked instead for a game one person can play in full with every other house simulated, and for time that can be moved on at will for testing. So the stand-in residents stop being a stopgap: they are a way the game is played. They answer by what has passed between them and the person, share the crew's carrying, come below in the cage and into the Offices, and one crew across the way files against the person's crew first. The whistle may be sounded by hand, on a timer or by the real clock, and the town can be moved on any number of whistles and put back. **Call:** Commissioner ("I'll actually need to be able to play this entirely by myself with entirely simulated town occupants playing with me; additionally we'll need to be able to arbitrarily move time forward for testing."). How it was met (regard as one tally, a manner for each resident, the rival crew, the three stand-ins for the person's own house): Author. **Read:** `prototype.md` and `server.md` in the book.
+
+### A rule book, and a hand to be put with
+The commissioner asked for townspeople who actively help a newcomer, or a tutorial inside the fiction, with the words written by Gemini and not adapted from the author's. Both were built as one thing: the Company issues a second-hand rule book with a former holder's pencil in the margins, and Personnel puts each new hand with a crew-mate, their minder, who turns down the corner of the rule that fits what the new hand has not yet tried, comes below and signs in with them the first time, and is paid an allowance when the Induction card is stamped. **Call:** Commissioner for the ask and for who writes; Author for the device; Gemini 4 Neon for every word of it. **Read:** `goals.md` in the book.
 
 ### The book states the design as it stands
 The book stops recording how the design was reached. Five parts leave it, every change and attribution tag goes, a part "Known and open" gathers what is tested, weak and unasked, and a glossary is added because the book used the game's words before describing the game. **Call:** Commissioner ("I don't care about history of decisions. I care about the CURRENT state of game design being described. Keep the design history and changelog elsewhere, in the repo."). **Read:** this folder.

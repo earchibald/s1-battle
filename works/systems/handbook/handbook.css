@@ -1,0 +1,120 @@
+/* The Company's book of rules: a second-hand copy, printed in the Company's type, pencilled in the margin by the hand
+   who had it before. Laid out by the room the book is given (a container query), so it reads the same drawn as a place
+   or as a sheet over one. */
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap");
+
+.hb {
+  --pencil: #575b5e; --pencil-font: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  --leaf: #f1ead6; --leaf-edge: #d9cfb2; --leaf-ink: #1f2620; --leaf-dim: #6a6552; --leaf-rule: #cfc4a6;
+  container-type: inline-size; display: grid; gap: 22px; min-width: 0;
+}
+.hb-errors { margin: 0; padding: 10px 12px; font: 12px/1.5 var(--mono); color: var(--signal); border: 1.5px dashed var(--signal); white-space: pre-wrap; }
+
+.hb-book { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 22px; align-items: start; }
+.hb-rail { display: grid; gap: 18px; min-width: 0; position: sticky; top: 8px; }
+
+/* buttons that read as lines of the book, not as controls */
+.hb-link {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: baseline; gap: 10px; width: 100%;
+  padding: 5px 6px; border-radius: 2px; font: 14px/1.35 var(--type); color: inherit;
+}
+.hb-link:hover, .hb-link:focus-visible { background: rgba(240, 185, 58, 0.12); }
+.hb-link:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+.hb-link-title { flex: 1 1 0; min-width: 0; }
+.hb-n { font: 600 12px/1 var(--mono); letter-spacing: 0.06em; color: var(--dim); min-width: 2.2em; flex: none; }
+
+/* the title page: the flyleaf, with the issue stamped on it */
+.hb-title {
+  background: var(--leaf); color: var(--leaf-ink); padding: 22px 18px 18px; text-align: center;
+  border: 1px solid var(--leaf-edge); outline: 3px double var(--leaf-rule); outline-offset: -9px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.hb-title-line { margin: 0 0 8px; font: 13px/1.45 var(--type); color: var(--leaf-dim); text-wrap: balance; }
+.hb-title-line:last-child { margin-bottom: 0; }
+.hb-title-main { font: 800 24px/1.05 var(--head); letter-spacing: 0.04em; text-transform: uppercase; color: var(--leaf-ink); margin-bottom: 14px; }
+
+.hb-rail-head { margin: 0 0 6px; font: 600 12px/1.2 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.hb-corners { border-left: 3px solid var(--lamp); padding-left: 10px; }
+.hb-corner-list { list-style: none; margin: 0; padding: 0; max-width: none; }
+.hb-corner-list li { margin: 0; }
+.hb-corner { position: relative; }
+.hb-corner .hb-n { color: var(--lamp); }
+.hb-by { font: 15px/1 var(--pencil-font); color: var(--dim); flex: none; }
+
+.hb-contents { display: grid; gap: 1px; border-top: 1px solid var(--line); padding-top: 8px; }
+.hb-part-link { flex-wrap: wrap; }
+.hb-part-link.on { background: rgba(240, 185, 58, 0.16); box-shadow: inset 3px 0 0 var(--lamp); }
+.hb-here { order: 3; flex: 0 1 auto; margin-left: calc(2.2em + 10px); font: 600 10px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--lamp); border: 1px solid currentColor; padding: 2px 4px; }
+
+/* the page: a leaf of the book */
+.hb-page {
+  position: relative; min-width: 0; background: var(--leaf); color: var(--leaf-ink); padding: 26px 34px 22px;
+  border: 1px solid var(--leaf-edge); border-radius: 1px 3px 3px 1px;
+  box-shadow: inset 14px 0 18px -14px rgba(60, 45, 10, 0.35), 0 1px 0 rgba(0, 0, 0, 0.3), 0 10px 26px rgba(0, 0, 0, 0.4);
+  --ink: var(--leaf-ink); --dim: var(--leaf-dim); --line: var(--leaf-rule); --lamp: #9a6a00; color-scheme: light;
+}
+.hb-part-head { display: flex; align-items: baseline; gap: 14px; border-bottom: 3px double var(--leaf-ink); padding-bottom: 10px; margin-bottom: 6px; }
+.hb-part-n { font: 700 14px/1 var(--mono); letter-spacing: 0.14em; color: var(--leaf-dim); }
+.hb .hb-part-title { font: 800 34px/0.95 var(--head); letter-spacing: 0.03em; text-transform: uppercase; color: var(--leaf-ink); margin: 0; padding: 0; border: 0; }
+
+.hb-rule { position: relative; padding: 16px 0 14px; border-bottom: 1px solid var(--leaf-rule); scroll-margin-top: 70px; }
+.hb-rule:last-of-type { border-bottom: 0; }
+.hb-rule-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+.hb-rule .hb-n { font-size: 13px; color: var(--leaf-ink); }
+.hb .hb-rule-title { flex: 1 1 0; min-width: 0; font: 700 15px/1.3 var(--type); text-transform: uppercase; letter-spacing: 0.06em; color: var(--leaf-ink); margin: 0; }
+.hb-rule-body { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 30px; align-items: start; }
+.hb-print { min-width: 0; padding-left: calc(2.2em + 10px); }
+.hb-printed { margin: 0; font: 14.5px/1.6 var(--type); color: #1c2230; max-width: 62ch; white-space: pre-line; hyphens: auto; }
+.hb-go { margin-top: 10px; }
+.hb-go .btn { --ink: var(--leaf-ink); --ground: var(--leaf); }
+
+/* the pencil in the margin */
+.hb-margin { position: relative; padding: 2px 0 0 14px; border-left: 1px solid rgba(87, 91, 94, 0.28); }
+.hb-margin p { margin: 0; font: 500 19px/1.2 var(--pencil-font); color: var(--pencil); transform: rotate(-1.2deg); transform-origin: top left; white-space: pre-line; text-wrap: pretty; }
+
+/* a corner turned down: the top outer corner of the rule's block folded over */
+.hb-rule.turned::before {
+  content: ""; position: absolute; top: 0; right: -34px; width: 30px; height: 30px;
+  background: linear-gradient(225deg, var(--bg2) 0 50%, #ddd2b2 50% 100%);
+  box-shadow: -2px 2px 3px rgba(60, 45, 10, 0.25);
+}
+.hb-rule.opened { background: linear-gradient(90deg, rgba(240, 185, 58, 0.14), transparent 70%); margin: 0 -14px; padding-left: 14px; padding-right: 14px; }
+.hb-rule.opened.turned::before { right: -20px; }
+
+/* a rule of a place the newcomer has not yet been: its number and title, closed */
+.hb details.hb-rule { border: 0; border-bottom: 1px solid var(--leaf-rule); border-radius: 0; padding: 12px 0 10px; margin: 0; }
+.hb .hb-rule.closed > summary { list-style: none; cursor: pointer; margin: 0; font: inherit; letter-spacing: normal; text-transform: none; color: inherit; flex-wrap: wrap; }
+.hb-rule.closed > summary:hover .hb-rule-title { color: var(--leaf-ink); }
+.hb-rule.closed > summary::-webkit-details-marker { display: none; }
+.hb-rule.closed > summary .hb-rule-title { color: var(--leaf-dim); }
+.hb-closed-note { margin-left: auto; font: 12px/1.2 var(--mono); color: var(--leaf-dim); text-align: right; }
+.hb-rule.closed[open] > summary { margin-bottom: 8px; }
+
+.hb-turn { display: flex; justify-content: space-between; margin-top: 16px; }
+.hb-turn .btn { --ink: var(--leaf-ink); --ground: var(--leaf); }
+
+/* the index: titles in their order, with the rule's number after a run of dots */
+.hb-index { border-top: 3px double var(--line); padding-top: 12px; }
+.hb-index-list { list-style: none; margin: 0; padding: 0; max-width: none; columns: 3 240px; column-gap: 26px; }
+.hb-index-list li { margin: 0; break-inside: avoid; }
+.hb-dots { flex: 1 1 12px; min-width: 12px; border-bottom: 1px dotted var(--dim); transform: translateY(-4px); }
+.hb-index-row .hb-link-title { flex: 0 1 auto; }
+.hb-index-row .hb-n { min-width: 0; text-align: right; }
+
+/* a phone, or any narrow room: one column, the margin note under its rule */
+@container (max-width: 760px) {
+  .hb-book { grid-template-columns: minmax(0, 1fr); }
+  .hb-rail { position: static; }
+  .hb-page { padding: 18px 16px 16px; }
+  .hb .hb-part-title { font-size: 26px; }
+  .hb-rule-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hb-print { padding-left: 0; }
+  .hb-printed { font-size: 14px; }
+  .hb-margin { margin-left: 18px; border-left: 0; padding: 4px 0 0 12px; background: linear-gradient(90deg, rgba(87, 91, 94, 0.35) 0 1px, transparent 1px); }
+  .hb-margin p { transform: rotate(-0.6deg); font-size: 18px; }
+  .hb-rule.turned::before { right: -16px; width: 22px; height: 22px; }
+  .hb-rule.opened { margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+  .hb-rule.opened.turned::before { right: -8px; }
+  .hb-closed-note { flex-basis: 100%; margin-left: calc(2.2em + 10px); text-align: left; }
+  .hb-index-list { columns: 1; }
+}

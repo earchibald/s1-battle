@@ -14,6 +14,8 @@ let picked = 0;
 /** The shed's machine rides in the cab in place of the bench machine (the person's choice at the pit top). */
 let rideShed = false;
 let faceToken = 0;
+/** The printed answer to the last ask at the pit top, and the whistle it was had at. */
+let askSaid: { line: string; at: number; good: boolean } | null = null;
 let lastSub: string | undefined;
 
 type Kid = SVGElement | string | number | null | false | undefined;
@@ -116,7 +118,13 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   if (sub !== lastSub) {
     lastSub = sub;
     // A demo descent is free, so it is set up only on an unsaved ?fresh visit (screenshots), never in a saved game.
-    if ((sub === "demo" || sub === "face-demo") && /[?&]fresh/.test(location.search)) { R.demo(ctx, sub === "demo" ? "demo" : "face"); const pd = R.slice(ctx).descent?.pending; if (pd && sub === "face-demo") pd.sent = true; }
+    // mate-demo and face-mate-demo: the same, with a neighbour riding with the person.
+    const demoSub = sub === "demo" || sub === "face-demo" || sub === "mate-demo" || sub === "face-mate-demo";
+    if (demoSub && /[?&]fresh/.test(location.search)) {
+      const face = sub === "face-demo" || sub === "face-mate-demo";
+      R.demo(ctx, face ? "face" : "demo", sub.includes("mate"));
+      const pd = R.slice(ctx).descent?.pending; if (pd && face) pd.sent = true;
+    }
     if (sub === "locker") tab = "locker";
   }
   // A begun face that was begun on this page (the resident went to another screen and came back) carries on where the
@@ -172,12 +180,12 @@ function sectionSvg(ctx: Ctx, onPick?: (level: number) => void): SVGElement {
       const hand = OLD_HANDS.find((x) => x.level === level && R.hatchOpen(ctx, x.id));
       const o = officialOn(level), b = bossOn(level);
       const tail = stray ? stray.name : hand ? hand.name : b && o ? `${o.title}, ${b.title}` : b ? b.title : "";
-      // A booked mate's lamp, on the level they work.
-      const mate = d?.mate && d.mate.level === level ? d.mate.name : "";
-      if (you) svg.append(s("text", { class: "t-amber", x: 80, y: cy + 4 }, "YOU"));
-      if (mate) svg.append(s("text", { class: "t-amber", x: you ? 104 : 80, y: cy + 4 }, mate.length > 7 ? `${mate.slice(0, 6)}.` : mate));
-      svg.append(s("text", { x: (you ? 104 : 80) + (mate ? 50 : 0), y: cy + 4 }, marks.join("  ")));
-      if (tail) svg.append(s("text", { class: stray ? "t-red" : hand ? "t-amber" : "", x: W - 14, y: cy + 4, "text-anchor": "end" }, tail.length > 20 ? `${tail.slice(0, 19)}.` : tail));
+      // A neighbour riding with the person: their lamp beside the person's, with you.
+      const mate = d?.mate && you ? (d.mate.name.split(" ")[0] ?? d.mate.name) : "";
+      if (you) svg.append(s("text", { class: "t-amber", x: 80, y: cy + 4 }, mate ? `YOU + ${mate.length > 8 ? `${mate.slice(0, 7)}.` : mate}, with you` : "YOU"));
+      svg.append(s("text", { x: (you ? (mate ? 200 : 104) : 80), y: cy + 4 }, mate ? "" : marks.join("  ")));
+      // The neighbour's name takes the row's room: who holds the level is on the head line below the section.
+      if (tail && !mate) svg.append(s("text", { class: stray ? "t-red" : hand ? "t-amber" : "", x: W - 14, y: cy + 4, "text-anchor": "end" }, tail.length > 20 ? `${tail.slice(0, 19)}.` : tail));
     });
   });
   const yb = 28 + 4 * (HEAD + 3 * ROW + GAP) + 6;
@@ -331,7 +339,7 @@ function headLine(ctx: Ctx): HTMLElement {
   if (H.n > 1) bits.push(h("span", `salvage pays ${R.depthPay(d.level)} times the Old Stores' rate`));
   const holds = holdsLine(ctx, d.level);
   if (holds) bits.push(h("span", holds));
-  if (d.mate) bits.push(h("span", `a second lamp: ${d.mate.name} rode down with you and works Level ${d.mate.level}`));
+  if (d.mate) bits.push(h("span", `with you: ${d.mate.name} and ${d.mate.machine?.name ?? "their machine"}, a second lamp in the cab`));
   if (R.straysWalk(ctx)) bits.push(h("span", "shutters open: every stray walks"));
   if (R.lampBonus(ctx)) bits.push(h("span", `lamps one spot farther (${ctx.state.mods.find((m) => m.key === "lamp.bonus")?.cause ?? "the town"})`));
   // What the town has put in force on this level, each with whoever caused it.
@@ -349,6 +357,7 @@ function statusBlock(ctx: Ctx): HTMLElement {
     screen([
       `CAB       cells ${d.cells}/${d.cellsMax}  |  ${d.issue.lampName}  |  weld gun ${d.tools.weld}  |  fusees ${d.tools.fusee}  |  spent ${d.charge} charge`,
       `MACHINE   ${bot.name}  |  condition ${R.pct(d.condition)}${fit ? "" : "  NOT FIT FOR A FACE"}  |  faces won ${d.facesWon}`,
+      ...(d.mate ? [`WITH YOU  ${d.mate.name}, ${d.mate.machine?.name ?? "machine"}  |  condition ${R.pct(d.mate.condition ?? 1)}${R.mateFights(d) ? "" : "  RIDES IN THE CAB"}  |  faces won ${d.mate.faces ?? 0}  |  took ${d.mate.took ?? 0} cr`] : []),
       `CARRIED   ${R.carryText(d.carried)}${R.carryEmpty(d.carried) ? "" : "     (lost if the machine is wrecked)"}`,
       `BANKED    ${R.carryText(d.banked)}${R.carryEmpty(d.banked) ? "" : "     (safe)"}`,
       ...(jobs.length ? [`ABOARD    ${jobs.join(", ")}`] : []),
@@ -392,6 +401,9 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
         ["Pays", R.facePays(ctx, face, d.level)],
         ["If it is lost", R.carryEmpty(d.carried) ? "The machine is winched home and the cage brings you up. You carry nothing to lose." : `The machine is winched home, the cage brings you up, and you lose what you carry: ${R.carryText(d.carried)}.`],
         ["Your machine", `${R.machineName(ctx)}, condition ${R.pct(d.condition)}${fit ? "" : ". Not fit for a face."}`],
+        ...(d.mate ? [["With you", R.mateFights(d)
+          ? `${d.mate.name}'s ${d.mate.machine?.name ?? "machine"}, condition ${R.pct(d.mate.condition ?? 1)}. It goes in beside yours, on its own card, and goes for the unit your lamp is on. If the face is won, ${d.mate.name} is paid its own salvage and yours is what it would be alone.`
+          : `${d.mate.name}'s ${d.mate.machine?.name ?? "machine"} is at ${R.pct(d.mate.condition ?? 1)}: not fit for a face. Yours goes in alone.`] as [string, string]] : []),
       ]),
       row(...btns),
       named ? note("You may withdraw from a named machine once the fight has begun. The machine keeps its wear.") : null,
@@ -470,6 +482,27 @@ function paysRow(ctx: Ctx, level: number): string {
   return `Salvage at ${R.depthPay(level)} times the Old Stores' rate, and ${R.cacheScrap(level, false)} cr of scrap in every cache. ${kit} The named cache, ${H.named.replace(/^The /, "the ")} (${where}), holds half as much again, ${R.cacheScrap(level, true)} cr of scrap, a ${H.n === 2 ? "Works-modified" : "Pattern-shop"} piece or better${art ? (have ? `. Its article, the ${art.name.split(",")[0]!.toLowerCase()}, is on your mantelpiece already` : `, and an article for the mantelpiece: ${art.name} (${art.worth} cr)`) : ""}.`;
 }
 
+/** Who is at the pit top this shift and may be asked to share the cage: one press each, a printed line for the answer. */
+function pitTop(ctx: Ctx): HTMLElement | null {
+  const now = R.absWhistle(ctx);
+  const said = askSaid && askSaid.at === now ? para(tag(askSaid.good ? "comes" : "not this shift", askSaid.good ? "good" : "dim"), ` ${askSaid.line}`) : null;
+  const here = R.atPitTop(ctx);
+  if (!here.length) return said;
+  return h("div",
+    h("p", { style: { margin: "10px 0 4px" } }, h("b", "At the pit top this shift")),
+    table(["Resident", "Machine", ""], here.map((x) => [
+      `${x.name}${x.crew ? " (your branch)" : ""}`, x.machine,
+      x.asked ? h("span.note", "asked this shift") : button("Ask to share the cage", () => {
+        const r = R.askToRide(ctx, x.id);
+        if (typeof r === "string") toast(r, "bad");
+        else { askSaid = { line: r.line, at: now, good: r.came }; toast(r.line, r.came ? "good" : "note"); }
+        ctx.redraw();
+      }, { title: x.crew ? "Your branch: a crew-mate comes." : "Comes or not, about one time in two. One ask a shift." }),
+    ]), { class: "deep-acts" }),
+    note("One who comes pays half the ride, gives their next box to it, and their machine goes down beside yours. A crew-mate comes; anyone else about one time in two."),
+    said);
+}
+
 function drawTop(el: HTMLElement, ctx: Ctx): void {
   const st = R.slice(ctx); const p = ctx.state.player; const stops = R.cageStops(ctx);
   if (!stops.includes(picked)) picked = stops[stops.length - 1] ?? 1;
@@ -514,6 +547,8 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
       button(p.bot.name, () => { rideShed = false; ctx.redraw(); }, { tone: rideShed ? "plain" : "go" }),
       button(`${shedM.name} (shed)`, () => { rideShed = true; ctx.redraw(); }, { tone: rideShed ? "go" : "plain" })) : null,
     row(button(`Go down to Level ${picked}`, () => { const w = R.startDescent(ctx, picked, { shed: rideShed }); if (w) toast(w, "bad"); ctx.redraw(); }, { tone: "go", disabled: !!why, title: why ?? undefined }), why && why !== box.why ? h("span.note", why) : null),
+    shared ? para(tag("with you", "good"), ` ${shared.name} is at the cage with ${R.machineFor(ctx, R.cageToday(ctx)?.mate ?? "").name}. Ride now and ${shared.name} rides down with you, stays with you the whole descent, and that machine fights beside yours at every face.`) : null,
+    pitTop(ctx),
     nc ? null : insetPin,
     nc ? fold(R.TOP_FOLDS.about.replace("{n}", String(picked)), [facts([...about, ...(st.insets.length ? [] : [belowRow])]), insetPin, note(howItEnds)]) : null,
     nc ? (R.inForce(ctx).length ? fold(R.TOP_FOLDS.inForce, inForceLines(ctx)) : null) : inForceLines(ctx),

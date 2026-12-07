@@ -1,9 +1,9 @@
 # Building it for real
 
 :::lede
-The game in this book is a town of up to 24 people on a clock nobody presses. What can be played today is one browser page with one person in it. This part is the plan for getting from one to the other: what has to be built, in what order, what it costs to run, and what is tried with people at each step. A reader who wants to know when they can play with friends, and what stands in the way, will find it here.
+The game in this book is a town of up to 24 people on a clock nobody presses. What can be played today is one browser page with one person in it and the rest of the town worked by rule, which is the first step of the plan and is done. This part is the plan for getting from there to a town of people: what has to be built, in what order, what it costs to run, and what is tried with people at each step. A reader who wants to know when they can play with friends, and what stands in the way, will find it here.
 
-Nothing in this part is built. The game is free and is paid for out of one pocket, so the plan keeps to what one person can run.
+Nothing after the first step is built. The game is free and is paid for out of one pocket, so the plan keeps to what one person can run.
 :::
 
 ## What there is to start from
@@ -123,13 +123,14 @@ Nobody has played the game. Six things can be tried before any of the above is b
 
 Each step can be played before the next is begun.
 
-1. **Three friends, five evenings.** One town on the house server, with three houses held by people and 21 to let. Each person opens a link that carries their key. The server sounds a whistle every 20 minutes from 19.00 to 21.00, so an evening is two days of the town. Requests cover the docket, the yard and the Tote. Faces run on the page and are replayed. A page asks the server for news every 30 seconds. This is the first test of whether neighbours make the game better, and of whether rules written for one person hold for 24.
-2. **The real clock.** Whistles at 06.00, 14.00 and 22.00, a missed whistle sounded late, and the lamp and the returning resident's report. It shows whether people come back to a clock of eight hours.
-3. **Sealed seeds.** The town's secret, commitments on fights, sealed entries and the arithmetic that browsers agree on. It shows that hearings and the Tote cannot be foreseen and that an era replays from its record.
-4. **Coming and going.** Signing in, invitation slips, a newcomer in an empty house, leaving. A second and a third town. It shows a town can fill and lose people with nobody running it.
-5. **Together.** A party at a face and a pair in the Offices, stepped by the server. It shows whether the five-second beat holds over a network, and how often two residents are present at once.
-6. **The Audit and the record.** A copy at each Audit, the Register and the houses kept for good, a restore from backup that has been practised, and a page for the operator.
-7. **The housing list**, and growth toward 40 towns.
+1. **One person, and a town worked by rule.** The whole game played alone in a browser page: every other let house an understudy that carries, files, bets, comes below and signs in beside the person, and answers by what has passed between them. The whistle sounds by hand, on a timer or by the real clock, and the town can be moved on to any day. This is [The prototype](#prototype). It shows whether the game holds one person's interest before anyone else is asked to give it an evening, and it is where every rule is tried first.
+2. **Three friends, five evenings.** One town on the house server, with three houses held by people and 21 to let. Each person opens a link that carries their key. The server sounds a whistle every 20 minutes from 19.00 to 21.00, so an evening is two days of the town. Requests cover the docket, the yard and the Tote. Faces run on the page and are replayed. A page asks the server for news every 30 seconds. This is the first test of whether neighbours make the game better, and of whether rules written for one person hold for 24.
+3. **The real clock.** Whistles at 06.00, 14.00 and 22.00 sounded by the server, a missed whistle sounded late, and the lamp and the returning resident's report. The page already keeps these hours for one person. It shows whether people come back to a clock of eight hours.
+4. **Sealed seeds.** The town's secret, commitments on fights, sealed entries and the arithmetic that browsers agree on. It shows that hearings and the Tote cannot be foreseen and that an era replays from its record.
+5. **Coming and going.** Signing in, invitation slips, a newcomer in an empty house, leaving. A second and a third town. It shows a town can fill and lose people with nobody running it.
+6. **Together.** A party at a face and a pair in the Offices with a person in each seat, stepped by the server. The rules for both are those the prototype plays with an understudy. It shows whether the five-second beat holds over a network, and how often two residents are present at once.
+7. **The Audit and the record.** A copy at each Audit, the Register and the houses kept for good, a restore from backup that has been practised, and a page for the operator.
+8. **The housing list**, and growth toward 40 towns.
 
 ## What it costs to run
 
@@ -161,4 +162,4 @@ Chat, friends lists, email, notices pushed to a telephone, a telephone app, matc
 - A whistle on the rented server with 24 residents' requests in the document. The figures above are a laptop's, with one person's requests.
 - How often a replay in Node disagrees with a fight run in Safari, over a few hundred faces.
 - How many requests a resident makes in a day. The cost table moves with it.
-- In step 1, whether the share of faces won tells a resident who looks ahead from one who is good.
+- In step 2, whether the share of faces won tells a resident who looks ahead from one who is good.

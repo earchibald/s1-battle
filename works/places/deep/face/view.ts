@@ -5,11 +5,11 @@
  */
 import type { Engine } from "../../../engine/api";
 import { button, h } from "../../../ui/kit";
-import { C, Floor, SEAT, snapOf, type Overlay, type Snap } from "./floor";
+import { C, Floor, seatColour, snapOf, type Overlay, type Snap } from "./floor";
 import { advise, taughtLine, type Advice } from "./lesson";
 import { fightLesson, ruleOfThumb, type Operator, type SavedBeat } from "./operators";
 import { BEAT_SECONDS, CALL_SECONDS, FACE_TICKETS, FLOORS, Face, MAX_BEATS, PLANT_DOES, PLANT_KEYS, PLANT_FLOOR, PLANT_NAME, REFUGES, WATER, inArea, isCall, isPlant, standingOn, zoneWord, type ActKey, type BeatReport, type Order, type PlantKey, type RefugeKey } from "./rules";
-import { orderCode, orderOf, setupOf } from "./settle";
+import { castIds, orderCode, orderOf, setupOf } from "./settle";
 import type { FaceConfig, FaceOutcome } from "./types";
 import { beatWords, clock, conditionWord, cycleWords, forecast, plantReading, resultWords, type Forecast } from "./words";
 
@@ -137,8 +137,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     /** The refuges that look onto this floor. With one only there is no choice before the bell. */
     const seats = Object.keys(FLOORS[face.floor].refuges) as RefugeKey[];
     let advice: Advice | null = null;
-    const fighterIds = [cfg.player.id, ...cfg.units.map((u) => u.id)];
-    const two = face.ids.length > 2;
+    const fighterIds = castIds(cfg);
+    const two = face.units().length > 1;
+    /** A neighbour's machine with the player's, and who keeps it. */
+    const keeper = (i: number): string => cfg.mateKeepers?.[face.mates().indexOf(i)] ?? "a neighbour";
+    const withYou = face.mates().map((i) => `${face.name(i)}, kept by ${keeper(i)}`);
     const speed = Math.max(0.5, Math.min(8, cfg.speed ?? 2));
     const idOf = (id: string) => face.ids.indexOf(id);
 
@@ -201,7 +204,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       if (f.grade) {
         try { cls = engine.classInfo(f.grade).label; } catch { cls = `Class ${f.grade}`; }
       }
-      return [f.kind, cls, i > 0 && !f.grade && f.points !== 60 ? `${f.points} points` : "", i > 0 && face.edges[i]! > 1 ? "on its own ground, plated up" : i > 0 && face.edges[i]! < 1 ? "stripped for the level" : ""].filter(Boolean).join(", ");
+      const u = face.isUnit(i);
+      return [f.kind, cls, u && !f.grade && f.points !== 60 ? `${f.points} points` : "", u && face.edges[i]! > 1 ? "on its own ground, plated up" : u && face.edges[i]! < 1 ? "stripped for the level" : ""].filter(Boolean).join(", ");
     };
 
     function overlayNow(paused: boolean): Overlay {
@@ -262,6 +266,8 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       logBox.replaceChildren(
         h("div.face-cap", "Beat report"),
         ...(log.length ? log.slice(0, 4).map((l) => h("p", h("b", l.head), l.text)) : [h("p", phase === "refuge" ? "The bell has not gone." : "The bell has gone. Nothing has happened yet.")]),
+        // The face's first words, with a neighbour's machine on the floor: said once, until the first beat is reported.
+        ...(withYou.length && log.length < 2 ? [h("p", h("b", "With you on the floor"), `${withYou.join(" and ")}. It fights on its own card and goes for the unit your lamp is on, or the nearest unit when the lamp is on none. Your calls go to ${face.name(0)} only. A machine in the way of a blade, a fusee or the plant is hit like any other, yours and your neighbour's as well. The face is won when no unit is left, whichever of the two is standing, and lost only when both are out.`)] : []),
       );
 
       if (phase === "over") {
@@ -291,13 +297,17 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         const out = s ? s.out : b.eliminated;
         const tags: HTMLElement[] = [];
         if (phase !== "refuge" && face.lamp === i && alive) tags.push(h("span.face-tag", { style: { color: C.lamp } }, "lamp"));
-        if (two && i > 0 && alive && !live && face.markIndex() === i && face.unitsAlive().length > 1) tags.push(h("span.face-tag", { style: { color: C.amber } }, "marked"));
+        if (two && face.isUnit(i) && alive && !live && face.markIndex() === i && face.unitsAlive().length > 1) tags.push(h("span.face-tag", { style: { color: C.amber } }, "marked"));
+        if (!face.isUnit(i) && i > 0 && alive && !live) {
+          const t = face.ids.indexOf(face.mateTarget(b));
+          if (t >= 0) tags.push(h("span.face-tag", { style: { color: seatColour(face, i) } }, `goes for ${face.name(t)}`));
+        }
         let where: (string | HTMLElement)[];
         if (!alive) where = [out === "pitted" ? "Down the pit." : "Out, on the floor."];
         else if (s) where = [`${zoneWord(s)}${s.stun > 0.5 ? ", stalled" : s.z > 0.05 ? ", in the air" : s.burn > 0 ? ", alight" : ""}.`];
         else {
           const on = standingOn(b);
-          const other = i === 0 ? face.markIndex() : 0;
+          const other = i === 0 ? face.markIndex() : face.isUnit(i) ? (face.oursAlive()[0] ?? 0) : Math.max(0, face.ids.indexOf(face.mateTarget(b)));
           const gap = Math.hypot(b.p.x - face.bot(other).p.x, b.p.y - face.bot(other).p.y);
           const state = b.stun > 0.5 ? ", stalled" : b.airborne ? ", in the air" : b.heldBy ? ", held" : b.burn > 0 ? ", alight" : "";
           where = [`${zoneWord(b.p)}${state}`];
@@ -307,10 +317,11 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
         }
         box.append(
           h("div.face-m",
-            h("div.face-sw", { style: { background: alive ? SEAT[i] ?? SEAT[1] : "#3a4440" } }),
-            h("div.face-mname", face.name(i), h("small", `${i === 0 ? "yours, " : ""}${classOf(i)}`), tags),
+            h("div.face-sw", { style: { background: alive ? seatColour(face, i) : "#3a4440" } }),
+            h("div.face-mname", face.name(i), h("small", `${i === 0 ? "yours, " : face.isUnit(i) ? "" : `with you, kept by ${keeper(i)}, on its own card, `}${classOf(i)}`), tags),
             h("div.face-bar", { title: `${Math.round(hp)} of ${full}` },
-              h("i", { style: { width: `${Math.round(frac * 100)}%`, background: !alive ? "#3a4440" : frac > 0.5 ? "#3f8a6d" : frac > 0.25 ? "#a97a1c" : "#a8432e" } }),
+              // A neighbour's machine's bar is in the friendly colour while it is sound, so it is told from yours at a glance.
+              h("i", { style: { width: `${Math.round(frac * 100)}%`, background: !alive ? "#3a4440" : frac > 0.5 ? (i > 0 && !face.isUnit(i) ? "#2f8f7a" : "#3f8a6d") : frac > 0.25 ? "#a97a1c" : "#a8432e" } }),
               h("span", alive ? `${Math.round(frac * 100)}%  ${Math.round(hp)}/${full}  ${conditionWord(frac)}` : "out")),
             h("div.face-mwhere", where),
           ),
@@ -425,9 +436,9 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const target = face.name(face.markIndex());
       const tip = (act: ActKey) => lesson && advice?.act === act;
       const calls = h("div.face-row",
-        cell("Press", "P", `go at ${target}`, give("press"), { tip: tip("press") }),
-        cell("To me", "T", face.floor === "aisle" ? `under refuge ${face.refuge}` : face.toMeWords, give("tome"), { tip: tip("tome") }),
-        cell("Hold", "H", face.dischargeIn(face.beats) ? "stand still: the floor discharges" : "stop and face it", give("hold"), { tip: tip("hold") }),
+        cell("Press", "P", `go at ${target}`, give("press"), { tip: tip("press"), disabled: !!why("press") }),
+        cell("To me", "T", face.floor === "aisle" ? `under refuge ${face.refuge}` : face.toMeWords, give("tome"), { tip: tip("tome"), disabled: !!why("tome") }),
+        cell("Hold", "H", face.dischargeIn(face.beats) ? "stand still: the floor discharges" : "stop and face it", give("hold"), { tip: tip("hold"), disabled: !!why("hold") }),
       );
       if (two) calls.append(cell("Switch target", "X", face.unitsAlive().length > 1 ? `go at ${face.name(face.unitsAlive().find((i) => i !== face.markIndex()) ?? 1)}` : "no second unit", give("switch"), { disabled: !!why("switch") }));
       // Flagman's ticket: once a fight, every machine on the floor is drawn on to the refuge for a beat.
@@ -446,7 +457,7 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
       const fuseeWhy = why("fusee");
       box.append(h("div.face-row",
         cell("Weld gun", "W", `${face.welds} left. Mends ${Math.round(face.horizon.weldFrac * 100)}%${face.rearmable() ? `, and re-arms the ${PLANT_NAME[face.rearmable()!]}` : ""}`, give("weld"), { disabled: !!why("weld"), tone: "warn" }),
-        cell("Fusee", "F", face.fusees <= 0 ? "none left" : fuseeWhy ? `${face.fusees} left. ${face.name(aim)} is out of reach` : aim === 0 ? `${face.fusees} left. The lamp is on your own machine: it would stall ${face.name(0)}` : `${face.fusees} left. Stalls the lamped machine, ${face.name(aim)}`, give("fusee"), { disabled: !!fuseeWhy, tone: "warn" }),
+        cell("Fusee", "F", face.fusees <= 0 ? "none left" : fuseeWhy ? `${face.fusees} left. ${face.name(aim)} is out of reach` : aim === 0 ? `${face.fusees} left. The lamp is on your own machine: it would stall ${face.name(0)}` : !face.isUnit(aim) ? `${face.fusees} left. The lamp is on ${face.name(aim)}, with you: it would stall it` : `${face.fusees} left. Stalls the lamped machine, ${face.name(aim)}`, give("fusee"), { disabled: !!fuseeWhy, tone: "warn" }),
       ));
 
       // The Wet Levels: the water and the pump lever.
@@ -512,7 +523,10 @@ export function mountFaceView(el: HTMLElement, cfg: FaceConfig, engine: Engine, 
     function setAim(i: number) {
       if (phase !== "order" || !face.bot(i).alive) return;
       lampAim = i;
-      flash = i === face.lamp ? "" : `The lamp goes to ${face.name(i)} with your next order. Its reading comes when the beat is over.`;
+      // A neighbour's machine goes for the unit the lamp is on: the card shows where it will go in the coming beat.
+      // (The beat sets the aim again from the order before it steps, so this changes nothing in the fight.)
+      face.aim = i;
+      flash = i === face.lamp ? "" : `The lamp goes to ${face.name(i)} with your next order.${face.mates().length && face.isUnit(i) ? ` ${face.mates().map((m) => face.name(m)).join(" and ")} goes for it.` : ""} Its reading comes when the beat is over.`;
       confirmWithdraw = false;
       render();
       drawPaused();

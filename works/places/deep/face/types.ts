@@ -7,6 +7,14 @@ export interface FaceConfig {
   player: Fighter;
   /** One or two Company units or inhabitants. */
   units: Fighter[];
+  /**
+   * Optional. A neighbour's machine on the person's side: at most one. It fights on its own rule card, goes for the unit
+   * the person's lamp is on (else the nearest), and takes no calls. It stands after the units in the cast, so a face's
+   * order codes and saved replays read the same with it or without.
+   */
+  mates?: Fighter[];
+  /** Optional. Who keeps each machine in `mates`, by name, for the screen ("CRANK, kept by Ada Platt"). */
+  mateKeepers?: string[];
   /** What the lamp shows: "stores" forecasts the lamped machine's coming beat if you say nothing; "deputy" adds the
    *  floor's timer on your own machine; "presentation" adds what one call of your choosing would do. */
   lamp: "stores" | "deputy" | "presentation";
@@ -62,4 +70,8 @@ export interface FaceOutcome {
   /** Ids of units beaten on the floor (pay salvage) and ids dropped down a pit (pay nothing, turn up a level lower). */
   beaten: string[];
   pitted: string[];
+  /** With a neighbour's machine on the floor: its share of condition left, 0..1, one for each in `mates`. */
+  mateCondition?: number[];
+  /** Won with the player's machine out: the name of the machine that finished the face. */
+  finishedBy?: string;
 }

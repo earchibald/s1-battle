@@ -137,8 +137,74 @@ head("A holder standing by, and sitting beside under the school");
   w.state.flags["town.founded.school"] = true;
   for (let i = 0; i < SHIFTS_PER_WEEK; i++) w.soundWhistle();
   check(P.askStandBy(ctx, "fitter.1") === null, "a week on, asked again");
+  // Whether the holder also sits beside is a die leaned by how they stand toward the person (US_P_SIT through
+  // ctx.lean). Either way the rule holds: sitting beside eases the practical, standing by alone does not.
+  const sat = P.slice(ctx).stand?.beside !== false;
   P.observe(ctx, { k: "up", how: "rang", start: 1, deepest: 1, faces: 2, weld: 1 });
-  check(p.tickets.includes("fitter.1") && P.slice(ctx).passed["fitter.1"]?.eased === mara.name, "with the school, the holder sitting beside allows one weld charge, and the book records who sat");
+  if (sat) check(p.tickets.includes("fitter.1") && P.slice(ctx).passed["fitter.1"]?.eased === mara.name, "with the school, the holder sitting beside allows one weld charge, and the book records who sat");
+  else check(!p.tickets.includes("fitter.1") && w.state.notices.some((n) => /does not sit beside the practical/.test(n.text)), "with the school, the holder stood by and did not sit beside this time: nothing eased, and the notice says so");
+  const why = ctx.betweenWhy(mara.id, "you").filter((x) => /stood by you|sat beside your practical/.test(x.t));
+  check(why.length === 2 && why.every((x) => x.w === 1), `each standing by is recorded for the person, weight 1 ("${mara.name} ${why[0]?.t}")`);
+}
+
+head("Sitting beside, leaned by regard");
+{
+  // The chance a holder sits beside when asked is US_P_SIT leaned by regard: over many seeded towns, a holder the person
+  // has done much for sits beside more often than one they have slighted.
+  const rate = (w8: number): number => {
+    let n = 0, sat = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+      const w = mk(seed); w.soundWhistle(); const ctx = w.ctx;
+      w.state.flags["town.founded.school"] = true;
+      w.state.player.brass = 20;
+      const h = w.state.residents.find((r) => !r.isPlayer && r.crewId !== w.state.player.crewId)!;
+      P.resBook(ctx, h.id).held.push("fitter.1");
+      P.enter(ctx, "fitter.1");
+      ctx.did("you", h.id, w8, "a check's deed");
+      if (P.askStandBy(ctx, "fitter.1") !== null) continue;
+      n++; if (P.slice(ctx).stand?.beside !== false) sat++;
+    }
+    return n ? sat / n : 0;
+  };
+  const hi = rate(6), lo = rate(-4);
+  check(hi > lo + 0.25, `a holder sits beside ${Math.round(hi * 100)} times in 100 when the person has done much for them, ${Math.round(lo * 100)} when they have slighted them`);
+}
+
+head("Understudies give where they stand well");
+{
+  // leaning() is 1 + max(0, ctx.regard): a resident who has done much for the giver is the receiver clearly more often.
+  const w = mk(11); w.soundWhistle(); const ctx = w.ctx;
+  const giver = w.state.residents.find((r) => !r.isPlayer)!;
+  const out = w.state.residents.filter((r) => !r.isPlayer && r.crewId !== giver.crewId);
+  const warm = out[0]!, cold = out[1]!;
+  ctx.did(warm.id, giver.id, 2, "cast you a brass plate for a check");
+  ctx.did(warm.id, giver.id, 2, "paid your entry for a check");
+  ctx.did(cold.id, giver.id, -2, "a check's slight");
+  check(ctx.regard(giver.id, warm.id) >= 4 && ctx.regard(giver.id, cold.id) <= 0, `${giver.name} stands at ${ctx.regard(giver.id, warm.id)} toward ${warm.name} and ${ctx.regard(giver.id, cold.id)} toward ${cold.name}`);
+  check(P.leaning(ctx, giver.id, cold.id) === 1 && P.leaning(ctx, giver.id, warm.id) === 1 + ctx.regard(giver.id, warm.id), "leaning is 1 plus regard, never under 1");
+  let toWarm = 0, toCold = 0;
+  for (let i = 0; i < 400; i++) {
+    const to = P.giftTo(ctx, giver.id, ctx.rng(`check.gift.${i}`), [warm.id, cold.id], (x) => x);
+    if (to === warm.id) toWarm++; else toCold++;
+  }
+  check(toWarm > 3 * toCold, `over 400 seeded draws ${giver.name} gives to ${warm.name} ${toWarm} times and to ${cold.name} ${toCold}`);
+  // Through the understudies' own whistle: a plate for one of two deeds, one by a resident it stands well with.
+  let plateWarm = 0, plateCold = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const v = mk(seed); v.soundWhistle(); const c = v.ctx, st = v.state;
+    const us = st.residents.filter((r) => !r.isPlayer);
+    const g = us[0]!, a = us.find((r) => r.crewId !== g.crewId)!, b = us.find((r) => r.crewId !== g.crewId && r.id !== a.id)!;
+    c.did(a.id, g.id, 4, "paid your entry for a check");
+    c.notice(`${a.name} topped out the Baths.`, { cause: a.name, place: "town", kind: "hooter" });
+    c.notice(`${b.name} topped out the Laundry.`, { cause: b.name, place: "town", kind: "hooter" });
+    const plates = () => P.slice(c).plates.filter((pl) => pl.from === g.id);
+    P.resBook(c, g.id).brass = 10;
+    // The choice as simGifts draws it, among the deeds a plate may be cast for.
+    const list = P.deeds(c, { limit: 40 }).filter((d) => d.hooter && d.who !== g.id && !P.canPlate(c, g.id, d.who, d.key));
+    const d = P.giftTo(c, g.id, c.rng("check.plate"), list, (x) => x.who);
+    if (d && P.castPlate(c, g.id, d.who, d.key) === null && plates().length === 1) { if (d.who === a.id) plateWarm++; else if (d.who === b.id) plateCold++; }
+  }
+  check(plateWarm > 2 * plateCold, `over 60 towns an understudy's plate goes to the one who did for it ${plateWarm} times, to the other ${plateCold}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -273,6 +339,9 @@ head("A plate, a pattern, an entry: spent on a neighbour, never against one");
   check(!P.deeds(ctx, { who: "you", limit: 40 }).some((d) => d.text.startsWith(`Your ${p.bot.name} is entered`)) && rb.brass === 6, "fix5: an entry at a hearing is not a deed, though it sounded on the hooter");
   ctx.notice(`${p.name} topped out the Baths with the last 2 crates.`, { cause: p.name, place: "town", kind: "hooter" });
   check(P.castPlate(ctx, stranger.id, "you", P.deeds(ctx, { who: "you" })[0]!.key) === null && rb.brass === 6 - P.PLATE_BRASS, `${stranger.name} casts a plate for the person's deed that sounded on the hooter, from brass of their own`);
+  const platesDid = ctx.betweenWhy(stranger.id, "you").filter((x) => /brass plate/.test(x.t));
+  check(platesDid.length === 1 && platesDid[0]!.w === 2 && ctx.regard("you", stranger.id) >= 2,
+    `the plate is recorded once between the two, weight 2 ("${stranger.name} ${platesDid[0]?.t}"), and the person stands at ${ctx.regard("you", stranger.id)} toward ${stranger.name}`);
   const art = p.articles.find((a) => a.id.startsWith("plate-"));
   check(!!art && art.kept !== undefined && art.docket.includes(stranger.name) && art.docket.includes(p.name), `the plate is an article on the person's mantelpiece: "${art?.docket.slice(0, 80)}..."`);
   check(art !== undefined && N.sell(ctx, art.id) === false && p.articles.includes(art), "the Offices hatch does not buy it");

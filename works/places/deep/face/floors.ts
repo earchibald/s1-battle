@@ -29,8 +29,8 @@ export interface FloorDef {
   refuges: Partial<Record<RefugeKey, FloorRefuge>>;
   /** Times an item of plant can be worked in a fight. One when left out. */
   charges: Partial<Record<PlantKey, number>>;
-  /** Where the machines stand at the bell. Left out: the chamber's own marks. */
-  starts?: { own: Spot; units: Spot[] };
+  /** Where the machines stand at the bell: the player's, a neighbour's beside it, the units. Left out: the chamber's own marks. */
+  starts?: { own: Spot; mate: Spot; units: Spot[] };
   /**
    * The floor itself is live. In beat `from` and every `every`th beat after it, `at` seconds in, it discharges once and
    * stalls for `stall` seconds every machine that is driving faster than `still` metres a second. A machine standing
@@ -68,7 +68,7 @@ export const FLOORS: Record<FloorKey, FloorDef> = {
       B: { plant: ["cutw", "cute"], spot: { x: 8.3, y: 0 }, toMe: "to the east bay" },
     },
     charges: { cutw: 3, cute: 3 },
-    starts: { own: { x: -2.4, y: 0 }, units: [{ x: 8.2, y: 0 }, { x: 8.2, y: -1.9 }] },
+    starts: { own: { x: -2.4, y: 0 }, mate: { x: -3.9, y: -2.1 }, units: [{ x: 8.2, y: 0 }, { x: 8.2, y: -1.9 }] },
     edge: 1.2,
   },
   trap: {
@@ -79,7 +79,7 @@ export const FLOORS: Record<FloorKey, FloorDef> = {
       B: { plant: ["pit", "kick"], spot: { x: 0, y: -0.7 }, toMe: "to the foot of the road" },
     },
     charges: { pit: 3, kick: 2 },
-    starts: { own: { x: 0, y: -0.7 }, units: [{ x: 0, y: 4.4 }, { x: 1.9, y: 4.4 }] },
+    starts: { own: { x: 0, y: -0.7 }, mate: { x: -1.9, y: -0.7 }, units: [{ x: 0, y: 4.4 }, { x: 1.9, y: 4.4 }] },
     edge: 1.2,
   },
   switch: {
@@ -91,7 +91,7 @@ export const FLOORS: Record<FloorKey, FloorDef> = {
     },
     charges: {},
     live: { from: 2, every: 2, at: 1.4, stall: 3, still: 0.8 },
-    starts: { own: { x: -8.4, y: -8.2 }, units: [{ x: -5.8, y: -4.6 }, { x: -5.8, y: -8.4 }] },
+    starts: { own: { x: -8.4, y: -8.2 }, mate: { x: -8.6, y: -5.4 }, units: [{ x: -5.8, y: -4.6 }, { x: -5.8, y: -8.4 }] },
     edge: 0.9,
   },
 };
@@ -115,6 +115,12 @@ export function floorFor(level: number, seed: number): FloorKey {
 export const EDGE: Record<string, number> = { A: 4.4, B: 3.2, C: 3.2, D: 2.7, E: 1.8, F: 1.45, G: 1.3, H: 1.3, I: 1.15 };
 /** Two units together are a much harder face than their classes say: each carries this share of what it would alone. */
 export const EDGE_PAIR = 0.25;
+/**
+ * A neighbour's machine fighting beside the player's makes a face much easier than two machines' worth of the issue
+ * saw would say. Against two, each unit carries this multiple of its condition (on top of the rest), so that a face with
+ * a neighbour is easier than alone but not given away: scripts/works-face-check.ts measures it against the bands.
+ */
+export const EDGE_MATE = 1.4;
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* Posts: the pit officials and the horizons' bosses, fought as set pieces                                             */

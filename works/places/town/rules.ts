@@ -1335,8 +1335,15 @@ export function subscribe(ctx: Ctx, who: string, credits: number): string | null
   bump(c.cash, who, n);
   bump(weekBook(ctx).charter, who, n);
   present(ctx, who, "subscription");
+  subscribedFor(ctx, who, before);
   charterMet(ctx, who, before);
   return null;
+}
+/** A first subscription to a charter another resident raised is a deed done for the one who raised it, once a charter. */
+function subscribedFor(ctx: Ctx, who: string, before: number): void {
+  const c = town(ctx).charter;
+  if (!c || before > 0 || c.raisedBy === who) return;
+  ctx.did(who, c.raisedBy, 1, `subscribed to your charter for ${CHARTER_BY_KEY[c.what].name}`);
 }
 /** A resident's share of the charter is met when what they have given reaches a share, or the fee is met. */
 function charterMet(ctx: Ctx, who: string, before: number): void {
@@ -1360,6 +1367,7 @@ export function subscribeCrates(ctx: Ctx, who: string, g: Good, n: number): stri
   bump(weekBook(ctx).charter, who, n * price);
   c.crateSubs.push({ who, g, n });
   present(ctx, who, "subscription");
+  subscribedFor(ctx, who, before);
   charterMet(ctx, who, before);
   return null;
 }
@@ -2193,6 +2201,24 @@ function monday(ctx: Ctx): void {
   }
 }
 
+/** How far above nothing an understudy must stand with a candidate outside its crew to vote for them on that alone. */
+export const VOTE_REGARD = 1;
+/**
+ * An understudy's vote for Mayor: itself if it stands, else its own crew's candidate; else the candidate it stands best
+ * with, when any stands above VOTE_REGARD with it; else the one who has placed the most crates at the wall six times in
+ * ten, and anyone at random the rest. Exported for the check.
+ */
+export function simVote(ctx: Ctx, voter: string, candidates: string[], rnd: () => number): string {
+  const s = town(ctx), crew = ctx.resident(voter)?.crewId;
+  const own = candidates.find((c) => c === voter) ?? candidates.find((c) => ctx.resident(c)?.crewId === crew);
+  if (own) return own;
+  let best: string | null = null, bestR = VOTE_REGARD;
+  for (const c of candidates) { const g = ctx.regard(voter, c); if (g > bestR) { best = c; bestR = g; } }
+  if (best) return best;
+  const fame = (id: string) => s.totals.placed[id] ?? 0;
+  return rnd() < 0.6 ? [...candidates].sort((a, b) => fame(b) - fame(a))[0]! : candidates[Math.floor(rnd() * candidates.length)]!;
+}
+
 /**
  * The understudies. Each one that looks in at this whistle (ctx.present) makes a visit: it brings crates home from a
  * run, and then does what any resident may do, under the same limits as the person: its share at the wall and the
@@ -2298,7 +2324,8 @@ function simulate(ctx: Ctx): void {
       const avail = available(s, ctx);
       if (avail.length) raiseCharter(ctx, avail[0]!, r.id);
     }
-    if (s.charter && rnd() < habitOf(VISIT.subscribe, r.habit)) {
+    // Leaned by how it stands toward the one who raised the charter.
+    if (s.charter && rnd() < ctx.lean(habitOf(VISIT.subscribe, r.habit), r.id, s.charter.raisedBy)) {
       const share = s.charter.share ?? 0;
       if (ctx.purse(r.id) >= share) subscribe(ctx, r.id, share);
     }
@@ -2315,11 +2342,7 @@ function simulate(ctx: Ctx): void {
     if (e) {
       if (!e.candidates.includes(r.id) && e.candidates.filter((c) => c !== "you").length < 3 && r.id !== s.chairs.mayor?.holder
         && (r.habit === "punter" || r.habit === "keeper" || r.habit === "builder") && rnd() < 0.25) stand(ctx, r.id);
-      if (e.candidates.length && !e.votes[r.id]) {
-        const fame = (id: string) => s.totals.placed[id] ?? 0;
-        const own = e.candidates.find((c) => c === r.id) ?? e.candidates.find((c) => ctx.resident(c)?.crewId === r.crewId);
-        vote(ctx, r.id, own ?? (rnd() < 0.6 ? [...e.candidates].sort((a, b) => fame(b) - fame(a))[0]! : e.candidates[Math.floor(rnd() * e.candidates.length)]!));
-      }
+      if (e.candidates.length && !e.votes[r.id]) vote(ctx, r.id, simVote(ctx, r.id, e.candidates, rnd));
     }
   }
   // An election opens two weeks before a term ends.

@@ -19,6 +19,8 @@ export interface SheetPlace {
 export const SHEET_PLACES: Record<string, SheetPlace> = {
   trade: { host: "goals", title: "The whole board" },
   tote: { host: "lines", title: "The Grandstand" },
+  // The rule book a hand is issued. Its title is the book's own (the system's), so none is given here.
+  handbook: { host: "goals", title: "" },
 };
 export const isSheetPlace = (id: string): boolean => Object.prototype.hasOwnProperty.call(SHEET_PLACES, id);
 

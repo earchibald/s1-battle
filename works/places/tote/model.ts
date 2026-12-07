@@ -46,6 +46,8 @@ export function desk(ctx: Ctx): Desk {
     fixtures: ctx.state.fixtures ?? [], now: now(ctx), eraEnd: ERA_END, purse: purse(ctx),
     crewOf: (who) => crewOf(ctx, who),
     read: (f) => readChance(t.markets[f.id]?.pA ?? 0.5, t.form[formKey(f.a)], t.form[formKey(f.b)]),
+    // What has passed between residents, from the core: only a machine whose owner lives in town is leaned toward.
+    lean: (of, toward) => (typeof ctx.lean === "function" && toward !== "company" && ctx.resident(toward) ? ctx.lean(0.5, of, toward) : null),
   };
 }
 

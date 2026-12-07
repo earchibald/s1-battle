@@ -81,7 +81,7 @@ export function howText(world: World): [string, string[]][] {
       "Residents write only on printed forms. A slip is the printed paper one neighbour sends another (stand your machine for this claim, crates wanted, a second signature, a place in the cage, cut me your card, a bout); it is answered with one press or it lapses, and what the answer did is in the asker's next Shift Report. A resident's vote is a say: one a week on the mains, and one on the Audit's resolution. There are two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.",
     ]],
     ["Keys", [
-      `1 to ${n} open the places in the order of the tabs. W sounds the whistle and T opens the clock. ? opens this sheet and Esc closes a sheet. Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places and sheets you have opened.`,
+      `1 to ${n} open the places in the order of the tabs. W sounds the whistle and T opens the clock. ? opens the rule book at the place you are on, and Esc closes a sheet. This sheet is under This page at the foot. Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places and sheets you have opened.`,
     ]],
     ["Keeping the town", [
       "The town is saved in this browser after everything you do. Keep a copy writes it to a file; Read a copy in reads one back, in this browser or another. New town clears it and starts again.",

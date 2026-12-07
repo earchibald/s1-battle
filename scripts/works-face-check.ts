@@ -11,10 +11,10 @@ import { advise, adviser, pickLesson, taughtLine } from "../works/places/deep/fa
 import { theNet } from "../works/places/deep/face/machines";
 import { LEVEL_CLASS } from "../works/places/deep/data";
 import { fightLesson, playOut, practised, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
-import { FACE_TICKETS, FLOORS, Face, MAX_BEATS, WATER, areaOf, floorFor, type FaceSetup, type FloorKey, type Order, type RefugeKey } from "../works/places/deep/face/rules";
-import { orderCode, orderOf, replay, setupOf } from "../works/places/deep/face/settle";
+import { EDGE_MATE, FACE_TICKETS, FLOORS, Face, MAX_BEATS, WATER, areaOf, floorFor, type FaceSetup, type FloorKey, type Order, type RefugeKey } from "../works/places/deep/face/rules";
+import { fightOn, orderCode, orderOf, replay, setupOf } from "../works/places/deep/face/settle";
 import type { FaceConfig } from "../works/places/deep/face/types";
-import { forecast, plantReading } from "../works/places/deep/face/words";
+import { forecast, plantReading, resultWords } from "../works/places/deep/face/words";
 
 const args = process.argv.slice(2);
 const opt = (k: string, d: string) => (args.includes(`--${k}`) ? args[args.indexOf(`--${k}`) + 1]! : d);
@@ -370,6 +370,94 @@ if (TN > 0 && !ONLY) {
   }
   check(all[2]! >= all[1]! && all[1]! > all[0]!, "over the levels shown, skill does not order the operators: alone, rule of thumb, practised");
   check(wide === 0, `the rule of thumb is far from two faces in three at ${wide} level(s)`);
+}
+// 8. A neighbour's machine beside the player's (FaceConfig.mates): it is cast after the units, goes for the unit the
+// lamp is on, replays exactly from the save, finishes a face the player's machine is out of, and makes a face easier
+// than alone but not free. The bands: with a neighbour, the rule of thumb wins 76 to 84 in 100 and the machines left
+// alone no more than 58, over the classes the first two horizons post (alone: 32 and 68 in the book's figures).
+{
+  const MKINDS: Fighter["kind"][] = ["hammer", "saw", "ram", "torch", "flipper", "crusher"].filter((k) => (engine.kinds as string[]).includes(k)) as Fighter["kind"][];
+  const mateOf = (i: number): Fighter => engine.stock(MKINDS[i % MKINDS.length]!, { id: "mate-bot", name: "CRANK", owner: "r1" });
+  // a. Cast, sides and replay: a face with a neighbour keeps its orders in the save and replays exactly.
+  {
+    const m = MATCHUPS[0]!;
+    const cfg: FaceConfig = { seed: 7011, title: "Level 3, test", player: m.player, units: m.units, mates: [mateOf(0)], lamp: "stores", tools: { weld: 2, fusee: 2 }, level: 3 };
+    const live = new Face(setupOf(cfg, "B"));
+    check(live.ids.length === 3 && live.isUnit(1) && !live.isUnit(2) && live.mates().join() === "2" && live.units().join() === "1" && live.edges[2] === 1, "a neighbour's machine is cast after the units, on the player's side, at its own condition");
+    const codes: string[] = []; let last = null;
+    while (!live.outcome) { const o = ruleOfThumb.pick(live, last); last = live.runBeat(o); codes.push(orderCode(o)); }
+    const again = replay(cfg, "B", codes);
+    check(again.hash() === live.hash(), `a face with a neighbour replays exactly from its saved orders (${codes.length} orders)`);
+    const half = replay(cfg, "B", codes.slice(0, 2));
+    const settled = fightOn(cfg, "B", codes.slice(0, 2));
+    check(settled.ordered === half.beats && settled.mateCondition?.length === 1, "a face with a neighbour, left after two orders, is settled from the save with the neighbour's condition reported");
+    // The lamp's forecast is still what then happens.
+    const f = new Face(setupOf(cfg, "B"));
+    for (let i = 0; i < 3 && !f.outcome; i++) {
+      const copy = f.clone();
+      const fc = forecast(f, 2, "wait");
+      copy.runBeat({ lamp: f.lamp, act: "wait" });
+      f.runBeat({ lamp: f.lamp, act: "wait" });
+      check(!!fc && f.hash() === copy.hash(), `with a neighbour, the lamp's copy and the fight parted on beat ${i + 1}`);
+    }
+    // The neighbour goes for the unit the lamp is on, else the nearest.
+    const two = new Face({ seed: 7012, player: m.player, units: [unit("u1", "Trammer", "saw", 40), unit("u2", "Putter", "hammer", 40)], mates: [mateOf(1)], tools: { weld: 2, fusee: 2 }, refuge: "B" });
+    two.aim = 2; const a2 = two.mateTarget(two.bot(3));
+    two.aim = 1; const a1 = two.mateTarget(two.bot(3));
+    two.aim = 0; const near = two.mateTarget(two.bot(3));
+    const d = (i: number) => Math.hypot(two.bot(i).p.x - two.bot(3).p.x, two.bot(i).p.y - two.bot(3).p.y);
+    check(a2 === two.ids[2] && a1 === two.ids[1] && near === two.ids[d(1) <= d(2) ? 1 : 2], "the neighbour's machine goes for the lamped unit, and with the lamp on no unit for the nearest");
+    check(two.illegal({ lamp: 3, act: "press" }) === null && two.edges[1] === 1, "calls still go to the player's own machine; a plain fight is even");
+  }
+  // b. The player's machine out and the neighbour's finishing the face: won, said so, paid as won.
+  {
+    let found: ReturnType<Face["result"]> | null = null, words = "";
+    for (let s = 0; s < 40 && !found; s++) {
+      const f = new Face({ seed: 8100 + s, player: you("saw"), units: [unit("u1", "Putter", "hammer", 50)], mates: [engine.stock("saw", { id: "mate-bot", name: "CRANK", owner: "r1" })], tools: { weld: 2, fusee: 2 }, refuge: "B" });
+      f.runBeat({ lamp: 1, act: "wait" });
+      if (f.outcome) continue;
+      const own = f.own; own.hp = 0; own.alive = false; own.eliminated = "destroyed";
+      check(f.illegal({ lamp: 1, act: "press" }) !== null && f.illegal({ lamp: 1, act: "weld" }) !== null, "with the player's machine out, its calls and the weld gun are refused");
+      playOut(f, ruleOfThumb);
+      const r = f.result(["you-bot", "u1", "mate-bot"]);
+      if (r.won) { found = r; words = resultWords(f).lines.join(" "); }
+      else check(r.how === "lost" || r.how === "clock", `the player's side out: ${r.how}`);
+    }
+    check(!!found && found.condition === 0 && found.finishedBy === "CRANK" && (found.mateCondition?.[0] ?? 0) > 0 && found.beaten.includes("u1") && /CRANK finished the face/.test(words), `the player's machine out and the neighbour's finishing the face is won, and the card says whose machine finished it ("${words.slice(0, 120)}")`);
+  }
+  // c. The bands, by class, on the floor the seed gives.
+  if (TN > 0 && !ONLY) {
+    const LETTERS = "ABCDEFGHI";
+    const KINDS: Fighter["kind"][] = ["saw", "hammer", "ram"];
+    const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
+    const levels = [2, 3, 5, 6];
+    console.log(`\nwith a neighbour: ${TN} fights a class, issue saw, kit 2 and 2, refuge ${REFUGE}, floor by level and seed, EDGE_MATE ${EDGE_MATE}`);
+    console.log("level class   alone: none  thumb   with a neighbour: none  thumb   neighbour finished it");
+    const tot = [0, 0, 0, 0]; let n = 0, finished = 0;
+    for (const level of levels) {
+      const grade = LETTERS[LEVEL_CLASS[level] ?? 0]!;
+      const w = [0, 0, 0, 0];
+      for (let i = 0; i < TN; i++) {
+        const seed = 9000 + level * 131 + i;
+        const fk = floorFor(level, seed);
+        const u = engine.company(KINDS[i % KINDS.length]!, grade as never, { id: "u1", name: "THE UNIT" });
+        [false, true].forEach((withMate, k) => [sayNothing, ruleOfThumb].forEach((op, j) => {
+          const face = new Face({ seed, player, units: [u], ...(withMate ? { mates: [mateOf(i)] } : {}), tools: { weld: 2, fusee: 2 }, refuge: REFUGE, floor: fk, level });
+          playOut(face, op);
+          if (face.outcome?.win) { w[k * 2 + j]!++; if (withMate && !face.own.alive) finished++; }
+        }));
+      }
+      w.forEach((x, k) => (tot[k]! += x)); n += TN;
+      console.log(`${String(level).padStart(5)} ${grade.padStart(5)}   ${pct(w[0]!, TN)}  ${pct(w[1]!, TN)}                   ${pct(w[2]!, TN)}  ${pct(w[3]!, TN)}`);
+    }
+    console.log(`  all        ${pct(tot[0]!, n)}  ${pct(tot[1]!, n)}                   ${pct(tot[2]!, n)}  ${pct(tot[3]!, n)}   ${finished} faces won after the player's machine was out`);
+    const thumb = tot[3]! / n, none = tot[2]! / n;
+    if (TN >= 40) {
+      check(thumb >= 0.76 && thumb <= 0.84, `with a neighbour the rule of thumb wins ${Math.round(thumb * 100)} in 100, outside 76 to 84`);
+      check(none <= 0.58, `with a neighbour the machines left alone win ${Math.round(none * 100)} in 100, over 58`);
+    }
+    check(tot[3]! > tot[1]! && tot[2]! > tot[0]!, "a face with a neighbour is no easier than alone");
+  }
 }
 console.log(`\npooled: no orders ${pct(pooled.none, pooled.n).trim()}, rule of thumb ${pct(pooled.thumb, pooled.n).trim()} over ${pooled.n} fights each`);
 check(pooled.n === 0 || pooled.thumb > pooled.none, "a simple operator did no better than no operator: orders do not matter");

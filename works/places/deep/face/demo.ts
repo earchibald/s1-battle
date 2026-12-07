@@ -5,7 +5,7 @@
  *   ?auto=N      play N beats with the rule-of-thumb operator, then hand over (a headless screenshot shows it)
  *   ?freeze=K    with auto: give one more scripted order and stop the picture K ticks into it
  *   ?seed=N  ?refuge=A|B  ?lamp=stores|deputy|presentation  ?pair=1  ?kind=saw  ?unit=saw  ?grade=G  ?points=80
- *   ?weld=2  ?fusee=2  ?withdraw=1  ?floor=aisle  ?name=THE DEPUTY (a post: the unit fights as that official or boss)
+ *   ?weld=2  ?fusee=2  ?withdraw=1  ?floor=aisle  ?mate=hammer (a neighbour fights beside you)  ?name=THE DEPUTY (a post: the unit fights as that official or boss)
  */
 import "../../../ui/works.css";
 import { engine } from "../../../engine/index";
@@ -37,6 +37,11 @@ const cfg: FaceConfig = {
   floor: q.get("floor") ?? "aisle",
   canWithdraw: q.get("withdraw") !== "0",
 };
+// ?mate=hammer : a neighbour's machine of that kind fights beside the player's.
+if (q.get("mate")) {
+  cfg.mates = [engine.stock((q.get("mate") === "1" ? "hammer" : q.get("mate")) as Kind, { id: "mate-bot", name: "Bradawl", owner: "r1" })];
+  cfg.mateKeepers = ["Mara Platt"];
+}
 // ?type=aisle|trap|switch|bench : force the floor type. Left off, it follows the level in the title and the seed.
 const type = q.get("type");
 if (type === "aisle" || type === "trap" || type === "switch" || type === "bench") cfg.faceFloor = type;

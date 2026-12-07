@@ -56,6 +56,42 @@ The first thing on a newcomer's day sheet that is not the Company's should be a 
 
 Unsettled: every first slip asks for much the same thing, 2 grit or 2 plate for the mate's own front door, so they read alike. And the eight rows can be signed off inside a first week, after which a newcomer's goals are the pin, an ambition and whatever the calendar brings.
 
+## The rule book and the minder
+
+There is no separate tutorial. With the letter of engagement a newcomer is given a rule book and is put with a neighbour, and those two cover how the game is played.
+
+**The Works Rule Book.** Each new hand is issued a second-hand copy of the Company's rule book. It has 48 numbered rules in eight parts: engagement, the day sheet, the yard, the town, the Deep, the Offices, dealings between hands, and the era. Each rule is printed in the Company's voice and states what the game does, with its figures. Beside each, in pencil, is a note from the hand who had the book before: what they would do about it, and sometimes a mistake they made.
+
+The `?` at the top of every screen opens the book at the part for the place the resident is on. A rule about a screen carries one button that goes there. For a newcomer's first 21 whistles, which is a week, the rules of a place they have not yet been to show only their titles, except in the part the book was opened at.
+
+**The minder.** Personnel puts each new hand with one crew-mate for the first fortnight, and says who on the book's title page. The minder does four things.
+
+- At a whistle they look in at, they turn down the corner of one rule. It is the first, in a fixed order of 22, that fits what the new hand has not yet done or has just run into. A turned corner comes as a notice with the minder's name on it and as a line on the docket that opens the book at that rule. Opening the rule clears the mark.
+- They send a slip for a place in the cage, so that the first trip below is made with someone.
+- They send a slip for a second signature, so that the first night in the Offices is too.
+- They answer the new hand's own slips more readily than a crew-mate otherwise would.
+
+| The new hand | The corner turned down |
+|---|---|
+| Has not signed the letter | Letter of engagement |
+| Has never made a posting | One job a shift |
+| Has nothing pinned | Pinning a job |
+| Belongs to a crew with no line and has filed no claim | Filing a claim |
+| Has lost a hearing | The bench |
+| Has never been below and has had a full bank for two whistles | The cage |
+| Lost a machine at a face | At a face |
+| Has a slip from a neighbour two whistles old | Printed slips |
+| Has a fight coming on the calendar and no bet | The Tote |
+| Sees another crew file on a line their crew holds | Across the way |
+
+When the Induction card is stamped in full, the Company pays the minder an instructing allowance of 80 cr and enters it in the Register, and the deed stands on the minder's card. After that any crew-mate may turn down the corner of a rule that was not turned down in the first fortnight, at most one a week.
+
+The minder is there so that a newcomer hears from someone on the first day. One named neighbour points out the rule for the thing the newcomer is looking at, one rule at a time, and is paid once the newcomer has been to every place.
+
+In the prototype: the minder is an understudy, the crew-mate who looks in most often and is most open-handed, and for the fortnight it looks in at every whistle. In towns of 3, 6 and 24 it turned down 15 to 18 corners in an era {model}.
+
+Unsettled: when the minder is a person and not an understudy, nothing makes them look in. Play with people has to show whether 80 cr and a line in the Register are enough for a person to do it, and whether a newcomer minds being put with someone they did not choose.
+
 ## Who sets a goal
 
 | Set by | Goals | Paid from |

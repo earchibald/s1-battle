@@ -9,9 +9,9 @@ Nobody has played the game. No figure in this book comes from a person.
 
 The arena's simulator is the engine that fights every bout. Scripts have run it over many thousands of fights, and what they found is tagged {measured}.
 
-The prototype has been played by scripts. Eighteen checks run its rules with no screen, through whole eras in towns of 3, 6, 12 and 24, and others drive the real page in a browser through a first week, a fifth week and the Audit. What they found is tagged {model}.
+The prototype has been played by scripts. Nineteen checks run its rules with no screen, through whole eras in towns of 3, 6, 12 and 24, and others drive the real page in a browser through a first week, a fifth week and the Audit. What they found is tagged {model}.
 
-A script shows that the rules join up and roughly what they pay. It chooses by pay, reads every line and is never bored, so it shows nothing about whether a visit is worth making. The prototype has one resident, and the other houses hold understudies, which are names worked by rule.
+A script shows that the rules join up and roughly what they pay. It chooses by pay, reads every line and is never bored, so it shows nothing about whether a visit is worth making. The prototype has one person in it. The other houses hold understudies, which are residents worked by rule, and the game is meant to be playable in full among them.
 
 The design rests on these figures.
 
@@ -26,7 +26,7 @@ The design rests on these figures.
 | The pinned row is worth following | Over three weeks it finishes the 7 things pinned in turn where taking the best-paid offer finishes none, for 91 to 102 in 100 of the pay | {model} |
 | The Audit leaves something to defend | The town holds 2 to 6 of its 12 lines at the gates in 90 draws of 100. A resident who stands where the docket says keeps as many or more in 92 | {model} |
 | A town works at any size | Left alone for an era, 3 residents top out 3 to 5 schemes on the wall and 24 top out 6 | {model} |
-| A first hour can be learned | A newcomer meets 88 named things, and a check fails the build above 90 | {model} |
+| A first hour can be learned | A newcomer meets 90 named things, and a check fails the build above 90 | {model} |
 
 ## Where the design is weak
 
@@ -38,7 +38,7 @@ The design rests on these figures.
 
 **Made goods reach a store from the gate by the town's posting.** A resident's own posting buys only grit and coolant at the gate, so that a room's other goods have to come off a dock or from a neighbour. The town's posting brings home a hold of any good the wall or the train is short of, plate for one, at what the gate pays for it, and the crates land in the resident's own store. Nothing obliges the resident to place them.
 
-**A held line asks for a carry at every whistle.** A fed line makes 2 crates a whistle, which is one hold, onto a dock that holds 12, and a full dock stops the line. An open box never works the crew's own dock. The design means the carrying to be shared among four, and understudy crew-mates do almost none of it: in the same scripted week, 4 visits of 15 were a carry off the crew's full dock and nothing else {model}. Unsettled: whether crew-mates should share the carrying by rule, or an open box should be allowed to work the crew's own dock.
+**A held line asks for a carry at every whistle, and a small crew cannot keep up.** A fed line makes 2 crates a whistle, which is one hold, onto a dock that holds 12, and a full dock stops the line. An open box never works the crew's own dock. Crew-mates share the carrying: one who looks in and finds the dock at 8 or more, with no carry posted, takes it before anything else. In a town of 24 that leaves the dock full at 2 to 11 whistles in 100 through weeks 2 to 4 {model}. In a town of 6 the two crew-mates look in at about half the whistles between them, and the dock is full at 13 to 54 in 100 {model}. Unsettled: whether an open box should be allowed to work the crew's own dock when the crew is small.
 
 **Nothing sends a resident to the bench.** The docket points to the bench only when points are left unspent, and the machine a newcomer is issued leaves too few to raise the line. A resident can win and lose hearings for a whole era without changing a part, in a game that is about building a machine.
 
@@ -46,7 +46,9 @@ The design rests on these figures.
 
 **The Audit's end hangs on a few fights.** The band of 2 to 6 lines at the gates holds in about 9 draws of 10 and no better. In the others the town ends on 1 line, or on 7 or 8, by the fall of the dice and not by anything a resident did {model}.
 
-**Stamps from understudies mean nothing.** An understudy puts COMMENDED on one line of the resident's last three reports, picked by chance, so a routine carry is commended as readily as a line held. What a stamp from a person is worth cannot be seen behind that.
+**OBLIGED is stamped on nearly everything.** An understudy commends only a deed that touched it or its crew or that the hooter sounded, and a resident who does their neighbours some good collects 0 to 16 COMMENDED in an era {model}. OBLIGED has no such limit: the same resident collects over 100, because every member of a crew may stamp a deed done for any one of them {model}. A stamp given that freely says little. One OBLIGED from each crew for each deed would be nearer the intent.
+
+**What an understudy brings out of the Offices goes nowhere.** A neighbour who signs second is credited the wage packets they carried. The articles and punch tape they carried are counted in the debrief and then dropped, because an understudy has no mantelpiece and spends no tape.
 
 **Words that mean two things.** Lamp, plate, card, cells and bond each name two or more things, and a newcomer has to learn each one twice.
 
@@ -55,6 +57,7 @@ The design rests on these figures.
 ## What only people can settle
 
 - Whether neighbours make the game better. It is the thing the game is for, and an understudy cannot show it.
+- Whether a neighbour worked by rule is company. An understudy now comes below, signs in, sends crates unasked and remembers what was done for it. Whether a person playing alone comes to care how they stand with one is not something a script can report.
 - Whether a mate standing a machine for your claim feels like a favour, when the mate has to come back and press for it.
 - Whether anyone sends a slip unprompted, and which of the six kinds. The same goes for the peg board and for the carriage clock that is handed from house to house.
 - Whether a held share of the wall reads as being needed or as being rationed.
@@ -64,7 +67,7 @@ The design rests on these figures.
 - Whether covering for a neighbour whose lamp is out is taken as help or as trespass.
 - Whether a town that speaks only in printed forms is one a person wants to live in.
 
-The first step in [Building it for real](#server), three friends in one town for five evenings, is the test for most of these.
+The second step in [Building it for real](#server), three friends in one town for five evenings, is the test for most of these.
 
 ## What waits for a server
 
@@ -72,8 +75,8 @@ The prototype keeps its whole town in the browser, so a resident can copy the sa
 
 - **Copying a save.** At the last whistle before a hearing's entries are sealed, a resident who copies the save can sound the whistle again until the sealed seed favours them: 5 hearings of 6 won, against 2 of 6 played straight {model}. At the Tote the same trick is held by the limits to about a third of a week's pay {model}. A descent's dice can be worked out beforehand, and an operator who sees three beats ahead wins every face {measured}.
 - **Second houses.** One person can hold two houses, and without staff no rule stops it. A second house is worth one more resident under each limit and passes none {model}.
-- **The real clock.** The whistle is a button. Whether people come back to a clock that sounds every eight hours, and whether the order of call matters when residents post at different hours, are untested.
-- **Doing things together.** A party in the Deep, a pair in the Offices and the Tote's markets for people who are present need more than one person connected.
+- **The real clock.** The page can sound its whistle at 06.00, 14.00 and 22.00, and nobody has yet lived by it. Whether people come back to a clock that sounds every eight hours, and whether the order of call matters when residents post at different hours, are untested.
+- **Doing things together with people.** A descent with a neighbour and a visit to the Offices as a pair are played with an understudy. Two people on one descent, and the Tote's markets for people who are present, need more than one person connected.
 
 ## Choices still to be ruled on
 
@@ -82,9 +85,9 @@ Each of these is built into the design and could reasonably go the other way.
 1. **Should trade have exploring in it?** The price printed is the price paid, and the choice is whose work the machine does. The alternative is trade with prices to find out, played by skill and clues.
 2. **Should a lit lamp earn a wage?** A resident who presses something once a week and leaves every box open is paid as much as one who posts the Company's work by hand. The alternative is that credits are earned only by a posting made.
 3. **Should credits be cancelled at the Audit?** Every purse starts the next era at 100 cr. The alternative is that some part carries over.
-4. **Should empty houses stand empty?** A town of three friends lives among 21 boards reading TO LET. The alternative is a Company relief worked by rule in each empty house.
+4. **Should a town of people keep understudies?** Played alone, every other let house is worked by rule. The plan for a town of people lets a house only to a person, so three friends would live among 21 boards reading TO LET. The alternative is to let the rest to understudies and say so on their cards.
 5. **Should a crew be one street of four?** Five friends are then two crews. The alternative is a crew of six.
-6. **Should crews fight one another so seldom?** A crew may not file against a crew that holds fewer lines, and in an unattended era a line passes between crews once at most {model}, so nearly every hearing is against the Company. The alternative is to let any crew file against any other.
+6. **Should the crew that leads be everybody's mark?** A crew may not file against a crew that holds fewer lines, so the crew with most is the one all may go for. With understudies filing on the crew across the way, a leading crew of five lines faced more than one claim a week {model}. The alternative is a limit on the claims one crew can face in a week.
 7. **Should the Audit fit its opponent to each keeper?** The Company sends the unit a keeper would beat about 72 times in 100, so a stronger machine meets a stronger unit. The alternative is a posted ladder of classes, the same for every line.
 8. **Should a line be heard once a week at a fixed hour?** That takes the place of any rule for a crew that is away. The alternative is a claim heard whenever it is filed, with a rule for absence.
 9. **Should the docket close a day before a hearing?** Entries are sealed three whistles ahead, which gives the Tote its market and stops a refit on the day. The alternative is to seal at the bell.
@@ -94,4 +97,4 @@ Each of these is built into the design and could reasonably go the other way.
 13. **Should a resident pin one thing at a time?** One pin keeps the day sheet to one row. The alternative is a list, with the sheet showing the first.
 14. **Should a newcomer's first slip come by rule?** In the prototype a crew-mate sends one on the first day whether or not they would have. The alternative is to leave it to people and accept that some newcomers hear from nobody.
 15. **Should the trip below be called a descent or a delve?** The book and the page say descent throughout.
-16. **What should be built next?** The book's order is a server for three friends before anything is added to the game. The alternative is to finish one place first, starting with the bench and the hearings.
+16. **Should an understudy's regard fade?** What has passed between two residents loses a fifth each Monday, so a neighbour has to be kept up with. The alternative is a record that only grows, which rewards the longest-standing resident and leaves a newcomer nothing to catch up by.

@@ -10,8 +10,8 @@ import {
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
 import {
-  ASK_KINDS, COMMENDED_A_WEEK, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
-  nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, type AskKind, type Slip,
+  ASK_KINDS, COMMENDED_A_WEEK, DID, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, dayOnly, did, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
+  nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, whose as possessive, type AskKind, type Slip, type YourDeed,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
 import { PAID_BOX, inbox, pinNote, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
@@ -247,6 +247,8 @@ function logStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key?: string)
   const s = slice(ctx), st = ctx.state;
   s.stampLog.push({ to, from, kind, era: st.clock.era, shift: st.clock.shift, ...(key ? { key } : {}) });
   if (s.stampLog.length > 120) s.stampLog.splice(0, s.stampLog.length - 120);
+  // A stamp is thanks, and stands between the two: the stamper did something for the deed's doer.
+  did(ctx, from, to, DID.stamp, `stamped ${possessive(st, to)} deed ${kind}`);
 }
 const noStamps = (): Exchanged => ({ obliged: 0, commended: 0 });
 const stampKey = (k: Stamp) => k.toLowerCase() as keyof Exchanged;
@@ -434,7 +436,8 @@ export function putStamp(ctx: Ctx, item: { key: string; who?: string; p?: string
 
 /**
  * An understudy, at a whistle it looks in, stamps a deed of the person's: OBLIGED on one done for it or its crew,
- * COMMENDED (three a week) on one in the log. Under the rules the person stamps under. It comes in on the docket with
+ * COMMENDED (three a week) on one that concerned it or its crew or sounded on the hooter (neighbours.ts commendWeight),
+ * never on routine Company work. Under the rules the person stamps under. It comes in on the docket with
  * the resident's name, and as a small line in the Shift Report.
  */
 export function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key: string, text: string): void {
@@ -465,9 +468,20 @@ function deedWhistle(ctx: Ctx, key: string): string | null {
  * The person's own deeds in the last three reports, for neighbours to commend. A stamp goes on a deed: the Tote's
  * notices are bets struck and settled, and a bet is nobody's deed (fixer2: a lost bet came back COMMENDED).
  */
-function yourRecentDeeds(ctx: Ctx): { key: string; t: string }[] {
-  const s = slice(ctx);
-  return s.reports.slice(-3).flatMap((r) => r.items.filter((it) => it.g === "yours" && it.p !== "goals" && isDeed(it)).map((it) => ({ key: it.key, t: it.t })));
+export function yourRecentDeeds(ctx: Ctx): YourDeed[] {
+  const st = ctx.state, s = slice(ctx), bot = st.player.bot?.name ?? "";
+  const mine: { who?: string; at?: number; kind?: string }[] = Array.isArray((st.places as Record<string, any>).trade?.mine) ? (st.places as Record<string, any>).trade.mine : [];
+  // A deed that sounded on the hooter is the person's when they caused it or it opens with them.
+  const yoursOnHooter = (it: ReportItem) => it.g === "hooter" && !it.who && (it.c === st.player.name || /^(You|Your)\b/.test(it.t) || it.t.startsWith(`${st.player.name} `) || (!!bot && it.t.startsWith(`${bot} `)));
+  // Routine Company work: the person's own posting worked on a Company waybill, or a hold of carriage at the gate.
+  const routine = (it: ReportItem) => {
+    if (it.p !== "trade" || /\b(want|favour|slip)\b/.test(it.t)) return false;
+    const m = it.key.match(/^(\d+)\.(\d+)\./), at = m ? absShift(st, Number(m[1]), Number(m[2])) : -1;
+    return /carriage at the gate|the Company's waybill|\bCompany\b/.test(it.t) || (!!bot && it.t.startsWith(`${bot} `) && mine.some((d) => d?.who === "you" && d.at === at && d.kind === "company"));
+  };
+  return s.reports.slice(-3).flatMap((r) => r.items
+    .filter((it) => it.p !== "goals" && isDeed(it) && (it.g === "yours" || yoursOnHooter(it)))
+    .map((it): YourDeed => ({ key: it.key, t: it.t, ...(it.who ? { who: it.who } : {}), ...(it.for ? { for: it.for } : {}), ...(it.k ? { k: it.k } : {}), ...(it.p ? { p: it.p } : {}), hooter: it.g === "hooter", routine: routine(it) })));
 }
 /**
  * Whether a line of the log is a deed a stamp may go on. A bet at the Tote, won or lost, is not, nor is a notice of
@@ -1649,6 +1663,40 @@ export interface ResidentCard {
   shutByYou: boolean;
   /** What they have pinned and how far along it is ("The attic: 3 of 8 plate in store, 300 of 800 cr"), or null. */
   pin: string | null;
+  /** At the head of BETWEEN YOU: how they answer you, in words ("mara has time for you."). */
+  answers: string;
+  /** Under it, up to three of the latest deeds between you, either way, each a sentence with its day. */
+  answersWhy: string[];
+  /** Their manner, on the public part of the card: Open-handed, Even or Close. */
+  manner: string;
+}
+/** How a resident answers the person, by its regard for them: four bands, in words, never a number. */
+export const ANSWER_BANDS: { min: number; words: string }[] = [
+  { min: 4, words: "answers you readily" },
+  { min: 1.5, words: "has time for you" },
+  { min: -1, words: "answers you as anybody" },
+  { min: -Infinity, words: "is slow to answer you" },
+];
+export const MANNER_WORDS: Record<string, string> = { open: "Open-handed", even: "Even", close: "Close" };
+const safeManner = (ctx: Ctx, id: string): string => { try { return ctx.manner(id); } catch { return "even"; } };
+/** "mara has time for you.": the one line the card and the slip form print of how a neighbour answers the person. */
+export function answersLine(ctx: Ctx, id: string): string {
+  let reg = 0;
+  try { reg = ctx.regard(id, "you"); } catch { reg = 0; }
+  const band = ANSWER_BANDS.find((b) => (Number.isFinite(reg) ? reg : 0) >= b.min) ?? ANSWER_BANDS[2]!;
+  return `${ctx.state.residents.find((r) => r.id === id)?.name ?? id} ${band.words}.`;
+}
+/**
+ * Why, in short sentences with a day, newest first: the latest deeds between the person and a neighbour in both
+ * directions, as ctx.did was given them ("mara sent you 2 grit on a slip, Tuesday." "You left mara's slip, Monday.").
+ */
+export function answersWhy(ctx: Ctx, id: string, n = 3): string[] {
+  const st = ctx.state, name = st.residents.find((r) => r.id === id)?.name ?? id;
+  const get = (by: string, to: string) => { try { return ctx.betweenWhy(by, to) ?? []; } catch { return []; } };
+  const all = [...get(id, "you").map((x) => ({ ...x, by: id })), ...get("you", id).map((x) => ({ ...x, by: "you" }))]
+    .filter((x) => typeof x.t === "string" && x.t.trim() && Number.isFinite(x.at))
+    .sort((a, b) => b.at - a.at);
+  return all.slice(0, n).map((x) => `${x.by === "you" ? "You" : name} ${x.t.trim().replace(/[.\s]+$/, "")}, ${dayOnly(st, x.at)}.`);
 }
 /** A resident's pin in print, for their card: the want's title and how far along it is. */
 export function pinWords(ctx: Ctx, who: string): string | null {
@@ -1779,6 +1827,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
     r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known, standing, fights,
     era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, betweenRows: rows, commended: t.commended,
     lamp, plate: N.plates[r.id] ?? null, shutByYou: doorShut(N, "you", r.id), pin: pinWords(ctx, r.id),
+    answers: answersLine(ctx, r.id), answersWhy: answersWhy(ctx, r.id), manner: MANNER_WORDS[safeManner(ctx, r.id)] ?? "Even",
   };
 }
 

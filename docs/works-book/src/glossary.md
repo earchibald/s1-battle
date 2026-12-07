@@ -161,6 +161,13 @@ match: the wall, wall's, town's wall
 The town's shared building site, drawn as three terraces of bays. The town builds one scheme on it at a time from crates that residents place by hand, each crate under its giver's name, and what is built stays through every Audit.
 :::
 
+:::term rule book
+match: rule book, Works Rule Book, rule books
+The Works Rule Book: 48 numbered rules issued second-hand to each new hand, each printed in the Company's voice with a former holder's pencilled note beside it. The `?` on any screen opens it at the part for that place.
+
+It is the game's only tutorial. A minder turns down the corners of the rules a newcomer needs next.
+:::
+
 :::term scheme
 match: scheme, schemes
 A building going up on the wall, such as the Baths or the Fire Station. It is finished when its last crate is placed, and from then on it does something for the town: with the Fire Station built, a fire at a line is put out before it spreads. There are nineteen on the plan.
@@ -683,6 +690,11 @@ One of four great controls under the works: the stores conveyor, the pumps, the 
 The four stand at the foot of the four horizons, on Levels 3, 6, 9 and 12, and a main takes a say only once some resident has thrown the inset on its level. Each starts the era at the Company's setting. [Knock-on](#knockon) tables what each setting does.
 :::
 
+:::term manner
+match: manner, =Open-handed, open-handed
+How freely a resident worked by rule says yes: open-handed, even or close. It is drawn with the town, shown on the resident's card and never changes.
+:::
+
 :::term mantelpiece
 match: mantelpiece, mantelpieces
 The shelf in a resident's front room where their articles and brass plates stand, for any neighbour who looks in to see.
@@ -711,6 +723,11 @@ A stamped form brought out of the Offices that changes something in the works fo
 :::term Minutes
 match: =Minutes
 The record of the Company's last Board meeting, in six folios scattered through the Offices. Finding all six opens the Board floor, the top of the building.
+:::
+
+:::term minder
+match: minder, minders
+The crew-mate Personnel puts a new hand with for their first fortnight. The minder turns down the corner of one rule at a time in the new hand's rule book, goes below and signs in with them the first time, and is paid 80 cr when their Induction card is stamped.
 :::
 
 :::term monument
@@ -859,6 +876,11 @@ The town's book of firsts and records, kept across eras: who first took a line f
 :::term relief
 match: the relief, a relief
 (1) A founding of the town's: a crew that holds no line draws two crates of feed a week from the chest until it takes one. (2) A Company unit sent to take the place of one that was beaten or recalled.
+:::
+
+:::term regard
+match: -
+The book's word for how one resident stands with another: a tally of what each has done for the other. No screen shows it as a figure. The card says it in words, such as "has time for you".
 :::
 
 :::term resolution

@@ -313,6 +313,39 @@ export function machineWords(ctx: Ctx, who: string, you = "your"): string {
   return `${who === "you" ? you : `${whoName(ctx, who)}'s`} ${residentMachine(ctx, who).name}`;
 }
 
+// ---------------------------------------------------------------- the crew across the way, and what is done between residents
+
+/** The streets that face each other, fixed with the town: each crew's one rival, by branch number. */
+export const ACROSS: Record<number, number> = { 7: 19, 19: 7, 12: 23, 23: 12, 31: 36, 36: 31 };
+/** A crew's rival across the way, or null when nobody lives on that street. Worked out from `state.crews`; nothing kept. */
+export function rivalOf(ctx: Ctx, crewId: string | null | undefined): string | null {
+  const crews = ctx.state.crews ?? [];
+  const me = crews.find((c) => c.id === crewId);
+  const other = me ? ACROSS[me.branch] : undefined;
+  return (other !== undefined && crews.find((c) => c.branch === other && c.members.length)?.id) || null;
+}
+/** "Across the way: Branch 19, 2 lines." for the yard, or "" when the street opposite is empty. */
+export function acrossText(ctx: Ctx, crewId = ctx.state.player.crewId): string {
+  const r = rivalOf(ctx, crewId);
+  if (!r) return "";
+  const n = linesHeld(ctx, r);
+  return `Across the way: ${crewName(ctx, r)}, ${n === 0 ? "no line" : n === 1 ? "1 line" : `${n} lines`}.`;
+}
+/** How a resident stands toward a crew: the mean of their regard toward its members (0 for an empty crew). */
+export function regardCrew(ctx: Ctx, who: string, crewId: string): number {
+  if (typeof ctx.regard !== "function") return 0;
+  const ms = (ctx.crew(crewId)?.members ?? []).filter((m) => m !== who);
+  return ms.length ? ms.reduce((x, m) => x + ctx.regard(who, m), 0) / ms.length : 0;
+}
+/** Record a deed once, at the place that did it (core's ctx.did). Tolerates a core without the service. */
+function deed(ctx: Ctx, by: string, forWho: string, weight: number, what: string): void {
+  if (typeof ctx.did === "function" && by && forWho && by !== forWho && by !== "company") ctx.did(by, forWho, weight, what);
+}
+/** A deed done for or against every member of a crew. */
+function deedCrew(ctx: Ctx, by: string, crewId: string, weight: number, what: string): void {
+  for (const m of ctx.crew(crewId)?.members ?? []) deed(ctx, by, m, weight, what);
+}
+
 /** The resident whose machine keeps a crew-held line, or null when its keeper was stood down and nobody stood in. */
 export function keeperOf(ctx: Ctx, line: WorksLine): string | null {
   if (!line.holder) return null;
@@ -483,6 +516,8 @@ export function fileClaim(ctx: Ctx, lineId: string, machine: Machine = "bench", 
   };
   sl.claims.push(c);
   sl.stats.filed++;
+  // A claim on a line another crew holds is a deed against each of its members.
+  if (line.holder) deedCrew(ctx, "you", line.holder, -1, `filed against Line ${line.id}`);
   postReady(ctx);
   // The Induction card listens for this, so its row ticks and pays as the claim is sealed and not a whistle later. `fee` is
   // what was paid (0 on the free claim), which is what the card refunds.
@@ -556,9 +591,12 @@ export function onAnswer(ctx: Ctx, p: { id?: string; who?: string; kind?: string
   if (c.hearing - ctx.state.clock.shift < CLOSE) { tell(`${by} pressed Stand for ${whoName(ctx, c.who)}'s claim on Line ${line.id} after the docket closed. ${residentMachine(ctx, c.who).name} fights.`, yours); return false; }
   if (crewOf(ctx, who) !== c.crewId) return false;
   if (!freeToStand(ctx, who, c.hearing, c.id)) { tell(`${machineWords(ctx, who, "Your")} stands for a crew-mate's claim this week already. ${residentMachine(ctx, c.who).name} fights for Line ${line.id}.`, yours); return false; }
+  const again = c.entrant === who && c.ask.state === "done";
   c.entrant = who;
   c.ask.state = "done";
   sl.stoodFor[who] = weekKey(ctx, c.hearing);
+  // A machine stood for a mate's claim is a deed done for the filer, once however often Stand is pressed.
+  if (!again) deed(ctx, who, c.who, 2, `stood ${residentMachine(ctx, who).name} for your claim on ${line.id}`);
   refreshOpen(ctx);
   tell(`${by} stands ${residentMachine(ctx, who).name} for ${c.who === "you" ? "your" : `${whoName(ctx, c.who)}'s`} claim on Line ${line.id}, heard ${hourLabel(ctx, c.hearing)}, in place of ${residentMachine(ctx, c.who).name}. It costs ${who === "you" ? "you" : by} nothing.`, yours);
   // What the answer did, in the claim's own terms, for both Shift Reports: the entry changes at the press.
@@ -657,6 +695,8 @@ export function relieve(ctx: Ctx, lineId: string, who = "you"): { ok: boolean; w
   const busy = due.map((H) => busyAt(ctx, who, H, line.id)).find((x) => !!x);
   if (busy) return { ok: false, why: `${residentMachine(ctx, who).name} is entered at Line ${busy} at the whistle this line is heard. A machine does one job a shift.` };
   slice(ctx).keptBy[line.id] = who;
+  // Keeping a mate's line while their lamp is out is a deed done for them.
+  if (was && !ctx.lampLit(was)) deed(ctx, who, was, 1, `kept Line ${line.id} for you while your lamp was out`);
   refreshOpen(ctx);
   const me = whoName(ctx, who);
   ctx.notice(`${me} put ${residentMachine(ctx, who).name} in to keep Line ${line.id} (${GOOD_LABEL[line.good]}) for ${crewName(ctx, line.holder)}${was ? `, in place of ${machineWords(ctx, was)}` : ""}.`,
@@ -845,6 +885,36 @@ export function presentUnderstudies(ctx: Ctx): string[] {
   return (ctx.state.residents ?? []).filter((r) => !r.isPlayer && r.id !== "you" && ctx.present(r.id)).map((r) => r.id);
 }
 
+/** Residents' claims (the person's or an understudy's, never the Company's) standing against a crew's lines, heard in week `wk`. */
+export function facing(ctx: Ctx, crewId: string, wk: number): number {
+  return slice(ctx).claims.filter((c) => c.crewId !== "company" && c.crewId !== crewId && ctx.week(c.hearing) === wk
+    && ctx.state.lines.find((l) => l.id === c.lineId)?.holder === crewId).length;
+}
+/** How many lines an understudy weighs on a visit to the board. */
+export const LOOK = 3;
+/**
+ * The lines an understudy weighs, in order: of the lines its crew may file on, the crew's across the way first, then the
+ * lines of crews it bears a grudge against (its regard toward their members is under 0 on the mean, worst first), then
+ * the rest. Within each, the order is the draw's. Three in all.
+ */
+export function weighs(ctx: Ctx, who: string, rnd: () => number, n = LOOK): WorksLine[] {
+  const crewId = crewOf(ctx, who);
+  if (!crewId) return [];
+  const rival = rivalOf(ctx, crewId);
+  const options = ctx.state.lines.filter((l) => mayFile(ctx, crewId, l).ok);
+  const grudge: Record<string, number> = {};
+  for (const l of options) if (l.holder && l.holder !== rival && grudge[l.holder] === undefined) grudge[l.holder] = regardCrew(ctx, who, l.holder);
+  const shuffled: WorksLine[] = [];
+  while (options.length) shuffled.push(options.splice(Math.floor(rnd() * options.length), 1)[0]!);
+  // Nobody piles on: a crew whose lines already face a resident's claim heard that week is weighed last of all.
+  const pressed = (l: WorksLine) => !!l.holder && facing(ctx, l.holder, ctx.week(fileableHearing(ctx, l)!)) > 0;
+  const rank = (l: WorksLine) => (pressed(l) ? 3 : l.holder && l.holder === rival ? 0 : l.holder && grudge[l.holder]! < 0 ? 1 : 2);
+  return shuffled
+    .map((l, i) => ({ l, i, r: rank(l), g: l.holder && rank(l) === 1 ? grudge[l.holder]! : 0 }))
+    .sort((x, y) => x.r - y.r || x.g - y.g || x.i - y.i)
+    .slice(0, n).map((x) => x.l);
+}
+
 export function simFile(ctx: Ctx, maxNew = 2): number {
   const rnd = ctx.rng("lines.sim");
   const filers = presentUnderstudies(ctx);
@@ -856,10 +926,8 @@ export function simFile(ctx: Ctx, maxNew = 2): number {
     const crewId = crewOf(ctx, who);
     if (!crewId) continue;
     const mine = residentFighter(ctx, who);
-    const options = ctx.state.lines.filter((l) => mayFile(ctx, crewId, l).ok);
-    // Look at two or three lines, as a resident would on a visit to the board, with their own machine and their mates'.
-    const look: WorksLine[] = [];
-    while (options.length && look.length < 3) look.push(options.splice(Math.floor(rnd() * options.length), 1)[0]!);
+    // Look at three lines, as a resident would on a visit to the board, with their own machine and their mates'.
+    const look = weighs(ctx, who, rnd);
     let best: { line: WorksLine; p: number; own: number; mate: string | null } | null = null;
     for (const l of look) {
       const holder = holderEntry(ctx, l), H = fileableHearing(ctx, l)!;
@@ -895,6 +963,7 @@ export function understudyFile(ctx: Ctx, who: string, lineId: string, mate: stri
   if (waived) (sl.free ??= {})[crewId] = weekKey(ctx, ctx.state.clock.shift);
   const c: Claim = { id: `c${ctx.state.clock.era}.${line.id}.${H}.${crewId}`, lineId: line.id, crewId, who, entrant: who, hearing: H, filed: ctx.state.clock.shift, fee };
   sl.claims.push(c);
+  if (line.holder) deedCrew(ctx, who, line.holder, -1, `filed against Line ${line.id}`);
   postReady(ctx);
   ctx.emit(EV_CLAIM, { who, lineId: line.id, hearing: H, fee });
   const asked = mate ? askStand(ctx, c.id, mate).ok : false;
@@ -1058,6 +1127,8 @@ export function fightDue(ctx: Ctx): number {
       // Winning a lost line back is a want its crew may pin; met when the crew holds it again.
       if (to) wonBack(ctx, line.id, to);
       if (from) (sl.gone ??= {})[line.id] = { crewId: from, at: now };
+      // A line taken from another crew is a second deed against its members, by whoever filed for it.
+      if (from && to) deedCrew(ctx, best.c.who, from, -1, `took Line ${line.id} from your crew`);
       const whoN = whoName(ctx, best.c.who), named = claimWords(ctx, best.c, best.fx.a);
       const fromText = from ? crewName(ctx, from) : `the Company's gang (${fighterLabel(best.fx.b)})`;
       const yours = best.c.crewId === ctx.state.player.crewId || mineHeld;
@@ -1188,6 +1259,9 @@ export function clearStray(ctx: Ctx, name: string, m: Machine = "bench"): { ok: 
     ctx.addCredits(strayPay(s), `Bounty on ${s.name}`);
     for (const g of GOODS) { const n = s.hoard?.[g as Good] ?? 0; if (n > 0) ctx.addGoods(g, n); }
     ctx.emit(EV.strayCleared, { who: "you", name: s.name });
+    // Clearing a stray from beside another crew's line is a deed done for each of its members.
+    const by = ctx.state.lines.find((l) => l.id === s.lineId)?.holder;
+    if (by && by !== ctx.state.player.crewId) deedCrew(ctx, "you", by, 1, `cleared the stray ${s.name} from beside Line ${s.lineId}`);
     ctx.notice(`${ctx.state.player.name} cleared the stray ${s.name} from beside Line ${s.lineId}: bounty ${strayPay(s)} cr and its hoard (${hoardText(s)}).`, { cause: ctx.state.player.name, place: ID, kind: "hooter" });
     ctx.enter("First to clear a stray at the lines", `${ctx.state.player.name} (${crewName(ctx, ctx.state.player.crewId)})`, { place: ID });
   } else {
@@ -1390,6 +1464,8 @@ export function standFor(ctx: Ctx, fixtureId: string, m: Machine = "bench"): { o
     const cover = mayCover(ctx, line, "you");
     if (!cover.ok) return { ok: false, why: cover.why };
     (sl.stands ??= {})[fx.id] = "bench";
+    const k = keeperOf(ctx, line);
+    if (k && k !== "you" && !ctx.lampLit(k)) deed(ctx, "you", k, 1, `kept Line ${line.id} for you while your lamp was out`);
     refreshAudit(ctx);
     ctx.notice(`${ctx.state.player.name} stands ${residentMachine(ctx, "you").name} for the crew's Line ${line.id} against ${fighterLabel(fx.a)}, heard ${hourLabel(ctx, fx.shift)}. ${keeperOf(ctx, line) ? `${machineWords(ctx, keeperOf(ctx, line)!)} keeps the line after it.` : ""}`.trim(), { cause: ctx.state.player.name, place: ID, kind: "board" });
     return { ok: true, why: "" };

@@ -274,6 +274,9 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
   // BETWEEN YOU leads: what stands between the reader and them, which no other reader sees.
   const between = h("div.g-who-sec.g-who-first",
     h("div.g-who-sec-head", h("span.g-k", "BETWEEN YOU"), h("span.g-dim", "seen by the two of you. The Audit does not clear it.")),
+    // How they answer you, in words, and the latest deeds between you that put it there.
+    h("div.g-who-answers", h("div.g-who-answers-line", ...names(ctx, c.answers)),
+      c.answersWhy.length ? c.answersWhy.map((t) => h("div.g-who-answers-why", ...names(ctx, t))) : h("div.g-who-answers-why", "Nothing has passed between you yet.")),
     h("div.g-who-between", c.betweenRows.map((x) => [h("span.g-k", x.k), h("span", ...names(ctx, x.t))])));
   return h("div.g-who-wrap",
     h("section.g-who",
@@ -286,6 +289,7 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
         c.known ? h("div", h("span.g-k", "KNOWN FOR"), c.known) : null,
         h("div", h("span.g-k", "CREW"), `${c.crew}, ${c.r.street}`),
         h("div", h("span.g-k", "TRADE"), c.trade),
+        h("div", h("span.g-k", "MANNER"), c.manner),
         h("div", h("span.g-k", "ON THE DOOR"), c.plate ?? "Nothing fixed."),
         h("div", h("span.g-k", "PINNED"), c.pin ? names(ctx, c.pin) : "Nothing pinned.")),
       c.standing.length ? sec("AMONG YOUR NEIGHBOURS", c.standing.map((t) => [...names(ctx, t)]), "") : null,
@@ -877,6 +881,10 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
 .g-group-passed .g-row-t { color: #3d4a40; }
 .g-who-first { border-top: 2px solid var(--paper-ink); }
 .g-who-sec-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 2px; }
+.g-who-answers { margin: 2px 0 6px; }
+.g-who-answers-line { font-weight: 600; }
+.g-who-answers-why { font-size: 12.5px; color: #5d5844; padding-left: 12px; }
+.n-send-answers { font-weight: 600; margin: 2px 0; }
 .g-audit-job { margin-bottom: 10px; }`));
 }
 
