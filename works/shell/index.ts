@@ -38,6 +38,9 @@ import { drawKitSamples } from "./samples";
 import { exportSheet, howThisWorks, importSheet, looksLikeSave, newGameSheet, watchSheets } from "./sheets";
 import { changes, putTicketAway, showTicket, snapshot, type Snapshot } from "./whistle";
 import { SHEET_PLACES, isSheetPlace, land, pictureDue, putPictureAway, stripFigures, tabs } from "./route";
+import { PUTBACK_KEY, clockNote, clockwork, crewLines, dueFor, moveRows, owed, parseClock, parseSpan, shiftName, tallyWhistle, type Before, type Tally } from "./clock";
+import { clockSheet } from "./clocksheet";
+import type { Clockwork, StandIn } from "../core/types";
 import { mountPicture } from "../systems/audit/view";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -78,7 +81,18 @@ export function startShell(root: HTMLElement): World {
 
   // ?people=3|6|12|24 sets how many houses are occupied in a new town (the rest are TO LET).
   const people = Number(params.get("people")) || undefined;
+  /** True when the town was put back as it stood before a move: the address's skip is not run again. */
+  let putBackLoaded = false;
   const load = (): WorldState => {
+    // A town put back from the clock's sheet comes first, in a test page and a saved one alike.
+    try {
+      const back = sessionStorage.getItem(PUTBACK_KEY);
+      if (back) {
+        sessionStorage.removeItem(PUTBACK_KEY);
+        const parsed: unknown = JSON.parse(back);
+        if (looksLikeSave(parsed)) { putBackLoaded = true; return parsed; }
+      }
+    } catch { /* fall through to the saved town */ }
     if (fresh) return newWorld(Number(params.get("seed")) || 1961, "you", people);
     let raw: string | null = null;
     try { raw = localStorage.getItem(SAVE_KEY); } catch { /* storage may be unavailable */ }
@@ -289,7 +303,7 @@ export function startShell(root: HTMLElement): World {
 
     const pct = Math.max(0, Math.min(100, (100 * p.charge) / Math.max(1, p.chargeMax)));
     // No warning of charge about to spill: it was a prompt to press something (visit.md). Charge is spent in person.
-    const whistleNote = h("span.whistle-note.quiet", { id: "whistle-note" }, `${p.chargePerShift} charge arrives at the whistle.`);
+    const whistleNote = h("span.whistle-note.quiet", { id: "whistle-note" }, clockNote(st, Date.now()));
     const whistleBtn = button("Sound the whistle", () => sound(), { tone: "go", title: "One shift passes (W)" });
     whistleBtn.classList.add("whistle");
     whistleBtn.setAttribute("aria-keyshortcuts", "W");
@@ -421,6 +435,7 @@ export function startShell(root: HTMLElement): World {
     clear(foot).append(h("div.foot-row",
       h("span.foot-line", "Prototype. Nothing here is for sale. Saved in this browser.", fresh ? h("span.muted", "  This test page starts a fresh town and saves nothing.") : null),
       h("div.foot-tools",
+        button("The clock", () => openClock(), { title: "How the whistle sounds, and moving time on (T)" }),
         button("New town", () => newGameSheet(world)),
         button("Keep a copy", () => exportSheet(world)),
         button("Read a copy in", () => importSheet())),
@@ -513,8 +528,9 @@ export function startShell(root: HTMLElement): World {
 
   // ---- the whistle: one press, one shift, then the docket and the ticket of what changed
   let sounding = false;
-  const sound = () => {
-    if (sounding) return;
+  /** `auto`: sounded by the clock, not by a press. The resident stays on the place they are on. */
+  const sound = (how: { auto?: boolean } = {}) => {
+    if (sounding || moving) return;
     sounding = true;
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const next = world.state.clock.shift + 1;
@@ -529,6 +545,7 @@ export function startShell(root: HTMLElement): World {
     setTimeout(() => {
       try { world.soundWhistle(); }
       catch (e) { console.error(e); toast(`The whistle jammed: ${(e as Error).message}`, "bad"); }
+      rearm();
       save();
       const what = changes(world, before);
       const badgesNow = navBadges();
@@ -536,11 +553,91 @@ export function startShell(root: HTMLElement): World {
       justSounded = { before, lit: what.lit };
       sounding = false;
       gatesDraw = true;
-      try { go("goals", undefined, { whistle: true }); } finally { gatesDraw = false; }
+      // A whistle the resident pressed brings them back to the docket; one the clock sounded leaves them where they are.
+      try { if (how.auto) draw(); else go("goals", undefined, { whistle: true }); } finally { gatesDraw = false; }
       if (hadFocus) strip.querySelector<HTMLElement>(".whistle")?.focus({ preventScroll: true });
       // At the gates the chit says the era is closed; when it goes, the town's picture comes up over the screen.
       showTicket(world.ctx.when().replace(/^Era \d+, /, ""), what.rows, what.quiet, pictureDue(world.state) !== null ? showPicture : undefined);
     }, reduce ? 0 : BLAST_LEAD);
+  };
+
+  // ---- the clock: how the whistle is sounded, and moving time on (clock.ts has the rules, clocksheet.ts the sheet)
+  /** A move under way: whistles being sounded one after another. */
+  let moving: { stop: boolean } | null = null;
+  /** The town as it stood before the last move, and when that was. Kept while the page is open. */
+  let keptTown: { json: string; when: string } | null = null;
+  /** Reckon afresh when the next whistle is owed. Called after every whistle and every change of the clock. */
+  const rearm = () => {
+    const cw = world.state.clockwork;
+    if (cw) cw.due = dueFor(world.state, cw, Date.now());
+  };
+  const setClock = (cw: Clockwork) => {
+    if (cw.mode === "hand") delete world.state.clockwork;
+    else world.state.clockwork = { ...cw, due: dueFor(world.state, cw, Date.now()) };
+    save();
+    drawStrip(true);
+  };
+  /**
+   * Sound `n` whistles with the house worked as `as` says, a few at a time so the page stays alive, then the docket and
+   * one chit for the whole of it. `tag` heads the chit.
+   */
+  const move = (n: number, as: StandIn, tag: string, progress?: (done: number, of: number) => void, over?: () => void): (() => void) => {
+    if (sounding || moving || !(n > 0)) { over?.(); return () => {}; }
+    const st0 = world.state;
+    const nb = navBadges();
+    const before = snapshot(world, Object.fromEntries(navSystems().map((sys, i) => [sys.id, nb[i]])));
+    const was: Before = { era: st0.clock.era, shift: st0.clock.shift, lines: crewLines(st0), lamp: world.ctx.lampLit("you") };
+    keptTown = { json: JSON.stringify(st0), when: `${shiftName(st0.clock.shift)}${st0.clock.era > 1 ? ` of Era ${st0.clock.era}` : ""}` };
+    const tally: Tally = { whistles: 0, posted: 0, naming: 0 };
+    const run: { stop: boolean } = { stop: false };
+    moving = run;
+    strip.querySelectorAll<HTMLButtonElement>(".whistle").forEach((b) => { b.disabled = true; });
+    const step = () => {
+      const t0 = performance.now();
+      try {
+        while (tally.whistles < n && !run.stop && performance.now() - t0 < 60) { world.advance(1, as); tallyWhistle(world.state, tally); }
+      } catch (e) { console.error(e); toast(`The whistle jammed: ${(e as Error).message}`, "bad"); run.stop = true; }
+      progress?.(tally.whistles, n);
+      if (tally.whistles < n && !run.stop) { setTimeout(step, 0); return; }
+      moving = null;
+      rearm();
+      save();
+      const what = changes(world, before);
+      const figures = what.rows.filter(([k]) => k !== "Charge" && k !== "Posted" && k !== "Posting");
+      const rows = [...moveRows(world.state, was, tally, as, world.ctx.lampLit("you")), ...figures];
+      justSounded = { before, lit: what.lit };
+      over?.();
+      gatesDraw = true;
+      try { go("goals", undefined, { whistle: true }); } finally { gatesDraw = false; }
+      showTicket(world.ctx.when().replace(/^Era \d+, /, ""), rows, false, pictureDue(world.state) !== null ? showPicture : undefined, { tag, stay: true });
+    };
+    setTimeout(step, 0);
+    return () => { run.stop = true; };
+  };
+  const putBack = () => {
+    if (!keptTown) return;
+    try { sessionStorage.setItem(PUTBACK_KEY, keptTown.json); } catch { toast("Not put back. This browser would not hold the copy.", "bad"); return; }
+    if (!fresh) { try { localStorage.setItem(SAVE_KEY, keptTown.json); } catch { /* the session copy is read first */ } }
+    location.reload();
+  };
+  const openClock = () => clockSheet(world, {
+    setClock,
+    move: (n, as, progress, over) => move(n, as, "Time moved on", progress, over),
+    kept: () => keptTown?.when ?? null,
+    putBack,
+  });
+  /** A whistle the clock owes waits while a fight or a form of the place's own is open, or any sheet is up. */
+  const busy = () => place.hasAttribute("data-own-keys") || !!place.querySelector("[data-own-keys]") || !!document.querySelector(".modal-wrap");
+  const tick = () => {
+    const cw = world.state.clockwork, now = Date.now();
+    const noteEl = document.getElementById("whistle-note");
+    if (noteEl) noteEl.textContent = clockNote(world.state, now);
+    if (!cw || sounding || moving) return;
+    if (cw.due === null) { rearm(); return; }
+    const n = owed(cw, now);
+    if (!n || busy()) return;
+    if (n === 1) sound({ auto: true });
+    else move(n, "away", "While the page was shut");
   };
 
   // ---- keys
@@ -575,6 +672,10 @@ export function startShell(root: HTMLElement): World {
       if (own) return;
       e.preventDefault();
       howThisWorks(world);
+    } else if (e.key === "t" || e.key === "T") {
+      if (own || e.repeat) return;
+      e.preventDefault();
+      openClock();
     }
   });
   window.addEventListener("hashchange", () => {
@@ -587,7 +688,20 @@ export function startShell(root: HTMLElement): World {
 
   const world: World = new World(load(), { go: (id, s) => go(id, s), redraw: () => { save(); draw(); }, save });
   world.use(SYSTEMS);
-  for (let i = 0, n = Number(params.get("skip")) || 0; i < n; i++) world.soundWhistle();
+  // ?skip=N (or 2d, 1w, 1e, 1w3d) moves the town on at load; &as=away|lamp|sheet says what the person's house does
+  // meanwhile (away, as it always was, unless said). A town put back from the clock's sheet is not moved on again.
+  const asParam = params.get("as");
+  const skipAs: StandIn = asParam === "lamp" || asParam === "sheet" ? asParam : "away";
+  if (!putBackLoaded) world.advance(parseSpan(params.get("skip")), skipAs);
+  // ?clock=hand|real|<minutes> sets how the whistle sounds. On a timer the clock stood while the page was shut; under
+  // the real clock what fell due meanwhile is sounded by the first tick, with the person away.
+  const clockParam = parseClock(params.get("clock"));
+  if (clockParam) { if (clockParam.mode === "hand") delete world.state.clockwork; else world.state.clockwork = clockParam; }
+  const cw0 = clockwork(world.state);
+  if (world.state.clockwork && (cw0.mode === "pace" || cw0.due === null)) rearm();
+  setInterval(() => tick(), 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  setTimeout(() => tick(), 1200);
   const fromHash = readHash();
   if (fromHash.id) { const to = land(fromHash.id, fromHash.sub); current = to.place; sub = to.sub; sheet = to.sheet ?? null; }
   else { try { history.replaceState(history.state, "", `${location.pathname}${location.search}#goals`); } catch { /* fine without */ } }

@@ -13,6 +13,7 @@ import { changes, postingLine, snapshot } from "../works/shell/whistle";
 import { howText, looksLikeSave } from "../works/shell/sheets";
 import { SHEET_PLACES, land, pictureDue, putPictureAway, stripFigures, tabs } from "../works/shell/route";
 import { postOffer, threeOffers } from "../works/places/trade/rules";
+import { CATCH_UP_MAX, clockNote, crewLines, dueFor, moveRows, owed, parseClock, parseSpan, tallyWhistle, targets, toMatch, toShift, type Before, type Tally } from "../works/shell/clock";
 
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -107,6 +108,71 @@ if (!pictureSeen) fail("the town's picture was never due at the gates");
 if (pictureDue(world.state) !== null) fail("the picture came back by itself after it was put away");
 if (!looksLikeSave(JSON.parse(JSON.stringify(world.state)))) fail("a played town does not pass the save check");
 for (const bad of [null, 3, "x", {}, { clock: { era: 1, shift: 0 } }, { ...newWorld(1), residents: "none" }]) if (looksLikeSave(bad)) fail(`save check let through ${JSON.stringify(bad).slice(0, 40)}`);
+// ---- The clock: how the whistle is sounded, and moving time on (works/shell/clock.ts, World.advance).
+{
+  eq("skip=12", parseSpan("12"), 12);
+  eq("skip=2d", parseSpan("2d"), 6);
+  eq("skip=1w3d1", parseSpan("1w3d1"), 21 + 9 + 1);
+  eq("skip=1e", parseSpan("1e"), SHIFTS_PER_ERA);
+  eq("skip=soon", parseSpan("soon"), 0);
+  eq("clock=real", parseClock("real")?.mode, "real");
+  eq("clock=5", parseClock("5"), { mode: "pace", minutes: 5, due: null });
+  eq("clock=never", parseClock("never"), null);
+
+  // By the real clock the next whistle is owed at the town's own next hour, by the person's clock.
+  const st = newWorld(seed);
+  const at = (h: number, m = 0) => new Date(2026, 11, 6, h, m, 0, 0).getTime();
+  const real = { mode: "real" as const, minutes: 20, due: null };
+  // shift 0 is 06.00, so the next whistle is 14.00
+  eq("due from 09.30", dueFor(st, real, at(9, 30)), at(14));
+  eq("due from 15.00 (the 14.00 has gone)", dueFor(st, real, at(15)), at(14) + 24 * 3600_000);
+  eq("the town is level with the clock at 09.30", toMatch(st, at(9, 30)), 0);
+  eq("one whistle behind at 15.00", toMatch(st, at(15)), 1);
+  eq("two behind at 23.00", toMatch(st, at(23)), 2);
+  eq("nothing owed before it is due", owed({ ...real, due: at(14) }, at(13, 59)), 0);
+  eq("one owed at the hour", owed({ ...real, due: at(14) }, at(14)), 1);
+  eq("three owed after sixteen hours and a bit", owed({ ...real, due: at(14) }, at(14) + 16 * 3600_000 + 5), 3);
+  eq("an absence is capped", owed({ ...real, due: 0 }, at(14)), CATCH_UP_MAX);
+  eq("a timer owes one, however late", owed({ mode: "pace", minutes: 5, due: at(14) }, at(20)), 1);
+  eq("by hand owes none", owed({ mode: "hand", minutes: 5, due: null }, at(20)), 0);
+  eq("a timer's due", dueFor(st, { mode: "pace", minutes: 5, due: null }, at(9)), at(9, 5));
+
+  // Where a jump lands.
+  const ts = targets(st);
+  eq("one whistle", ts.find((t) => t.id === "one")?.n, 1);
+  eq("tomorrow from Monday 06.00", ts.find((t) => t.id === "day")?.n, 3);
+  eq("Monday of Week 2", ts.find((t) => t.id === "week")?.n, SHIFTS_PER_WEEK);
+  eq("the Audit", ts.find((t) => t.id === "audit")?.n, 6 * SHIFTS_PER_WEEK);
+  eq("the gates", ts.find((t) => t.id === "gates")?.n, SHIFTS_PER_ERA);
+  eq("to Week 2, Tuesday 14.00", toShift(st, 2, 1, 1), 21 + 3 + 1);
+  eq("to a time already gone", toShift({ ...st, clock: { era: 1, shift: 30 } }, 1, 0, 0), SHIFTS_PER_ERA - 30);
+
+  // The three stand-ins over a fortnight: away puts the lamp out, the other two keep it and are paid for open boxes.
+  const play = (as: "away" | "lamp" | "sheet") => {
+    const w = new World(newWorld(seed));
+    w.use(SYSTEMS);
+    const before: Before = { era: 1, shift: 0, lines: crewLines(w.state), lamp: w.ctx.lampLit("you") };
+    const tally: Tally = { whistles: 0, posted: 0, naming: 0 };
+    for (let i = 0; i < 2 * SHIFTS_PER_WEEK + 3; i++) { w.advance(1, as); tallyWhistle(w.state, tally); }
+    return { w, rows: moveRows(w.state, before, tally, as, w.ctx.lampLit("you")), tally };
+  };
+  const away = play("away"), lamp = play("lamp"), sheet = play("sheet");
+  eq("the whistles a move sounded", away.w.state.clock.shift, 2 * SHIFTS_PER_WEEK + 3);
+  if (away.w.ctx.lampLit("you")) fail("a house that stood empty a fortnight still has its lamp lit");
+  if (!lamp.w.ctx.lampLit("you") || !sheet.w.ctx.lampLit("you")) fail("a house that kept its lamp has it out");
+  if (!away.rows.some(([k, v]) => k === "Lamp" && /^Out/.test(v))) fail(`the chit does not say the lamp went out: ${JSON.stringify(away.rows)}`);
+  if (lamp.rows.some(([k]) => k === "Lamp")) fail("the chit says a kept lamp went out");
+  if (!(lamp.w.state.player.credits > away.w.state.player.credits)) fail(`a kept lamp earned no more than an empty house: ${lamp.w.state.player.credits} against ${away.w.state.player.credits}`);
+  if (lamp.w.state.player.charge !== lamp.w.state.player.chargeMax) fail("a stand-in spent charge");
+  if (sheet.w.state.player.charge !== sheet.w.state.player.chargeMax) fail("the sheet's stand-in spent charge");
+  eq("the chit's count of whistles", away.tally.whistles, 2 * SHIFTS_PER_WEEK + 3);
+  if (!(away.tally.posted > 0)) fail("a fortnight posted no notices");
+  for (const r of [...away.rows, ...lamp.rows, ...sheet.rows]) if (/—|–|!|\bvs\b/.test(r[1])) fail(`voice: ${r[1]}`);
+  if (!/charge arrives/.test(clockNote(st, at(9)))) fail("by hand, the line under the whistle does not say what arrives");
+  if (!/in 4 h 30 min/.test(clockNote({ ...st, clockwork: { ...real, due: at(14) } }, at(9, 30)))) fail(`the line under the whistle: ${clockNote({ ...st, clockwork: { ...real, due: at(14) } }, at(9, 30))}`);
+  console.log(`the clock: a fortnight away ends on ${away.w.state.player.credits} cr with the lamp out, with the lamp kept ${lamp.w.state.player.credits} cr, with the sheet kept ${sheet.w.state.player.credits} cr`);
+}
+
 console.log(`ran ${total} shifts: ${quiet} quiet for the resident, ${posted} notices counted on chits, at most ${rowsMax} rows on a chit, ${postingRows} chits led by the posting, ${audits} Audit, the picture ${pictureSeen ? "due at the gates and put away" : "never due"}`);
 console.log(failures ? `FAILED: ${failures}` : "ok");
 process.exit(failures ? 1 : 0);

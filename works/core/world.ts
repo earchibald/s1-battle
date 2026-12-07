@@ -7,7 +7,7 @@ import { CLASSES, KINDS } from "../engine/api";
 import { EV } from "./keys";
 import {
   GOODS, HOUSES_PER_STREET, LAMP_WHISTLES, NEWCOMER_WHISTLES, PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, STARTING_PURSE,
-  type Crew, type Ctx, type DocketLine, type Good, type Handler, type House, type Posting, type Resident, type System, type Temper, type Want, type WorksLine, type WorldState,
+  type Crew, type Ctx, type DocketLine, type Good, type Handler, type House, type Manner, type Posting, type Resident, type StandIn, type System, type Temper, type Want, type WorksLine, type WorldState,
 } from "./types";
 
 /** An absolute whistle count across eras, for the lamp. */
@@ -22,6 +22,18 @@ const frac = (s: string): number => {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 };
+/** How long the hand a newcomer is put with looks in at every whistle: a fortnight from the newcomer's first press. */
+export const MENTOR_WHISTLES = 42;
+/**
+ * The hand a newcomer is put with: the crew-mate who looks in most (keen before steady before weekly), and of those
+ * the one of the freest manner. Null when the person has no crew-mate.
+ */
+export function pickMentor(st: WorldState): string | null {
+  const mates = st.residents.filter((r) => !r.isPlayer && r.crewId === st.player.crewId);
+  const temper = (r: Resident) => (r.temper === "keen" ? 0 : r.temper === "steady" ? 1 : 2);
+  const manner = (r: Resident) => { const m = mannerOf(st, r.id); return m === "open" ? 0 : m === "even" ? 1 : 2; };
+  return [...mates].sort((a, b) => temper(a) - temper(b) || manner(a) - manner(b) || a.id.localeCompare(b.id))[0]?.id ?? null;
+}
 /** Chance an understudy is away for a whole week (its lamp goes out after three days of it). */
 export const AWAY_WEEK = 1 / 8;
 /**
@@ -34,6 +46,12 @@ export function looksIn(st: WorldState, r: Resident, era = st.clock.era, shift =
   // (flags["you.arrived"], their first act in person), so a newcomer's street is in on day one. Goals sends one slip.
   const arrived = st.flags?.["you.arrived"];
   if (typeof arrived === "number" && r.crewId === st.player.crewId && absShift(era, shift) === arrived + 1) return true;
+  // The hand the person is put with (flags["you.mentor"]) looks in at every whistle of the person's first fortnight, or
+  // until the Induction card is stamped, so that there is always somebody to show the new hand round.
+  if (typeof arrived === "number" && st.flags?.["you.mentor"] === r.id && !st.tutorial?.done) {
+    const since = absShift(era, shift) - arrived;
+    if (since >= 1 && since <= MENTOR_WHISTLES) return true;
+  }
   const week = Math.floor(shift / SHIFTS_PER_WEEK), day = Math.floor(shift / SHIFTS_PER_DAY), wh = shift % SHIFTS_PER_DAY;
   const key = `${st.seed}:${r.id}:${era}`;
   if (frac(`${key}:away:${week}`) < AWAY_WEEK && week > 0) return false;
@@ -42,6 +60,14 @@ export function looksIn(st: WorldState, r: Resident, era = st.clock.era, shift =
   if (wh !== which) return false;
   if (r.temper === "steady") return frac(`${key}:on:${day}`) < 5 / 7;
   return frac(`${key}:on:${day}`) < 2 / 7;
+}
+
+/** An understudy's manner, fixed with the town: one in four gives freely, one in four is close, the rest are even. */
+export function mannerOf(st: WorldState, who: string): Manner {
+  const r = st.residents.find((x) => x.id === who);
+  if (!r || r.isPlayer) return "even";
+  const f = frac(`${st.seed}:manner:${who}`);
+  return f < 0.25 ? "open" : f < 0.75 ? "even" : "close";
 }
 
 export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -122,7 +148,7 @@ export function newWorld(seed = 1961, playerName = "you", people: number = PEOPL
     });
   });
   const store = Object.fromEntries(GOODS.map((g) => [g, 0])) as Record<Good, number>;
-  return {
+  const st: WorldState = {
     version: 1, seed, clock: { era: 1, shift: 0 },
     player: {
       id: "you", name: playerName, crewId: "crew0", credits: STARTING_PURSE, charge: 27, chargeMax: 81, chargePerShift: 27,
@@ -138,6 +164,10 @@ export function newWorld(seed = 1961, playerName = "you", people: number = PEOPL
     town: { name: "Gatehouse", chest: 4000, streets: STREETS },
     mods: [], flags: {}, notices: [], register: [], counts: {}, lines, fixtures: [], strays: [], places: {}, tutorial: { step: 0, done: false },
   };
+  // Personnel puts the new hand with one crew-mate for their first days (the handbook system reads the flag).
+  const mentor = pickMentor(st);
+  if (mentor) st.flags["you.mentor"] = mentor;
+  return st;
 }
 
 export interface Hooks { go?(place: string, sub?: string): void; redraw?(): void; save?(): void }
@@ -308,6 +338,40 @@ export class World {
         const r = self.state.residents.find((x) => x.id === who);
         return !!r && looksIn(self.state, r);
       },
+      willLookIn(who, at) {
+        const r = self.state.residents.find((x) => x.id === who);
+        if (!r || !(at >= 0)) return false;
+        return looksIn(self.state, r, Math.floor(at / SHIFTS_PER_ERA) + 1, at % SHIFTS_PER_ERA);
+      },
+      did(by, forWho, weight, what) {
+        if (by === forWho || !Number.isFinite(weight) || weight === 0) return;
+        if (!self.ctx.resident(by) || !self.ctx.resident(forWho)) return;
+        const b = ((self.state.between ??= {})[`${by}>${forWho}`] ??= { n: 0, why: [] });
+        b.n = Math.round((b.n + weight) * 100) / 100;
+        b.why.unshift({ t: what, w: weight, at: self.ctx.now() });
+        if (b.why.length > 4) b.why.length = 4;
+      },
+      regard(of, toward) {
+        if (of === toward) return 0;
+        const a = self.ctx.resident(of), b = self.ctx.resident(toward);
+        if (!a || !b) return 0;
+        const got = self.state.between?.[`${toward}>${of}`]?.n ?? 0, gave = self.state.between?.[`${of}>${toward}`]?.n ?? 0;
+        // Warmed by what was done for them (to a limit), cooled by a slight, and cooled a little when they have given
+        // a good deal more than they have had back.
+        const owed = Math.max(0, Math.min(3, (gave - Math.max(0, got)) / 2 - 1));
+        // The hand a newcomer is put with stands well with them from the first day, until the Induction card is stamped.
+        const put = toward === "you" && self.state.flags["you.mentor"] === of && !self.state.tutorial?.done ? 3 : 0;
+        const r = (a.crewId === b.crewId ? 2 : 0) + put + Math.max(-4, Math.min(6, got)) - owed;
+        return Math.round(Math.max(-3, Math.min(8, r)) * 100) / 100;
+      },
+      manner(who) { return mannerOf(self.state, who); },
+      lean(p, of, toward) {
+        if (!(p > 0)) return 0;
+        const m = mannerOf(self.state, of);
+        const x = p * (1 + 0.15 * self.ctx.regard(of, toward)) * (m === "open" ? 1.2 : m === "close" ? 0.8 : 1);
+        return Math.max(0.03, Math.min(0.97, x));
+      },
+      betweenWhy(by, forWho) { return self.state.between?.[`${by}>${forWho}`]?.why ?? []; },
       now() { return absShift(self.state.clock.era, self.state.clock.shift); },
       boxes() { const n = self.ctx.now(); return Array.from({ length: SHEET_BOXES }, (_, i) => n + 1 + i); },
       posting(who, at) { return self.state.sheets?.[who]?.[String(at)] ?? null; },
@@ -350,6 +414,25 @@ export class World {
     return this;
   }
 
+  /**
+   * Move the town on `n` whistles with nobody at the page, the person's house worked as `as` says (see StandIn). This is
+   * how a test jumps ahead and how whistles missed under the real clock are sounded. Returns the whistles sounded.
+   */
+  advance(n: number, as: StandIn = "away"): number {
+    let done = 0;
+    for (; done < n; done++) { this.standIn(as); this.soundWhistle(); }
+    return done;
+  }
+  /** What the person's house does before one whistle they are not there for. */
+  standIn(as: StandIn): void {
+    if (as === "away") return;
+    this.ctx.seen("you");
+    if (as !== "sheet") return;
+    for (const s of this.systems) {
+      try { s.standIn?.(this.ctx); } catch (e) { console.error(`standIn of ${s.id} failed`, e); }
+    }
+  }
+
   /** Advance one shift. */
   soundWhistle(): void {
     this.settling = true;
@@ -379,7 +462,11 @@ export class World {
     st.player.charge = Math.min(st.player.chargeMax, st.player.charge + st.player.chargePerShift);
     // The understudies who look in at this whistle are seen before any place acts for them.
     for (const r of st.residents) if (looksIn(st, r)) this.ctx.seen(r.id);
-    if (st.clock.shift % SHIFTS_PER_WEEK === 0) this.ctx.emit(EV.monday, { week: this.ctx.week() });
+    if (st.clock.shift % SHIFTS_PER_WEEK === 0) {
+      // What lies between two residents fades by a fifth each Monday; the last deeds stay on the card.
+      for (const b of Object.values(st.between ?? {})) b.n = Math.round(b.n * 80) / 100;
+      this.ctx.emit(EV.monday, { week: this.ctx.week() });
+    }
     for (const s of this.systems) {
       try { s.onWhistle?.(this.ctx); } catch (e) { console.error(`onWhistle of ${s.id} failed`, e); }
     }

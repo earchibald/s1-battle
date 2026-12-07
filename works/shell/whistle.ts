@@ -116,7 +116,7 @@ export function putTicketAway(): boolean {
 }
 
 /** Put the ticket up: just under the strip on a wide screen, above the bar of tabs on a phone (the CSS decides). */
-export function showTicket(when: string, rows: [string, string][], quiet: boolean, onGone?: () => void): void {
+export function showTicket(when: string, rows: [string, string][], quiet: boolean, onGone?: () => void, opts: { tag?: string; stay?: boolean } = {}): void {
   dismiss?.();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let left = 7000 + 700 * rows.length;
@@ -131,7 +131,7 @@ export function showTicket(when: string, rows: [string, string][], quiet: boolea
     setTimeout(() => el.remove(), 260);
   };
   const el = h("section", { id: "shift-ticket", role: "status", "aria-label": "The shift that passed" },
-    h("div.st-head", h("span.st-tag", "Whistle"), h("span.st-when", when), button("Put it away", close, { title: "Put the chit away" })),
+    h("div.st-head", h("span.st-tag", opts.tag ?? "Whistle"), h("span.st-when", when), button("Put it away", close, { title: "Put the chit away" })),
     quiet ? h("p.st-quiet", "Nothing changed for you this shift.") : null,
     h("dl.st-rows", rows.map(([k, v]) => [h("dt", k), h("dd", v)])),
     h("div.st-fuse", { "aria-hidden": "true" }, h("span.st-fuse-fill")),
@@ -139,7 +139,8 @@ export function showTicket(when: string, rows: [string, string][], quiet: boolea
   const fill = el.querySelector<HTMLElement>(".st-fuse-fill")!;
   const total = left;
   const timer = setInterval(() => {
-    if (held || document.hidden) return;
+    // A chit for time moved on (many whistles at once) stays until it is put away.
+    if (held || document.hidden || opts.stay) return;
     left -= 100;
     fill.style.width = `${Math.max(0, (100 * left) / total)}%`;
     if (left <= 0) close();

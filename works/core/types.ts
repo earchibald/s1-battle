@@ -213,10 +213,41 @@ export interface Notice {
 export interface RegisterEntry { shift: number; era: number; what: string; who: string; place?: string; rank?: 1 | 2 | 3; record?: boolean }
 export interface Modifier { key: string; value: number; cause: string; untilShift?: number }
 
+/**
+ * How the whistle is sounded in this town. Read and written by the shell only: no rule reads it, so the town stays
+ * deterministic whatever sounds the whistle.
+ *   hand  nothing moves until the person presses (the default).
+ *   pace  a whistle every `minutes` while the page is open.
+ *   real  a whistle at 06.00, 14.00 and 22.00 by the person's own clock; those missed while the page was shut are
+ *         sounded on return, with the person away.
+ * `due` is the time (ms since 1970) the next whistle is owed, or null by hand.
+ */
+export interface Clockwork { mode: "hand" | "pace" | "real"; minutes: number; due: number | null }
+/**
+ * What the person's house does while time is moved on for them (a test's jump, or whistles missed under the real clock).
+ *   away   nothing is pressed: after LAMP_WHISTLES the lamp goes out and the machine stands idle.
+ *   lamp   the person is seen at every whistle and leaves every box open.
+ *   sheet  the person is seen, and every system's `standIn` fills their boxes as their pin asks. Nothing is bought.
+ */
+export type StandIn = "away" | "lamp" | "sheet";
+
+/** One side of what lies between two residents: the tally, and the latest deeds as the card prints them. */
+export interface Between { n: number; why: { t: string; w: number; at: number }[] }
+/** How freely an understudy gives: drawn with the town, shown on its card. The person has none ("even"). */
+export type Manner = "open" | "even" | "close";
+
 export interface WorldState {
   version: number;
   seed: number;
   clock: Clock;
+  /** How the whistle is sounded (see Clockwork). Absent in a town that has only ever been sounded by hand. */
+  clockwork?: Clockwork;
+  /**
+   * What has passed between residents, keyed "by>for": a running tally of what `by` has done for (or against) `for`, and
+   * the last few deeds in words. Written through ctx.did, read through ctx.regard. The Audit does not clear it; it fades
+   * by a fifth each Monday.
+   */
+  between?: Record<string, Between>;
   player: Player;
   /** The occupied houses' residents only (the person and the understudies). Empty houses are in `houses`, not here. */
   residents: Resident[];
@@ -333,6 +364,35 @@ export interface Ctx {
   /** The id of the want a resident has pinned (see Want), or null. Kept by `goals`. */
   pinOf(who: string): string | null;
   /**
+   * Record that `by` did something for `forWho` (weight above 0) or against them (below 0), in a few words the card can
+   * print after the doer's name ("sent 2 grit on a slip", "filed against Line 7-B"). Call it where the deed is done.
+   * Usual weights: a hold of crates, a want carried, a slip answered, a card cut 1; a machine stood for a claim, a
+   * favour paid, a plate cast, an entry paid 2; a stamp or a bout 0.5; a slip left -0.5; a claim filed against their
+   * crew's line -1; a favour gone red -2. Ignored when either is not a resident or the two are the same.
+   */
+  did(by: string, forWho: string, weight: number, what: string): void;
+  /**
+   * How `of` stands toward `toward`, from what has passed between the two: about -3 (cold) to 8 (warm). A stranger is 0
+   * and a crew-mate starts at 2. It rises with what `toward` has done for `of`, and falls when `of` has given much more
+   * than it has had back.
+   */
+  regard(of: string, toward: string): number;
+  /**
+   * A chance `p` that `of` does something for `toward`, leaned by regard and by `of`'s manner, kept inside 0.03 to 0.97.
+   * Every die an understudy throws over a named resident goes through this.
+   */
+  lean(p: number, of: string, toward: string): number;
+  /** An understudy's manner (see Manner); "even" for the person. */
+  manner(who: string): Manner;
+  /** The latest deeds `by` did for or against `forWho`, newest first, as ctx.did was given them. */
+  betweenWhy(by: string, forWho: string): { t: string; w: number; at: number }[];
+  /**
+   * Will this understudy look in at a whistle still to come (an absolute whistle)? Its hours are fixed with the town, so
+   * a peg it hangs or an hour it names can be one it will keep. False for the person.
+   */
+  willLookIn(who: string, at: number): boolean;
+
+  /**
    * Does this understudy look in at this whistle? Places act for an understudy only when it is present, and then under
    * exactly the rules a person does. Always false for the person ("you"), who is present when they act.
    */
@@ -398,4 +458,9 @@ export interface System {
   badge?(ctx: Ctx): string | undefined;
   /** What `who` could pin here now (see Want). Must not touch the DOM; read only, never spend. */
   wants?(ctx: Ctx, who: string): Want[];
+  /**
+   * Act for the person before a whistle they are not at the page for (StandIn "sheet"): fill their open boxes as they
+   * would by rule. Postings only: never spend credits, charge, brass or tape, and never answer a slip. No DOM.
+   */
+  standIn?(ctx: Ctx): void;
 }

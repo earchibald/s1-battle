@@ -8,6 +8,7 @@ import { DAYS, SAVE_KEY, WHISTLES, newWorld, type World } from "../core/world";
 import { PEOPLE_DEFAULT, PEOPLE_SIZES, SHEET_BOXES, SHIFTS_PER_DAY, SHIFTS_PER_WEEK, WEEKS_PER_ERA, type WorldState } from "../core/types";
 import { button, fmt, h, modal, row, toast } from "../ui/kit";
 import { tabs } from "./route";
+import { clockwork } from "./clock";
 
 /** A save is usable if it has the bones every system relies on. */
 export function looksLikeSave(x: unknown): x is WorldState {
@@ -51,6 +52,7 @@ const PLACE_LINES: Record<string, string> = {
  */
 export function howText(world: World): [string, string[]][] {
   const st = world.state, p = st.player;
+  const cw = clockwork(st);
   const others = st.residents.length - 1;
   const places = tabs(world.systems);
   const n = places.length;
@@ -58,7 +60,8 @@ export function howText(world: World): [string, string[]][] {
   const placeList = places.map((s, i) => `${s.title} (${i + 1}): ${PLACE_LINES[s.id] ?? `${s.blurb ?? ""}`.trim()}`);
   return [
     ["The clock", [
-      `Nothing moves until you sound the whistle. Each press is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The three lights on the strip show the day's shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built, and the town's picture of the era is put up over the screen.`,
+      `${cw.mode === "real" ? "The whistle sounds by your own clock, and at a press." : cw.mode === "pace" ? `The whistle sounds every ${cw.minutes} minutes while this page is open, and at a press.` : "Nothing moves until you sound the whistle."} Each whistle is one shift. There are ${SHIFTS_PER_DAY} whistles a day, at ${WHISTLES.slice(0, -1).join(", ")} and ${WHISTLES[WHISTLES.length - 1]}, ${DAYS.length} days to a week and ${WEEKS_PER_ERA} weeks to an era, so an era is ${SHIFTS_PER_WEEK * WEEKS_PER_ERA} shifts. The three lights on the strip show the day's shifts and the pips show the week. When the eighth week ends the Audit closes the era and takes back everything inside the gates. The town is outside the fence and keeps what it built, and the town's picture of the era is put up over the screen.`,
+      "The clock, at the foot of the page or on T, sets how the whistle sounds (by hand, on a timer, or by the real clock at 06.00, 14.00 and 22.00) and moves the town on any number of whistles, to a named day or to a fight on the calendar, with the town kept as it stood so that it can be put back.",
       "After each whistle a chit comes out under the strip: what your posting did, then charge, credits and crates, any article that is now yours to keep, and how many notices were posted. It goes after a few seconds, and the Shift Report on the docket has the whole of it.",
     ]],
     ["The day sheet", [
@@ -67,7 +70,7 @@ export function howText(world: World): [string, string[]][] {
       "Pin one thing you are working toward: a room, a step of your ambition, a ticket's practical, a share at the wall or the train, a course of the monument, or a neighbour's open slip. Press PIN beside it where it is offered. Every day sheet then carries a row above the three offers, YOURS: what you pinned, how far along it is, and the posting that does most for it. One thing is pinned at a time, and it is taken down from that row. With nothing pinned, YOURS says so and offers a list to pin from.",
     ]],
     ["Charge", [
-      `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. While you are away the clock stops and the bank keeps what is in it. Brass and punch tape join the strip once you hold some.`,
+      `Charge is what you spend in person: rides and cells below, rooms in the Offices, trials at the bench, a claim. ${p.chargePerShift} arrives at each whistle and the bank holds ${p.chargeMax}, a day's worth. ${cw.mode === "real" ? "Whistles that fall while the page is shut are sounded when you come back, and the bank fills to its limit and no further." : "While the page is shut the clock stands and the bank keeps what is in it."} Brass and punch tape join the strip once you hold some.`,
     ]],
     [`The ${words[n] ?? n} places`, [
       ...placeList,
@@ -78,7 +81,7 @@ export function howText(world: World): [string, string[]][] {
       "Residents write only on printed forms. A slip is the printed paper one neighbour sends another (stand your machine for this claim, crates wanted, a second signature, a place in the cage, cut me your card, a bout); it is answered with one press or it lapses, and what the answer did is in the asker's next Shift Report. A resident's vote is a say: one a week on the mains, and one on the Audit's resolution. There are two stamps: OBLIGED, from the resident a deed was done for or one of their crew, and COMMENDED, three a week. A stamp buys nothing.",
     ]],
     ["Keys", [
-      `1 to ${n} open the places in the order of the tabs. W sounds the whistle. ? opens this sheet and Esc closes a sheet. Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places and sheets you have opened.`,
+      `1 to ${n} open the places in the order of the tabs. W sounds the whistle and T opens the clock. ? opens this sheet and Esc closes a sheet. Tab moves through the strip, the places and the page; Back and Forward in the browser walk the places and sheets you have opened.`,
     ]],
     ["Keeping the town", [
       "The town is saved in this browser after everything you do. Keep a copy writes it to a file; Read a copy in reads one back, in this browser or another. New town clears it and starts again.",

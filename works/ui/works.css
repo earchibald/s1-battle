@@ -429,6 +429,17 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
 .sheet-text details textarea { margin-top: 8px; font-size: 12px; }
 .sheet-text .filename { font: 12px/1.3 var(--mono); overflow-wrap: anywhere; }
 .import-verdict { font: 13px/1.45 var(--mono); margin: 10px 0 4px; min-height: 2.9em; }
+/* The clock's sheet: how the whistle sounds, and moving time on. */
+.clock-sheet .clock-choices { display: grid; gap: 6px; margin: 0 0 10px; }
+.clock-sheet label.clock-choice { display: flex; align-items: flex-start; gap: 9px; font: 14.5px/1.45 var(--type); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.clock-sheet label.clock-choice input { margin-top: 4px; flex: none; }
+.clock-sheet label.clock-choice strong { font-weight: 700; }
+.clock-sheet .clock-inline select { margin: 0 6px; padding: 1px 4px; }
+.clock-sheet .clock-status { font: 13px/1.5 var(--mono); border-left: 3px solid var(--lamp); padding: 4px 0 4px 10px; margin: 8px 0; }
+.clock-sheet .clock-status .btn { margin-left: 6px; }
+.clock-sheet .clock-targets { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.clock-sheet .clock-progress { font: 15px/1.5 var(--mono); min-height: 3em; }
+.clock-sheet h4 { margin-top: 20px; }
 .dropzone { border: 2px dashed transparent; border-radius: 3px; margin: -8px; padding: 8px; transition: border-color 0.12s, background-color 0.12s; }
 .dropzone.over { border-color: var(--lamp); background: rgba(240, 185, 58, 0.06); }
 .kit-samples section.kit-sample { margin: 0 0 26px; }
