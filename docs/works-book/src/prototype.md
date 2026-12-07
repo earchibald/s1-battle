@@ -83,7 +83,7 @@ What the checks report {model}:
 
 | | Figure |
 |---|---|
-| Named things met in a first hour | 90, at the limit of 90, the rule book and the minder among them |
+| Named things met in a first hour | 76, under the limit of 90, the rule book and the minder among them |
 | Lines the town holds at the gates | 2 to 6 of 12 in 90 draws of 100 |
 | A resident who follows the pinned row | Earns 91 to 102 in 100 of one who takes the best-paid offer |
 | A resident who visits once a day | Earns 91 to 101 in 100 of one who visits at every whistle |
@@ -113,7 +113,7 @@ Any understudy is away for a whole week one week in eight, though never the firs
 What an understudy does when it looks in:
 
 - It fills the boxes of its day sheet by its habit, and pins one thing of its own, which shows on its card.
-- It carries for its crew. If the crew's dock stands at 8 crates or more and nobody has posted the carry, it takes that carry before anything else, and a second crew-mate in at the same whistle carries too while 4 would be left.
+- It carries for its crew. If the crew's dock stands at 8 crates or more and nobody has posted the carry, it takes that carry before anything else, and a second crew-mate in at the same whistle carries too while 4 would be left. At a whistle it does not look in at, its open box takes one hold once the dock stands at 10, as the person's does.
 - It answers a slip by how it stands with the asker, and gives its reason when it declines. The chances are in [Neighbours](#neighbours).
 - It sends about one slip a week, most often to those who have done things for it. Once a week at most it sends a hold, unasked, to someone it stands well with whose want is short.
 - It hangs a peg only on an hour it will keep, and turns down a place in the cage or a signature for an hour it will not be about.
@@ -209,6 +209,5 @@ Everything that bars the way in the Deep is a Company unit.
 ## Faults known in the page
 
 - On a telephone, buttons are small for a thumb and the lettering on the three drawings is too small to read ([Screens](#screens)).
-- OBLIGED is stamped on nearly every deed done for a crew, so one says little ([Known and open](#open)).
 - An understudy that signs second at the Offices keeps its wage packets. The articles and tape it carried out are counted and dropped.
 - The development server reloads the page whenever a file in the project changes, and a town opened with `?fresh=1` is lost when it does.

@@ -126,8 +126,11 @@ export interface CarriageClock {
   holders: ClockHolder[];
   offer: { from: string; to: string; sent: number; until: number } | null;
 }
-/** A deed done for a resident or a crew: what OBLIGED may go on, and what the return report reads. */
-export interface DoneFor { key: string; by: string; for: string; text: string; abs: number }
+/**
+ * A deed done for a resident or a crew: what OBLIGED may go on, and what the return report reads. `obliged` is crew id
+ * -> the resident of that crew who put OBLIGED on it: a deed carries one OBLIGED from each crew at most.
+ */
+export interface DoneFor { key: string; by: string; for: string; text: string; abs: number; obliged?: Record<string, string> }
 export interface Pattern { from: string; to: string; name: string; kind: string; build?: unknown; abs: number }
 /** What the person was told of their own slips: that one lapsed, that one was answered. */
 export interface News { abs: number; text: string; to?: string }
@@ -687,10 +690,43 @@ export function doneForOf(st: WorldState, n: Notice, causeId: string | undefined
   const crew = st.crews.find((c) => c.id !== crewOf(st, causeId) && new RegExp(`\\bfor ${esc(c.name)}\\b`).test(n.text));
   return crew?.id;
 }
-/** May `who` put OBLIGED on this deed: they are the one it was done for, or one of their crew. */
+/**
+ * May `who` put OBLIGED on this deed: they are the one it was done for, or one of their crew. (Whether one of that crew
+ * has put it already is `obligedBy`.)
+ */
 export function mayOblige(ctx: Ctx, key: string, who: string): boolean {
   const st = ctx.state;
   return nb(ctx).done.some((d) => d.key === key && d.by !== who && (d.for === who || d.for === crewOf(st, who) || mates(st, d.for, who)));
+}
+/** The crew a deed was done for: the crew itself when it was done for a whole crew, else the resident's crew. */
+const forCrew = (st: WorldState, f: string): string | undefined => (st.crews.some((c) => c.id === f) ? f : crewOf(st, f));
+/**
+ * The records of the deed under `key` that `who`'s crew may oblige, with the same deed printed under other keys: one
+ * carry is entered as the want it filled for the crew and as the trade notice for the resident, at the one whistle.
+ * A deed is known by its doer, its whistle and the crew it was done for.
+ */
+function deedFor(ctx: Ctx, key: string, who: string): DoneFor[] {
+  const st = ctx.state, crew = crewOf(st, who);
+  if (!crew) return [];
+  const done = nb(ctx).done;
+  const heads = done.filter((d) => d.key === key && forCrew(st, d.for) === crew);
+  return done.filter((d) => heads.some((x) => x === d || (x.by === d.by && x.abs === d.abs && forCrew(st, d.for) === crew)));
+}
+/**
+ * Who of `who`'s crew has put OBLIGED on this deed (`who` themselves included), or null. One OBLIGED a crew a deed,
+ * for the person and for every resident worked by rule.
+ */
+export function obligedBy(ctx: Ctx, key: string, who: string): string | null {
+  const crew = crewOf(ctx.state, who);
+  if (!crew) return null;
+  for (const d of deedFor(ctx, key, who)) { const by = d.obliged?.[crew]; if (by) return by; }
+  return null;
+}
+/** Enter OBLIGED from `who` on the deed (each record of it), so that nobody else of their crew puts one. */
+export function markObliged(ctx: Ctx, key: string, who: string): void {
+  const crew = crewOf(ctx.state, who);
+  if (!crew) return;
+  for (const d of deedFor(ctx, key, who)) (d.obliged ??= {})[crew] = who;
 }
 /** COMMENDED put this week by a resident. */
 export function commendedThisWeek(ctx: Ctx, who: string): number {
@@ -981,11 +1017,12 @@ export function understudiesAct(ctx: Ctx, yourDeeds: YourDeed[], stamp: StampFn)
         sendAsk(ctx, { from: r.id, to: to.id, kind, text, ref, by: "goals" });
       }
     }
-    // OBLIGED on a deed the person did for them or their crew; COMMENDED, three a week, on a deed of the person's that
-    // concerned them or their crew or sounded on the hooter, never on routine work. Both leaned by their regard for the person.
+    // OBLIGED on a deed the person did for them or their crew, unless one of the crew has stamped it already (one a crew
+    // a deed); COMMENDED, three a week, on a deed of the person's that concerned them or their crew or sounded on the
+    // hooter, never on routine work. Both leaned by their regard for the person.
     for (const d of n.done) {
       if (d.by !== "you" || !(d.for === r.id || d.for === r.crewId || mates(st, d.for, r.id))) continue;
-      if (now - d.abs > SHIFTS_PER_WEEK || rnd() >= leaned(ctx, OBLIGE_CHANCE, r.id, "you")) continue;
+      if (now - d.abs > SHIFTS_PER_WEEK || obligedBy(ctx, d.key, r.id) || rnd() >= leaned(ctx, OBLIGE_CHANCE, r.id, "you")) continue;
       stamp("you", r.id, "OBLIGED", d.key, d.text);
     }
     const worth = yourDeeds.map((d) => ({ d, w: commendWeight(ctx, r, d) })).filter((x) => x.w > 0);

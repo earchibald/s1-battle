@@ -31,6 +31,7 @@ import { viewReport } from "../works/systems/goals/rules";
 import type { System, Want } from "../works/core/types";
 import { threeOffers } from "../works/places/trade/rules";
 import * as TR from "../works/places/trade/rules";
+import { fitRoom } from "../works/places/town/rules";
 
 const args = process.argv.slice(2);
 const seed = Number(args[args.indexOf("--seed") + 1]) || 1961;
@@ -969,6 +970,94 @@ for (const people of [6, 24]) {
   w2.use([...SYSTEMS, inPerson]);
   w2.ctx.emit(EV.pin, { who: "you", id: "chkperson.step" });
   ok(PIN.standIn(w2.ctx).length === 0 && w2.ctx.boxes().every((b) => !w2.ctx.posting("you", b)), "a pinned want no posting advances leaves every box open");
+  console.error = quiet;
+}
+
+// --- One OBLIGED a crew a deed: the resident it was done for or one of their crew puts it, and then none of that crew.
+{
+  const quiet = console.error;
+  console.error = () => {};
+  const w = new World(newWorld(1961, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  for (let i = 0; i < 3; i++) w.soundWhistle();
+  const era = sw.clock.era, sh = sw.clock.shift, at = c.now();
+  const mates = sw.residents.filter((r) => r.id !== "you" && r.crewId === sw.player.crewId);
+  const crewX = sw.crews.find((k) => k.id !== sw.player.crewId && sw.residents.filter((r) => r.crewId === k.id).length >= 3)!;
+  const xs = sw.residents.filter((r) => r.crewId === crewX.id);
+  const fromX = (from: number) => slice(c).stampLog.slice(from).filter((e) => e.kind === "OBLIGED" && xs.some((r) => r.id === e.from));
+  // A carry for one of them, entered twice (the trade notice for the resident, the want for the crew), and all three press.
+  const carry = `TIN OPENER carried 2 grit from the gate to the bin on ${xs[0]!.name}'s want.`;
+  recordDone(c, { key: `${era}.${sh}.cap1`, by: "you", for: xs[0]!.id, text: carry, abs: at });
+  recordDone(c, { key: "want.cap1", by: "you", for: crewX.id, text: `you filled a want for ${crewX.name}.`, abs: at });
+  let log0 = slice(c).stampLog.length;
+  G.understudyStamp(c, "you", xs[1]!.id, "OBLIGED", `${era}.${sh}.cap1`, carry);
+  G.understudyStamp(c, "you", xs[2]!.id, "OBLIGED", `${era}.${sh}.cap1`, carry);
+  G.understudyStamp(c, "you", xs[0]!.id, "OBLIGED", "want.cap1", `you filled a want for ${crewX.name}.`);
+  const one = fromX(log0);
+  ok(one.length === 1 && one[0]!.from === xs[1]!.id && NB.obligedBy(c, "want.cap1", xs[0]!.id) === xs[1]!.id && NB.obligedBy(c, `${era}.${sh}.cap1`, xs[2]!.id) === xs[1]!.id,
+    `a deed takes one OBLIGED from the crew it was done for, whoever of them puts it (${one.map((e) => `${e.from} ${e.key}`).join(" | ")})`);
+  // A deed done for the whole crew (a line kept) takes one too; a deed at another whistle is a deed of its own.
+  log0 = slice(c).stampLog.length;
+  recordDone(c, { key: `${era}.${sh - 1}.cap2`, by: "you", for: crewX.id, text: `You stood for Line 7-A for ${crewX.name}; the line is kept.`, abs: at - 1 });
+  G.understudyStamp(c, "you", xs[2]!.id, "OBLIGED", `${era}.${sh - 1}.cap2`, "You stood for Line 7-A.");
+  G.understudyStamp(c, "you", xs[1]!.id, "OBLIGED", `${era}.${sh - 1}.cap2`, "You stood for Line 7-A.");
+  ok(fromX(log0).length === 1 && fromX(log0)[0]!.from === xs[2]!.id, "a deed done for a whole crew takes one OBLIGED from it");
+  // The person under the same rule: a neighbour's deed for the person's crew that a crew-mate has stamped is not offered.
+  recordDone(c, { key: "cap.forcrew", by: xs[0]!.id, for: sw.player.crewId, text: `${xs[0]!.name} stood for Line 7-B.`, abs: at });
+  recordDone(c, { key: "cap.forcrew2", by: xs[0]!.id, for: sw.player.crewId, text: `${xs[0]!.name} stood for Line 7-C.`, abs: at - 2 });
+  if (mates[0]) {
+    NB.markObliged(c, "cap.forcrew", mates[0].id);
+    const why = G.stampFault(c, { key: "cap.forcrew", who: xs[0]!.id }, "OBLIGED");
+    ok(why === `${mates[0].name} has stamped it OBLIGED for your crew.` && !putStamp(c, { key: "cap.forcrew", who: xs[0]!.id }, "OBLIGED"), `the person may not put a second OBLIGED from the crew (${why})`);
+  }
+  ok(putStamp(c, { key: "cap.forcrew2", who: xs[0]!.id }, "OBLIGED") && (!mates[0] || NB.obligedBy(c, "cap.forcrew2", mates[0].id) === "you"), "once the person has put it, it is the crew's one");
+  ok(G.stampFault(c, { key: "cap.forcrew", who: xs[0]!.id }, "COMMENDED") === null, "COMMENDED is not limited by it");
+  ok(JSON.stringify(JSON.parse(JSON.stringify(NB.nb(c).done))) === JSON.stringify(NB.nb(c).done), "who obliged a deed is kept as plain JSON");
+  console.error = quiet;
+}
+// The neighbourly person over one era at 24 people: answers every slip it can, carries a neighbour's want when one is
+// offered, and the stand-in fills the rest. What comes back in stamps, counted apart from the log (which keeps 120).
+// Before one OBLIGED a crew a deed (2026-12-06): 254, 261 and 247 OBLIGED, 0, 8 and 3 COMMENDED (seeds 1961, 7, 42);
+// after: 81, 64 and 67 OBLIGED, 3, 10 and 2 COMMENDED.
+for (const sd of [1961, 7, 42]) {
+  const quiet = console.error;
+  console.error = () => {};
+  const w = new World(newWorld(sd, "you", 24));
+  w.use(SYSTEMS);
+  const c = w.ctx, sw = w.state;
+  c.seen("you");
+  let answered = 0, carried = 0, unentered = 0;
+  const crewOf = (id: string) => sw.residents.find((r) => r.id === id)?.crewId;
+  const perDeed = new Map<string, number>(), perKey = new Map<string, number>();
+  while (sw.clock.era === 1 && sw.clock.shift < SHIFTS_PER_ERA - 1) {
+    const list = wantsOf(c, "you").filter((x) => !x.met && /^town\.room\./.test(x.id));
+    let pin = list.find((x) => x.id === PIN.pinOf(c, "you"));
+    if (!pin && list.length) { pin = list.sort((a, b) => PIN.nearness(b) - PIN.nearness(a))[0]!; pinYours(c, pin); }
+    if (pin && PIN.inHand(pin)) fitRoom(c, pin.id.split(".")[2]!);
+    for (const sl of openTo(nbOf(c), "you")) if (!cannotAnswer(c, sl, "you")) { answerSlip(c, sl.id, "you"); answered++; }
+    const box = TR.firstOpenBox(c, "you");
+    const o = box !== null ? TR.neighbourOffers(c, "you").find((x) => x.posting.kind === "want") : undefined;
+    if (o && box !== null && TR.postOffer(c, "you", box, o).ok) carried++;
+    const tail = slice(c).stampLog.at(-1);
+    w.advance(1, "sheet");
+    const log = slice(c).stampLog;
+    for (const e of log.slice(tail ? log.lastIndexOf(tail) + 1 : 0)) {
+      if (e.kind !== "OBLIGED" || !e.key) continue;
+      const d = nbOf(c).done.find((x) => x.key === e.key);
+      if (!d) { unentered++; continue; }
+      const crew = crewOf(e.from);
+      perDeed.set(`${d.by}|${d.abs}|${crew}`, (perDeed.get(`${d.by}|${d.abs}|${crew}`) ?? 0) + 1);
+      perKey.set(`${e.key}|${crew}`, (perKey.get(`${e.key}|${crew}`) ?? 0) + 1);
+    }
+  }
+  const s = slice(c);
+  const books = Object.values(s.stamps).reduce((a, b) => ({ o: a.o + b.got.obliged, c: a.c + b.got.commended }), { o: 0, c: 0 });
+  const e1 = (s.stampsByEra ?? []).find((x) => x.era === 1);
+  console.log(`neighbourly person, seed ${sd}: slips answered ${answered}, wants carried ${carried}; this era ${e1?.got.obliged ?? 0} OBLIGED and ${e1?.got.commended ?? 0} COMMENDED on yours (the log holds ${s.stampLog.length})`);
+  const twice = [...perDeed.values(), ...perKey.values()].filter((n) => n > 1).length;
+  ok(twice === 0 && unentered === 0 && perDeed.size > 0, `seed ${sd}: no deed carries two OBLIGED from one crew (${perDeed.size} deeds obliged, ${twice} twice, ${unentered} on no deed entered)`);
+  ok(!!e1 && e1.got.obliged === books.o && e1.got.commended === books.c, `seed ${sd}: the era's count of stamps is kept apart from the log's window (${e1?.got.obliged} OBLIGED counted, ${books.o} in the books)`);
   console.error = quiet;
 }
 

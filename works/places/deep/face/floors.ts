@@ -121,6 +121,12 @@ export const EDGE_PAIR = 0.25;
  * a neighbour is easier than alone but not given away: scripts/works-face-check.ts measures it against the bands.
  */
 export const EDGE_MATE = 1.4;
+/**
+ * The same against two units (each already at EDGE_PAIR). Two units share their blows between two machines and the
+ * neighbour's makes much more of a pair than of one: at EDGE_MATE the rule of thumb won 89 in 100 and no orders 82
+ * (Levels 4, 5, 6, 8, 9 at 60 fights a level). At this multiple: 81 and 47, in the bands a single unit is held to.
+ */
+export const EDGE_MATE_TWO = 2.05;
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* Posts: the pit officials and the horizons' bosses, fought as set pieces                                             */

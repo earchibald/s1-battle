@@ -434,7 +434,9 @@ function afterWhistle(before: { store: Record<string, number>; held: string[]; w
     if (!line || line.holder !== me || !ev) continue;
     const ls = TR.slice(ctx).lines[id]!;
     // What the crew's machines carried off this dock at the whistle, the person's and crew-mates' alike.
-    const carried = TR.slice(ctx).done.filter((d) => d.label.startsWith("carried") && d.label.includes(`from the ${id} dock`)).length * HOLD;
+    const carried = TR.slice(ctx).done.filter((d) => (d.label.startsWith("carried") && d.label.includes(`from the ${id} dock`))
+      // an open box of a lit crew member works the dock too, once it stands at 8 or more
+      || (TR.wasOpen(d) && d.label.includes(`crew's ${id} dock`))).length * HOLD;
     const dockOk = ls.dock === (before.dock[id] ?? 0) + ev.toDock - carried;
     if (!ev.stray) join("output", ev.crates > 0 && ev.toStore === 0 && ev.toMates === 0 && ev.toDock === ev.crates && dockOk && ls.lastMade === ev.crates,
       `Line ${id} made ${ev.crates} ${line.good}, all onto its dock (${before.dock[id]} before, ${carried} carried off, ${ls.dock} of ${TR.DOCK_CAP} there now); none to anyone's store`);
@@ -759,7 +761,9 @@ function ctxFighter(c: typeof ctx) {
   w.state.lamps[mate] = Math.min(w.state.lamps[mate]!, c.now() - 25);
   const d = TR.slice(c).done.find((x) => x.who === mate);
   const made = TR.slice(c).lines[line.id]!.lastMade;
-  const tookOff = dock0 + made - TR.slice(c).lines[line.id]!.dock;
+  // What left the dock, less the holds lit crew-mates' open boxes took (the dock is at 8, so theirs work it).
+  const tookOff = dock0 + made - TR.slice(c).lines[line.id]!.dock
+    - HOLD * TR.slice(c).done.filter((x) => x.who !== mate && TR.wasOpen(x) && x.label.includes(`${line.id} dock`)).length;
   const relit = looks;
   join("lampDock", lit && out && (relit || (tookOff <= 0 && !!d && !/dock/.test(d.label))),
     `${mate} with a lamp lit ${lit ? "may" : "may not"} carry off the ${line.id} dock; with it out ${out ? "may not" : "still may"}${relit ? ` (looked in at the whistle, so lit again)` : `; the posting left before settled as "${d?.label ?? "nothing"}", ${tookOff} off the dock`}`);

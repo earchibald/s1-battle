@@ -27,11 +27,11 @@ import type { HitWeapon, SimEvent } from "../../../../src/sim/events";
 import { applyDamage, releaseHold, type WeaponContext } from "../../../../src/sim/weapons";
 import { World } from "../../../../src/sim/world";
 import type { Fighter } from "../../../engine/api";
-import { EDGE, EDGE_MATE, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
+import { EDGE, EDGE_MATE, EDGE_MATE_TWO, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
 import { machineFor, policyOf, theNet, type Machine, type Sees } from "./machines";
 import type { FaceOutcome } from "./types";
 
-export { EDGE, EDGE_MATE, EDGE_PAIR, FLOORS, PIECES, floorFor, pieceOf, type FloorDef, type FloorKey, type Ground, type PieceDef, type PieceKey } from "./floors";
+export { EDGE, EDGE_MATE, EDGE_MATE_TWO, EDGE_PAIR, FLOORS, PIECES, floorFor, pieceOf, type FloorDef, type FloorKey, type Ground, type PieceDef, type PieceKey } from "./floors";
 
 /** Which face a world belongs to, for the brains, which are made once and shared with the lamp's copies of the fight. */
 const FACES = new WeakMap<World, Face>();
@@ -401,7 +401,7 @@ export class Face {
       if (setup.edge !== undefined) return setup.edge;
       if (setup.level === undefined && !this.piece) return 1;
       const post = this.piece && i === 1 ? PIECES[this.piece].edge : 1;
-      return (EDGE[f.grade ?? ""] ?? 1) * (units.length > 1 ? EDGE_PAIR : 1) * (mates.length ? EDGE_MATE : 1) * FLOORS[this.floor].edge * post;
+      return (EDGE[f.grade ?? ""] ?? 1) * (units.length > 1 ? EDGE_PAIR : 1) * (mates.length ? (units.length > 1 ? EDGE_MATE_TWO : EDGE_MATE) : 1) * FLOORS[this.floor].edge * post;
     });
     this.machines.forEach((m, i) => {
       const e = this.edges[i]!;

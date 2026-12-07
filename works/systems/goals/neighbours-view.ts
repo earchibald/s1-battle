@@ -8,7 +8,7 @@ import { askForCrates, pinYours, placeWords, progressText, setPin, wantsOf, your
 import { button, h, note, toast } from "../../ui/kit";
 import {
   ASKS_OPEN_MAX, CRATES_ASKED, DOOR_PLATES, PATTERN_TAPE, PEG_HEADS, PEG_UNDERS, PRESS, PRINTED, answerSlip, askText, awaySoFar, cannotAnswer, cannotSend, clockEligible,
-  dayHour, dayOnly, doorShut, hangPeg, lampOutSince, leaveSlip, nameOf, nb, nowAbs, offerClock, openFrom, openTo, pegBoard, refuseClock,
+  dayHour, dayOnly, doorShut, hangPeg, lampOutSince, leaveSlip, mayOblige, nameOf, nb, nowAbs, obligedBy, offerClock, openFrom, openTo, pegBoard, refuseClock,
   sendAsk, setDoor, setPlate, slipLines, slipPosting, spanWords, takeClock, takeDownPeg, type AskKind, type PegUnder, type Slip,
 } from "./neighbours";
 import { boxHead, callPlace, noteOffers, offers, openBox, ordinal, sheetRows, takeOffer, type Offer } from "./sheet";
@@ -207,10 +207,18 @@ export function slipsBody(ctx: Ctx, nm: Names): Node[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Stamps
 
-/** A press for one stamp, or the stamp itself once put. Nothing when the stamp may not go on this deed. */
+/**
+ * A press for one stamp, or the stamp itself once put. Nothing when the stamp may not go on this deed. OBLIGED goes on
+ * a deed once from a crew: once you or a crew-mate has put it, the stamp shows with who put it, and there is no press.
+ */
 export function stampBtn(ctx: Ctx, it: { key: string; who?: string; p?: string; t?: string }, sp: "OBLIGED" | "COMMENDED"): HTMLElement | null {
   const put = slice(ctx).put[it.key] ?? [];
   if (put.includes(sp)) return h(`span.g-stamp.g-stamp-${sp.toLowerCase()}`, { title: "You stamped this" }, sp);
+  const by = sp === "OBLIGED" && mayOblige(ctx, it.key, "you") ? obligedBy(ctx, it.key, "you") : null;
+  if (by) {
+    const who = by === "you" ? "you" : nameOf(ctx.state, by);
+    return h("span.g-stamped", { title: `Stamped OBLIGED by ${who}. One OBLIGED from a crew on a deed.` }, h("span.g-stamp.g-stamp-obliged", sp), h("span.g-stamped-by", `by ${who}`));
+  }
   const fault = stampFault(ctx, it, sp);
   if (fault) return null;
   return h("button.g-stamp-btn", { type: "button", title: sp === "OBLIGED" ? "Thanks for a deed done for you or your crew. It buys nothing." : "Three a week, on any deed in the log. It buys nothing.", onclick: () => { if (putStamp(ctx, it, sp)) { toast(`Stamped ${sp}.`); ctx.redraw(); } } }, sp);
@@ -370,6 +378,8 @@ export function plateEl(ctx: Ctx): HTMLElement {
 }
 
 export const NEIGHBOURS_CSS = `
+.g-stamped { display: inline-flex; gap: 4px; align-items: baseline; white-space: nowrap; }
+.g-stamped-by { font: 10.5px var(--mono); color: #6c6650; }
 .n-sheet { background: var(--bg2); border: 1px solid var(--line); border-top: 4px solid var(--amber); border-radius: 6px; padding: 10px 12px 10px; margin-bottom: 14px; }
 .n-sheet-top { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; font: 13px var(--mono); letter-spacing: 0.06em; margin-bottom: 8px; }
 .n-sheet-top b { color: var(--amber); }

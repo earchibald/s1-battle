@@ -12,7 +12,7 @@
  * week, to a crew-mate unlimited, and is docketed; a crates slip answered moves the answerer's crates within that limit
  * and enters a favour when asked for one; the stocktake stands three shifts. The crew shares the carrying: a fed line's
  * dock stands full under one whistle in ten wherever the crew-mates' sheets reach the whistles, and never oftener than
- * the whistles they do not reach. An understudy sends a hold unasked toward a pinned want only at regard 2 or more, once
+ * the whistles they do not reach. A box left open, lamp lit, works the crew's dock at 8 or more before the Company's waybill, and with the person's boxes open the fed line never stands full. An understudy sends a hold unasked toward a pinned want only at regard 2 or more, once
  * a week, inside the gift limits, docketed as a slip's answer is; a slip's crates are one deed, recorded once; a favour
  * paid and gone red are deeds; regard leans the favour call and the weight on a want. Prints what the Company's tickets pay.
  *
@@ -227,7 +227,13 @@ function passed(): string {
   // A sale off a full dock passed, and nobody else carried: the line stopped.
   const full = st.lines.find((x) => x.holder === "crew0" && x.id !== l.id)!;
   s.lines[full.id]!.dock = R.DOCK_CAP;
+  // The person posts gate carriage instead, and the crew-mates' lamps are out at the whistle: a box left open with a lamp
+  // lit works the crew's dock when it stands at the call, so nobody else carried only when nobody else's box was open.
+  R.postOffer(ctx, "you", at, R.companyOffers(ctx, "you", at).at(-1)!);
+  const lit0 = ctx.lampLit.bind(ctx);
+  ctx.lampLit = (who: string) => (who !== "you" && R.crewOf(ctx, who) === "crew0" ? false : lit0(who));
   w.soundWhistle();
+  ctx.lampLit = lit0;
   const stopped = R.passedConsequence(ctx, "you", at, "crew", `dock:${full.id}`);
   check(!!stopped && /stopped/.test(stopped), `a passed carry off a full dock said nothing: ${stopped}`);
   const feed = R.passedConsequence(ctx, "you", at, "crew", l.id);
@@ -321,7 +327,9 @@ function dock(): string {
   const d0 = R.slice(ctx).lines["7-A"]!.dock;
   w.soundWhistle();
   const d = R.slice(ctx).done.find((x) => x.who === mate);
-  check(!!d && d.kind === "company" && !d.label.includes("7-A dock") && R.slice(ctx).lines["7-A"]!.dock >= d0, `the away mate's crew posting carried from the dock: ${d?.label}`);
+  // Boxes of the crew's left open with lamps lit work the dock when it stands at the call; those carries are not the mate's.
+  const opened = R.slice(ctx).done.filter((x) => R.wasOpen(x) && x.label.includes("7-A dock")).length;
+  check(!!d && d.kind === "company" && !d.label.includes("7-A dock") && R.slice(ctx).lines["7-A"]!.dock >= d0 - HOLD * opened, `the away mate's crew posting carried from the dock: ${d?.label}`);
   // The person is no exception: with their lamp out they are refused as a crew-mate is.
   ctx.lampLit = (who: string) => (who === "you" ? false : lit(who));
   const youOut = R.quoteRun(ctx, spec, "you");
@@ -539,6 +547,57 @@ function dockShare(): string {
   }
   return `Crew dock: a fed line, the person never carrying, the town pressing; full at ${out.join("; ")}`;
 }
+/**
+ * A box left open works the crew's own dock before the Company's waybill when the dock stands at CREW_DOCK_CALL or more
+ * and no member has a carry off it posted (one such carry a dock a whistle, a second while CREW_DOCK_SECOND would be
+ * left). Staged as above, but the person leaves every box open with the lamp lit. Over weeks 2 to 4, before this rule:
+ * 6 people 17, 0, 21 and 24 people 0, 0, 8 whistles full of 63 for seeds 1961, 7, 42 (27, 0, 33 and 0, 0, 13 in 100); with
+ * every system in play and the home line held, 6 people 44, 0, 22 in 100. After it, none of 63 at either size or seed,
+ * with every system in play too. Below the call nothing changes: an open box takes the Company's waybill.
+ */
+function openDockShare(): string {
+  const out: string[] = [];
+  let said = "";
+  for (const n of [6, 24]) for (const sd of [1961, 7, 42]) {
+    const w = new World(newWorld(sd, "you", n)); w.use([trade]);
+    const ctx = w.ctx, st = w.state;
+    const l = st.lines.find((x) => x.district === R.homeDistrict(st, "crew0"))!;
+    l.holder = "crew0"; l.heldSince = 0;
+    let full = 0, whistles = 0, carried = 0, mine = 0, maxAt = 0;
+    for (let i = 0; i < 4 * SHIFTS_PER_WEEK; i++) {
+      st.places.town = { schemes: [{ cut: { share: 2 }, rows: [{ slots: Array.from({ length: 40 }, () => ({ g: "coolant", by: null })) }] }],
+        orders: [{ id: "o1", leaves: st.clock.shift + 30, share: 2, goods: [{ g: "grit", need: 40, loaded: 0 }] }] };
+      const ls = R.slice(ctx).lines[l.id]!;
+      for (const g of R.RECIPE[l.good]) ls.bin[g] = R.BIN_CAP;
+      for (const at of ctx.boxes()) ctx.unpost("you", at);
+      ctx.seen("you");
+      if (st.clock.shift >= SHIFTS_PER_WEEK) { whistles++; if (ls.dock >= R.DOCK_CAP) full++; }
+      const stood = ls.dock;
+      w.soundWhistle();
+      const done = R.slice(ctx).done.filter((d) => (d.note ?? "").startsWith(R.OPEN_DOCK_NOTE));
+      carried += done.length;
+      // Only a dock at the call is worked: it stood at 8 or more once the line had made, and a second open box carried only
+      // while two holds stood after the first (so the dock is never taken under a hold by them).
+      if (done.length) check(stood + R.OUT_FED >= R.CREW_DOCK_CALL && ls.dock >= HOLD - 1, `${n}/${sd}: open boxes carried ${done.length} holds off a dock that stood at ${stood} before the whistle and ${ls.dock} after`);
+      maxAt = Math.max(maxAt, done.length);
+      const me = done.find((d) => d.who === "you");
+      if (me) {
+        mine++;
+        check(R.wasOpen(me) && /^took a hold of \w[\w ]* off the crew's [\w-]+ dock and (sold it at the (gate|[\w-]+ bin)|put it in the crew's [\w-]+ bin, feeding it)/.test(me.label), `the person's open box on the dock read "${me.label}" (${me.note})`);
+        const told = st.notices.find((x) => x.text.startsWith(`${st.player.bot.name} took a hold`) && x.text.includes(me.note!));
+        check(!!told && told.cause === "The Company" && !/[!—–·]| - /.test(told.text), `the person's open box on the dock was not told plainly: ${told?.text}`);
+        if (!said && told) said = told.text;
+      }
+      // Below the call an open box of the person's still takes the Company's waybill.
+      const mineAll = R.slice(ctx).done.find((d) => d.who === "you");
+      if (stood < R.CREW_DOCK_CALL - R.OUT_FED && mineAll) check(mineAll.kind === "company", `${n}/${sd}: the dock stood at ${stood} before the whistle and the person's open box did not take the Company's waybill: ${mineAll.label}`);
+    }
+    check(full === 0, `${n} people, seed ${sd}: with every box of the person's open and the lamp lit, the crew's fed line stood full at ${full} of ${whistles} whistles`);
+    out.push(`${n}/${sd} ${full} of ${whistles}, ${carried} holds off it by open boxes (the person's ${mine}, at most ${maxAt} a whistle)`);
+  }
+  check(!!said, "the person's open box never worked the crew's dock");
+  return `Open boxes on the crew's dock: the person's boxes open, lamp lit; full at ${out.join("; ")}. "${said}"`;
+}
 
 // ---------------------------------------------------------------- unasked help, deeds and regard
 /** A world whose residents' pins are read from `pins` (who: good short of), the attic standing for each. */
@@ -657,6 +716,6 @@ for (const n of people === 24 ? [24, 6] : [people]) {
   for (const x of r.supply) console.log(`   ${x}`);
   // The band on a week of tickets is the economy check's, with every place in play; trade alone has no other work for anyone.
 }
-for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins, dockShare, unasked, deeds]) console.log(f());
+for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins, dockShare, openDockShare, unasked, deeds]) console.log(f());
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

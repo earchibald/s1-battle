@@ -26,7 +26,7 @@ The design rests on these figures.
 | The pinned row is worth following | Over three weeks it finishes the 7 things pinned in turn where taking the best-paid offer finishes none, for 91 to 102 in 100 of the pay | {model} |
 | The Audit leaves something to defend | The town holds 2 to 6 of its 12 lines at the gates in 90 draws of 100. A resident who stands where the docket says keeps as many or more in 92 | {model} |
 | A town works at any size | Left alone for an era, 3 residents top out 3 to 5 schemes on the wall and 24 top out 6 | {model} |
-| A first hour can be learned | A newcomer meets 90 named things, and a check fails the build above 90 | {model} |
+| A first hour can be learned | A newcomer meets 76 named things, and a check fails the build above 90 | {model} |
 
 ## Where the design is weak
 
@@ -38,7 +38,7 @@ The design rests on these figures.
 
 **Made goods reach a store from the gate by the town's posting.** A resident's own posting buys only grit and coolant at the gate, so that a room's other goods have to come off a dock or from a neighbour. The town's posting brings home a hold of any good the wall or the train is short of, plate for one, at what the gate pays for it, and the crates land in the resident's own store. Nothing obliges the resident to place them.
 
-**A held line asks for a carry at every whistle, and a small crew cannot keep up.** A fed line makes 2 crates a whistle, which is one hold, onto a dock that holds 12, and a full dock stops the line. An open box never works the crew's own dock. Crew-mates share the carrying: one who looks in and finds the dock at 8 or more, with no carry posted, takes it before anything else. In a town of 24 that leaves the dock full at 2 to 11 whistles in 100 through weeks 2 to 4 {model}. In a town of 6 the two crew-mates look in at about half the whistles between them, and the dock is full at 13 to 54 in 100 {model}. Unsettled: whether an open box should be allowed to work the crew's own dock when the crew is small.
+**An open box keeps a held line running, and that takes something from the docket.** A fed line makes 2 crates a whistle, which is one hold, onto a dock that holds 12, and a full dock stops the line. A crew of three could not keep up, and the dock stood full at 13 to 54 whistles in 100. Now one open box takes one hold when the dock stands at 10 or more, and in towns of 6 and 24 the dock was never full through weeks 2 to 4 {model}. The rule was first tried at 8 crates with a second box carrying too. That did the crew's carrying for it, and a resident who followed the docket up to the Audit then kept 1.7 lines more than one who did not, against 2.4 before, and ended worse in 13 towns of 100 {model}. At 10 and one hold the figures are 2.2 and 10 in 100 {model}. Unsettled: whether a dock that cannot fill leaves enough reason to carry from it.
 
 **Nothing sends a resident to the bench.** The docket points to the bench only when points are left unspent, and the machine a newcomer is issued leaves too few to raise the line. A resident can win and lose hearings for a whole era without changing a part, in a game that is about building a machine.
 
@@ -46,7 +46,9 @@ The design rests on these figures.
 
 **The Audit's end hangs on a few fights.** The band of 2 to 6 lines at the gates holds in about 9 draws of 10 and no better. In the others the town ends on 1 line, or on 7 or 8, by the fall of the dice and not by anything a resident did {model}.
 
-**OBLIGED is stamped on nearly everything.** An understudy commends only a deed that touched it or its crew or that the hooter sounded, and a resident who does their neighbours some good collects 0 to 16 COMMENDED in an era {model}. OBLIGED has no such limit: the same resident collects over 100, because every member of a crew may stamp a deed done for any one of them {model}. A stamp given that freely says little. One OBLIGED from each crew for each deed would be nearer the intent.
+**OBLIGED is still one for nearly every carry.** A deed takes one OBLIGED from each crew it was done for, and a resident who does their neighbours some good collects 64 to 81 in an era, against 2 to 10 COMMENDED {model}. That is about one for each hold carried for a neighbour. Whether a stamp that follows nearly every such deed is worth reading is for people to say.
+
+**The deeper levels are easy with a neighbour.** The allowance made for a second machine was set on Levels 2 to 6. On Levels 7 to 12 a pair following a rule of thumb wins about 92 faces in 100, and on Levels 10 to 12 a pair given no orders wins 63 {model}. The allowance is one figure and needs to rise with the level's class.
 
 **What an understudy brings out of the Offices goes nowhere.** A neighbour who signs second is credited the wage packets they carried. The articles and punch tape they carried are counted in the debrief and then dropped, because an understudy has no mantelpiece and spends no tape.
 
@@ -87,7 +89,7 @@ Each of these is built into the design and could reasonably go the other way.
 3. **Should credits be cancelled at the Audit?** Every purse starts the next era at 100 cr. The alternative is that some part carries over.
 4. **Should a town of people keep understudies?** Played alone, every other let house is worked by rule. The plan for a town of people lets a house only to a person, so three friends would live among 21 boards reading TO LET. The alternative is to let the rest to understudies and say so on their cards.
 5. **Should a crew be one street of four?** Five friends are then two crews. The alternative is a crew of six.
-6. **Should the crew that leads be everybody's mark?** A crew may not file against a crew that holds fewer lines, so the crew with most is the one all may go for. With understudies filing on the crew across the way, a leading crew of five lines faced more than one claim a week {model}. The alternative is a limit on the claims one crew can face in a week.
+6. **Should the crew that leads be everybody's mark?** A crew may not file against a crew that holds fewer lines, so the crew with most is the one all may go for. With understudies filing on the crew across the way, a leading crew of five lines faced 1.2 claims a week, and no single line more than 0.8 {model}. That is each of its lines challenged about once a month, which is what the rule is for. The alternative is a limit on the claims one crew can face in a week.
 7. **Should the Audit fit its opponent to each keeper?** The Company sends the unit a keeper would beat about 72 times in 100, so a stronger machine meets a stronger unit. The alternative is a posted ladder of classes, the same for every line.
 8. **Should a line be heard once a week at a fixed hour?** That takes the place of any rule for a crew that is away. The alternative is a claim heard whenever it is filed, with a rule for absence.
 9. **Should the docket close a day before a hearing?** Entries are sealed three whistles ahead, which gives the Tote its market and stops a refit on the day. The alternative is to seal at the bell.

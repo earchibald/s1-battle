@@ -133,7 +133,7 @@ Every deed in the log can carry two stamps.
 
 | Stamp | Who may put it on | Limit |
 |---|---|---|
-| OBLIGED | The resident a deed was done for, or one of their crew | None |
+| OBLIGED | The resident a deed was done for, or one of their crew | One from each crew on a deed. Once one of them has put it, the others see it as stamped, with the name. |
 | COMMENDED | Any resident, on any deed in the log | Three a week |
 
 A stamp buys nothing. It shows on the deed, and between the two residents on each one's card of the other.

@@ -64,7 +64,7 @@ A posting costs no charge and can be cleared from its box until the whistle.
 
 ## A box left open
 
-A resident does not have to fill a box. A box left open is worked on the Company's waybill: at the whistle the machine carries whatever Company job the call gives it and is paid for it. The sheet says so in the LEFT OPEN row, which states the pay and has no button, because leaving it is the act.
+A resident does not have to fill a box. A box left open is worked on the Company's waybill: at the whistle the machine carries whatever Company job the call gives it and is paid for it. One thing comes first. If the crew's own dock stands at 10 crates or more of its 12 and nobody in the crew has posted a carry off it, one open box in the crew takes a hold off that dock and sells it as a posted carry would, so that a held line is not stopped by a full dock while its crew is away. The sheet says so in the LEFT OPEN row, which states the pay and has no button, because leaving it is the act.
 
 So nothing is lost by a short visit or a missed one. The open box pays the ordinary wage, and the reason to fill a box is that somebody else needs the shift more than the Company does.
 
@@ -206,7 +206,7 @@ What a posting earns, credits and crates, is this era's, and the Audit cancels i
 ## Unsettled
 
 - Whether a resident will choose a neighbour's want or the train over a better-paid waybill. Nobody but a script has been asked {guess}.
-- A held line makes a hold a whistle and its dock is full in six, so a holder whose crew-mates do not carry is left carrying at every visit. Either the crew-mates' share of the carrying or an open box that may work the crew's own dock would take it off them.
+- A held line makes a hold a whistle. Below 10 crates its dock is carried only by a posting, and at 10 one open box takes one hold. A dock left to that sits nearly full and its crates go wherever pays best, so sending them where they are wanted is still the holder's to do.
 - Rooms are cheap against the wage: a resident who follows the pin fits all five inside three weeks {model}.
 - About half of the wants for a hold home are brought by the Company's carters and not by neighbours: 8 to 17 of the 18 to 25 one resident posted in three weeks {model}.
 - Whether 300 cr is the right fee for a claim against a wage of about 900 cr a week.

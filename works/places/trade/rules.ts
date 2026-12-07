@@ -786,6 +786,10 @@ function dockPosting(ctx: Ctx, l: WorksLine, spec: RunSpec): Box {
  * carrying, so that a member who is away does not find the line stopped.
  */
 export const CREW_DOCK_CALL = 8;
+/** Where a box left open works the crew's dock before the Company's waybill: one whistle short of a full dock.
+ *  Measured at 8 with a second carry, the Audit's docket-follower kept 1.7 lines more and never fewer in 87 towns of
+ *  100; at 10 and one hold, 2.2 and 90 (off: 2.4 and 91). At 10 the line never stops and the carrying stays a choice. */
+export const OPEN_DOCK_CALL = 10;
 /** With a carry off the dock posted for a whistle already, a second crew-mate carries too while this many would be left. */
 export const CREW_DOCK_SECOND = 2 * HOLD;
 /** Carries off `lineId`'s dock that members of `crewId` have posted for the whistle `at` (a hold home among them). */
@@ -1084,6 +1088,11 @@ export function passedConsequence(ctx: Ctx, who: string, at: number, kind: strin
 }
 /** R9: the note on a box that was left open and worked on the Company's waybill at the call. */
 export const OPEN_NOTE = "the box was open: the Company's waybill at the call";
+/** The note on a box left open that worked its crew's dock instead (the dock standing at CREW_DOCK_CALL or more). */
+export const OPEN_DOCK_NOTE = "the box was open, the crew's dock stood at";
+export function openDockNote(stood: number): string { return `${OPEN_DOCK_NOTE} ${stood} of ${DOCK_CAP}, and a dock at ${OPEN_DOCK_CALL} or more comes before the Company's waybill`; }
+/** Whether a settled record is a box left open (worked on a waybill or on the crew's dock), not a posting. */
+export function wasOpen(d: { note?: string }): boolean { return d.note === OPEN_NOTE || (d.note ?? "").startsWith(OPEN_DOCK_NOTE); }
 /** What a posting printed it would come to, for the fallback's cap; the gate's day rate when it printed nothing. */
 function printedWorth(p: Box): number {
   const v = Number(p.data?.pay);
@@ -1197,6 +1206,33 @@ export function settle(ctx: Ctx): Done[] {
     }
     return undefined;
   };
+  /**
+   * A box left open works the crew's own dock before the Company's waybill, only while that dock stood at OPEN_DOCK_CALL
+   * or more once the line had made at this whistle, and only with no carry off it posted by a member whose lamp is lit:
+   * the first open box on the call carries one hold, and no other open box does at that whistle. The hold is sold as a posted carry off the dock would be: the best bin or the gate, else the gate.
+   * Not heard as a deed (no runSold): nothing was pressed. Below the call an open box takes the Company's waybill.
+   */
+  const openCarried: Record<string, number> = {};
+  const stoodAt: Record<string, number> = Object.fromEntries(st.lines.map((l) => [l.id, s.lines[l.id]?.dock ?? 0]));
+  const openDock = (who: string): { q: Quote; spec: RunSpec; l: WorksLine; stood: number } | null => {
+    const crewId = crewOf(ctx, who), members = ctx.crew(crewId)?.members ?? [];
+    for (const l of st.lines) {
+      const ls = s.lines[l.id], stood = stoodAt[l.id] ?? 0;
+      if (!ls || stood < OPEN_DOCK_CALL || l.holder !== crewId || !mayCarry(ctx, l, who)) continue;
+      // A carry posted by a member whose lamp is out will not go off the dock (mayCarry), so it does not count as posted.
+      const carries = members.filter((m) => { const x = ctx.posting(m, at); return x?.kind === "crew" && x.by === "trade" && String(x.data?.from ?? "") === `dock:${l.id}` && ctx.lampLit(m); });
+      const n = carries.length + (openCarried[l.id] ?? 0), left = ls.dock - HOLD * carries.filter((m) => !credited.has(m)).length;
+      // A rescue, not a share of the carrying: one hold a whistle, and none where a carry is posted or made already.
+      if (n > 0 || left < OPEN_DOCK_CALL) continue;
+      const sale = dockSale(ctx, who, l, null, false)?.spec;
+      let spec: RunSpec = sale ?? { from: `dock:${l.id}`, good: l.good, crates: HOLD, to: "gate" }, q = carry(ctx, spec, who);
+      if (!q.ok && spec.to !== "gate") { spec = { ...spec, to: "gate" }; q = carry(ctx, spec, who); }
+      if (!q.ok) continue;
+      openCarried[l.id] = (openCarried[l.id] ?? 0) + 1;
+      return { q, spec, l, stood };
+    }
+    return null;
+  };
   for (const { who, p } of posts) {
     if (credited.has(who)) continue;
     credited.add(who);
@@ -1215,6 +1251,14 @@ export function settle(ctx: Ctx): Done[] {
       if (note !== OPEN_NOTE) heard(t.good, HOLD, t.pay, t.from, t.to);
     };
     if (!p) {
+      const dc = openDock(who);
+      if (dc) {
+        const { q, spec, l } = dc, g = GOOD_LABEL[l.good], toLine = spec.to.startsWith("bin:") ? lineById(st, spec.to.slice(4)) : undefined;
+        const where = spec.to === "gate" ? "sold it at the gate" : toLine?.holder === crewOf(ctx, who) ? `put it in the crew's ${toLine.id} bin, feeding it` : `sold it at the ${spec.to.slice(4)} bin`;
+        if (q.pay) credit(ctx, who, q.pay, "the crew's crates sold");
+        rec("crew", `took a hold of ${g} off the crew's ${l.id} dock and ${where}${q.toll ? `, ${q.toll} cr in tolls` : ""}`, q.pay - q.buy - q.toll, openDockNote(dc.stood));
+        continue;
+      }
       const t = ticketLeft(undefined, undefined, Infinity);
       if (t) payTicket(t, OPEN_NOTE);
       else { credit(ctx, who, GATE_CARRIAGE, "gate carriage"); rec("company", "did a hold of carriage at the gate", GATE_CARRIAGE, OPEN_NOTE); }
@@ -1285,12 +1329,12 @@ export function settle(ctx: Ctx): Done[] {
   if (mine) {
     s.mine = [mine, ...s.mine].slice(0, 8);
     const pass: string[] = [];
-    for (const [key, x] of firstShort) if (x.who !== "you" && !(mine.kind === "company" && mine.note === OPEN_NOTE)) {
+    for (const [key, x] of firstShort) if (x.who !== "you" && !wasOpen(mine)) {
       const next = tickets.find((t) => t.key === key && t.rank === 1);
       const nextTaken = next ? taken.has(next.id) : false;
       pass.push(`The ${key.split(":")[1]} short waybill went to ${nameOf(ctx, x.who)}, ${ordinal(x.place)} on the call.${next ? ` The next paid ${next.pay} cr and ${nextTaken ? "was taken" : "nobody took it"}.` : ""}`);
     }
-    ctx.notice(`${st.player.bot.name} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : `${-mine.net} cr laid out`}` : ""}${mine.note ? ` (${mine.note})` : ""}.${pass.length ? ` Passed: ${pass.slice(0, 2).join(" ")}` : ""}`, { place: "trade", cause: mine.note === OPEN_NOTE ? "The Company" : st.player.name });
+    ctx.notice(`${st.player.bot.name} ${mine.label}${mine.net ? `. ${mine.net > 0 ? `${mine.net} cr paid out` : `${-mine.net} cr laid out`}` : ""}${mine.note ? ` (${mine.note})` : ""}.${pass.length ? ` Passed: ${pass.slice(0, 2).join(" ")}` : ""}`, { place: "trade", cause: wasOpen(mine) ? "The Company" : st.player.name });
   }
   return done;
 }

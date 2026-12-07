@@ -779,7 +779,7 @@ A Company machine below that is still doing one job, such as THE SIGNWRITER on L
 
 :::term open box
 match: open box, open boxes, left open, box left open, boxes left open
-A box of the day sheet with no posting in it. While the resident's lamp is lit it is worked all the same, on the Company's waybill as the call gives it, for about 40 cr.
+A box of the day sheet with no posting in it. While the resident's lamp is lit it is worked all the same, on the Company's waybill as the call gives it, for about 40 cr. When the crew's own dock stands at 10 crates or more, one open box takes a hold off that dock first.
 
 This is why a missed visit costs so little: the machine still works for the ordinary wage. It works for nobody the resident chose, though, and nothing it carries comes home.
 :::
@@ -951,7 +951,7 @@ A panel that opens over a place and is shut again, such as the whole board or th
 
 :::term stamp
 match: stamp, stamps, stamped, =OBLIGED, =COMMENDED
-(1) A mark of thanks that a resident puts on a neighbour's deed. There are two: OBLIGED, from the resident the deed was done for or one of their crew, and COMMENDED, from anyone, three a week. A stamp buys nothing. (2) In the Offices, a rubber stamp carried to open a seal.
+(1) A mark of thanks that a resident puts on a neighbour's deed. There are two: OBLIGED, one from each crew a deed was done for, and COMMENDED, from anyone, three a week. A stamp buys nothing. (2) In the Offices, a rubber stamp carried to open a seal.
 :::
 
 :::term standing order

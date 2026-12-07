@@ -10,15 +10,15 @@ import {
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
 import {
-  ASK_KINDS, COMMENDED_A_WEEK, DID, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, dayOnly, did, doneForOf, doorShut, lampOutSince, lapse, mayOblige, nb,
+  ASK_KINDS, COMMENDED_A_WEEK, DID, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, dayOnly, did, doneForOf, doorShut, lampOutSince, lapse, markObliged, mayOblige, nb, nameOf, obligedBy,
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, whose as possessive, type AskKind, type Slip, type YourDeed,
 } from "./neighbours";
 import { noteOffers, offers, settleOffers, type OfferNote } from "./sheet";
 import { PAID_BOX, inbox, pinNote, pinOf, pins, progressText, subscribePins, sweepPins, tellPassed, tellYou, wantsOf } from "./pin";
 
 /**
- * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew;
- * COMMENDED, three a week, on any deed in the log. A stamp is thanks and buys nothing. NOTED is cut.
+ * Two stamps (neighbours.md). OBLIGED goes on a deed only from the resident it was done for or one of their crew, and
+ * once from that crew: when one of them has put it, the others may not. COMMENDED, three a week, on any deed in the log. A stamp is thanks and buys nothing. NOTED is cut.
  */
 export const STAMPS = ["OBLIGED", "COMMENDED"] as const;
 export type Stamp = (typeof STAMPS)[number];
@@ -52,6 +52,8 @@ export interface Report {
 export interface Exchanged { obliged: number; commended: number }
 /** What has passed between you and one neighbour in stamps, since the town began. The Audit does not clear it. */
 export interface StampBook { given: Exchanged; got: Exchanged }
+/** The person's stamps in one era, both ways, counted as they are put: the log keeps only its last entries. */
+export interface EraStamps { era: number; given: Exchanged; got: Exchanged }
 /** One neighbour's era, counted from the events they cause. Reset when the era turns; `past` keeps a line of each. */
 export interface Tally {
   /** Holds carried on postings (EV.runSold, the old name), and what they paid. */ runs: number; runCr: number; /** Kept for old tallies; the day sheet has one road. */ roads: Record<string, number>; wants: number;
@@ -114,8 +116,11 @@ export interface GoalsSlice {
    * Every stamp put, one entry each, oldest first, the last 120 kept: `{ to, from, kind, era, shift }`. `to` and `from`
    * are resident ids ("you" for the player); `kind` is "OBLIGED" | "COMMENDED"; `shift` is the shift of the
    * era it was put in. Other systems may read it (`state.places.goals.stampLog`); only this one writes it.
+   * It is a window, not a count: the count is `stamps` (by resident, since the town began) and `stampsByEra`.
    */
   stampLog: StampEntry[];
+  /** The person's stamps counted by era, given and got, never trimmed by the log's window; the last four eras kept. */
+  stampsByEra?: EraStamps[];
   cameIn: CameIn[];
   /** Resident id -> their era as the events told it, their machine, and what stands between you. */
   people: Record<string, Person>;
@@ -137,6 +142,9 @@ export interface GoalsSlice {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Small helpers
+
+const noStamps = (): Exchanged => ({ obliged: 0, commended: 0 });
+const stampKey = (k: Stamp) => k.toLowerCase() as keyof Exchanged;
 
 export function hash(s: string): string {
   let h = 2166136261;
@@ -240,18 +248,22 @@ export function slice(ctx: Ctx): GoalsSlice {
   // A slice from the stub ({}) or another shape is begun again.
   if (s.v !== 2) Object.assign(s, newSlice(ctx.state));
   if (!Array.isArray(s.stampLog)) s.stampLog = [];
+  if (!Array.isArray(s.stampsByEra)) s.stampsByEra = [];
   return s;
 }
-/** Enter a stamp in the log other systems read, keeping the last 120. */
+/** Enter a stamp in the log other systems read, keeping the last 120, and count it in the era's tally. */
 function logStamp(ctx: Ctx, to: string, from: string, kind: Stamp, key?: string): void {
   const s = slice(ctx), st = ctx.state;
   s.stampLog.push({ to, from, kind, era: st.clock.era, shift: st.clock.shift, ...(key ? { key } : {}) });
   if (s.stampLog.length > 120) s.stampLog.splice(0, s.stampLog.length - 120);
+  const eras = (s.stampsByEra ??= []);
+  let e = eras.find((x) => x.era === st.clock.era);
+  if (!e) { e = { era: st.clock.era, given: noStamps(), got: noStamps() }; eras.push(e); if (eras.length > 4) eras.splice(0, eras.length - 4); }
+  if (isYou(st, from)) e.given[stampKey(kind)]++;
+  else if (isYou(st, to)) e.got[stampKey(kind)]++;
   // A stamp is thanks, and stands between the two: the stamper did something for the deed's doer.
   did(ctx, from, to, DID.stamp, `stamped ${possessive(st, to)} deed ${kind}`);
 }
-const noStamps = (): Exchanged => ({ obliged: 0, commended: 0 });
-const stampKey = (k: Stamp) => k.toLowerCase() as keyof Exchanged;
 /** The stamps exchanged with one resident (made on first use). */
 export function stampBook(ctx: Ctx, id: string): StampBook { return (slice(ctx).stamps[id] ??= { given: noStamps(), got: noStamps() }); }
 const sumOf = (e: Exchanged) => (e.obliged || 0) + (e.commended || 0);
@@ -407,7 +419,8 @@ export function countByGroup(rep: Report): Record<Group, number> {
 
 /**
  * Why the person may not put this stamp on this deed, or null. OBLIGED only on a deed done for them or their crew;
- * COMMENDED on any neighbour's deed in the log, three a week. Once per stamp per deed; never on their own.
+ * COMMENDED on any neighbour's deed in the log, three a week. Once per stamp per deed; never on their own. One OBLIGED
+ * a crew a deed: once a crew-mate has put it, the person may not.
  */
 export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: string; t?: string }, stamp: Stamp): string | null {
   const s = slice(ctx);
@@ -416,6 +429,7 @@ export function stampFault(ctx: Ctx, item: { key: string; who?: string; p?: stri
   if (!item.who || isYou(ctx.state, item.who)) return "A stamp goes on a neighbour's deed.";
   if ((s.put[item.key] ?? []).includes(stamp)) return `It is stamped ${stamp} already.`;
   if (stamp === "OBLIGED" && !mayOblige(ctx, item.key, "you")) return "OBLIGED goes on a deed done for you or your crew.";
+  if (stamp === "OBLIGED") { const by = obligedBy(ctx, item.key, "you"); if (by) return isYou(ctx.state, by) ? "You have stamped it OBLIGED already." : `${nameOf(ctx.state, by)} has stamped it OBLIGED for your crew.`; }
   if (stamp === "COMMENDED" && commendedThisWeek(ctx, "you") >= COMMENDED_A_WEEK) return `You have put ${COMMENDED_A_WEEK} COMMENDED this week. The next goes on Monday.`;
   return null;
 }
@@ -427,6 +441,7 @@ export function putStamp(ctx: Ctx, item: { key: string; who?: string; p?: string
   (s.put[item.key] ??= []).push(stamp);
   stampBook(ctx, who).given[stampKey(stamp)]++;
   logStamp(ctx, who, "you", stamp, item.key);
+  if (stamp === "OBLIGED") markObliged(ctx, item.key, "you");
   if (stamp === "COMMENDED") { person(ctx, who).t.commended++; countCommended(ctx, "you"); }
   ctx.seen("you");
   const keys = Object.keys(s.put);
@@ -448,7 +463,8 @@ export function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp,
   // was done at, and a resident who has stamped one of the person's deeds at that whistle stamps nothing more of it.
   const at = deedWhistle(ctx, key);
   if (!r || to !== "you" || s.stampLog.some((e) => e.from === from && e.to === "you" && (e.key === key || (at !== null && !!e.key && deedWhistle(ctx, e.key) === at)))) return;
-  if (kind === "OBLIGED" && !mayOblige(ctx, key, from)) return;
+  // One OBLIGED a crew a deed: once one of its crew has put it, the others do not.
+  if (kind === "OBLIGED" && (!mayOblige(ctx, key, from) || obligedBy(ctx, key, from))) return;
   if (kind === "COMMENDED") { if (commendedThisWeek(ctx, from) >= COMMENDED_A_WEEK) return; countCommended(ctx, from); }
   const short = text.length > 70 ? `${text.slice(0, 67).replace(/\s+\S*$/, "")}...` : text;
   ctx.notice(`${r.name} stamped it ${kind}: ${short}`, { cause: r.name, place: "goals", kind: "report" });
@@ -456,6 +472,7 @@ export function understudyStamp(ctx: Ctx, to: string, from: string, kind: Stamp,
   if (s.cameIn.length > 30) s.cameIn.splice(0, s.cameIn.length - 30);
   stampBook(ctx, from).got[stampKey(kind)]++;
   logStamp(ctx, "you", from, kind, key);
+  if (kind === "OBLIGED") markObliged(ctx, key, from);
 }
 /** The whistle a deed was done at, "era.shift", from its key: a notice's key carries it; a done record's is looked up. */
 function deedWhistle(ctx: Ctx, key: string): string | null {

@@ -11,7 +11,7 @@ import { advise, adviser, pickLesson, taughtLine } from "../works/places/deep/fa
 import { theNet } from "../works/places/deep/face/machines";
 import { LEVEL_CLASS } from "../works/places/deep/data";
 import { fightLesson, playOut, practised, ruleOfThumb, sayNothing, skilled, type Operator, type SavedBeat } from "../works/places/deep/face/operators";
-import { EDGE_MATE, FACE_TICKETS, FLOORS, Face, MAX_BEATS, WATER, areaOf, floorFor, type FaceSetup, type FloorKey, type Order, type RefugeKey } from "../works/places/deep/face/rules";
+import { EDGE_MATE, EDGE_MATE_TWO, FACE_TICKETS, FLOORS, Face, MAX_BEATS, WATER, areaOf, floorFor, type FaceSetup, type FloorKey, type Order, type RefugeKey } from "../works/places/deep/face/rules";
 import { fightOn, orderCode, orderOf, replay, setupOf } from "../works/places/deep/face/settle";
 import type { FaceConfig } from "../works/places/deep/face/types";
 import { forecast, plantReading, resultWords } from "../works/places/deep/face/words";
@@ -457,6 +457,57 @@ if (TN > 0 && !ONLY) {
       check(none <= 0.58, `with a neighbour the machines left alone win ${Math.round(none * 100)} in 100, over 58`);
     }
     check(tot[3]! > tot[1]! && tot[2]! > tot[0]!, "a face with a neighbour is no easier than alone");
+  }
+  // d. Two units, as the descent posts them from Level 4 down (three faces in ten, each two classes under the level's
+  // class), with EDGE_MATE_TWO in place of EDGE_MATE. The same bands. At EDGE_MATE the pair was nearly given away (89 in
+  // 100 on the rule of thumb, 82 with no orders). Also where the lamp goes: the rule of thumb keeps it on the marked unit,
+  // so the neighbour's machine goes for the unit the player's is marked on; with the lamp put on the other unit instead
+  // (the two machines split) it should do no better.
+  if (TN > 0 && !ONLY) {
+    const LETTERS = "ABCDEFGHI";
+    const KINDS: Fighter["kind"][] = ["saw", "hammer", "ram"];
+    const player = engine.stock("saw", { id: "you-bot", name: "TIN OPENER", owner: "you" });
+    const levels = [4, 5, 6, 8, 9];
+    const split: Operator = {
+      name: "lamp on the other",
+      pick(face, last) {
+        const o = ruleOfThumb.pick(face, last);
+        const other = face.unitsAlive().find((i) => i !== face.markIndex());
+        if (o.act === "fusee" || other === undefined) return o;
+        const p: Order = { ...o, lamp: other };
+        return face.illegal(p) ? o : p;
+      },
+    };
+    console.log(`\ntwo units with a neighbour: ${TN} fights a class, two units two classes under the level's, EDGE_MATE_TWO ${EDGE_MATE_TWO}`);
+    console.log("level class   alone: none  thumb   with a neighbour: none  thumb   lamp on the other unit");
+    const tot = [0, 0, 0, 0, 0]; let n = 0;
+    for (const level of levels) {
+      const grade = LETTERS[Math.max(0, (LEVEL_CLASS[level] ?? 0) - 2)]!;
+      const w = [0, 0, 0, 0, 0];
+      for (let i = 0; i < TN; i++) {
+        const seed = 9000 + level * 131 + i;
+        const fk = floorFor(level, seed);
+        const units = [engine.company(KINDS[i % 3]!, grade as never, { id: "u1", name: "THE UNIT" }), engine.company(KINDS[(i + 1 + Math.floor(i / 3)) % 3]!, grade as never, { id: "u2", name: "THE OTHER" })];
+        const runs: [boolean, Operator][] = [[false, sayNothing], [false, ruleOfThumb], [true, sayNothing], [true, ruleOfThumb], [true, split]];
+        runs.forEach(([withMate, op], k) => {
+          const face = new Face({ seed, player, units, ...(withMate ? { mates: [mateOf(i)] } : {}), tools: { weld: 2, fusee: 2 }, refuge: REFUGE, floor: fk, level });
+          playOut(face, op);
+          if (face.outcome?.win) w[k]!++;
+        });
+      }
+      w.forEach((x, k) => (tot[k]! += x)); n += TN;
+      console.log(`${String(level).padStart(5)} ${(grade + grade).padStart(5)}   ${pct(w[0]!, TN)}  ${pct(w[1]!, TN)}                   ${pct(w[2]!, TN)}  ${pct(w[3]!, TN)}   ${pct(w[4]!, TN)}`);
+    }
+    console.log(`  all        ${pct(tot[0]!, n)}  ${pct(tot[1]!, n)}                   ${pct(tot[2]!, n)}  ${pct(tot[3]!, n)}   ${pct(tot[4]!, n)}`);
+    const thumb = tot[3]! / n, none = tot[2]! / n;
+    // At 60 a level (300 fights) one standard error is about 2.3 in 100: the bands are about two either side of 80.
+    if (TN >= 40) {
+      check(thumb >= 0.76 && thumb <= 0.84, `two units with a neighbour: the rule of thumb wins ${Math.round(thumb * 100)} in 100, outside 76 to 84`);
+      check(none <= 0.58, `two units with a neighbour: the machines left alone win ${Math.round(none * 100)} in 100, over 58`);
+      check(thumb - none >= 0.2, `two units with a neighbour: orders are worth only ${Math.round((thumb - none) * 100)} in 100`);
+      check(tot[4]! / n <= thumb + 0.06, `two units with a neighbour: the lamp on the other unit wins ${Math.round((tot[4]! / n) * 100)} in 100, well over the rule of thumb's ${Math.round(thumb * 100)}`);
+    }
+    check(tot[3]! > tot[1]! && tot[2]! > tot[0]!, "two units: a face with a neighbour is no easier than alone");
   }
 }
 console.log(`\npooled: no orders ${pct(pooled.none, pooled.n).trim()}, rule of thumb ${pct(pooled.thumb, pooled.n).trim()} over ${pooled.n} fights each`);

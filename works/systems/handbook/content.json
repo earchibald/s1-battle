@@ -102,7 +102,7 @@
     {
       "id": "open-box",
       "title": "A box left open",
-      "printed": "A box left open on the day sheet is worked at the whistle on the best Company waybill still untaken when your name is called, paying from 34 cr upward by district. Only when no waybill remains is the box paid the day rate of 40 cr at the gate. An open box is worked only while the lamp over your door is lit.",
+      "printed": "While your lamp is lit, an open box first takes one hold off a crew dock at 10 crates or more with no carry posted, sold at the best bin or gate; only one open box in the crew does so at a whistle. Otherwise it works the best untaken Company waybill, 34 cr upward by district, or the 40 cr gate day rate when none remains.",
       "margin": "Leave it open."
     },
     {
@@ -127,7 +127,7 @@
     {
       "id": "dock",
       "title": "A held line's dock",
-      "printed": "A held line makes 2 crates a whistle when fed and 1 when unfed, stacked onto a dock holding 12. A full dock stops the line. Each crate belongs to whichever crew-mate's machine carries it off. When a dock stands at 8 or more and no crew-mate has posted the carry, a crew-mate who looks in takes it.",
+      "printed": "A held line makes 2 crates a whistle when fed and 1 when unfed, stacked onto a dock holding 12. A full dock stops the line. Each crate belongs to whichever crew-mate's machine carries it off. From 10 crates with no carry posted, one open box in the crew (lamp lit, yours included) takes one hold. Below 10, only postings carry it; crew-mates looking in post one from 8.",
       "margin": "Never let a dock hit 12. Half our street used to leave it to the next man until the line went quiet.",
       "goLabel": "OPEN THE WHOLE BOARD"
     },
@@ -314,7 +314,7 @@
     {
       "id": "stamps",
       "title": "Stamps of thanks",
-      "printed": "Deeds entered in the log may carry two stamps. [ OBLIGED ] is placed without limit by the resident a deed was done for, or a member of their crew. [ COMMENDED ] may be placed by any resident on any deed but their own, up to three a week. A stamp buys nothing; it stands on the deed and on each resident's card.",
+      "printed": "On a deed in the log, [ OBLIGED ] is placed by the resident it was done for or a crew-mate, at most one per crew; once stamped, that crew sees who stamped it and cannot add another. [ COMMENDED ] is placed by any resident on any deed but their own, up to three a week. A stamp buys nothing; it stands on the deed and each resident's card.",
       "margin": "Costs nothing. Use them."
     },
     {

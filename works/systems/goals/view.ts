@@ -299,7 +299,7 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
       c.past.length ? sec("BEFORE", c.past.map((t) => [t]), "") : null,
       sec("HOLDS", c.holds.map((t) => [t]), ""),
       sendFromCard(ctx, id),
-      h("div.g-who-foot", "OBLIGED goes on a deed done for you or your crew; COMMENDED, three a week, on any deed in the log. A stamp buys nothing.")),
+      h("div.g-who-foot", "OBLIGED goes on a deed done for you or your crew, one from the crew; COMMENDED, three a week, on any deed in the log. A stamp buys nothing.")),
     h("div.row", button("Back to the docket", () => turnTo(ctx), { tone: "go" }), button("Notice board", () => turnTo(ctx, "board"))));
 }
 
@@ -445,7 +445,7 @@ function reportRow(ctx: Ctx, it: { t: string; c: string; key: string; who?: stri
   const cause = plain || (yours && isYou(st, it.c)) || it.t.startsWith(`${it.c} `) || it.t.includes(it.c) ? null : h("span.g-cause", " (", names(ctx, shownWho(st, it.c)), ")");
   return h("div.g-row", h("div.g-row-t", yours ? toYou(st, it.t) : names(ctx, it.t.replace(/(^|[.:] )you /g, "$1You ")), cause), stampsFor(ctx, it));
 }
-/** OBLIGED where the deed was done for you or your crew; COMMENDED while you have one left this week. */
+/** OBLIGED where the deed was done for you or your crew (shown stamped, with who put it, once one of the crew has); COMMENDED while you have one left this week. */
 function stampsFor(ctx: Ctx, it: { key: string; who?: string; p?: string; t?: string }): HTMLElement | null {
   if (!it.who) return null;
   const btns = STAMPS.map((sp: Stamp) => stampBtn(ctx, it, sp)).filter((x): x is HTMLElement => !!x);
