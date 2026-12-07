@@ -18,7 +18,7 @@ A word with a dotted line under it is one of the game's own words. Hover over it
 
 A figure carries a tag that says how far to trust it: {measured} in the arena's simulator, which is the engine that fights every bout; {model} from scripted play of the prototype or from a paper model; {played} by people, of which there is none yet; or {guess}.
 
-The book states the design, which is a town of people on a server at the real clock. The prototype is the same game played alone in a browser, with simulated residents standing in for neighbours. Where the two differ in what can be done today, a note beginning "In the prototype:" says so.
+The book states the design, which is a town of people on a server at the real clock. The prototype is the same game played alone in a browser, with simulated residents in the other houses. It is meant to be played in full that way, and it is the first step of the plan and not a stopgap. Where the two differ in what can be done today, a note beginning "In the prototype:" says so.
 
 | Part | What it covers |
 |---|---|
@@ -87,7 +87,7 @@ A claim on a line costs the filer 12 charge and a fee of 300 cr, and is heard at
 
 The places act on one another. Each horizon of the Deep, a band of three levels, holds a main: a great valve or switch that feeds the works. The town sets each main by a weekly vote, and a resident who goes down to one can throw it by hand for a day. Its setting changes rates on the working floors, what the town can build and which rooms of the Offices are open. A level reached, an official beaten or a machine brought up pays the resident who did it at once, and changes something for the town as more residents do the same ([Knock-on](#knockon)).
 
-In the prototype: every place is played alone. The other residents are understudies, names worked by rule under the rules a person would meet, and 3, 6, 12 or 24 of the 24 houses may be occupied, with the rest standing TO LET. There are no parties in the Deep and no pairs in the Offices.
+In the prototype: one person plays. The other residents are understudies, names worked by rule under the rules a person would meet, and 3, 6, 12 or 24 of the 24 houses may be occupied, with the rest standing TO LET. An understudy answers by what the person has done for it, rides down into the Deep beside the person and signs in at the Offices with them. One crew-mate is the person's minder for the first fortnight. The whistle can be sounded by hand, on a timer or by the real clock, and the town can be moved on to any day.
 
 ## The clock and the era
 

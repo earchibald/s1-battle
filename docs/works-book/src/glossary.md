@@ -737,7 +737,7 @@ The one thing the town builds that only gets taller. It rises a course at a time
 
 :::term neighbour
 match: neighbour, neighbours
-Another resident of the same town. In the design every neighbour is a person, and nothing that carries a resident's name is done by a simulation.
+Another resident of the same town. In a town of people every neighbour is a person. Played alone, as the prototype is, every neighbour is an understudy.
 :::
 
 :::term newcomer

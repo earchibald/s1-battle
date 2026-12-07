@@ -12,7 +12,7 @@ A town is 24 houses in six streets of four. Every name a resident reads on a rol
 
 The town is therefore as large as the people in it, and its shared jobs are sized to them. A scheme on the wall, a train's order and a charter's fee are cut each week to the hands the town has ([The town](#town)). Where a rule counts the town, it counts lamps lit: the residents seen in the last week.
 
-In the prototype: one person plays, and the other names are stand-ins worked by rule. Each looks in at its own hours and then acts under the rules a person is under. 3, 6, 12 or 24 of the houses may be let. How the stand-ins are worked is in [The prototype](#prototype).
+In the prototype: one person plays, and the other names are understudies, residents worked by rule. Each looks in at its own hours and then acts under the rules a person is under. 3, 6, 12 or 24 of the houses may be let. An understudy has a manner and answers by what has passed between it and the person, which this part sets out below. How else it is worked is in [The prototype](#prototype).
 
 ## A crew is a street of four
 
