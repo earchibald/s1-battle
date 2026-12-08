@@ -11,12 +11,18 @@
  * 4. The Register's record of the most brought out says what it counts.
  * 5. The partner's order, changed by rule, is said in the night book.
  * 6. Every refused order and ask says why.
+ * 7. A person who presses only the careful caller's advice (adviseNext between turns, advise's beats in a turn) through the
+ *    screen's own calls, on nights furnished as the game furnishes them, in a town at week 1 and after three weeks: nothing
+ *    found falls for want of room, no paper goes to a shredder, nobody is knocked flat or shown out, no beat is wasted, no turn
+ *    is offered before the step it needs, forms go to the head's desk, the docket marks what was lost, and the night is the
+ *    scripted caller's.
  */
 import { World, newWorld } from "../works/core/world";
 import { SYSTEMS } from "../works/systems";
 import * as E from "../works/places/offices/model";
 import * as N from "../works/places/offices/night";
-import { scriptedVisit } from "../works/places/offices/policy";
+import { advise, adviseNext, scriptedVisit } from "../works/places/offices/policy";
+import { parseSpan } from "../works/shell/clock";
 
 const args = process.argv.slice(2);
 const people = args.includes("--people") ? Number(args[args.indexOf("--people") + 1]) || 24 : 24;
@@ -239,6 +245,162 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
 {
   const run = () => { const w = full(99), ctx = w.ctx; N.clockIn(ctx, N.openTonight(ctx)[0]!.id); scriptedVisit(N.sl(ctx).night!.visit, "you"); N.sync(ctx); return JSON.stringify(N.sl(ctx).debrief); };
   ok(run() === run(), "the same town plays the same night");
+  // The test page's address: ?fresh=1&seed=7&skip=3w. The same address is the same town and the same night, whatever the hour.
+  const page = () => { const w = new World(newWorld(7, "you")).use(SYSTEMS); w.advance(parseSpan("3w"), "away"); const ctx = w.ctx;
+    return JSON.stringify({ when: ctx.when(), depts: N.openTonight(ctx).map((d) => [d.id, N.preview(ctx, d).rooms]) }); };
+  const a = page(), b = page();
+  ok(a === b, "the address ?seed=7&skip=3w gives the same departments and the same rooms every time it is loaded");
+  console.log(`  ?seed=7&skip=3w: ${JSON.parse(a).when}, open: ${(JSON.parse(a).depts as [string][]).map((d) => d[0]).join(", ")}; loaded twice, the same night: ${a === b}.`);
+}
+
+// ---- 7. A person who presses only what the careful caller says, through the screen's own calls, on nights furnished as the
+// game furnishes them (night.ts with every system loaded: the head's safe, the folio, the department's one thing, the town's
+// knock-ons), set against the scripted caller on a copy of the same night.
+{
+  const FREE = ["book", "clock", "stow", "tube", "drop", "give", "shelf", "order"];
+  const WASTED = /tried the .*Its seal still needs|has already signed|has no use for a stamp|is not sealed\. .* did nothing|has both its signatures|has no stamp\.|There is no such thing on the floor|no hand free to take|nothing there that force would open|A saw is no use|There is no '.*' here to/;
+  interface Tot { nights: number; back: number; seal: number; saw: number; prize: number; memos: number; blankOut: number; folios: number; folioHere: number; credited: number; tape: number; same: number;
+    formsAt6: number; formsStamped: number; fell: number; shred: number; knocked: number; shown: number; blank: number; early: number; wasted: number; spareStamp: number; nothingToMark: number; refused: number; walksBack: number }
+  const zero = (): Tot => ({ nights: 0, back: 0, seal: 0, saw: 0, prize: 0, memos: 0, blankOut: 0, folios: 0, folioHere: 0, credited: 0, tape: 0, same: 0, formsAt6: 0, formsStamped: 0, fell: 0, shred: 0, knocked: 0, shown: 0, blank: 0, early: 0, wasted: 0, spareStamp: 0, nothingToMark: 0, refused: 0, walksBack: 0 });
+  const isFolio = (a: E.Art) => a.name.startsWith("Minutes of the Board");
+  /** Is there a beat on which the head's desk is clear of every machine, by the rounds known (a machine running rough, or not known, clears nothing)? */
+  const deskClear = (s: E.Visit): boolean => {
+    const room = s.rooms[6]!, desk = E.boxesOf(room).find((b) => b.name === "director's desk")!.spot;
+    return [0, 1, 2].some((c) => E.liveMachines(room).every((m) => { const k = E.knownRound(s, 6, m)[c]; return k !== null && k !== desk && !(room.rough === m.name && Math.abs(k - desk) <= 1); }));
+  };
+  /** A town as it stands after `whistles`, kept as JSON: each night is a copy of it with the seed moved on, so each is a new layout. */
+  const townAt = (whistles: number): string => { const w = full(4242); w.advance(whistles, "away"); return JSON.stringify(w.state); };
+  const follow = (snap: string, n: number, floor: string, pair: boolean, t: Tot, tag: string): void => {
+    const state = JSON.parse(snap) as World["state"];
+    state.seed = (state.seed + n * 7919) >>> 0;
+    const w = new World(state).use(SYSTEMS), ctx = w.ctx, S = N.sl(ctx);
+    if (!toFreeBox(w)) return;
+    w.state.player.charge = 60;
+    const dept = N.openTonight(ctx).find((d) => d.floor === floor);
+    if (!dept) return;
+    if (pair) {
+      // Asked in the lift hall: a crew-mate first, who always comes; else anyone, until one comes.
+      const hall = [...N.liftHall(ctx)].sort((x, y) => Number(y.crewMate) - Number(x.crewMate));
+      for (const r of hall) { const d = N.askNow(ctx, r.id); if (d.ok && /comes in with you tonight/.test(d.text[0] ?? "")) break; }
+      if (!N.pairOf(ctx, "you")) N.demoTwo(ctx);
+    }
+    if (!N.clockIn(ctx, dept.id).ok) return;
+    const s = S.night!.visit, p = N.me(ctx)!;
+    if (pair && !N.mateOf(ctx)) return;
+    const copy = JSON.parse(JSON.stringify(s)) as E.Visit, mateName = N.mateOf(ctx)?.name;
+    t.nights++;
+    const sr = E.strongroomOf(s), prize = E.prizeIn(s);
+    const folioIn = s.rooms[5]!.things.some((x) => x.t === "box" && x.layers.flat().some(isFolio));
+    let stampsAt6 = -1, tubedBlank = "", formAt6 = false, deskIdle = false;
+    for (let guard = 0; guard < 300 && N.me(ctx); guard++) {
+      const q = N.mateOf(ctx), order = N.orderOf(ctx);
+      const nx = adviseNext(s, p, q, q ? order : undefined);
+      const a = advise(s, p, q, N.torchCalled(ctx), q ? order : undefined);
+      if (!nx) { t.blank++; console.error(`  ${tag}: the careful caller offers nothing in room ${p.room} with the night not over`); break; }
+      // Walking out of the back office with a blank form, a stamp and a turn to spare on the card, the desk clear on a beat and
+      // the watchman not due: the head's desk was left unused.
+      if (p.room === 6 && ["walk", "back", "side"].includes(nx.act) && E.stampsOf(p) > 0 && E.carried(p).some((x) => x.memo && !x.stamped) && p.boxes - E.walksOut(s, 6) - 1 >= 1
+        && deskClear(s) && E.projectWatch(s, 1)[0] !== 6) deskIdle = true;
+      S.log.length = 0;                    // this press's lines alone (the night book keeps only its last 60)
+      const before = 0, room0 = p.room, known0 = E.liveMachines(s.rooms[p.room]!).map((m) => `${m.name}${s.rooms[p.room]!.rough === m.name ? " (rough)" : ""}: ${E.knownRound(s, p.room, m).join("/")}`).join("; ");
+      let d: E.Done;
+      if (nx.act === "turn") {
+        if (!a) { t.blank++; console.error(`  ${tag}: a turn is advised and no beats are given, room ${p.room}`); break; }
+        if (a.first) { t.early++; console.error(`  ${tag}: the turn is advised with a step still to do first`); }
+        d = N.playTurn(ctx, a.plan);
+      } else {
+        // The screen must not offer a turn as ready while a free step is to be done first.
+        if (FREE.includes(nx.act) && a && a.worth && !a.first) { t.early++; console.error(`  ${tag}: room ${p.room}: ${nx.act} is to be done first, and the turn is offered as ready`); }
+        if (nx.act === "walk" || nx.act === "back" || nx.act === "side") d = N.walk(ctx, nx.act === "back" ? "back" : nx.to!, !!nx.key);
+        else if (nx.act === "book") d = N.readBook(ctx);
+        else if (nx.act === "clock" || nx.act === "stow" || nx.act === "leave") d = N.free(ctx, nx.act);
+        else if (nx.act === "tube" || nx.act === "drop") {
+          const it = E.findNamed(E.carried(p), nx.id ?? null);
+          if (nx.act === "tube" && it?.memo && !it.stamped && !p.entered.includes(6) && E.stampsOf(p) > 0) tubedBlank = it.name;
+          d = N.free(ctx, nx.act, nx.id);
+        }
+        else if (nx.act === "shelf") d = N.free(ctx, E.findNamed(s.rooms[p.room]!.shelf ?? [], nx.id!) ? "offShelf" : "drop", nx.id);
+        else if (nx.act === "order") d = N.setOrder(ctx, nx.order!);
+        else d = N.handOver(ctx, true, nx.id!);
+        if (nx.act === "back") t.walksBack++;
+      }
+      if (!d.ok) { t.refused++; console.error(`  ${tag}: the advised ${nx.act} was refused in room ${p.room}: ${d.text.join(" ")}`); break; }
+      if (p.room === 6 && stampsAt6 < 0) stampsAt6 = E.stampsOf(p);
+      if (p.room === 6 && E.stampsOf(p) > 0 && E.carried(p).some((x) => x.memo && !x.stamped)) formAt6 = true;
+
+      let stopped = false;
+      for (const l of S.log.slice(before)) {
+        if (/^You found .*(no room for it|both hands full)\. It is on the floor/.test(l)) { t.fell++; console.error(`  ${tag}: ${l}`); }
+        if (/out of (your|\w+'s) hand\. It is gone/.test(l)) { t.shred++; console.error(`  ${tag}: ${l}`); }
+        if (/knocked (you|\w+) flat/.test(l)) { t.knocked++; console.error(`  ${tag}: ${l} [room ${room0}, plan ${nx.act === "turn" && a ? JSON.stringify(a.plan) : nx.act}; rounds known ${known0}]`); }
+        // A beat that came to nothing because an act before it on the turn was stopped by a machine is the machine's doing, not the plan's.
+        if (/^TURN /.test(l)) stopped = false;
+        if (/could not get near it|knocked (you|\w+) flat/.test(l)) stopped = true;
+        if (WASTED.test(l) && !stopped) { t.wasted++; console.error(`  ${tag}: a beat wasted: ${l}`); if (process.env.WHY) console.error(`    plan ${nx.act === "turn" && a ? JSON.stringify(a.plan) : nx.act}\n    ${S.log.slice(before).join("\n    ")}`); }
+      }
+    }
+    const db = S.debrief;
+    if (!db) { t.blank++; return; }
+    t.shown += Number(p.out === "shown out") + Number(!!mateName && E.P(s, mateName).out === "shown out");
+    if (p.out === "shown out" || (!!mateName && E.P(s, mateName).out === "shown out")) console.error(`  ${tag}: shown out: ${p.out === "shown out" ? "you" : mateName} (${S.log.filter((l) => /shown out/.test(l))[0] ?? ""})`);
+    const out = [...p.sent, ...(p.out === "walked out" ? E.carried(p) : [])];
+    if (sr.open) { if (sr.cuts >= (sr.brute.cut ?? 99)) t.saw++; else t.seal++; }
+    t.back += Number(p.entered.includes(6));
+    t.prize += Number(!!prize && out.includes(prize));
+    if (process.env.WHY && sr.open && prize && !out.includes(prize)) console.error(`  ${tag}: the strongroom opened (${sr.cuts >= (sr.brute.cut ?? 99) ? "sawn" : "sealed"}) and the prize ${E.prizeIn(s) ? "stayed in it" : "did not come out"}; ${p.boxes} boxes left, ${p.out}`);
+    t.memos += db.memos.length;
+    const blank = out.filter((x) => x.memo && !x.stamped);
+    t.blankOut += blank.length;
+    // A form sent up the tube blank on the way in, with a stamp carried, on a night that went on to the back office: it should have been carried to the head's desk.
+    if (deskIdle) { t.spareStamp++; console.error(`  ${tag}: left the back office with a blank form, a stamp and a turn to spare`); }
+    if (tubedBlank && p.entered.includes(6)) { t.spareStamp++; console.error(`  ${tag}: ${tubedBlank} went up the tube blank on the way in, with a stamp carried and the back office reached`); }
+    // A form in the back office with a stamp to spare (not one the strongroom's seal took): stamped there, unless the head's desk was never clear.
+    if (formAt6 && !(sr.open && sr.cuts < (sr.brute.cut ?? 99))) { t.formsAt6++; if (out.some((x) => x.memo && x.stamped)) t.formsStamped++; else if (process.env.WHY) console.error(`  ${tag}: a form in the back office with a stamp, not stamped`); }
+    t.folioHere += Number(folioIn);
+    t.folios += Number(folioIn && [...out, ...(mateName ? E.broughtOut(E.P(s, mateName)) : [])].some(isFolio));
+    t.credited += db.credits; t.tape += db.tape;
+    const lost = N.leftBehind(s, p).some((x) => x.how === "no room") || p.fell.length > 0 || (sr.open && !!E.prizeIn(s) && p.entered.includes(6));
+    if (lost && db.advice.some((l) => /Nothing to mark/.test(l))) { t.nothingToMark++; console.error(`  ${tag}: "Nothing to mark" with something lost`); }
+    scriptedVisit(copy, "you", mateName ? { partner: mateName } : {});
+    if (JSON.stringify(copy) === JSON.stringify(s)) t.same++;
+    else if (t.nights - t.same <= 3) console.error(`  ${tag}: the follower's night is not the scripted caller's`);
+  };
+  const cases: { label: string; floor: string; pair: boolean; towns: [string, number][] }[] = [
+    { label: "alone, ground floor", floor: "Ground floor", pair: false, towns: [["week 1", 0], ["week 4", 63]] },
+    { label: "alone, second floor", floor: "Second floor", pair: false, towns: [["week 3", 42], ["week 4", 63], ["week 5", 84]] },
+    { label: "a pair, ground floor", floor: "Ground floor", pair: true, towns: [["week 1", 0], ["week 4", 63]] },
+    { label: "a pair, second floor", floor: "Second floor", pair: true, towns: [["week 3", 42], ["week 4", 63], ["week 5", 84]] },
+  ];
+  const PER = 72;
+  console.log(`\n7. A person pressing only the careful caller's advice through the screen's calls, on furnished nights (fixer; ${PER} nights a case over the town states named):`);
+  console.log("  case                   nights  back  sealed  sawn  prize out  memos out (blank)  folios out/there  credited  tape  same as scripted");
+  const snaps = new Map<number, string>();
+  for (const c of cases) {
+    const t = zero();
+    for (const [, wh] of c.towns) if (!snaps.has(wh)) snaps.set(wh, townAt(wh));
+    for (let i = 0; i < PER; i++) {
+      const [name, wh] = c.towns[i % c.towns.length]!;
+      follow(snaps.get(wh)!, i + 1, c.floor, c.pair, t, `${c.label}, ${name}, night ${i + 1}`);
+    }
+    const n = Math.max(1, t.nights);
+    console.log(`  ${c.label.padEnd(22)} ${String(t.nights).padStart(6)}  ${String(t.back).padStart(4)}  ${String(t.seal).padStart(6)}  ${String(t.saw).padStart(4)}  ${String(t.prize).padStart(9)}  ${String(t.memos).padStart(9)} (${t.blankOut})  ${`${t.folios}/${t.folioHere}`.padStart(16)}  ${(t.credited / n).toFixed(1).padStart(5)} cr  ${(t.tape / n).toFixed(1)}  ${t.same} of ${t.nights}`);
+    console.log(`    faults: ${t.fell} found things fell for want of room, ${t.shred} papers taken by a shredder (either caller), ${t.knocked} knocked flat (either caller), ${t.wasted} beats wasted, ${t.early} turns offered before a step, ${t.blank} times nothing advised, ${t.refused} steps refused, ${t.spareStamp} forms not taken to the head's desk with a stamp and the time to stamp them, ${t.nothingToMark} "nothing to mark" dockets with something lost; shown out ${t.shown}`);
+    ok(t.nights >= 60, `7: ${c.label}: at least 60 nights (${t.nights})`);
+    ok(t.fell === 0, `7: ${c.label}: nothing found falls to the floor for want of room (${t.fell})`);
+    ok(t.shred === 0, `7: ${c.label}: no paper is taken by a shredder on an advised beat (${t.shred})`);
+    ok(t.knocked === 0, `7: ${c.label}: nobody is knocked flat on an advised beat (${t.knocked})`);
+    ok(t.wasted === 0, `7: ${c.label}: no advised beat is wasted on a seal not ready or a signature twice (${t.wasted})`);
+    ok(t.early === 0, `7: ${c.label}: no turn is offered as ready while a step is to be done first (${t.early})`);
+    // The relief watchman keeps no book: met on the way out with no box to spare for waiting, getting into cover is a chance taken.
+    ok(c.floor === "Second floor" ? t.shown <= t.nights / 50 : t.shown === 0, `7: ${c.label}: neither the follower nor the partner is shown out${c.floor === "Second floor" ? ", but for a night in fifty under the relief watchman" : ""} (${t.shown})`);
+    ok(t.blank === 0 && t.refused === 0, `7: ${c.label}: the careful caller always offers a step the game takes (${t.blank} blank, ${t.refused} refused)`);
+    ok(t.same === t.nights, `7: ${c.label}: the follower's night is the scripted caller's (${t.same} of ${t.nights})`);
+    ok(t.spareStamp === 0, `7: ${c.label}: a blank form is carried in to the head's desk, not tubed, when a stamp is carried and the back office is reached (${t.spareStamp})`);
+    console.log(`    forms in the back office with a stamp carried: ${t.formsAt6}, of which stamped into a memo and brought out: ${t.formsStamped}`);
+    ok(t.formsAt6 === 0 || t.formsStamped > 0, `7: ${c.label}: forms are stamped at the head's desk (${t.formsStamped} of ${t.formsAt6} carried into the back office with a stamp to spare)`);
+    ok(t.nothingToMark === 0, `7: ${c.label}: the docket says "nothing to mark" only when nothing was lost (${t.nothingToMark})`);
+    ok(t.seal > 0 && t.prize > 0, `7: ${c.label}: strongrooms are opened by their seal, and prizes come out (${t.seal} sealed, ${t.prize} prizes)`);
+  }
 }
 
 console.log(`${checks - failures} of ${checks} checks passed${failures ? `, ${failures} FAILED` : ""}.`);

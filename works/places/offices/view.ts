@@ -875,11 +875,13 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
   // What a careful caller would do with this turn: marked on the acts, and offered whole.
   let careful: ReturnType<typeof advise> = null;
   if (!p.over) { try { careful = advise(s, p, q, called, q ? N.orderOf(ctx) : undefined) ?? null; } catch { careful = null; } }
-  const showCareful = careful !== null && (careful.worth || wmHere);
 
   // The careful caller's next press between turns: one line at the head of the free things, its button marked, N to press it.
   let next: NextStep | null = null;
   try { next = adviseNext(s, p, q, q ? N.orderOf(ctx) : undefined) ?? null; } catch { next = null; }
+  // A turn the careful caller would play is always shown with its beats, a turn kept in cover too (the relief watchman due, a
+  // machine running rough): never "not worth a box" while the step it gives is a turn.
+  const showCareful = careful !== null && (careful.worth || wmHere || next?.act === "turn");
   const idOf = (x: number | string | undefined) => (x === undefined ? "" : String(x).replace(/^#/, ""));
   const isNext = (act: string, id?: number | string, to?: number) => !!next && next.act === act && idOf(next.id) === idOf(id) && (next.to === undefined || to === undefined || next.to === to);
   const mark: Mark = (b, act, id, to?: number) => { if (isNext(act, id, to)) { b.classList.add("ofc-next"); b.title = `${b.title ? `${b.title} ` : ""}The careful caller's next step: N.`; } return b; };
@@ -906,6 +908,7 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
       case "back": return `walk back to room ${room.back ?? ""}`;
       case "side": return "walk into the store, room 7";
       case "leave": return "leave by the lift";
+      case "order": return q && next.order ? `tell ${q.name}: ${N.ORDER_LABEL[next.order]}` : "give the order";
       default: return "";
     }
   };
@@ -920,12 +923,14 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     else if (next.act === "drop" && id) doFree("drop", id);
     else if (next.act === "shelf" && id) doFree(a && room.shelf?.includes(a) ? "offShelf" : "drop", id);
     else if (next.act === "give" && id && a) hand(true, a.id);
+    else if (next.act === "order" && next.order && q) giveOrder(ctx, next.order);
     else return false;
     return true;
   };
   const nextKey = !!next && next.act !== "turn";
-  const nextLine = next ? h("div.ofc-nextline", h("b", "A careful caller would now: "), h("span.what", `${nextLabel().toUpperCase()}.`), ` ${next.why}`,
-    nextKey ? button("N", () => { doNext(); }, { title: "Do the careful caller's next step. Key N." }) : h("span.ofc-line", " Its beats are under This turn.")) : null;
+  // A turn is advised under This turn, with its beats: the line here is only for a step taken between turns.
+  const nextLine = next && nextKey ? h("div.ofc-nextline", h("b", "A careful caller would now: "), h("span.what", `${nextLabel().toUpperCase()}.`), ` ${next.why}`,
+    button("N", () => { doNext(); }, { title: "Do the careful caller's next step. Key N." })) : null;
 
   // A shut far door: what opens it, in full, and which of those can be done from here now.
   const doorWhy = (): string => {
@@ -1023,31 +1028,26 @@ function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () => void
     return b;
   };
   const pencil = () => { if (!careful) return; draft.me = [...careful.plan.me]; draft.bot = careful.plan.bot ? [...careful.plan.bot] as BotAct : null; draft.botBeat = null; sel = 0; redraw(); };
-  // A search with nowhere to put what it finds puts it on the floor: say so, and offer to leave the cheapest thing carried.
-  const finds = showCareful && careful ? careful.plan.me.filter((a) => a[0] === "search") : [];
-  const space = E.HANDS - E.held(p) + (p.tender.frame - p.tender.load.length);
-  const srAt = showCareful && careful ? careful.plan.me.findIndex((a) => a[0] === "search" && a[1] === "strongroom") : -1;
-  const findsFirst = srAt > 0 && careful!.plan.me.slice(0, srAt).some((a) => a[0] === "search" || a[0] === "take");
-  const bothHands = srAt >= 0 && (E.held(p) > 0 || findsFirst);
-  // For the prize anything in hand may go; to make room for a drawer, only what is worth less than a drawer usually holds.
-  const cheapest = (space === 0 ? [...p.hands, ...p.tender.load] : p.hands).filter((a) => a.hands === 1 && (bothHands || a.value < 50)).sort((x, y) => x.value - y.value)[0];
-  const makeRoom = finds.length && (space === 0 || bothHands)
-    ? h("span", bothHands ? `The prize takes both hands, and ${E.held(p) > 0 ? "yours are not empty" : "this turn finds something before it"}: search the strongroom with nothing in hand, or the prize goes on the floor.`
-      : "Hands and tender are full: what a search finds goes on the floor.",
-      cheapest ? button(`Leave the ${cheapest.name} (${E.cr(cheapest.value)}) here`, () => { const r = N.free(ctx, "drop", `#${cheapest.id}`); if (!r.ok) toast(r.text[0]!, "bad"); ctx.redraw(); }, { title: "Put it down on this spot. It stays in the room, and anyone may pick it up." }) : null)
-    : null;
-  // The careful caller, read through the policy: what it would do, and plainly when it would not spend a box, or would read first.
+  // The careful caller, read through the policy: what it would do, and plainly when it would not spend a box. A free step it
+  // takes first (stow, the tube, putting a thing down, the book) is said first, with its key: the turn after it is planned for
+  // the hands and pockets as that step leaves them, so it is shown but not offered to pencil in until the step is done.
   const reads = !!careful && careful.plan.me.some((a) => a[0] === "read");
-  const readFirst = careful ? !!careful.readBook : bookUnread;
-  const bookFirst = readFirst ? h("span", "First, free: read the watchman's book on this landing (shift O).") : null;
-  const carefulLine = careful === null ? (bookUnread ? h("div.ofc-careful", h("b", "A careful caller"), "would read the watchman's book on this landing first: it is free, between turns.")
+  const pending = !!next && next.act !== "turn";
+  const stepEl = pending ? h("span.ofc-step", h("b", `${careful?.first ? "First, between turns" : "Next"}: ${nextLabel().toUpperCase()}.`), ` ${next!.why}`,
+    nextKey ? button("N", () => { doNext(); }, { title: "Do the careful caller's next step. Key N." }) : null) : null;
+  const beatsEl = careful ? [careful.plan.me.map((a, c) => h("span", `${c + 1} ${actText(a, room, p)}`)),
+    careful.plan.bot ? h("span", `tender, beat ${careful.plan.bot[0] + 1}: ${botText(careful.plan.bot, p, room)}`) : null] : null;
+  const carefulLine = careful === null ? (stepEl ? h("div.ofc-careful", h("b", "A careful caller would"), stepEl)
       : wmHere && !p.over ? h("div.ofc-careful", h("b", "With the watchman in the room"), `a careful caller would ${room.cover.length ? `hide in cover (${room.cover.map((c) => `the ${c.name}`).join(" or ")}) or ` : ""}stand off the spot his torch falls on${s.book || called ? "" : ", once the book on a landing has shown it"}. A turn of only hiding or standing costs no charge.`) : null)
-    : !showCareful ? h("div.ofc-careful", h("b", "A careful caller"), "would not spend a box on this room now: nothing in reach is worth one.", bookFirst ?? "", readFirst ? "" : " Walk on, or back to a lift.")
-    : h("div.ofc-careful", h("b", wmHere && !careful.worth ? "With the watchman in the room a careful caller would" : "A careful caller would"), bookFirst,
-      careful.plan.me.map((a, c) => h("span", `${c + 1} ${actText(a, room, p)}`)),
-      careful.plan.bot ? h("span", `tender, beat ${careful.plan.bot[0] + 1}: ${botText(careful.plan.bot, p, room)}`) : null,
+    : careful.first && showCareful ? h("div.ofc-careful", h("b", "A careful caller would"), stepEl,
+      h("span.ofc-line", " Then, with that done, this turn:"), beatsEl,
+      h("span.ofc-line.amb", " Not ready to pencil in until the step above is done."))
+    : !showCareful ? h("div.ofc-careful", h("b", "A careful caller"), "would not spend a box on this room now: nothing in reach is worth one.", stepEl)
+    : h("div.ofc-careful", h("b", wmHere && !careful.worth ? "With the watchman in the room a careful caller would" : !careful.worth ? "A careful caller would keep out of sight this turn:" : "A careful caller would"),
+      beatsEl,
       reads ? h("span.ofc-line.amb", "It reads a record first: a round here is not known.") : null,
-      button("Pencil it in", pencil, { title: "Fill the three beats and the tender's act with these. You can change any of them before you play the turn." }), makeRoom);
+      next?.act === "turn" ? h("span.ofc-line", ` ${next.why}`) : null,
+      button("Pencil it in", pencil, { title: "Fill the three beats and the tender's act with these. You can change any of them before you play the turn." }));
   const groupRows = GROUPS.map(([g, label]) => {
     const mine = opts.filter((o) => o.group === g);
     if (!mine.length && g !== "hide") return null;
@@ -1277,14 +1277,19 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
   const ask = (id: string) => { const d = N.askNow(ctx, id); toast(d.text[0] ?? "", d.ok && !/not tonight/.test(d.text[0] ?? "") ? "good" : "bad"); ctx.redraw(); };
   const asking = [...hall.map((r) => ({ id: r.id, name: r.name, crewMate: r.crewMate, no: false })),
     ...noes.filter((x) => !hall.some((r) => r.id === x.who)).map((x) => ({ id: x.who, name: ctx.resident(x.who)?.name ?? x.who, crewMate: false, no: true }))];
-  const hallEl = asking.length ? h("div.ofc-sheet.ofc-hall", h("h4", { style: { marginTop: "0" } }, "In the lift hall this shift"),
+  // One who said yes is off the list: say so where the list was, until you clock in.
+  const yes = (S.asked ?? []).filter((x) => x.at === ctx.now() && x.came && N.signedIn(ctx, x.who)).map((x) => ctx.resident(x.who)?.name ?? x.who);
+  const yesEl = yes.length ? h("div.ofc-sheet.ofc-hall", h("h4", { style: { marginTop: "0" } }, "In the lift hall this shift"),
+    yes.map((n) => h("div.ofc-line.ok", `${n} signed the docket and comes in with you tonight.`))) : null;
+  const hallEl = !asking.length ? yesEl : h("div.ofc-sheet.ofc-hall", h("h4", { style: { marginTop: "0" } }, "In the lift hall this shift"),
+    yes.map((n) => h("div.ofc-line.ok", `${n} signed the docket and comes in with you tonight.`)),
     h("div", "Neighbours who looked in this shift, lamp lit, machine free. Ask one for a second signature: one press, once a shift for each. A crew-mate comes. Anyone else may say not tonight, about one in two. One who comes works the visit beside you."),
     asking.map((r) => {
       const why = N.askRefused(ctx, r.id);
       return h("div.row", h("span", `${r.name}${r.crewMate ? ", of your crew" : ""}, with the ${N.tenderFor(ctx, r.id)}.`),
         button("Ask for a second signature", () => ask(r.id), { disabled: !!why }),
         r.no || why ? h("span.ofc-why", `${r.no ? `${r.name} said not tonight. ` : ""}${why && !r.no ? why : ""}`) : null);
-    })) : null;
+    }));
   const sheet = h("div.ofc-sheet");
   const known = N.KNOWN[dept.id];
   sheet.append(h("h3", `Briefing sheet: ${dept.name}`, h("span.stamp", hour ? `${hour} BOX` : "NEXT BOX")));
@@ -1353,11 +1358,13 @@ function briefing(el: HTMLElement, ctx: Ctx, sub?: string): void {
     side.push(panel("Out-tray", S.outTray.length ? S.outTray.map((f, i) => h("div", h("div.row", h("span", `${E.FORMS[f.kind]}, stamped in ${f.from}. `), tag(N.MEMO[f.kind].title), button(memoOpen === i ? "Not now" : "Post it", () => { memoOpen = memoOpen === i ? -1 : i; ctx.redraw(); })),
       note(N.MEMO[f.kind].does),
       memoOpen === i ? (N.memoTargets(ctx, f.kind).length ? h("div.ofc-acts", N.memoTargets(ctx, f.kind).map((t) => button(t.label, () => { const d = N.postMemo(ctx, i, t); toast(d.text[0]!, d.ok ? "good" : "bad"); memoOpen = -1; ctx.redraw(); })))
-        : note("No main is open to the town yet, so there is nothing for the order to hold. It keeps in the out-tray until a resident throws the inset on Level 3.")) : null)) : note("Empty. A form stamped at a department head's desk and brought out lands here."),
-    S.posted.length ? [h("div.ofc-lab", "Posted"), S.posted.slice(-4).map((m) => h("div", { style: { font: "12.5px var(--mono)" } }, `${N.MEMO[m.kind].title}: ${m.target} (${ctx.when(m.shift)})`))] : null));
+        : note("No main is open to the town yet, so there is nothing for the order to hold. It keeps in the out-tray until a resident throws the inset on Level 3.")) : null))
+      : S.posted.length ? null : note("A form stamped at a department head's desk and brought out lands here."),
+    S.posted.length ? [h("div.ofc-lab", "Posted"), S.posted.slice(-4).map((m) => h("div", { style: { font: "12.5px var(--mono)", marginBottom: "4px" } }, `${N.MEMO[m.kind].title}: ${m.target} (${ctx.when(m.shift)}).`, m.seen ? h("div", m.seen) : null))] : null));
   }
   const papers: HTMLElement[] = [];
-  papers.push(panel("Pending files", note("Unfinished business of clerks no longer with the Company. A record is any paper brought out of the department named; a seal finished there with your name on it serves as its stamp. A closed file puts up a plaque in town and releases one article for the mantelpiece."),
+  papers.push(panel("Pending files", note("Unfinished business of clerks no longer with the Company. A closed file puts up a plaque in town and releases one article for the mantelpiece."),
+    h("div.ofc-line", "A record: any paper brought out of the department named, up a tube or by the lift, a form too. A stamp: a seal finished there with all it asks for and your name on it, never one sawn or forced."),
     N.fileStatus(ctx).map((f) => h("div", { style: { marginBottom: "8px" } },
       h("div", h("b", `${f.file.ref}. ${f.file.title}. `), f.closed ? tag("closed", "good") : tag("pending")),
       h("div", { style: { font: "12.5px var(--mono)" } }, f.file.body),
@@ -1415,6 +1422,7 @@ function debrief(el: HTMLElement, ctx: Ctx, d: N.Debrief): void {
   if (d.advice?.length) sheet.append(h("h4", "Another time"), ...d.advice.map((a, i) => h("div", `${i + 1}. ${a}`)));
   if (d.files?.length) sheet.append(h("h4", "The town's papers: pending files, the Minutes, the resolution"), ...d.files.map((a) => h("div", a)));
   if (d.fell.length) sheet.append(h("h4", "Left on the floor"), h("div", d.fell.map((a) => `${a.name} (${E.cr(a.value)})`).join(", ") + `: ${E.cr(d.fell.reduce((n, a) => n + a.value, 0))} that stayed behind.`));
+  if (d.put?.length) sheet.append(h("h4", "Put down to make room"), h("div", d.put.map((a) => `${a.name} (${E.cr(a.value)})`).join(", ") + ": left in the building by choice, for what was worth more."));
   sheet.append(h("h4", "What it paid"),
     h("div", `${N.homeText({ credits: d.credits, tape: d.tape, kept })}.` + (d.memos.length ? ` ${E.num(d.memos.length, "stamped form")} in the out-tray.` : "")),
     ...d.register.map((r) => h("div", `Entered in the Register: ${r}.`)),

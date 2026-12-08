@@ -284,7 +284,9 @@ export const TENDER_NOTE: Record<string, string> = {
 export interface DebriefItem { name: string; value: number; via: "tube" | "carried"; fate: "sold" | "kept" | "out-tray" }
 export interface Debrief {
   shift: number; dept: string; how: string; shownOut: boolean; items: DebriefItem[]; wages: number; pay: number; credits: number; charge: number;
-  turns: number; walks: number; boxesLeft: number; fell: { name: string; value: number }[]; tape: number; strongroom: boolean; memos: MemoKind[]; register: string[];
+  turns: number; walks: number; boxesLeft: number; fell: { name: string; value: number }[];
+  /** What the caller put down to make room, and left in the building. */
+  put?: { name: string; value: number }[]; tape: number; strongroom: boolean; memos: MemoKind[]; register: string[];
   /** Up to three lines on what to do differently, from what happened. */
   advice: string[];
   /** What the visit did for the pending files. */
@@ -399,7 +401,7 @@ export interface Slice {
   log: string[];
   debrief: Debrief | null;
   outTray: { kind: MemoKind; from: string; shift: number }[];
-  posted: { kind: MemoKind; target: string; shift: number }[];
+  posted: { kind: MemoKind; target: string; shift: number; seen?: string }[];
   /** Departments whose strongroom you have opened this era. */
   opened: string[];
   history: { shift: number; dept: string; pay: number; charge: number; shownOut: boolean; credits?: number; tape?: number; kept?: number }[];
@@ -885,7 +887,7 @@ export function askNow(ctx: Ctx, id: string): Done {
   S.pairs.push(pr);
   (S.signed ??= []).push({ at: now, who: id });
   signFor(ctx, pr, id);
-  return { ok: true, text: [`${r.name} signs the gatehouse docket and will come in with you.`] };
+  return { ok: true, text: [`${r.name} signed the docket and comes in with you tonight.`] };
 }
 export function playTurn(ctx: Ctx, plan: Plan): Done {
   const S = sl(ctx), p = me(ctx);
@@ -966,6 +968,24 @@ export function handOver(ctx: Ctx, give: boolean, id: string): Done {
 
 const keeper = (a: E.Art) => a.hands === 2 || E.kindOf(a) === "furniture";
 
+/** What this caller left on a floor: found with no room or knocked out of a hand (`left`), or put down to make room (`putBy`). */
+export function leftBehind(s: Visit, p: Person): { a: E.Art; room: number; how: "no room" | "put down" }[] {
+  return s.rooms.flatMap((r, j) => r.floor.filter((a) => a.left === p.name || a.putBy === p.name).map((a) => ({ a, room: j, how: a.left === p.name ? "no room" as const : "put down" as const })))
+    .sort((x, y) => y.a.value - x.a.value);
+}
+/** One line for the docket naming what was left on a floor and the step that would have kept it, or null. */
+function leftLine(s: Visit, p: Person): string | null {
+  const xs = leftBehind(s, p).filter((x) => x.a.value > 0 || x.a.name === "stamp");
+  if (!xs.length) return null;
+  const prize = xs.find((x) => x.a.hands === 2);
+  if (prize) return `The ${prize.a.name}, the prize, was left on the floor of room ${prize.room}: it takes both hands, and ${prize.how === "no room" ? "yours were not empty when it was found" : "it was put down"}. Empty both hands before the turn that searches the strongroom: stow on the tender, send paper up the tube on the second landing, or put down the least you carry.`;
+  const noRoom = xs.some((x) => x.how === "no room"), ys = noRoom ? xs.filter((x) => x.how === "no room") : xs;
+  const named = ys.slice(0, 3).map((x) => `the ${x.a.name} (${E.cr(x.a.value)}, room ${x.room})`);
+  const more = ys.length > 3 ? ` and ${E.num(ys.length - 3, "thing")} more` : "";
+  return noRoom
+    ? `Left on the floor: ${listOf(named)}${more}, found with no hand or place on the tender free. Stow your hands on the tender before a search, and send paper up the tube from a landing on the way in.`
+    : `Put down to make room, and left in the building: ${listOf(named)}${more}. What goes up the tube from the second landing on the way in never has to be put down.`;
+}
 /** Three lines for the docket on what to do differently, taken from what happened, the dearest mistake first. */
 export function advise3(s: Visit, p: Person, dept: Dept, why?: string): string[] {
   const out: string[] = [], shown = p.out === "shown out";
@@ -974,6 +994,11 @@ export function advise3(s: Visit, p: Person, dept: Dept, why?: string): string[]
   const lost = p.fell.reduce((n, a) => n + a.value, 0) + (shown ? [...p.pockets, ...p.tender.load].reduce((n, a) => n + a.value, 0) : 0);
   const tubed = Object.values(p.tubed).reduce((n, x) => n + x, 0);
   if (shown && lost > 0) out.push(`You were shown out with ${E.cr(lost)} in hand and on the tender, and ${tubed ? `only ${E.num(tubed, "article")} had` : "nothing had"} gone up a tube. A tube takes ${E.tubeOf(s)} from each landing, and what goes up is yours whatever happens after.`);
+  // What was found and left on a floor, for want of room or knocked out of a hand, and what was put down: named, with the step that would have kept it.
+  const floorLine = leftLine(s, p), lostFound = leftBehind(s, p).some((x) => x.how === "no room" || x.a.hands === 2);
+  if (floorLine && lostFound) out.push(floorLine);
+  const sr0 = E.strongroomOf(s), prize0 = E.prizeIn(s);
+  if (p.entered.includes(6) && sr0.open && prize0) out.push(`The strongroom stood open and the prize, the ${prize0.name}, stayed in it. It takes both hands: empty them before the turn that searches it, onto the tender, up the tube on the second landing on the way in, or by putting down the least you carry.`);
   if (p.over && !shown) out.push(`Your card filled ${p.overWalks ? "before you reached a lift" : "as you reached the lift"}, and you got out ahead of the watchman. Count the walks to a lift before the last turn: the time card shows them.`);
   if (!p.entered.includes(6)) out.push(`You did not reach the back office, room 6, where about half of what ${dept.name} holds is kept. Straight in and out is ${E.walksOut(s, 6) + 6} walks.`);
   if (p.entered.includes(3) && !p.clocked.length) out.push(`You passed the second landing and did not punch its clock: ${E.clockAddsOf(s)} boxes not drawn. It costs no turn.`);
@@ -983,15 +1008,13 @@ export function advise3(s: Visit, p: Person, dept: Dept, why?: string): string[]
     if (!b.open && m.length === 1 && mate && !b.sigs.includes(p.name) && /signatures/.test(m[0]!)) { out.push(`The ${b.name} in room ${j} had ${mate}'s signature and wanted only yours, which costs nothing but a beat.` + (b.wage ? ` Its wage packet of ${E.cr(b.wage)}, shared with ${mate}, stayed inside.` : "")); continue; }
     if (!b.open && m.length === 1 && (b.by.length || b.stamped || j === 6)) out.push(`The seal on the ${b.name} in room ${j} was left one short: it still wanted ${m[0]}.` + (b.wage ? ` Its wage packet of ${E.cr(b.wage)} stayed inside.` : "") + " The store off room 2 keeps stamps.");
   }
-  if (s.stats.knocks > 0) out.push(`A machine knocked you flat ${s.stats.knocks === 1 ? "once" : `${s.stats.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. ` +
+  if ((p.knocks ?? 0) > 0) out.push(`A machine knocked you flat ${p.knocks === 1 ? "once" : `${p.knocks} times`}. Each knock cost a beat, dropped what you held and turned the watchman. ` +
     (dept.floor === "First floor" ? "Nothing is posted on this floor: read a machine's record in the room before working near it, which takes a beat, or bring a tender with a lamp of 3." : "The rounds are posted: keep off the marked spot, or have the tender hold the machine."));
   if (!shown && p.boxes >= 3) {
     const left = E.pending(s).filter((l) => !l.endsWith("nothing left"))[0];
     out.push(`You left with ${p.boxes} boxes unused, each one a turn.` + (left ? ` Still there: ${left}.` : ""));
   }
   if (!shown && !tubed && E.carried(p).some((a) => a.tube && a.hands === 1)) out.push("The tube was not used. Nothing was lost by it this time, because you walked out; paper sent up from the second landing would also have left your hands free for the back office.");
-  const sr = E.strongroomOf(s);
-  if (p.entered.includes(6) && sr.open && E.prizeIn(s)) out.push("The strongroom stood open and the prize stayed in it. It takes both hands: empty them onto the tender or up the tube before the last turn.");
   // Then what stayed sealed in rooms walked through, the back office first.
   for (const j of [...p.entered].sort((a, b) => b - a)) for (const b of E.boxesOf(s.rooms[j]!).filter((x) => !x.pair)) {
     const m = E.missing(s, j, b);
@@ -999,6 +1022,7 @@ export function advise3(s: Visit, p: Person, dept: Dept, why?: string): string[]
     const prize = j === 6 ? E.prizeIn(s) : null;
     out.push(`The ${b.name} in room ${j} stayed sealed, wanting ${m.join(", ")}.` + (b.wage ? ` Its wage packet is ${E.cr(b.wage)}.` : "") + (prize ? ` The prize behind it, the ${prize.name}, would have gone on your mantelpiece at ${E.cr(prize.value)}.` : ""));
   }
+  if (floorLine && !lostFound) out.push(floorLine);
   if (!out.length) out.push("Nothing to mark against this visit.");
   return out.slice(0, 3);
 }
@@ -1076,14 +1100,17 @@ export function settle(ctx: Ctx): void {
     register.push(`Most brought out in one visit: valued at ${pay} cr, of which the hatch paid ${credits} cr`);
   }
   // Pending files: a paper out of this department is its record; a seal finished here with your name on it is its stamp.
+  // Any paper brought out is a record: up a tube (kept even when shown out) or walked out by the lift, a form as well, blank or stamped.
   const out = [...p.sent, ...(shownOut ? [] : E.carried(p))];
-  const gotRecord = out.some((a) => a.paper && !a.memo);
+  const gotRecord = out.some((a) => a.paper);
   const gotStamp = s.rooms.some((r, j) => E.boxesOf(r).some((b) => b.wants.length > 0 && b.open && !E.missing(s, j, b).length && E.namesOn(s, j, b).includes(p.name)));
   const closedBefore = S.filesClosed.length;
   const files = fileIn(ctx, dept.id, { record: gotRecord, stamp: gotStamp }, { name: pl.name, you: true }, true);
   for (const id of S.filesClosed.slice(closedBefore)) { const f = FILES.find((x) => x.id === id)!; register.push(`Closed pending file ${f.ref}: ${f.title}`); }
   // The Minutes: this department's folio, out by the tube or the lift, is the town's from now on.
   if (out.some(isFolio) && !S.minutes[dept.id]) files.push(...folioIn(ctx, dept, pl.name, true));
+  // Brought out by anybody, a folio is the town's: the neighbour's counts too, in the neighbour's name.
+  else if (mp && E.broughtOut(mp).some(isFolio) && !S.minutes[dept.id]) files.push(...folioIn(ctx, dept, mp.name, false));
   // The Secretary's strongroom: the Audit doubles the turn of whoever opened it. Say so on the docket.
   if (dept.id === "secretary" && n.opened) files.push(`You opened the Secretary's strongroom and read the resolutions in draft. ${resolutionLine(ctx)}`);
   const kept = items.filter((it) => it.fate === "kept").length;
@@ -1099,7 +1126,8 @@ export function settle(ctx: Ctx): void {
     }
   }
   S.debrief = { shift: ctx.state.clock.shift, dept: dept.id, how: E.howLeft(p), shownOut, items, wages, pay, credits, charge: p.charge, turns: p.turns, walks: p.walks,
-    boxesLeft: p.boxes, fell: p.fell.map((a) => ({ name: a.name, value: a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept, shownOut ? n.why ?? whyOut(s, p, n.overAt, [], null) : undefined), files,
+    boxesLeft: p.boxes, fell: [...p.fell, ...leftBehind(s, p).filter((x) => x.how === "no room").map((x) => x.a)].map((a) => ({ name: a.name, value: a.value })),
+    put: leftBehind(s, p).filter((x) => x.how === "put down").map((x) => ({ name: x.a.name, value: x.a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept, shownOut ? n.why ?? whyOut(s, p, n.overAt, [], null) : undefined), files,
     ...(mateHome ? { partner: mateHome } : mate ? { partner: { name: mate.name, share: mateShare } } : {}), ...(two ? { two } : {}) };
   S.history.push({ shift: ctx.state.clock.shift, dept: dept.id, pay, charge: p.charge, shownOut, credits, tape, kept });
   if (S.history.length > 20) S.history.splice(0, S.history.length - 20);
@@ -1174,13 +1202,27 @@ export function postMemo(ctx: Ctx, index: number, target: Target): Done {
   }
   S.outTray.splice(index, 1);
   frames(S)[ctx.state.player.crewId] = ctx.state.clock.shift;
-  S.posted.push({ kind: form.kind, target: target.label, shift: ctx.state.clock.shift });
+  const seen = memoSeen(ctx, form.kind, target);
+  S.posted.push({ kind: form.kind, target: target.label, shift: ctx.state.clock.shift, seen });
   if (S.posted.length > 12) S.posted.splice(0, S.posted.length - 12);
   const crew = ctx.crew(ctx.state.player.crewId)?.name ?? "your Branch";
   ctx.notice(`MEMO, ${MEMO[form.kind].title}: ${target.label}. Stamped in ${form.from} and posted by ${crew}. ${MEMO[form.kind].does}`, { place: "offices", cause: ctx.state.player.name, kind: "board" });
   const [main, setting] = target.id.split(":");
   ctx.emit(EV.memo, { who: "you", kind: form.kind, target: target.id, label: target.label, main: form.kind === "mainsOrder" ? main : undefined, setting: form.kind === "mainsOrder" ? setting : undefined, crewId: ctx.state.player.crewId });
-  return { ok: true, text: [`Posted: ${MEMO[form.kind].title}, ${target.label}.`] };
+  return { ok: true, text: [`Posted: ${MEMO[form.kind].title}, ${target.label}. ${seen}`] };
+}
+/** How many shifts a memo of each kind acts for, where it has an end: the stocktake and the mains order three, the works order six. */
+const MEMO_SHIFTS: Partial<Record<MemoKind, number>> = { stocktake: 3, mainsOrder: 3, worksOrder: 6 };
+/** Where a memo posted now on this target is seen, and until when: one sentence for the out-tray. */
+export function memoSeen(ctx: Ctx, kind: MemoKind, target: Target): string {
+  const n = MEMO_SHIFTS[kind], until = n ? ctx.when(ctx.state.clock.shift + n).split(", ").slice(2).join(", ") : "";
+  switch (kind) {
+    case "stocktake": return `See it on the whole board (Trade, from the day sheet), where ${target.label}'s dock and bin are posted until ${until}.`;
+    case "retiming": return `See it in the yard: ${target.label}'s next hearing slips one shift, for the rest of the week.`;
+    case "survey": return `See it in the Deep, on your crew's chart of ${target.label}: three uncharted chambers are marked.`;
+    case "worksOrder": return `See it in the Deep: ${target.label.replace(/^The/, "the")} stands open, for every crew, until ${until}.`;
+    case "mainsOrder": return `See it on the mains board in town: ${target.label} holds until ${until}, and the order is your say in this week's count.`;
+  }
 }
 
 // ---- the whistle

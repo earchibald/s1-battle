@@ -529,17 +529,18 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   console.log(`\nBy floor, scripted fixer alone, ${NIGHTS} nights a department: cr a charge, strongroom opened and shown out, careful then greedy.`);
   for (const dept of [...N.ROTA, N.BASEMENT]) {
     const row = (greedy: boolean) => {
-      let pay = 0, charge = 0, shown = 0, sr = 0, n = 0, cr = 0, tape = 0, safes = 0;
+      let pay = 0, charge = 0, shown = 0, sr = 0, n = 0, cr = 0, tape = 0, safes = 0, sawn = 0;
       for (let seed = 1; seed <= NIGHTS; seed++) {
         const [s, you] = nightOf(dept, seed);
         scriptedVisit(s, "you", { greedy });
         ok(you.out !== null, `${dept.name}: the scripted caller left (seed ${seed})`);
         n++; pay += E.pay(you); charge += you.charge; shown += Number(you.out === "shown out"); sr += Number(E.strongroomOf(s).open);
+        sawn += Number(E.strongroomOf(s).open && E.strongroomOf(s).cuts > 0);
         const home = N.takeHome(you); cr += home.credits; tape += home.tape + (E.strongroomOf(s).open ? 2 : 0);
         safes += Number(E.boxesOf(s.rooms[6]!).some((b) => b.name === N.SAFE && b.open));
         if (!greedy) memos += E.broughtOut(you).filter((a) => a.memo && a.stamped).length;
       }
-      return { per: pay / charge, pay: pay / n, shown: shown / n, sr: sr / n, cr: cr / n, tape: tape / n, safes };
+      return { per: pay / charge, pay: pay / n, shown: shown / n, sr: sr / n, cr: cr / n, tape: tape / n, safes, sawn };
     };
     const c = row(false), g = row(true), pc = (x: number) => `${Math.round(x * 100)}%`.padStart(4);
     console.log(`  ${dept.name.padEnd(24)} ${dept.floor.padEnd(13)} ${N.FLOOR[dept.floor]!.ask.label.padEnd(23)} careful ${c.per.toFixed(1).padStart(4)} valued a charge (${Math.round(c.pay)} cr), credited ${c.cr.toFixed(0).padStart(2)} cr and ${c.tape.toFixed(1)} tape, strongroom ${pc(c.sr)}, shown out ${pc(c.shown)}   greedy ${g.per.toFixed(1).padStart(4)} (${Math.round(g.pay)} cr), strongroom ${pc(g.sr)}, shown out ${pc(g.shown)}`);
@@ -547,11 +548,13 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     // About a posting or less: a department whose strongroom a lone caller seldom opens sells more paper instead of keeping a prize.
     ok(c.cr <= SHIFT_WAGE * 1.25, `${dept.name}: a careful visit is credited about a posting or less (${c.cr.toFixed(1)} cr against ${SHIFT_WAGE})`);
     creditedAll += c.cr;
-    // Every department, every floor: the band of 28 to 36 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
-    // (35 until the careful caller stopped searching into full hands and walking into rooms it would not work: Enquiries went from 33.6 to 35.3.)
-    ok(c.per >= 28 && c.per <= 36, `${dept.name}: a careful caller is paid inside the band of 28 to 36 cr a charge (${c.per.toFixed(1)})`);
+    // Every department, every floor: the band of 28 to 37 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
+    // (35 until the careful caller stopped searching into full hands and walking into rooms it would not work: Enquiries went from 33.6 to 35.3.
+    // 36 until it carried forms in to the head's desk and looked for the folio of the Minutes: the Timekeeper's Office went from 34.4 to 36.0.)
+    ok(c.per >= 28 && c.per <= 37, `${dept.name}: a careful caller is paid inside the band of 28 to 37 cr a charge (${c.per.toFixed(1)})`);
     ok(c.shown <= 0.12, `${dept.name}: a careful caller is seldom shown out (${Math.round(c.shown * 100)}%)`);
-    if (dept.id === "registry") ok(c.sr === 0, "Registry's press takes no saw, and a lone fixer with one stamp to hand does not open it");
+    // Registry's press takes no saw: a lone caller opens it only by its seal, with the store's stamp as the second (0 in 100 until the careful caller fetched it).
+    if (dept.id === "registry") ok(c.sr <= 0.1 && c.sawn === 0, `Registry's press takes no saw: a lone caller opens it only by its seal, now and then (${Math.round(c.sr * 100)} in 100, ${c.sawn} sawn)`);
   }
   console.log(`  memos stamped at a head's desk and brought out by the careful caller: ${memos} in ${NIGHTS * 9} visits; credited ${(creditedAll / 9).toFixed(1)} cr a visit across the nine departments`);
   ok(creditedAll / 9 <= SHIFT_WAGE, `across the departments a careful visit is credited less than a posting pays (${(creditedAll / 9).toFixed(1)} cr)`);
@@ -1475,7 +1478,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     r.back += Number(you.entered.includes(6)); r.credited += N.takeHome(you).credits; r.shown += Number(you.out === "shown out");
     r.strongroom += Number(E.strongroomOf(s).open); r.pay += E.pay(you); r.charge += you.charge; r.prize += Number(E.broughtOut(you).some((a) => a.hands === 2));
   };
-  const FREE = ["book", "clock", "stow", "tube", "drop", "give", "shelf"];
+  const FREE = ["book", "clock", "stow", "tube", "drop", "give", "shelf", "order"];
   /** Plays a night by the advice alone, as the screen's presses do: the partner answers each turn and moves after each turn and walk. */
   const follow = (s: E.Visit, you: E.Person, q: E.Person | null, faults: Record<string, number>, seen: string[], tag = "") => {
     let order: Order = "with", moved = new Set<string>(), stows = 0, promised: number | null = null;
@@ -1511,6 +1514,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
         const pr = st.why.match(/^Room (\d) still holds/);
         if (pr) promised = Number(pr[1]);
       } else if (st.act === "leave") { d = E.leave(s, you); if (d.ok) upkeep(); }
+      else if (st.act === "order") { order = st.order!; d = { ok: true, text: [] }; }
       else if (st.act === "book") d = E.board(s, you);
       else if (st.act === "clock") d = E.punchClock(s, you);
       else if (st.act === "tube") d = E.tube(s, you, [st.id!]);

@@ -28,7 +28,7 @@ In the prototype: the second caller is a neighbour who signed, and the neighbour
 | WAIT HERE | Stays on the landing |
 | GO HOME | Makes for the lift |
 
-Their next three beats are shown before the person commits their own, and are planned round the person's: they leave the drawers the person will take and the cover the person will be in. A seal that wants two signatures opens when both have signed it, and the head's safe opens to the two of them. Each takes home what they carried, and a packet is split among the names on its seal. When the person leaves, the neighbour makes for the lift. A scripted pair brought out 53 cr of valuation for each charge the person spent, against 34 alone, and opened the head's safe on 80 nights in 100 {model}. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are reported on a panel of callers (see [The prototype](#prototype)).
+Their next three beats are shown before the person commits their own, and are planned round the person's: they leave the drawers the person will take and the cover the person will be in. A seal that wants two signatures opens when both have signed it, and the head's safe opens to the two of them. Each takes home what they carried, and a packet is split among the names on its seal. When the person leaves, the neighbour makes for the lift. A scripted pair brought out 54 cr of valuation for each charge the person spent, against 33 alone, and opened the head's safe on 84 nights in 100 {model}. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are reported on a panel of callers (see [The prototype](#prototype)).
 
 ```
 WHAT YOU ARE AFTER   About 240 cr at the hatch in all, the most in room 6, the back
@@ -189,33 +189,33 @@ A scripted caller with the fixer, careful, alone, over 150 nights a department {
 
 | Department | Credited a visit | Strongroom opened in 100 | Shown out in 100 |
 |---|---|---|---|
-| Enquiries | 41 cr | 67 | 0 |
+| Enquiries | 39 cr | 64 | 0 |
 | The Post Room | 39 cr | 66 | 0 |
-| The Timekeeper's Office | 36 cr | 76 | 0 |
-| Accounts | 34 cr | 75 | 0 |
-| Personnel | 46 cr | 17 | 5 |
-| The Drawing Office | 44 cr | 60 | 5 |
-| Registry | 48 cr | 0 | 5 |
-| The Secretary's Office | 35 cr | 48 | 0 |
-| The Boiler House | 41 cr | 57 | 0 |
+| The Timekeeper's Office | 38 cr | 78 | 0 |
+| Accounts | 35 cr | 77 | 0 |
+| Personnel | 46 cr | 17 | 2 |
+| The Drawing Office | 42 cr | 59 | 4 |
+| Registry | 48 cr | 2 | 3 |
+| The Secretary's Office | 34 cr | 45 | 0 |
+| The Boiler House | 41 cr | 53 | 0 |
 
-The careful caller opens a strongroom only on a night when the prize can be carried out, which is why it stands shut on a third of nights on the ground floor.
+The careful caller finishes a strongroom's seal when the card allows it, and saws only when the seal cannot be finished that night and the prize can still be carried out. On the other nights the strongroom stays shut.
 
 - A visit takes about 20 charge {model}.
-- Over three weeks in a town, the same caller brought out 0.8 punch tape and 1.1 articles a visit {model}.
-- A greedy caller, who stays one more turn whenever something is left to take, brings out less for each charge in eight departments of nine and is shown out in up to 53 visits of 100 {model}.
+- Over three weeks in a town, the same caller brought out 0.7 punch tape and 1.1 articles a visit {model}.
+- A greedy caller, who stays one more turn whenever something is left to take, brings out less for each charge in eight departments of nine and is shown out in up to 67 visits of 100 {model}.
 - With the rounds posted, the tender matters: the trolley brings out about two thirds of what the fixer does for each charge {model}.
 
 With a neighbour's signature on the docket {model}:
 
 | Department | Strongroom opened in 100 | Alone | Head's safe opened in 100 | The neighbour's share, for each charge the person spent |
 |---|---|---|---|---|
-| Enquiries | 64 | 56 | 100 | 2.8 cr |
-| Personnel | 8 | 20 | 48 | 1.7 cr |
-| Registry | 4 | 0 | 4 | 1.1 cr |
-| The Boiler House | 52 | 56 | 88 | 2.8 cr |
+| Enquiries | 84 | 60 | 100 | 2.8 cr |
+| Personnel | 16 | 16 | 60 | 2.0 cr |
+| Registry | 0 | 0 | 52 | 2.5 cr |
+| The Boiler House | 52 | 56 | 92 | 2.6 cr |
 
-These are 25 nights a department, so a figure here can differ by several in 100 from the table above. The safe competes with the strongroom for the last boxes on the card, and it shows where the card is tightest: in Personnel the strongroom opens on 8 nights in 100 with a signature and on 20 without.
+These are 25 nights a department, so a figure here can differ by several in 100 from the table above. A second pair of hands finishes the seal in Enquiries far more often. Where the card is tight the safe takes the last boxes, and the strongroom opens no more often with a signature than without.
 
 ## Memos
 

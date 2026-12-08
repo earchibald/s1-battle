@@ -68,6 +68,8 @@ export interface Art {
   memo?: MemoKind; stamped?: boolean;
   /** ADDED: put down on the floor by this caller, to make room; picked up again, it loses the mark. */
   putBy?: string;
+  /** ADDED: found by this caller with no hand, pocket or place on the tender free, or knocked out of their hands: left on the floor. */
+  left?: string;
 }
 export interface Machine { t: "machine"; name: string; kind: "knock" | "take" | "shut"; round: number[]; push: number; gone: boolean; off?: boolean }
 export interface Record_ { t: "read"; name: string; spot: number; of: string; read: boolean }
@@ -95,6 +97,8 @@ export interface Person {
   wages: number; charge: number; boxes: number; out: null | "walked out" | "shown out"; tender: Tender; entered: number[];
   tubed: Record<string, number>; clocked: number[]; turnsIn: Record<string, number>; turns: number; walks: number;
   over: boolean; overWalks: number; fell: Art[];
+  /** ADDED: times this caller was knocked flat tonight (the visit's stats count everyone's). */
+  knocks?: number;
   /** ADDED: credits drawn on wage packets, each share at the hatch's tenth as it is paid, so the figure printed is the figure credited. */
   drawn: number;
   /**
@@ -627,14 +631,14 @@ function shownOut(s: Visit, p: Person, room: Room, sp: number, out: string[], do
   out.push(say(p, `The watchman's torch found {n} at ${atThe(room, sp)}${doing}. {N} {is} shown out, keeping only wages and what went up the tube.`));
 }
 function pickUp(s: Visit, p: Person, a: Art, out: string[], room: Room): boolean {
-  delete a.putBy;
+  delete a.putBy; delete a.left;
   if (a.name === "door key") { s.ring.push(a); out.push(say(p, `{N} found the key to the far door of room ${a.door}. It goes on the ring.`)); return true; }
   const where = roomFor(p, a), t = p.tender;
   if (where === "pockets") { p.pockets.push(a); out.push(say(p, `{N} pocketed a ${a.name}.`)); return true; }
   if (where === "hands" && a.hands === 0) { p.hands.push(a); out.push(say(p, `{N} found a ${a.name} with both pockets full, and hold{s} it in a hand.`)); return true; }
   if (where === "hands") { p.hands.push(a); out.push(say(p, `{N} picked up ${worth(a)}.`)); return true; }
   if (where === "tender") { t.load.push(a); out.push(say(p, `{N} found ${worth(a)} with no hand free; the ${t.name} carries it.`)); return true; }
-  room.floor.push(a);
+  a.left = p.name; room.floor.push(a);
   out.push(say(p, "{N} found ") + (a.hands === 0 ? `a ${a.name} with both pockets and both hands full` : say(p, `${worth(a)} and {has} no room for it`)) + ". It is on the floor.");
   return false;
 }
@@ -907,10 +911,10 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
           out.push(say(p, `The ${m.name} was running at ${atThe(room, sp)} and took ${worth(paper)} out of {ns} hand. It is gone.`));
           continue;
         }
-        for (const a of p.hands) a.spot = sp;
+        for (const a of p.hands) { a.spot = sp; a.left = p.name; }
         const n = p.hands.length;
         room.floor.push(...p.hands); p.hands = [];
-        s.stats.knocks += 1;
+        s.stats.knocks += 1; p.knocks = (p.knocks ?? 0) + 1;
         out.push(say(p, `The ${m.name} came through ${atThe(room, sp)}` + (m.off ? ", running rough and a spot off its round," : "") + " and knocked {n} flat" + (n ? ", scattering everything in hand." : ".") + " {N} lost this beat."));
         noise(s, idx, out, live, null, sp); stopped = true;
       }
@@ -1017,7 +1021,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         }
       } else if (verb === "carry") {
         const a = findNamed(room.floor, target);
-        if (a && a.hands === 1 && t.load.length < t.frame) { room.floor.splice(room.floor.indexOf(a), 1); t.load.push(a); out.push(`The ${t.name} picked up ${worth(a)}.`); }
+        if (a && a.hands === 1 && t.load.length < t.frame) { room.floor.splice(room.floor.indexOf(a), 1); delete a.putBy; delete a.left; t.load.push(a); out.push(`The ${t.name} picked up ${worth(a)}.`); }
         else out.push(`The ${t.name} could not pick that up` + (a && a.hands !== 1 ? ": it carries one-hand articles only." : a ? ": its frame is full." : ": there is no such thing on the floor."));
       }
     }
@@ -1169,7 +1173,7 @@ export function drop(s: Visit, p: Person, id: string): Done {
     return { ok: true, text: [say(p, `{N} left ${worth(a)} on the landing shelf (${room.shelf.length} of ${SHELF} places used).`)] };
   }
   src.splice(src.indexOf(a), 1); a.spot = p.spot; a.putBy = p.name; room.floor.push(a);
-  return { ok: true, text: [say(p, `{N} left ${worth(a)} on the floor at ${atThe(room, p.spot)}.`)] };
+  return { ok: true, text: [say(p, `{N} put down ${worth(a)} at ${atThe(room, p.spot)}, to make room. It stays in the room.`)] };
 }
 /** Move something between hands and the tender (or a stamp from a hand to a pocket). */
 export function load(s: Visit, p: Person, id: string): Done {
@@ -1374,6 +1378,9 @@ export function directory(s: Visit): { room: number; name: string; note: string 
     if (r.kind === "landing") return { room: j, name: r.name, note: `${liftsOf(s).includes(j) ? "lift" : "NO LIFT"}, tube, shelf, clock (${clockAddsOf(s)} more boxes)` };
     const note = [`about ${cr(r.listed)}`, ...boxesOf(r).filter((t) => t.wants.length).map((t) => `${t.name}${t.open ? " (open)" : " (sealed)"}`)];
     if (j === 7) note.push("stamps and punch cards; off room 2");
+    // The Minutes: the folio left in this department is said where it lies, as the briefing sheet says it.
+    const fb = boxesOf(r).find((b) => b.layers.slice(b.searched).some((l) => l.some((a) => a.name.startsWith("Minutes of the Board"))));
+    if (fb) note.push(`a folio of the Minutes, in the ${fb.name}`);
     if (r.door !== null && j !== 7) note.push(hasKey(s, j) ? "far door shut, key on the ring" : `far door shut (force ${r.door.force}), key kept in room ${r.door.elsewhere ?? j}`);
     return { room: j, name: r.name, note: note.join(", ") };
   });
