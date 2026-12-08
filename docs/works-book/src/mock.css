@@ -1,0 +1,12 @@
+
+/* drawn mock-ups of screens */
+.mock{border:1.5px solid var(--ink);border-radius:6px;background:var(--panel);overflow-x:auto}
+.mock svg{display:block;width:100%;min-width:560px;height:auto}
+.mock .cap{font-family:var(--mono);font-size:.74rem;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);padding:.45rem .7rem;border-top:1px solid var(--rule);margin:0;max-width:none}
+.m-bg{fill:var(--panel)} .m-dark{fill:var(--term)} .m-bar{fill:var(--bar)} .m-en{fill:var(--enamel)} .m-hi{fill:var(--lamp)} .m-sig{fill:var(--signal)} .m-ink{fill:var(--ink)} .m-rule{fill:var(--rule)} .m-paper{fill:var(--paper)}
+.m-none{fill:none}
+.s-ink{stroke:var(--ink);stroke-width:1.5} .s-dim{stroke:var(--rule);stroke-width:1.2} .s-hi{stroke:var(--lamp);stroke-width:2.5} .s-sig{stroke:var(--signal);stroke-width:2} .s-term{stroke:var(--term-dim);stroke-width:1.2} .s-en{stroke:var(--enamel);stroke-width:2}
+.s-dash{stroke-dasharray:5 4}
+.t{font-family:var(--mono);font-size:11px;fill:var(--ink)} .t-dim{font-family:var(--mono);font-size:10px;fill:var(--ink-2)} .t-b{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--ink)}
+.t-h{font-family:var(--display);font-size:17px;font-weight:700;letter-spacing:.04em;fill:var(--ink)} .t-term{font-family:var(--mono);font-size:11px;fill:var(--term-ink)} .t-term-hi{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--term-hi)} .t-term-dim{font-family:var(--mono);font-size:10px;fill:var(--term-dim)}
+.t-en{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--enamel-ink)} .t-lamp{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--lamp-ink)} .t-sig{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--signal)}

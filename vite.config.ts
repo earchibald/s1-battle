@@ -31,5 +31,15 @@ export default defineConfig({
     // `ws` carries the API's sockets (seat, watch, feed) through the dev server too.
     proxy: { "/api": { target: `http://localhost:${process.env.API_PORT ?? 8787}`, changeOrigin: true, ws: true } },
   },
-  build: { outDir: "dist", sourcemap: true },
+  // Two pages: the arena (index.html) and the prototype of the larger game (works.html).
+  build: {
+    outDir: "dist",
+    sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        works: fileURLToPath(new URL("./works.html", import.meta.url)),
+      },
+    },
+  },
 });

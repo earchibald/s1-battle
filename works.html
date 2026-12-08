@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b463a" />
+    <meta name="color-scheme" content="dark" />
+    <title>The Works (prototype)</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2312241f'/%3E%3Crect x='3' y='7' width='10' height='6' fill='%23f0b63a'/%3E%3Crect x='10' y='3' width='2' height='5' fill='%23f0b63a'/%3E%3C/svg%3E" />
+    <!-- The fonts load beside the page rather than in front of it: the first paint does not wait on them, and they
+         swap in when they arrive (display=swap). Everything else the first frame needs is inlined below. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+    <style>
+      /* The first frame, before the script and the stylesheet arrive: the page's colours and the strip's band, so the
+         screen opens dark and framed, never white. works/ui/works.css takes over from here. */
+      html { background: #0f211b; color: #e4ede4; color-scheme: dark; }
+      body { margin: 0; background: #0f211b; font: 15px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .first-frame { min-height: 100vh; }
+      .first-frame .ff-strip { background: #1b463a; min-height: 92px; border-bottom: 3px solid #e4ede4; padding: 14px 16px; box-sizing: border-box; }
+      .first-frame .ff-title { font: 900 31px/0.86 "Big Shoulders Display", "Arial Narrow", sans-serif; letter-spacing: 0.01em; text-transform: uppercase; color: #f2f6ec; }
+      .first-frame .ff-hooter { background: #13291f; height: 31px; }
+      .first-frame .ff-note { padding: 22px 16px; font: 13px/1.4 ui-monospace, Menlo, monospace; color: #9fb4a7; }
+      @media (max-width: 700px) { .first-frame .ff-strip { min-height: 200px; padding: 9px 12px; } .first-frame .ff-title { font-size: 23px; } }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="first-frame" aria-busy="true">
+        <div class="ff-strip"><div class="ff-title">The Works</div></div>
+        <div class="ff-hooter"></div>
+        <p class="ff-note">Opening the gate.</p>
+        <noscript><p class="ff-note">The Works runs in the browser and needs JavaScript switched on.</p></noscript>
+      </div>
+    </div>
+    <script>
+      // If the works never draw (a fault while loading), say so rather than leave the gate opening for ever.
+      setTimeout(function () {
+        var n = document.querySelector(".first-frame .ff-note");
+        if (n) n.textContent = "The gate did not open. The fault is in the browser console. Reloading the page may clear it.";
+      }, 6000);
+    </script>
+    <script type="module" src="/works/main.ts"></script>
+  </body>
+</html>
