@@ -230,7 +230,13 @@ due in 6 to 8                                               due in 3 ticks
 You have 27 charge. With the fixer. The visit takes the 14.00 box on your day sheet.
 ```
 
-The row of rooms runs on to room 7. Once clocked in, the same row stays at the top with the visitor and the watchman marked on it. Below it are the time card, a plan of the room the visitor is in, the three beats of the coming turn with the tender's one act, and what is carried. Four folds hold the full sheet, the other floors, the town's papers and the other visitors.
+The row of rooms runs on to room 7. The sheet also says that the visitor goes in on foot with one small machine, the tender, and shows each of the seven patterns as a card with its drawing, what it carries and its one act.
+
+Once clocked in, a night is one screen with nothing to scroll on a desk. A line at the head says what stage the night is at and what to do next, with the last thing that happened and the night's aim under it. The rooms are a strip below that, with the visitor and the watchman marked on it and when he is due in each room.
+
+The room itself is a board. Each spot in the room is a column: the door, the aisle, the desks, the far wall. In a column are the things at that spot, each with its acts as buttons, and last a button to stand there. Under the columns are three rows, one a beat, which show where each Company unit will be on that beat and what it does to anyone it meets. A spot a unit will cross is marked red and a clear one is not, so a button to stand somewhere says what it gains: "clear of the polisher, beat 2", or that it gains nothing. Choosing an act fills the beat and moves on to the next.
+
+Beside the board are the time card, the advice, the walks between turns and what is carried. The advice is a note the colour of paper, always in the same place. It gives the next free step, or three beats to pencil in, and the acts it names carry a small tag of the same colour. Amber is kept for what is chosen. The tender's one act has a strip of its own under the board, headed with the tender's name and drawing. The night book, the directory, the first-visit notes and the keys each open over the board at one press.
 
 ## Tickets and the State of the Works
 
@@ -338,6 +344,6 @@ The figures below were taken by a script driving the page at 390 pixels wide and
 Two faults stand at this width.
 
 - Buttons outside a face are 22 to 29 pixels high, which is small for a thumb.
-- The lettering on the three drawings is too small to read: about 6 pixels high on the wall, 5 on a level's plan and 4 on the Offices' plan of a room.
+- The lettering on the three drawings is too small to read: about 6 pixels high on the wall and 5 on a level's plan. A night in the Offices has nothing under 11: there the room's spots are stacked down the page, each with its three beats, and the stage line, the advice and the button to play stay fixed at the foot.
 
-Unsettled: whether a visit to the Offices or a session at the bench is something to offer on a telephone at all, given that the workbench alone is eight screens long and the Offices' sheets are longer.
+Unsettled: whether a session at the bench is something to offer on a telephone at all, given that the workbench alone is eight screens long. A night in the Offices is about three screens long there.
