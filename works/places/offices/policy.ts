@@ -22,7 +22,8 @@ const WING: Record<number, number> = { 0: 1, 1: 1, 2: 1, 7: 1, 3: 1, 4: 1.5, 5: 
 const GUARD = 20, HOLD = 2, TAKE = 60, FEED = 40, ARRIVE = 60, READ_MORE = 0.4, KNOCK = 120, FREE_T = 8, PAID_T = 32, UNDER_TORCH = 5;
 const SWAP = 170, NEAR = 110, WATCH = 2, MOP_T = 30, CHARGE_COST = 27;
 
-interface MInfo { name: string; kind: string; push: number; dist: Record<number, number>[]; known: boolean }
+/** `unk[c]`: the caller does not know where it stands on beat c (nothing posted or read, or a noise since): `dist[c]` is a guess. */
+interface MInfo { name: string; kind: string; push: number; dist: Record<number, number>[]; known: boolean; unk: boolean[] }
 interface PP { spot: number; cap: number; held: number; paper: boolean; stamps: number; cards: number; pockets: number; incov: string | null; risk: [number, number] | null }
 interface St {
   open: Record<string, boolean>; left: Record<string, number>; stamped: Record<string, boolean>; sigs: Record<string, string[]>; clock: boolean;
@@ -33,10 +34,14 @@ interface BoxInfo { spot: number; left: number; evs: number[]; mode: "open" | "s
 /**
  * A turn planned beside somebody else in the room. `mates`: the others who can sign a seal for two. `fixed`: the other's three
  * acts, taken as settled (they act first on each beat, as the person does in a turn), with `covers` the cover each beat puts
- * them in. `mateStamps`: stamps the others hold, so a seal they can finish is worth signing. `hideOnly`: keep out of sight and
- * work nothing. `seeTorch`: this caller is watching the torch. `keepSeals`: break no seal that wants two names.
+ * them in, and `bot` their tender's act. Whatever the other will do this turn is theirs: this caller does not stamp a seal they
+ * stamp, sign or counter-stamp past what a seal wants, punch a clock they punch, read a record they read, feed a machine they
+ * feed, or set its tender on a lock theirs is on. `mateStamps`: stamps the others hold, so a seal they can finish is worth
+ * signing. `hideOnly`: keep out of sight and work nothing. `seeTorch`: this caller is watching the torch. `keepSeals`: break no
+ * seal that wants two names. `safe`: never stand on a spot where a knocking machine may be on that beat without the caller
+ * knowing it (see `blindSpots`), unless the tender shields or holds then: the careful caller's advice to a person.
  */
-export interface PairCtx { mates: string[]; fixed?: { name: string; acts: Act[] }; covers?: (string | null)[]; mateStamps?: number; hideOnly?: boolean; seeTorch?: boolean; keepSeals?: boolean }
+export interface PairCtx { mates: string[]; fixed?: { name: string; acts: Act[]; bot?: BotAct | null }; covers?: (string | null)[]; mateStamps?: number; hideOnly?: boolean; seeTorch?: boolean; keepSeals?: boolean; safe?: boolean }
 type DoorJob = { bot: BotAct; help: boolean } | null;
 
 let errand = 0;
@@ -56,12 +61,14 @@ function machinesInfo(s: Visit, idx: number): MInfo[] {
   const room = s.rooms[idx]!, n = room.spots.length, lamp = E.lampIn(s, idx);
   return E.liveMachines(room).map((m) => {
     let known = true;
+    const unk = [false, false, false];
     const dist = [0, 1, 2].map((c) => {
       const k = s.known[`${idx}:${m.name}:c${c}`];
       let d: Record<number, number> = {};
       if (k === undefined) {
-        known = false;
-        const pr = PRIOR[`${room.kind}:${m.name}`] ?? [0];
+        known = false; unk[c] = true;
+        // A machine of a kind not in the table may be anywhere in the room.
+        const pr = PRIOR[`${room.kind}:${m.name}`] ?? room.spots.map((_x, i) => i);
         for (const sp of pr) d[sp] = (d[sp] ?? 0) + 1 / pr.length;
       } else d[k] = 1;
       if (lamp >= E.LAMP_ROUGH && room.rough === m.name) {
@@ -76,8 +83,17 @@ function machinesInfo(s: Visit, idx: number): MInfo[] {
       }
       return d;
     });
-    return { name: m.name, kind: m.kind, push: m.push, dist, known };
+    return { name: m.name, kind: m.kind, push: m.push, dist, known, unk };
   });
+}
+/**
+ * The spots of room idx where a knocking machine may stand on beat c (0 to 2) without the caller knowing it: its round is not
+ * posted, not read, and not shown by a lamp, or a noise has put it out of date. For the screen and the careful caller's advice.
+ */
+export function blindSpots(s: Visit, idx: number, c: number): number[] {
+  const out = new Set<number>();
+  for (const m of machinesInfo(s, idx)) if (m.kind === "knock" && m.unk[c]) for (const sp of Object.keys(m.dist[c]!)) out.add(Number(sp));
+  return [...out].sort((a, b) => a - b);
 }
 /** [stamps needed, can this person finish the seal with `spare` stamps] */
 function sealNeed(s: Visit, idx: number, bx: Box, p: Person, spare: number, mates: string[] = []): [number, boolean] {
@@ -101,6 +117,10 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   const torch = E.wmIn(s, idx) ? s.wmRound.map((x) => Math.min(x, n - 1)) : null;
   if (torch && !s.book && !pair?.seeTorch) return null;
   const mates = pair?.mates ?? [];
+  const strict = !!pair?.safe, fx = pair?.fixed;
+  /** The other does this act on this target at some beat (after beat `after`, when given). */
+  const fxDoes = (v: string, tg: string | null, after = -1) => !!fx && fx.acts.some(([fv, ft], k) => k > after && fv === v && ft === tg);
+  const fxBot = fx?.bot ?? null;
   const kn = torch ? UNDER_TORCH : 1, later = p.boxes > 1 ? 1.0 : 0.1;
   const acts: PAct[] = [];
   let busy: BotAct | null = doorJob ? doorJob.bot : null, noisy = false;
@@ -118,7 +138,7 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
       const spare = E.stampsOf(p) - (b.name === "strongroom" ? 0 : reserveStamps);
       const ok = sealNeed(s, idx, b, p, spare + (pair?.mateStamps ?? 0), mates)[1];
       mode = ok ? "seal" : null;
-      if (!ok && busy === null && !pair?.hideOnly && !(pair?.keepSeals && b.wants.includes("two"))) {
+      if (!ok && busy === null && !pair?.hideOnly && !(pair?.keepSeals && b.wants.includes("two")) && !(fxBot && fxBot[2] === b.name)) {
         // Under a dictaphone a careful caller keeps the tread for the strongroom's cuts, and makes no cut it cannot make quietly.
         const quiet = t.silent - (b.name === "strongroom" || !s.listen || loud ? 0 : reserveSaw);
         if (b.brute.cut !== undefined && t.tool === "saw" && t.uses - (b.name === "strongroom" ? 0 : reserveSaw) >= 1 && (quiet > 0 || (!torch && !(s.listen && !loud)))) {
@@ -145,7 +165,7 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   const spotOfThing: Record<string, number> = {};
   for (const th of room.things) if (th.t !== "machine") spotOfThing[th.name] = th.spot;
   const workLeft = Object.values(boxes).reduce((a, v) => a + (v.mode ? v.left : 0), 0);
-  for (const th of room.things) if (th.t === "read" && !th.read && workLeft > 1 && ms.some((m) => m.name === th.of && !m.known)) acts.push(["read", th.name]);
+  for (const th of room.things) if (th.t === "read" && !th.read && (workLeft > 1 || (strict && workLeft > 0)) && ms.some((m) => m.name === th.of && !m.known)) acts.push(["read", th.name]);
   const readVal = 25 + (more ? READ_MORE : 0.08) * Object.values(boxes).reduce((a, v) => a + (v.mode ? v.evs.reduce((x, y) => x + y, 0) : 0), 0);
   const arrive = E.projectWatch(s, 1)[0] === idx && idx !== 0;
   // Where the watchman keeps no book his torch cannot be dodged: to be in cover when he walks in is worth nearly any drawer.
@@ -208,9 +228,13 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     if (verb === "idle") {
       if (pp.incov && !st.cov.includes(pp.incov)) { st.cov.push(pp.incov); return ["hide", pp.incov]; }
       const risk = (sp: number) => {
-        let pk = 1;
-        for (const [m, pb] of danger(st, c, sp, true)) if (m.kind === "knock" || (m.kind === "take" && pp.paper)) pk *= 1 - pb;
-        return (1 - pk) * knockCost(pp) * kn + (torch && torch[c] === sp ? 1e5 : 0);
+        let pk = 1, blind = false;
+        for (const [m, pb] of danger(st, c, sp, true)) {
+          if (m.kind === "knock" || (m.kind === "take" && pp.paper)) pk *= 1 - pb;
+          if (strict && m.kind === "knock" && m.unk[noisy && c > 0 ? c - 1 : c]) blind = true;
+        }
+        // Advice keeps off a spot a machine may be on unseen: it stands there only if every spot is such a one.
+        return (1 - pk) * knockCost(pp) * kn + (torch && torch[c] === sp ? 1e5 : 0) + (blind ? 1e4 : 0);
       };
       let best: [number, number] = [Infinity, 0];
       for (let sp = 0; sp < n; sp++) { const r = risk(sp) + (sp === pp.spot ? 0 : 0.01); if (r < best[0]) best = [r, sp]; }
@@ -224,10 +248,12 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     if (verb === "take") sp = floor[tg!]!.spot ?? 1;
     else if (verb === "feed") {
       const m = ms.find((mm) => mm.name === tg)!;
-      if (pp.cards <= 0 || st.gone.includes(tg!)) return null;
+      if (pp.cards <= 0 || st.gone.includes(tg!) || fxDoes("feed", tg)) return null;
       const d = Object.entries(m.dist[noisy && c > 0 ? c - 1 : c]!).sort((a, b) => b[1] - a[1])[0]!;
       if (d[1] < 0.99) return null;
       sp = Number(d[0]);
+      // The card stops the machine fed as the beat starts: it knocks nobody. Any other machine on that spot still acts.
+      st.gone.push(tg!);
     } else if (verb === "memo") sp = spotOfThing["director's desk"]!;
     else sp = spotOfThing[tg!]!;
     if (torch && torch[c] === sp) return null;
@@ -235,7 +261,8 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     for (const [m, pb] of danger(st, c, sp, true)) {
       const bad = m.kind === "knock" || (m.kind === "shut" && ["search", "stamp", "sign", "memo"].includes(verb)) || (m.kind === "take" && pp.paper);
       if (!bad) continue;
-      if (pb >= 0.99) {
+      // Advice to a person: a knocking machine that may be here unseen is treated as here, and wants the tender in front of it.
+      if (pb >= 0.99 || (strict && m.kind === "knock" && m.unk[noisy && c > 0 ? c - 1 : c])) {
         if (!guardOk || st.guard !== null) return null;
         if (guardOk[1] > m.push) { st.guard = [c, "hold", m.name]; st.score -= HOLD; }
         else if (guardOk[0] && m.kind === "knock") { st.guard = [c, "shield", p.name]; st.score -= GUARD; }
@@ -257,23 +284,31 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
       else { f = pp.cap >= 1 ? 1 : 0.3 * later; pp.cap = Math.max(0, pp.cap - 1); pp.held = Math.min(2, pp.held + 1); }
       pp.paper = true; st.score += val * f * ok * (st.rel[tg!] ?? 1);
     } else if (verb === "read") {
-      if (st.read.includes(tg!)) return null;
+      if (st.read.includes(tg!) || fxDoes("read", tg)) return null;
       st.read.push(tg!); st.score += readVal * ok;
     } else if (verb === "operate") {
-      if (st.clock || !clockNeeded) return null;
+      if (st.clock || !clockNeeded || fxDoes("operate", tg)) return null;
       st.clock = true; st.prog.strongroom = (st.prog.strongroom ?? 0) + 1; st.rel.strongroom = (st.rel.strongroom ?? 1) * ok;
       for (const b of Object.keys(boxes)) checkOpen(st, b);
     } else if (verb === "stamp") {
       const v = boxes[tg!]!;
       if (pp.stamps <= 0 || st.open[tg!]) return null;
-      if (v.wants.includes("stamp") && !st.stamped[tg!]) st.stamped[tg!] = true;
-      else if (v.wants.includes("two") && !v.pair && st.sigs[tg!]!.length < 2 && !st.sigs[tg!]!.includes("a counter-stamp")) {
+      if (v.wants.includes("stamp") && !st.stamped[tg!]) {
+        if (fxDoes("stamp", tg, c)) return null;               // the other stamps it later this turn
+        st.stamped[tg!] = true;
+      } else if (v.wants.includes("two") && !v.pair && st.sigs[tg!]!.length < 2 && !st.sigs[tg!]!.includes("a counter-stamp")) {
         if (!st.sigs[tg!]!.includes(p.name)) return null;       // a signature is free; keep the stamp
+        // The other's signature or counter-stamp, still to come this turn, finishes it: keep the stamp.
+        if ((fxDoes("sign", tg, c) && !st.sigs[tg!]!.includes(fx!.name)) || fxDoes("stamp", tg, c)) return null;
         st.sigs[tg!]!.push("a counter-stamp");
       } else return null;
       pp.stamps -= 1; st.prog[tg!] = (st.prog[tg!] ?? 0) + 1; st.rel[tg!] = (st.rel[tg!] ?? 1) * ok; checkOpen(st, tg!);
     } else if (verb === "sign") {
       if (st.open[tg!] || st.sigs[tg!]!.includes(p.name) || st.sigs[tg!]!.length >= 2) return null;
+      // Room is kept on the seal for what the other will still put on it this turn: their signature, or a counter-stamp.
+      const v = boxes[tg!]!, sg = st.sigs[tg!]!;
+      const coming = (fxDoes("sign", tg, c) && !sg.includes(fx!.name) ? 1 : 0) + (fxDoes("stamp", tg, c) && !v.pair && (!v.wants.includes("stamp") || st.stamped[tg!]) ? 1 : 0);
+      if (sg.length + coming >= 2) return null;
       st.sigs[tg!]!.push(p.name); st.prog[tg!] = (st.prog[tg!] ?? 0) + 1; st.rel[tg!] = (st.rel[tg!] ?? 1) * ok; checkOpen(st, tg!);
     } else if (verb === "take") {
       const a = floor[tg!]!;
@@ -284,7 +319,7 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
         pp.cap -= a.hands; pp.held = Math.min(2, pp.held + a.hands); st.score += a.value * ok;
       }
       st.taken.push(tg!);
-    } else if (verb === "feed") { pp.cards -= 1; st.gone.push(tg!); st.score += FEED; }
+    } else if (verb === "feed") { pp.cards -= 1; st.score += FEED; }
     else if (verb === "memo") {
       if (st.taken.includes("memo") || pp.stamps - stampsWanted(st) <= 0) return null;
       pp.stamps -= 1; st.taken.push("memo"); st.score += memoWorth(form!) * ok;
@@ -311,7 +346,9 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
     // Their search of a seal still shut is a beat lost: open it for them before it, where this caller can.
     else if (v === "search" && tg && boxes[tg] && !st.open[tg]) st.score -= boxes[tg]!.evs[0]!;
     else if (v === "stamp" && tg && boxes[tg]?.wants.includes("stamp") && !st.stamped[tg]) { st.stamped[tg] = true; checkOpen(st, tg); }
+    else if (v === "stamp" && tg && boxes[tg]?.wants.includes("two") && !boxes[tg]!.pair && !st.open[tg] && st.sigs[tg]!.length < 2 && !st.sigs[tg]!.includes("a counter-stamp")) { st.sigs[tg]!.push("a counter-stamp"); checkOpen(st, tg); }
     else if (v === "operate" && !st.clock) { st.clock = true; for (const b of Object.keys(boxes)) checkOpen(st, b); }
+    else if (v === "feed" && tg && !st.gone.includes(tg)) st.gone.push(tg);
   };
   const solve = (): { st: St; out: Act[] } | null => {
     let best: { sc: number; seq: Act[]; st: St } | null = null;
@@ -361,23 +398,54 @@ export function planTurn(s: Visit, p: Person, reserveStamps = 0, reserveSaw = 0,
   return { plan: { me: got.out, bot }, score };
 }
 
+/** What the careful caller would do: the plan, whether it is worth a box, and whether to look at the watchman's book first. */
+export interface Advice { plan: Plan; worth: boolean; readBook: boolean }
+const asIs = (p: Person): Act[] => [0, 1, 2].map((): Act => (p.cover ? ["hide", p.cover] : ["stay", null]));
+const sameMe = (a: Plan, b: Plan) => JSON.stringify(a.me) === JSON.stringify(b.me) && JSON.stringify(a.bot) === JSON.stringify(b.bot);
 /**
  * What the careful caller would do with this turn, for the planner's suggestions. `worth` is false when the turn would be
  * spent standing or hiding, or when what is in reach falls under what the scripted visitor asks of a box.
+ *
+ * It never puts the caller on a spot where a knocking machine may stand that beat unseen (`blindSpots`) unless the tender
+ * shields or holds then; with nothing safe worth a box it says so, or reads the record that gives the round.
+ *
+ * With the partner in the room (`mate`, on `order`, KEEP WITH ME if not given, or KEEP WATCH when `seeTorch`) it is planned
+ * round the partner's shown plan (`shown`, or the partner's answer to the person standing as they are): it leaves them their
+ * drawers, articles, cover, stamps, signatures, clock punch, records and machines, and counts on their signature where they
+ * give one. The partner's own plan (`partnerPlan`) is then made round this one and never doubles it.
+ *
+ * `readBook`: the caller is on a landing and nobody has looked at the watchman's book; looking is free (`E.board`).
  */
-export function advise(s: Visit, p: Person, mate: Person | null = null, seeTorch = false): { plan: Plan; worth: boolean } | null {
+export function advise(s: Visit, p: Person, mate: Person | null = null, seeTorch = false, order?: Order, shown?: Plan | null): Advice | null {
+  const room = s.rooms[p.room]!;
+  const readBook = room.kind === "landing" && !s.book && !s.noBook && p.out === null;
   // Where a machine's round is not known (nothing posted on the first floor, or a noise put it out of step), reading its record is worth more.
-  const blind = E.liveMachines(s.rooms[p.room]!).some((m) => [0, 1, 2].some((c) => s.known[`${p.room}:${m.name}:c${c}`] === undefined));
-  // With a neighbour in the room, a seal for two is a seal to sign.
-  const pc: PairCtx | null = mate && mate.out === null && mate.room === p.room ? { mates: [mate.name], seeTorch } : seeTorch ? { mates: [], seeTorch } : null;
-  const got = planTurn(s, p, 0, 0, null, blind, pc);
-  if (!got) return null;
+  const blind = E.liveMachines(room).some((m) => [0, 1, 2].some((c) => s.known[`${p.room}:${m.name}:c${c}`] === undefined));
+  const ord: Order = order ?? (seeTorch ? "watch" : "with");
+  const withMate = !!mate && mate !== p && mate.out === null && p.out === null && mate.room === p.room && mate.boxes > 0;
+  // A partner who works (KEEP WITH ME, WORK THE ROOM) signs a seal for two, and may stamp what the person cannot.
+  const works = withMate && (ord === "with" || ord === "work");
+  const base: PairCtx = { mates: works ? [mate!.name] : [], seeTorch, safe: true, mateStamps: works ? E.stampsOf(mate!) : 0 };
+  const around = (theirs: Plan | null) => planTurn(s, p, 0, 0, null, blind, theirs && withMate
+    ? { ...base, fixed: { name: mate!.name, acts: theirs.me, bot: theirs.bot }, covers: coversOf(s, mate!, theirs.me) } : base);
+  const answer = (mine: Plan): Plan | null => { try { return partnerPlan(s, mate!, p, mine, ord); } catch { return null; } };
+  let got = around(withMate ? shown ?? answer({ me: asIs(p), bot: null }) : null);
+  // The partner answers the plan; the plan is made again round that answer, until the two settle (three rounds at most).
+  for (let i = 0; withMate && got && i < 3; i++) {
+    const theirs = answer(got.plan);
+    if (!theirs) break;
+    const again = around(theirs);
+    if (!again || sameMe(again.plan, got.plan)) break;
+    got = again;
+  }
+  if (!got) return readBook ? { plan: { me: asIs(p), bot: null }, worth: false, readBook } : null;
   const first = (p.turnsIn[String(p.room)] ?? 0) === 0;
   const idle = got.plan.me.every(([v]) => v === "hide" || v === "stay");
-  return { plan: got.plan, worth: !idle && got.score >= (first ? FREE_T : PAID_T) };
+  return { plan: got.plan, worth: !idle && got.score >= (first ? FREE_T : PAID_T), readBook };
 }
 
-export interface Tally { turns: number; knocks: number; forced: number; idleHides: number; notes: string[] }
+/** `orders`: each change the partner made to its own order (never the person's presses), with the lines it printed then. */
+export interface Tally { turns: number; knocks: number; forced: number; idleHides: number; notes: string[]; orders: { from: Order; to: Order; lines: string[] }[] }
 
 /** One scripted visit by the person named, from the lift landing to a lift. Plays the model directly; charges nothing outside it. */
 export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; store?: "auto" | "never"; greedy?: boolean; log?: string[]; partner?: string; order?: Order } = {}): Tally {
@@ -393,16 +461,20 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
   // Where the watchman keeps no book, a careful pair sets the partner to KEEP WATCH while he is in the room or due in it, and back.
   const watchOrder = () => {
     if (!m || !together() || s.book || (order !== "with" && order !== "watch")) return;
-    order = E.wmIn(s, p.room) || (E.projectWatch(s, 1)[0] === p.room && p.room !== 0) ? "watch" : "with";
+    const now: Order = E.wmIn(s, p.room) || (E.projectWatch(s, 1)[0] === p.room && p.room !== 0) ? "watch" : "with";
+    // The scripted person's own press, said in the log as the screen says a press.
+    if (now !== order) opts.log?.push(`You told ${m.name}: ${now === "watch" ? "KEEP WATCH" : "KEEP WITH ME"}.`);
+    order = now;
   };
   const upkeep = (walkedWith = false) => {
     if (!m || m.out !== null) return;
     if (p.out !== null) { const home = sendHome(s, p, m); opts.log?.push(...home); return; }
     const r = mateUpkeep(s, p, m, order, walkedWith);
+    if (r.order !== order) tally.orders.push({ from: order, to: r.order, lines: r.lines });
     order = r.order; opts.log?.push(...r.lines);
   };
   const out6 = () => E.walksOut(s, 6);
-  const tally: Tally = { turns: 0, knocks: 0, forced: 0, idleHides: 0, notes: [] };
+  const tally: Tally = { turns: 0, knocks: 0, forced: 0, idleHides: 0, notes: [], orders: [] };
   let gaveUp = false, guard = 0, waited = 0;
   const done = new Set<number>();
   const inside = () => p.out === null;
@@ -533,6 +605,8 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
     let d = E.go(s, who, on ? nxt : "back");
     if (!d.ok && d.text[0]!.startsWith("The far door")) { if (s.passkeys > 0) d = E.go(s, who, nxt, true); else return false; }
     opts.log?.push(`WALK, ${p.boxes} boxes:`, ...d.text);
+    // A stamp on a landing shelf (one the partner left on its way home) is taken up while the caller has fewer than two.
+    if (d.ok && p.out === null) for (const a of [...(s.rooms[p.room]!.shelf ?? [])]) if (a.name === "stamp" && E.stampsOf(p) < 2) E.offShelf(s, p, `#${a.id}`);
     if (d.ok) upkeep(who.length > 1);
     return d.ok;
   };
@@ -707,25 +781,48 @@ export function scriptedVisit(s: Visit, name: string, opts: { spare?: number; st
 // ---- a neighbour signed in beside the person
 
 /**
- * The partner's standing order, set by the person with one press and no cost.
+ * The partner's standing order, set by the person with one press and no cost. It changes only by a press of the person's, or
+ * by rule with a line in the night book saying why: the one rule is that a partner whose card is down to its walk out and one
+ * box more starts for home (`mateUpkeep`).
  *   with   KEEP WITH ME: works the room the person is in, and walks where the person walks.
- *   work   WORK THE ROOM: works the room it is in, and stays to work it when the person walks on; then comes after them.
- *   watch  KEEP WATCH: hides every beat and calls the torch; walks where the person walks.
- *   wait   WAIT HERE: stays on the landing it is on.
+ *   work   WORK THE ROOM: works the room beside the person as KEEP WITH ME does. When the person walks on it stays behind while a
+ *          turn alone there is worth a box (in a room it has worked), then comes after them, and stays behind again in the next
+ *          room it works. With nothing worth a box where it stands it walks with the person, as KEEP WITH ME.
+ *   watch  KEEP WATCH: does no searching; hides every beat and calls the torch; walks where the person walks.
+ *   wait   WAIT HERE: stays where it is. The night gives it only on a landing (night.ts `orderRefused`).
  *   home   GO HOME: walks to the nearest lift and leaves with what it carries.
  */
 export type Order = "with" | "work" | "watch" | "wait" | "home";
 export const ORDERS: Order[] = ["with", "work", "watch", "wait", "home"];
 /**
  * Does a walk by the person into room `to` take the partner along, on the same tick? Under KEEP WITH ME and KEEP WATCH, always;
- * under GO HOME, when that room is the partner's next on its way to the lift.
+ * under WORK THE ROOM, when it has no turn alone worth a box where it stands (`workAlone`; needs `s`); under GO HOME, when that
+ * room is the partner's next on its way to the lift.
  */
 export function follows(order: Order, mate: Person, you: Person, s?: Visit, to?: number | "back"): boolean {
   if (mate.out !== null || you.out !== null || mate.room !== you.room) return false;
   if (order === "with" || order === "watch") return true;
+  if (order === "work") return !!s && workAlone(s, mate) === null;
   if (order !== "home" || !s || to === undefined) return false;
   const j = to === "back" ? s.rooms[you.room]!.back : to, w = E.liftWalks(s, mate.room).find((x) => x.open);
   return j !== null && !!w && w.walks > 0 && E.path(mate.room, w.lift)[1] === j;
+}
+/**
+ * WORK THE ROOM: the turn the partner would play alone where it stands, or null. It works only a room it has already played a
+ * turn of work in (so it does not stop in rooms it passes through to catch up), only with the watchman elsewhere, only with
+ * boxes for the turn, the walk out and one more, and only if the turn is worth a box.
+ */
+export function workAlone(s: Visit, mate: Person): Plan | null { return workWhy(s, mate).plan; }
+function workWhy(s: Visit, mate: Person): { plan: Plan | null; why: "out" | "passing" | "watchman" | "card" | "done" | "" } {
+  const j = mate.room;
+  if (mate.out !== null || mate.boxes <= 0) return { plan: null, why: "out" };
+  if ((mate.turnsIn[String(j)] ?? 0) === 0 || s.rooms[j]!.kind === "landing") return { plan: null, why: "passing" };
+  if (E.wmIn(s, j) || E.heldUp(s, j)) return { plan: null, why: "watchman" };
+  if (mate.boxes - 1 <= E.walksOut(s, j) + 1) return { plan: null, why: "card" };
+  let got: { plan: Plan; score: number } | null = null;
+  try { got = planTurn(s, mate, 0, 0, null, true, { mates: [], keepSeals: true }); } catch { got = null; }
+  if (!got || got.score < PAID_T || got.plan.me.every(([v]) => v === "hide" || v === "stay")) return { plan: null, why: "done" };
+  return { plan: got.plan, why: "" };
 }
 /** Is the partner watching the torch for the person this turn? */
 export function torchCalled(order: Order, mate: Person | null, you: Person): boolean {
@@ -759,7 +856,9 @@ function jointBot(s: Visit, mate: Person, c: number): BotAct | null {
 /**
  * The partner's turn, as the best answer to the person's (the paper model's `respond`, for one other): the person's three acts
  * are taken as settled, so the partner never searches a drawer the person will search, never takes what the person takes off
- * the floor, never gets into the cover the person is in on that beat, and signs a seal for two the person is signing. A beat
+ * the floor, never gets into the cover the person is in on that beat, and signs a seal for two the person is signing. Nor does
+ * it stamp a seal the person stamps, sign or counter-stamp a seal past what it wants, punch a clock the person punches, read a
+ * record the person reads, feed a machine the person feeds, or set its tender on a lock the person's tender is on. A beat
  * the person spends shouldering the far door or helping the partner's tender is a beat the partner spends on the same thing.
  * Null when the partner is not in this turn (not in the room, out, or on a full card).
  */
@@ -767,7 +866,7 @@ export function partnerPlan(s: Visit, mate: Person, you: Person, yourPlan: Plan,
   if (mate.out !== null || you.out !== null || mate.room !== you.room || mate.boxes <= 0) return null;
   const me: Act[] = [0, 1, 2].map((c): Act => yourPlan.me[c] ?? ["stay", null]);
   const covers = coversOf(s, you, me);
-  const pc: PairCtx = { mates: [you.name], fixed: { name: you.name, acts: me }, covers, mateStamps: E.stampsOf(you), seeTorch: order === "watch",
+  const pc: PairCtx = { mates: [you.name], fixed: { name: you.name, acts: me, bot: yourPlan.bot }, covers, mateStamps: E.stampsOf(you), seeTorch: order === "watch",
     hideOnly: order !== "with" && order !== "work", keepSeals: true };
   let plan: Plan;
   try { plan = planTurn(s, mate, 0, 0, null, true, pc)?.plan ?? hideAround(s, mate, covers); } catch { plan = hideAround(s, mate, covers); }
@@ -778,14 +877,33 @@ export function partnerPlan(s: Visit, mate: Person, you: Person, yourPlan: Plan,
   });
   return plan;
 }
-/** The partner on a landing: punches the clock, and sends up the tube what will go. Costs nothing. */
-function landingChores(s: Visit, mate: Person, out: string[]): void {
+/**
+ * The partner on a landing, all of it free: looks at the watchman's book if nobody has, punches the clock, sends up the tube what
+ * will go (whatever it carries, found or handed to it), and, working beside a person who has a stamp or a punch card when it has
+ * none, takes one of that kind off the shelf. It takes nothing else off a shelf: what is left there may be the person's.
+ */
+function landingChores(s: Visit, mate: Person, out: string[], you: Person | null = null, order: Order | null = null): void {
   const room = s.rooms[mate.room]!;
   if (mate.out !== null || room.kind !== "landing") return;
+  if (!s.book && !s.noBook && E.board(s, mate).ok) out.push(`${mate.name} looked at the watchman's book on the landing: from now on his torch is shown before a turn in a room with him.`);
   if (mate.room !== 0 && !mate.clocked.includes(mate.room) && mate.boxes > 0) { const d = E.punchClock(s, mate); if (d.ok) out.push(...d.text); }
   const left = E.tubeOf(s) - (mate.tubed[String(mate.room)] ?? 0);
   const best = E.carried(mate).filter((a) => a.tube && a.hands === 1).sort((x, y) => y.value - x.value).slice(0, Math.max(0, left));
   if (best.length) { E.tube(s, mate, best.map((a) => `#${a.id}`)); out.push(`${mate.name} sent ${best.map(E.worth).join(", ")} up the tube.`); }
+  if (you && you.out === null && (order === "with" || order === "work") && room.shelf) {
+    for (const [name, has] of [["stamp", E.stampsOf], ["punch card", E.cardsOf]] as const) {
+      const a = room.shelf.find((x) => x.name === name);
+      if (a && has(mate) === 0 && has(you) >= 1 && E.offShelf(s, mate, `#${a.id}`).ok) out.push(`${mate.name} took a ${name} off the landing shelf.`);
+    }
+  }
+}
+/** Going home with the person still inside: stamps and punch cards are of more use to the person than to the hatch, so they are left on this landing's shelf. */
+function leaveTools(s: Visit, mate: Person, you: Person | null, out: string[]): void {
+  const shelf = s.rooms[mate.room]!.shelf;
+  if (!you || you.out !== null || !shelf) return;
+  const left: string[] = [];
+  for (const a of [...mate.pockets, ...mate.hands].filter((x) => x.name === "stamp" || x.name === "punch card")) if (E.drop(s, mate, `#${a.id}`).ok) left.push(a.name);
+  if (left.length) out.push(`${mate.name} left ${left.map((n) => `a ${n}`).join(" and ")} on the shelf of room ${mate.room} for you.`);
 }
 /** The partner's own turn where it stands, if the watchman is in that room and the person is not: it keeps out of his sight. */
 function holdTurn(s: Visit, you: Person, mate: Person, out: string[]): boolean {
@@ -804,11 +922,12 @@ function stepToward(s: Visit, mate: Person, to: number, out: string[]): boolean 
   return d.ok;
 }
 /** On for the nearest lift with an open way, and out by it with what it carries. */
-function homeStep(s: Visit, mate: Person, out: string[]): boolean {
+function homeStep(s: Visit, mate: Person, out: string[], you: Person | null = null): boolean {
   if (mate.out !== null) return false;
   const leave = () => {
     if (mate.out !== null || !E.liftsOf(s).includes(mate.room) || E.wmIn(s, mate.room)) return false;
     landingChores(s, mate, out);
+    leaveTools(s, mate, you, out);
     if (s.auditCash) for (const c of mate.hands.filter((a) => a.name === "petty cash")) E.load(s, mate, `#${c.id}`);
     out.push(...E.leave(s, mate).text);
     return true;
@@ -823,15 +942,16 @@ function homeStep(s: Visit, mate: Person, out: string[]): boolean {
  * What the partner does by itself after each press of the person's: a turn in hiding if the watchman holds it in another room
  * (so the person is never held up by a partner left behind), its free chores on a landing, going home once its card is down to
  * its walk out and one more, and one step of its order when it is not beside the person. Its turns and walks fill its own boxes
- * and pass a tick each. Returns the order, which it changes itself when it starts for home or has worked its room.
+ * and pass a tick each. Returns the order, which it changes by itself only when its card sends it home, with a line saying so.
  */
 export function mateUpkeep(s: Visit, you: Person, mate: Person, order: Order, walkedWith = false): { order: Order; lines: string[] } {
   const out: string[] = [];
   if (mate.out !== null) return { order, lines: out };
   for (let i = 0; i < 4 && holdTurn(s, you, mate, out); i++);
   if (mate.out !== null) return { order, lines: out };
+  // Whatever it holds, found or handed to it: one-hand things onto the tender, stamps and cards into a pocket.
   for (const a of mate.hands.filter((x) => x.hands < 2)) E.load(s, mate, `#${a.id}`);
-  landingChores(s, mate, out);
+  landingChores(s, mate, out, you, order);
   const w = E.walksOut(s, mate.room);
   if (order !== "home" && w < 99 && mate.boxes <= w + 1) {
     order = "home";
@@ -844,22 +964,25 @@ export function mateUpkeep(s: Visit, you: Person, mate: Person, order: Order, wa
   // the watchman's round for each of you. Otherwise it goes on alone.
   // Only a partner its card sends home waits to walk out with you: one you sent home goes at once.
   const shareWay = !apart && !E.liftsOf(s).includes(mate.room) && (walkedWith || (you.boxes <= mate.boxes + 1 && mate.boxes <= E.walksOut(s, mate.room) + 1));
-  if (order === "home" && !shareWay) homeStep(s, mate, out);
-  else if (order === "work" && apart) {
-    let got: { plan: Plan; score: number } | null = null;
-    try { got = planTurn(s, mate, 0, 0, null, true, { mates: [], keepSeals: true }); } catch { got = null; }
-    const first = (mate.turnsIn[String(mate.room)] ?? 0) === 0, j = mate.room;
-    if (got && !E.wmIn(s, j) && !E.heldUp(s, j) && mate.boxes - 1 > E.walksOut(s, j) + 1 && got.score >= (first ? FREE_T : PAID_T) && !got.plan.me.every(([v]) => v === "hide" || v === "stay")) {
-      out.push(`${mate.name} works room ${j} alone.`, ...E.resolve(s, { [mate.name]: got.plan }));
+  if (order === "home" && !shareWay) homeStep(s, mate, out, you);
+  else if (order === "work" && apart && you.out === null) {
+    // WORK THE ROOM left behind: a turn alone while one is worth a box, then after the person. The order stands, so it stays
+    // behind again in the next room it works.
+    const j = mate.room, w = workWhy(s, mate);
+    if (w.plan) {
+      out.push(`${mate.name} works room ${j} alone.`, ...E.resolve(s, { [mate.name]: w.plan }));
       for (const a of mate.hands.filter((x) => x.hands < 2)) E.load(s, mate, `#${a.id}`);
-    } else if (!E.wmIn(s, j) && !E.heldUp(s, j)) {
-      order = "with";
-      out.push(`${mate.name} has done what is worth a box in room ${j}, and comes after you.`);
-      stepToward(s, mate, you.room, out);
+    } else if (w.why !== "watchman") {
+      const step: string[] = [];
+      if (stepToward(s, mate, you.room, step)) {
+        if (w.why === "done") out.push(`${mate.name} has finished room ${j} and comes on after you.`);
+        else if (w.why === "card") out.push(`${mate.name} has not the boxes to work room ${j} alone and still walk out, and comes on after you.`);
+        out.push(...step);
+      }
     }
   } else if (order !== "wait" && apart && you.out === null) stepToward(s, mate, you.room, out);
   for (let i = 0; i < 4 && holdTurn(s, you, mate, out); i++);
-  if (mate.out === null && you.out === null && mate.room === you.room && (order === "with" || order === "watch")) landingChores(s, mate, out);
+  if (mate.out === null && you.out === null && mate.room === you.room && (order === "with" || order === "work" || order === "watch")) landingChores(s, mate, out, you, order);
   return { order, lines: out };
 }
 /**

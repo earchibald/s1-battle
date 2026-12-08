@@ -122,7 +122,8 @@ function mainsInvariant(ctx: Ctx, at: string): void {
   ctx.emit(EV.official, { who: "you", level: 2, name: "the Overman" });
   eq(p.articles.length, arts + 1, "the player's first official pays his key");
   ctx.emit(EV.strongroom, { who: "you", dept: "Wages" });
-  eq(p.punchTape, tape + 2, "first strongroom pays 2 punch tape");
+  // The 2 punch tape are the Offices' to pay with the visit (scripts/works-offices-night-check.ts): knock-on pays none.
+  eq(p.punchTape, tape, "first strongroom: knock-on pays no punch tape, the Offices do");
   ok(mods(st, "offices.shelves.Wages").length === 1, "a strongroom opened puts the department's files on the shelves");
   // A first run and first crates on the wall: in the resident's first era the Induction card pays them, once, and
   // knock-on records the firsts without paying them again. From Era 2 knock-on pays them (checked after the Audit below).

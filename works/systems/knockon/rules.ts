@@ -490,9 +490,10 @@ export function payFirst(ctx: Ctx, id: string, arg: string | number = "", name =
     text = `You beat ${him} on Level ${arg} for the first time. His key is yours to carry home (worth ${FIRST_PAY.key} cr).`;
   } else if (id === "boss") { p.brass += 3; text = `You beat ${name || "the post"} of ${HORIZONS[Number(arg) - 1] ?? "the horizon"} for the first time. 3 brass, and your name goes on the main's house.`; }
   else if (id === "strongroom") {
-    p.punchTape += 2;
+    // The strongroom's 2 punch tape are the Offices' to pay, once for each department in an era, on the gatehouse docket
+    // with the rest of the visit (offices.md, What a visit pays). Knock-on keeps the first and the files, and pays no tape.
     ctx.state.flags[`knockon.files.${arg}`] = true;
-    text = `Your first time into the ${arg} strongroom. 2 punch tape, and the department's files are yours to read for the era.`;
+    text = `Your first time into the strongroom in ${inDept(String(arg))} this era. The department's files are yours to read for the era. The 2 punch tape are paid at the gatehouse with the visit.`;
   } else if (id === "line") { ctx.addCredits(FIRST_PAY.line, "First line taken"); text = `Your first line taken this era. The Company pays the new keeper's allowance: ${FIRST_PAY.line} cr.`; }
   // A resident's first run and first crates on the wall are on the Induction card, which pays them once in a life. The
   // era's allowance for them starts with the resident's second era, so the same deed is never paid twice.

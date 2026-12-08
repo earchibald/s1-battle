@@ -17,6 +17,7 @@ import {
   townOffer, postTown, charterFee, openWeek, weekOpen, boutsOnGround, wallRoom, wallRefusal, rollLines, footingsRoom, layFootings, footGoods, giveMonument, charterRoom, trainRoom, waitsOnLamps, chairsOpen,
   clerkMayPick, drawLeft, whenIn, occupiedStreets, roomsOf, roomWant, WANT, opensAt, weekBook, shelfLabel, layCourse,
 } from "./rules";
+import { fileStatus } from "../offices/night";
 import { colourOf, drawPlaque, drawSchemeGrid, drawWall, svg } from "./wall";
 
 const TABS: [string, string][] = [["scheme", "The scheme"], ["train", "The train"], ["hall", "The meeting hall"], ["chest", "The chest and bonds"], ["house", "Your house"]];
@@ -580,6 +581,14 @@ function hallTab(el: HTMLElement, ctx: Ctx): void {
     })) : note("The town has founded nothing yet. It has a gate, a wall and a notice board."),
     s.founded.memorial ? h("div", h("h4", "The memorial"), s.memorial.length ? h("ul", s.memorial.slice(-10).reverse().map((m) => h("li", `${m.name}. ${m.fight}.`))) : note("No names cut yet.")) : null,
   ));
+  // Pending files the town has closed in the Offices: a plaque each, with the names that closed it (the flag is set in offices/night.ts).
+  const closedFiles = fileStatus(ctx).filter((f) => f.closed || ctx.state.flags[`offices.plaque.${f.file.id}`]);
+  if (closedFiles.length) papers.append(panel("Pending files, closed", h("div.tw-plaques", closedFiles.map(({ file, needs }) => drawPlaque({
+    heading: `${file.ref}, ${file.title.split(",")[0]!.toLowerCase()}`,
+    lines: ["Pending file, closed", file.plaque],
+    names: [...new Set(needs.map((n) => n.by).filter(Boolean))].map((name) => ({ name, you: name === ctx.state.player.name })),
+    foot: "Closed by the residents named, and entered in the Register",
+  })))));
   const works = s.works ?? {};
   papers.append(h("div.grid",
     panel("Town works, bought from the chest",

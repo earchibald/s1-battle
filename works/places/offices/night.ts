@@ -88,7 +88,15 @@ export function onSignature(ctx: Ctx, p: { id?: unknown; who?: unknown; kind?: u
   const ran = S.ran === now;
   const next22 = (t: number) => { while (hourOf(t) !== "22.00") t++; return t; };
   const at = Number.isInteger(named) && named >= now ? named : next22(now);
-  if (at > now + PAIR_AHEAD) return null;
+  if (at > now + PAIR_AHEAD) {
+    // Refused: said on the Offices' screen, the person's side, when the person is one of the two.
+    if (a === "you" || b === "you") {
+      const log = S.sigLog ?? (S.sigLog = []);
+      log.push({ at: now, text: `The signature slip with ${nameOf(ctx, a === "you" ? b : a)} named ${nightName(ctx, at)}, more than a week ahead. The gatehouse books a second signature no more than a week ahead, and did not book this one.` });
+      if (log.length > 8) log.splice(0, log.length - 8);
+    }
+    return null;
+  }
   const id = String(p.id ?? `${a}:${b}:${at}`);
   S.pairs = (S.pairs ?? []).filter((x) => x.id !== id && x.at >= now);
   const pair: Pair = { id, at, a, b };
@@ -376,7 +384,15 @@ export interface Slice {
    * Tonight's visit. Cleared at the whistle. `partner`: the neighbour who signed in and works the visit beside you, and the
    * standing order you gave them (KEEP WITH ME unless changed).
    */
-  night: { shift: number; dept: string; visit: Visit; card: string; opened: boolean; partner?: { id: string; name: string; pair?: string; order?: Order } } | null;
+  night: {
+    shift: number; dept: string; visit: Visit; card: string; opened: boolean; partner?: { id: string; name: string; pair?: string; order?: Order };
+    /** The strongroom opened tonight is the first in this department this era: 2 punch tape and a Register line (once each). */
+    first?: boolean;
+    /** Where the person's card ran out: the room, and the walks from it to a lift. Set on the press the card filled. */
+    overAt?: { room: number; walks: number };
+    /** What showed the person out, in one line for the docket's "Another time", the first line there. */
+    why?: string;
+  } | null;
   /** Residents asked at the lift for a second signature, and the whistle: one press a resident a night. */
   asked?: { at: number; who: string; came: boolean }[];
   inside: boolean;
@@ -537,7 +553,7 @@ export function conditions(ctx: Ctx, dept?: Dept): Condition[] {
 }
 function nightOpts(ctx: Ctx, dept?: Dept): E.NightOpts {
   const ko = dept ? knockOns(ctx, dept).map((x) => x.id) : [], floor = dept?.floor;
-  return { rough: E.ROUGH * ctx.mod(MOD.machinesRough, 1) * (dept ? FLOOR[dept.floor]?.rough ?? 1 : 1), lampBonus: Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))), publicRounds: floor !== "First floor", book: true, shelf: ctx.mod(MOD.lostProperty, 0) > 0,
+  return { rough: E.ROUGH * ctx.mod(MOD.machinesRough, 1) * (dept ? FLOOR[dept.floor]?.rough ?? 1 : 1), lampBonus: Math.max(0, Math.round(ctx.mod(MOD.lamp, 0))), publicRounds: floor !== "First floor", book: false, shelf: ctx.mod(MOD.lostProperty, 0) > 0,
     ...(ko.includes("watchDouble") ? { noRest: true } : {}), ...(ko.includes("shelves") && dept ? { openShelves: dept.gen } : {}),
     ...(floor === "Second floor" ? { roundFrom: 3, noBook: true } : {}), ...(floor === "Basement" ? { lifts: [0], wet: ctx.mod(MOD.basementDry, 0) > 0 ? [] : [4, 5] } : {}),
     ...(dept?.id === "post" ? { tube: 4 } : {}), ...(dept?.id === "timekeeper" ? { clockAdds: 6 } : {}), ...(dept?.id === "personnel" ? { listen: 2 } : {}), ...(dept?.id === "accounts" ? { auditCash: true } : {}) };
@@ -614,6 +630,59 @@ function say(ctx: Ctx, lines: string[]): void {
   const S = sl(ctx);
   S.log.push(...lines);
   if (S.log.length > 60) S.log.splice(0, S.log.length - 60);
+  pressLines?.push(...lines);
+}
+/**
+ * The lines said during one press of the person's, the partner's included, so that what showed the person out can be read
+ * back off them. Begun by press() and ended by noteOut(), within the one call: never stored, so nothing hangs on it.
+ */
+let pressLines: string[] | null = null;
+interface Pre { divert: number | null }
+function press(ctx: Ctx): Pre {
+  pressLines = [];
+  return { divert: sl(ctx).night?.visit.divert ?? null };
+}
+/** After a press: where the card ran out, if it did, and what showed the person out, if anything did. */
+function noteOut(ctx: Ctx, pre: Pre | null): void {
+  const n = sl(ctx).night, lines = pressLines ?? [];
+  pressLines = null;
+  if (!n) return;
+  const s = n.visit, p = s.people.find((q) => q.you);
+  if (!p) return;
+  if (p.over && !n.overAt) n.overAt = { room: p.room, walks: E.walksOut(s, p.room) };
+  if (p.out === "shown out" && !n.why) n.why = whyOut(s, p, n.overAt, lines, pre?.divert ?? null);
+}
+/**
+ * What showed the person out and how it could have been seen coming, in one line for the docket: the torch (on which beat, at
+ * which spot, and what would have shown it), a full card (where it ran out and how far that was from a lift), or a noise that
+ * brought the watchman or turned his torch. `lines` are the press's lines; `divert` is the room he was making for to listen
+ * when the press began. The whistle is said by whistle() itself.
+ */
+/** "2 walks from a lift", "on a lift landing", or "with no open way to a lift". */
+const fromLift = (w: number): string => (w >= 99 ? "with no open way to a lift" : w === 0 ? "on a lift landing" : `${E.num(w, "walk")} from a lift`);
+export function whyOut(s: Visit, p: Person, overAt: { room: number; walks: number } | undefined, lines: string[], divert: number | null): string {
+  const room = s.rooms[p.room]!, here = `room ${p.room}, the ${room.name}`;
+  if (p.over) {
+    const at = overAt ?? { room: p.room, walks: E.walksOut(s, p.room) };
+    const found = at.room === p.room ? "and the watchman came for you there" : `and the watchman came for you and found you in room ${p.room}`;
+    return `Your card ran out in room ${at.room}, ${fromLift(at.walks)}, ${found}. On a full card he leaves his round and comes a room a tick. The card shows the walks to a lift beside the boxes left: start back while the boxes still cover the walk.`;
+  }
+  const covers = room.cover.map((c) => c.name), theCover = covers.length ? `the ${covers.join(" or the ")}` : "";
+  const i = lines.findIndex((l) => /torch found you at /.test(l));
+  const m = i >= 0 ? lines[i]!.match(/torch found you at (the .+?)(?:, getting into the (.+?))?\. You are shown out/) : null;
+  let beat = 0;
+  for (let k = i; k >= 0; k--) { const b = lines[k]!.match(/^Beat (\d)\./); if (b) { beat = Number(b[1]); break; } }
+  const spot = m?.[1] ?? "your spot", at = beat ? `at ${spot} on beat ${beat}` : `at ${spot}`;
+  const earlier = i >= 0 ? lines.slice(0, i) : lines;
+  if (earlier.some((l) => /knocked you flat/.test(l))) return `A machine knocked you flat in ${here}, and the noise turned the watchman's torch onto you: it found you ${at}. A machine's round is on the briefing sheet or on its record in the room: keep off its spot, or have the tender shield you or hold it.`;
+  const hide = theCover ? `wait in ${theCover} until he has gone` : "walk on before he comes, since this room has no cover";
+  if (earlier.some((l) => /^LOUD/.test(l))) return `A noise in ${here} turned the watchman's torch to where it was made, and it found you ${at}. With him in the room, make no noise: ${hide}.`;
+  if (divert === p.room) return `A noise made in ${here} brought the watchman to listen there, and his torch found you ${at}. A noise holds him in its room for a tick or more: walk on before he comes${theCover ? `, or be in ${theCover} when he does` : ""}.`;
+  const shown = s.noBook ? `The relief watchman keeps no book, so his torch is never shown: with him in the room only cover is safe${theCover ? `, and here that is ${theCover}` : ", and this room has none"}.`
+    : s.book ? `His book showed the torch on that spot${beat ? ` for beat ${beat}` : ""} before you planned. ${theCover ? `A beat in ${theCover} would have kept you in.` : "This room has no cover: a beat on another spot would have kept you in."}`
+    : `His book hangs on each landing. Looked at, it shows where his torch falls before you plan. ${theCover ? `Unread, only cover is safe with him in the room, and here that is ${theCover}.` : "Unread, nowhere in this room was safe with him in it, since it has no cover."}`;
+  if (m?.[2]) return `The watchman's torch found you ${at} in ${here}, getting into the ${m[2]}: it was on that spot as you got in. ${shown}`;
+  return `The watchman's torch found you ${at} in ${here}. ${shown}`;
 }
 
 // ---- a visit
@@ -663,10 +732,17 @@ function watchStrongroom(ctx: Ctx): void {
   ctx.emit(EV.strongroom, { who: "you", dept: dept.id });
   ctx.count(DEED.strongroom(dept.id), "you");
   ctx.emit(EV.wantMet, { who: "you", id: strongroomWant(dept) });
+  // A strongroom opened is 2 punch tape and a line in the Register, once for each department in an era (offices.md, What a
+  // visit pays). The tape is paid with the visit in settle(); this is the one place that decides it is owed.
+  if (S.opened.includes(dept.id)) return;
+  S.opened.push(dept.id);
+  n.first = true;
   // A seal that bore a neighbour's signature was opened by the two of them, and the Register says so.
   const mate = n.partner && E.namesOn(n.visit, 6, E.strongroomOf(n.visit)).includes(n.partner.name) ? n.partner.name : null;
   ctx.enter(`Opened the strongroom in ${dept.name}`, mate ? `${ctx.state.player.name} and ${mate}` : ctx.state.player.name, { place: "offices" });
 }
+/** Punch tape for a strongroom opened, the first in its department this era. */
+export const STRONGROOM_TAPE = 2;
 /** Bring the place up to date with a visit played on the model directly (the scripted caller in the check). */
 export function sync(ctx: Ctx): void {
   const S = sl(ctx);
@@ -674,12 +750,13 @@ export function sync(ctx: Ctx): void {
   watchStrongroom(ctx);
   if (S.night.visit.people.some((q) => q.you && q.out !== null)) settle(ctx);
 }
-function after(ctx: Ctx, boxesBefore: number, kind: "T" | "W", walkedWith = false): void {
+function after(ctx: Ctx, boxesBefore: number, kind: "T" | "W", walkedWith = false, pre: Pre | null = null): void {
   const S = sl(ctx), n = S.night!, p = n.visit.people.find((q) => q.you)!;
   if (boxesBefore > 0 && p.boxes < boxesBefore) n.card += kind;
   watchStrongroom(ctx);
   mateMoves(ctx, walkedWith);
   watchStrongroom(ctx);
+  noteOut(ctx, pre);
   if (p.out !== null) settle(ctx);
 }
 
@@ -706,16 +783,21 @@ export const ORDER_TEXT: Record<Order, string> = {
 /** Why an order cannot be given now, or "". */
 export function orderRefused(ctx: Ctx, o: Order): string {
   const q = mateOf(ctx), p = me(ctx), n = sl(ctx).night;
-  if (!q || !p || !n) return "There is nobody signed in with you.";
+  if (!n || !p) return "You are not clocked in.";
+  if (!q) return "There is nobody signed in with you.";
   if (q.out !== null) return `${q.name} has left the building.`;
-  if (o === "wait" && n.visit.rooms[q.room]!.kind !== "landing") return `${q.name} is not on a landing. WAIT HERE is for a landing.`;
+  if (!Pol.ORDERS.includes(o)) return "There is no such order on the card.";
+  if (o === "wait" && n.visit.rooms[q.room]!.kind !== "landing") {
+    const landings = n.visit.rooms.map((r, j) => (r.kind === "landing" ? j : -1)).filter((j) => j >= 0);
+    return `${q.name} is in room ${q.room}, the ${n.visit.rooms[q.room]!.name}, not on a landing. WAIT HERE is given on a landing: room ${landings.join(" or room ")}.`;
+  }
   return "";
 }
-/** One press, no charge: the partner's standing order. */
+/** One press, no charge: the partner's standing order. A refusal says why, in a line the screen can print. */
 export function setOrder(ctx: Ctx, o: Order): Done {
   const n = sl(ctx).night, why = orderRefused(ctx, o);
   if (why || !n?.partner) return { ok: false, text: [why || "There is nobody signed in with you."] };
-  if (n.partner.order === o) return { ok: true, text: [] };
+  if (n.partner.order === o) return { ok: true, text: [`${n.partner.name} is on ${ORDER_LABEL[o]} already.`] };
   n.partner.order = o;
   const line = `You told ${n.partner.name}: ${ORDER_LABEL[o]}. ${n.partner.name} ${ORDER_TEXT[o]}.`;
   say(ctx, [line]);
@@ -735,9 +817,19 @@ function mateMoves(ctx: Ctx, walkedWith = false): void {
   if (!n?.partner || !q || q.out !== null) return;
   const you = n.visit.people.find((x) => x.you)!;
   if (you.out !== null) { say(ctx, Pol.sendHome(n.visit, you, q)); return; }
-  const r = Pol.mateUpkeep(n.visit, you, q, n.partner.order ?? "with", walkedWith);
+  const was = n.partner.order ?? "with", from = q.room, short = q.boxes - 1 <= E.walksOut(n.visit, q.room) + 1;
+  const r = Pol.mateUpkeep(n.visit, you, q, was, walkedWith);
   n.partner.order = r.order;
   say(ctx, r.lines);
+  // An order changed by rule, not by a press of yours, is said in the night book in so many words.
+  if (r.order !== was) say(ctx, [orderChanged(q.name, was, r.order, from, short)]);
+}
+/** The line for an order the partner changed by rule: from what, to what, and the rule. `short`: the card could not pay for a turn and the walk out. */
+export function orderChanged(name: string, was: Order, now: Order, room: number, short = false): string {
+  const why = now === "home" ? `${name}'s card has only the walk to a lift left in it, and one box more.`
+    : was === "work" && now === "with" ? (short ? `${name}'s card has not the boxes to work room ${room} and still walk out.` : `${name} found nothing more in room ${room} worth a box.`)
+    : `${name} changed it by rule.`;
+  return `ORDER CHANGED: ${name} is on ${ORDER_LABEL[now]} now, not ${ORDER_LABEL[was]}. ${why}`;
 }
 
 // ---- asking on the spot, at the lift
@@ -759,9 +851,27 @@ export function liftHall(ctx: Ctx): { id: string; name: string; crewMate: boolea
  * one die, at the chance a signature slip is answered (5 in 10), leaned by their regard for you. The press is spent on that
  * neighbour for the night either way. One who comes is booked as an answered slip books them, and signs at once: their box.
  */
+/** Why this neighbour cannot be asked in the lift hall now, or "": the same tests as liftHall(), each with its reason. */
+export function askRefused(ctx: Ctx, id: string): string {
+  const S = sl(ctx), now = ctx.now(), r = ctx.resident(id);
+  if (!r || r.isPlayer || id === "you") return "There is no such neighbour in the town.";
+  if (S.inside) return "You are clocked in. The lift hall is asked before clocking in.";
+  const mate = partnerOf(ctx, "you");
+  if (pairOf(ctx, "you") && mate && signedIn(ctx, mate)) return `${nameOf(ctx, mate)} has signed the gatehouse docket with you already. One second signature a visit.`;
+  const mine = nextBoxFree(ctx, "you");
+  if (!mine.ok) return mine.why;
+  if ((S.asked ?? []).some((x) => x.at === now && x.who === id)) return `You have asked ${r.name} at this whistle already. One ask a neighbour a whistle.`;
+  if (signedIn(ctx, id)) return `${r.name} has signed the gatehouse docket at this whistle already.`;
+  if (!ctx.present(id)) return `${r.name} has not looked in at this whistle, and is not in the lift hall.`;
+  if (!ctx.lampLit(id)) return `${r.name}'s lamp is not lit. Only a neighbour whose lamp is lit can be asked.`;
+  const theirs = nextBoxFree(ctx, id);
+  if (!theirs.ok) return theirs.why;
+  return "";
+}
 export function askNow(ctx: Ctx, id: string): Done {
   const S = sl(ctx), now = ctx.now(), r = ctx.resident(id);
-  if (!r || !liftHall(ctx).some((x) => x.id === id)) return { ok: false, text: ["That neighbour is not in the lift hall to be asked."] };
+  const refused = askRefused(ctx, id);
+  if (!r || refused || !liftHall(ctx).some((x) => x.id === id)) return { ok: false, text: [refused || "That neighbour is not in the lift hall to be asked."] };
   const crewMate = r.crewId === ctx.state.player.crewId;
   const came = crewMate || ctx.rng(`offices.ask.${id}`)() < ctx.lean(0.5, id, "you");
   (S.asked ??= []).push({ at: now, who: id, came });
@@ -789,11 +899,12 @@ export function playTurn(ctx: Ctx, plan: Plan): Done {
   const cost = E.turnCharge(s, p, plans[p.name]!);
   if (ctx.state.player.charge < cost) return { ok: false, text: [`A further turn in this room takes ${cost} charge, and you have none.`] };
   const boxes = p.boxes, turn = p.turns + 1, where = s.rooms[p.room]!.name;
+  const pre = press(ctx);
   const out = E.resolve(s, plans);
-  if (p.boxes === boxes) return { ok: false, text: out };
+  if (p.boxes === boxes) { pressLines = null; return { ok: false, text: out }; }
   ctx.spendCharge(cost, "Offices: a further turn");
   say(ctx, [`TURN ${turn}, ${where}.`, ...out]);
-  after(ctx, boxes, "T");
+  after(ctx, boxes, "T", false, pre);
   return { ok: true, text: out };
 }
 export function walk(ctx: Ctx, to: number | "back", useKey = false): Done {
@@ -805,18 +916,19 @@ export function walk(ctx: Ctx, to: number | "back", useKey = false): Done {
   const boxes = p.boxes, mq = mateOf(ctx);
   // KEEP WITH ME and KEEP WATCH walk where you walk, on the same tick. The partner's room charge is its own tally, never yours.
   const both = !!mq && Pol.follows(orderOf(ctx), mq, p, s, to);
+  const pre = press(ctx);
   const d = E.go(s, both ? [p.name, mq!.name] : [p.name], to, useKey);
-  if (!d.ok) return d;
+  if (!d.ok) { pressLines = null; return d; }
   ctx.spendCharge(cost, "Offices: a new room");
   say(ctx, d.text);
-  after(ctx, boxes, "W", both);
+  after(ctx, boxes, "W", both, pre);
   return d;
 }
 export type FreeAct = "stow" | "load" | "drop" | "tube" | "tubeBest" | "clock" | "offShelf" | "leave";
 export function free(ctx: Ctx, what: FreeAct, id?: string): Done {
   const S = sl(ctx), p = me(ctx);
   if (!p || !S.night) return { ok: false, text: ["You are not clocked in."] };
-  const s = S.night.visit;
+  const s = S.night.visit, pre = press(ctx);
   let d: Done;
   if (what === "stow") d = E.stow(s, p);
   else if (what === "load") d = E.load(s, p, id!);
@@ -828,15 +940,19 @@ export function free(ctx: Ctx, what: FreeAct, id?: string): Done {
   } else if (what === "clock") d = E.punchClock(s, p);
   else if (what === "offShelf") d = E.offShelf(s, p, id!);
   else d = E.leave(s, p);
-  if (d.ok) { say(ctx, d.text); if (p.out !== null) settle(ctx); }
+  if (d.ok) say(ctx, d.text);
+  noteOut(ctx, pre);
+  if (d.ok && p.out !== null) settle(ctx);
   return d;
 }
 
 const keeper = (a: E.Art) => a.hands === 2 || E.kindOf(a) === "furniture";
 
 /** Three lines for the docket on what to do differently, taken from what happened, the dearest mistake first. */
-export function advise3(s: Visit, p: Person, dept: Dept): string[] {
+export function advise3(s: Visit, p: Person, dept: Dept, why?: string): string[] {
   const out: string[] = [], shown = p.out === "shown out";
+  // Shown out: the first line says what did it, and how it could have been seen coming.
+  if (shown && why) out.push(why);
   const lost = p.fell.reduce((n, a) => n + a.value, 0) + (shown ? [...p.pockets, ...p.tender.load].reduce((n, a) => n + a.value, 0) : 0);
   const tubed = Object.values(p.tubed).reduce((n, x) => n + x, 0);
   if (shown && lost > 0) out.push(`You were shown out with ${E.cr(lost)} in hand and on the tender, and ${tubed ? `only ${E.num(tubed, "article")} had` : "nothing had"} gone up a tube. A tube takes ${E.tubeOf(s)} from each landing, and what goes up is yours whatever happens after.`);
@@ -896,9 +1012,11 @@ export function settle(ctx: Ctx): void {
   };
   for (const a of p.sent) each(a, "tube");
   if (!shownOut) for (const a of E.carried(p)) each(a, "carried");
-  const strongroom = n.opened && !S.opened.includes(dept.id) && E.strongroomOf(s).open;
+  // The first strongroom in this department this era, as watchStrongroom() found it: its 2 punch tape are paid here, and
+  // only here, so the docket's figure is what goes on the person's tape.
+  const strongroom = !!n.first;
   const mate = n.partner, both = mate ? `${pl.name} and ${mate.name}` : pl.name;
-  if (strongroom) { S.opened.push(dept.id); tape += 2; register.push(`Opened the strongroom in ${dept.name}`); }
+  if (strongroom) { tape += STRONGROOM_TAPE; register.push(`Opened the strongroom in ${dept.name}`); }
   // The head's safe: only two signatures open it. Both names go in the Register.
   const safe = E.boxesOf(s.rooms[6]!).find((b) => b.name === SAFE);
   if (safe?.open && mate) {
@@ -932,10 +1050,12 @@ export function settle(ctx: Ctx): void {
   const pay = items.reduce((x, it) => x + it.value, 0) + wages;
   ctx.addCredits(credits, "Offices: a visit");
   pl.punchTape += tape;
+  // The record is what was brought out as the rooms value it, at the figure printed on each thing: paper and small things
+  // the hatch bought, articles for the mantelpiece at the figure they are entered at, and wage packets. Not what the hatch paid.
   if (pay > S.best && !shownOut) {
     S.best = pay;
-    ctx.enter("Most brought out of the Offices in one visit", `${pl.name}, ${pay} cr`, { record: true, place: "offices" });
-    register.push(`Most brought out in one visit: ${pay} cr`);
+    ctx.enter("Most brought out of the Offices in one visit", `${pl.name}, valued at ${pay} cr`, { record: true, place: "offices" });
+    register.push(`Most brought out in one visit: valued at ${pay} cr, of which the hatch paid ${credits} cr`);
   }
   // Pending files: a paper out of this department is its record; a seal finished here with your name on it is its stamp.
   const out = [...p.sent, ...(shownOut ? [] : E.carried(p))];
@@ -961,7 +1081,7 @@ export function settle(ctx: Ctx): void {
     }
   }
   S.debrief = { shift: ctx.state.clock.shift, dept: dept.id, how: E.howLeft(p), shownOut, items, wages, pay, credits, charge: p.charge, turns: p.turns, walks: p.walks,
-    boxesLeft: p.boxes, fell: p.fell.map((a) => ({ name: a.name, value: a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept), files,
+    boxesLeft: p.boxes, fell: p.fell.map((a) => ({ name: a.name, value: a.value })), tape, strongroom, memos, register, advice: advise3(s, p, dept, shownOut ? n.why ?? whyOut(s, p, n.overAt, [], null) : undefined), files,
     ...(mateHome ? { partner: mateHome } : mate ? { partner: { name: mate.name, share: mateShare } } : {}), ...(two ? { two } : {}) };
   S.history.push({ shift: ctx.state.clock.shift, dept: dept.id, pay, charge: p.charge, shownOut, credits, tape, kept });
   if (S.history.length > 20) S.history.splice(0, S.history.length - 20);
@@ -1096,8 +1216,10 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
     const prize = dept.gen.prizes[Math.floor(rnd() * dept.gen.prizes.length)]!;
     text = `${who} opened the strongroom in ${dept.name} and walked the ${prize} out by the lift for the mantelpiece: ${pay} cr credited besides.`;
     let first = false;
+    // A line in the Register once for each department in an era, as the person's: only for a caller new to this strongroom.
+    const fresh = rs.filter((x) => !(ctx.state.counts[DEED.strongroom(dept.id)] ?? []).includes(x.id));
     for (const x of rs) { if (ctx.count(DEED.strongroom(dept.id), x.id) === 1) first = true; ctx.emit(EV.strongroom, { who: x.id, dept: dept.id }); ctx.emit(EV.wantMet, { who: x.id, id: strongroomWant(dept) }); }
-    ctx.enter(`Opened the strongroom in ${dept.name}`, two ? names : r.name, { place: "offices" });
+    if (fresh.length) ctx.enter(`Opened the strongroom in ${dept.name}`, two ? names : r.name, { place: "offices" });
     if (first) text += " The first this era.";
   }
   // Two signatures open the head's safe, which no lone caller can: its packet is shared, and both names are entered.
@@ -1153,6 +1275,7 @@ export function whistle(ctx: Ctx): void {
     for (const q of S.night.visit.people.filter((x) => !x.you && x.out === null)) { q.out = "shown out"; q.cover = null; q.fell.push(...q.hands); q.hands = []; }
     if (p) {
       p.out = "shown out"; p.fell.push(...p.hands); p.hands = [];
+      S.night.why = `The whistle sounded with you still in room ${p.room}, ${fromLift(E.walksOut(S.night.visit, p.room))}, and the day shift showed you out. A visit lasts until the next whistle: be out by a lift before it.`;
       say(ctx, ["The whistle. The day shift came in and you were shown out with what the tube had taken."]);
       settle(ctx);
       if (S.debrief) S.debrief.how = "shown out at the whistle, with the day shift";
@@ -1325,10 +1448,14 @@ export function demo(ctx: Ctx): void {
   const S = sl(ctx);
   // A demo is a visit like any other: it takes the next box, and one visit a box holds for it too.
   if (S.inside || !nextBoxFree(ctx, "you").ok) return;
-  const dept = rotaDept(ctx), [layout, night] = seeds(ctx, dept), opts = nightOpts(ctx);
+  const dept = rotaDept(ctx), [layout, night] = seeds(ctx, dept), opts = nightOpts(ctx, dept);
   takeBox(ctx, "you", dept);
   const you = E.newPerson("you", "fixer", true, opts.lampBonus);
-  const s = E.newVisit(night, E.genDepartment(layout, night, dept.gen), [you], opts);
+  // Furnished as a real night is (newNight): the department's one thing, the head's safe, the Minutes' folio, Lost Property.
+  const rooms = E.genDepartment(layout, night, dept.gen);
+  furnish(rooms, night, dept, { folio: MINUTES.includes(dept.id) && !S.minutes[dept.id] });
+  const s = E.newVisit(night, rooms, [you], opts);
+  shelfStamp(s, night, dept);
   for (const r of s.rooms) r.door = null;
   // Three turns on the way in: the drawers of rooms 2, 4 and 5 searched, two papers up the tube from the second landing.
   const loot: E.Art[] = [];

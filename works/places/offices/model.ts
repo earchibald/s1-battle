@@ -78,6 +78,10 @@ export interface Box {
 }
 export type Thing = Machine | Record_ | TimeClock | Box;
 export type RoomKind = "landing" | "corridor" | "office" | "store" | "back office";
+/**
+ * `dark`: drawn with the layout (the draw is kept so that layouts stay as they were), and of no effect in the rules: every
+ * tender carries a lamp of 1 or more, so no room is ever dark to a caller.
+ */
 export interface Room {
   kind: RoomKind; name: string; spots: string[]; things: Thing[]; floor: Art[]; exits: number[]; back: number | null;
   door: { force: number; elsewhere: number | null } | null; dark: boolean; cover: { name: string; spot: number }[];
@@ -423,14 +427,36 @@ function rollRough(s: Visit, idx: number): void {
   const pick = ms.length ? r.choice(ms).name : null;
   room.rough = pick !== null && r.random() < s.rough ? pick : null;
 }
+function learnRounds(s: Visit, j: number, onlyFirst: boolean): number {
+  let n = 0;
+  liveMachines(s.rooms[j]!).forEach((m, nm) => { if (nm === 0 || !onlyFirst) { n += 1; m.round.forEach((sp, cc) => { s.known[`${j}:${m.name}:c${cc}`] = sp; }); } });
+  return n;
+}
+/** The rooms next door to idx: the ways on and the way back. */
+export function nextDoor(s: Visit, idx: number): number[] {
+  const r = s.rooms[idx]!;
+  return [...r.exits, ...(r.back !== null && !r.exits.includes(r.back) ? [r.back] : [])];
+}
 /** What the best lamp in the room shows is written down for the crew: lamp 3 the first machine's round, 4 all, 5 the rooms next door. */
 export function lampSees(s: Visit, idx: number): void {
   const lamp = lampIn(s, idx);
-  const learn = (j: number, onlyFirst: boolean) => {
-    liveMachines(s.rooms[j]!).forEach((m, nm) => { if (nm === 0 || !onlyFirst) m.round.forEach((sp, cc) => { s.known[`${j}:${m.name}:c${cc}`] = sp; }); });
-  };
-  if (lamp >= LAMP_FIRST) learn(idx, lamp < LAMP_ALL);
-  if (lamp >= LAMP_NEXT) for (const j of s.rooms[idx]!.exits) learn(j, false);
+  if (lamp >= LAMP_FIRST) learnRounds(s, idx, lamp < LAMP_ALL);
+  if (lamp >= LAMP_NEXT) for (const j of nextDoor(s, idx)) learnRounds(s, j, false);
+}
+/**
+ * After a noise has put room idx's rounds out of date, the lamps show them again as the book has it: a lamp of 3 in the room
+ * shows the first machine's new round, 4 every machine's, and a lamp of 5 in a room next door shows them all. Returns a line
+ * for the night book, or null when no lamp reaches.
+ */
+export function relight(s: Visit, idx: number): string | null {
+  const best = (j: number) => here(s, j).map((p) => p.tender).sort((a, b) => b.lamp - a.lamp)[0] ?? null;
+  const inRoom = best(idx);
+  if ((inRoom && inRoom.lamp >= LAMP_ALL) || nextDoor(s, idx).some((j) => (best(j)?.lamp ?? 0) >= LAMP_NEXT)) {
+    const by = inRoom && inRoom.lamp >= LAMP_ALL ? inRoom : nextDoor(s, idx).map(best).find((t) => (t?.lamp ?? 0) >= LAMP_NEXT)!;
+    return learnRounds(s, idx, false) ? `(The ${by.name}'s lamp, ${by.lamp}, shows every machine's new round in room ${idx}.)` : null;
+  }
+  if (inRoom && inRoom.lamp >= LAMP_FIRST) return learnRounds(s, idx, true) ? `(The ${inRoom.name}'s lamp, ${inRoom.lamp}, shows the first machine's new round.)` : null;
+  return null;
 }
 export function wmWhere(s: Visit): string {
   if (s.watch === 0) return hunted(s) !== null || s.home ? "on the lift landing" : "in his cubby by the lift";
@@ -453,6 +479,7 @@ function noise(s: Visit, idx: number, out: string[], live: Beat | null, tender: 
     for (const k of Object.keys(s.known)) if (k.startsWith(`${idx}:${m.name}:`)) delete s.known[k];
     for (const t of room.things) if (t.t === "read" && t.of === m.name) t.read = false;
   }
+  const lit = relight(s, idx);
   const after = hunted(s);
   if (live !== null && live.wm !== null && s.watch === idx) {
     if (spot !== null) for (let cc = live.c + 1; cc < 3; cc++) live.wm[cc] = spot;
@@ -466,6 +493,7 @@ function noise(s: Visit, idx: number, out: string[], live: Beat | null, tender: 
     s.divert = idx; s.wait = s.listen ?? LISTEN;
     out.push(`LOUD${s.listen ? ", and the dictaphone has it on the cylinder" : ""}. The watchman (${wmWhere(s)}) leaves his round and heads this way, to listen for ${num(s.wait, "tick")}. The machines here change step: what was known of their rounds is out of date.`);
   }
+  if (lit) out.push(lit);
 }
 function overOut(s: Visit, p: Person, out: string[], how: string): void {
   const room = s.rooms[p.room]!;
@@ -567,23 +595,6 @@ export function missing(s: Visit, idx: number, bx: Box): string[] {
   if (bx.wants.includes("two") && bx.sigs.length < 2) m.push(bx.pair ? `two callers' signatures (has ${bx.sigs.length}; no stamp stands for one)` : `two signatures (has ${bx.sigs.length}; a stamp can stand for one of the two)`);
   return m;
 }
-/**
- * ADDED: a second caller has signed tonight's docket. Their name stands as a signature on every seal that asks for two
- * and has a place for it, and they share the wage packet of any such seal that is finished. They are entered as a
- * caller who has already left, so the packet's share has somewhere to go.
- */
-export function cosign(s: Visit, name: string, tender = "trolley"): void {
-  if (!s.people.some((q) => q.name === name)) {
-    const q = newPerson(name, tender);
-    q.out = "walked out";
-    s.people.push(q);
-  }
-  for (const r of s.rooms) for (const b of boxesOf(r)) {
-    if (b.open || !b.wants.includes("two") || b.sigs.includes(name) || b.sigs.length >= 2) continue;
-    b.sigs.push(name);
-    if (!b.by.includes(name)) b.by.push(name);
-  }
-}
 function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
   if (bx.open || missing(s, idx, bx).length) return;
   bx.open = true; out.push(`The seal on the ${bx.name} has everything it needs. It opens.`);
@@ -642,12 +653,74 @@ export function checkPlans(s: Visit, plans: Record<string, Plan>): string[] {
   }
   return errs;
 }
-/** Charge a turn would cost this person: nothing for a first turn in a room, or for only hiding from the watchman. */
-export function turnCharge(s: Visit, p: Person, pl: Plan): number {
-  if (wmIn(s, p.room) && !pl.bot && pl.me.every(([v]) => v === "hide" || v === "stay")) return 0;
+/**
+ * A turn spent only hiding: every beat hides or keeps still, and the tender does nothing. The book: "A turn spent only hiding
+ * costs nothing", wherever the watchman is. It still fills a box of the card, and it does not count as a turn worked in the room,
+ * so the first turn worked there afterwards is still the free first one.
+ */
+export function onlyHiding(pl: Plan): boolean { return !pl.bot && pl.me.every(([v]) => v === "hide" || v === "stay"); }
+/** Charge a turn would cost this person: nothing for a first turn in a room, or for a turn spent only hiding. */
+export function turnCharge(_s: Visit, p: Person, pl: Plan): number {
+  if (onlyHiding(pl)) return 0;
   return (p.turnsIn[String(p.room)] ?? 0) >= 1 ? CH_AGAIN : 0;
 }
 const HIDE3: Act[] = [["hide", null], ["hide", null], ["hide", null]];
+/** A shoulder's force against a door. */
+export const SHOULDER = 1;
+/** What a jack adds to a tender's motors. */
+export const JACK = 2;
+/**
+ * The force on the far door on one beat, everyone's together: SHOULDER for each person at the shoulder, a tender's motors for
+ * each tender forcing it (its motors and JACK for a jack), and SHOULDER more for each person helping one of them. `parts`
+ * says who gave what, first letter up, for the night book.
+ */
+function doorPush(shoulders: Person[], tenders: { p: Person; jack: boolean }[], helping: (names: string[]) => Person[]): { force: number; parts: string[] } {
+  const parts: string[] = [], who = (q: Person) => (q.you ? "you" : q.name);
+  let force = 0;
+  const helped = new Set<string>();
+  for (const q of shoulders) { force += SHOULDER; parts.push(`${who(q)} at the shoulder (${SHOULDER})`); }
+  for (const { p, jack } of tenders) { const m = p.tender.motors + (jack ? JACK : 0); force += m; parts.push(jack ? `the ${p.tender.name}'s jack (${m})` : `the ${p.tender.name} forcing (${m})`); }
+  const names = [...shoulders.map((q) => q.name), ...tenders.flatMap(({ p }) => [p.name, p.tender.name])];
+  for (const q of helping(names)) if (!helped.has(q.name)) { helped.add(q.name); force += SHOULDER; parts.push(`${who(q)} helping (${SHOULDER})`); }
+  if (parts.length) parts[0] = parts[0]!.charAt(0).toUpperCase() + parts[0]!.slice(1);
+  return { force, parts };
+}
+/**
+ * For the screen before a turn: the force the plans would put on the far door of their room on beat c, everyone's together,
+ * against the force it needs. Null when the room has no shut door or nobody's plan works at it on that beat. It cannot know
+ * who a machine will knock flat first, so it is what the plans give if nothing stops them.
+ */
+export function doorForceOn(s: Visit, plans: Record<string, Plan>, c: number): { force: number; needs: number; parts: string[] } | null {
+  const first = Object.keys(plans)[0];
+  if (first === undefined) return null;
+  const idx = P(s, first).room, room = s.rooms[idx]!;
+  if (!room.door || hasKey(s, idx)) return null;
+  const crew = Object.keys(plans).map((n) => P(s, n)).filter((q) => q.out === null && q.room === idx);
+  const act = (q: Person): Act => plans[q.name]!.me[c] ?? ["stay", null];
+  const shoulders = crew.filter((q) => act(q)[0] === "shoulder");
+  const tenders = crew.flatMap((q) => {
+    const b = plans[q.name]!.bot, t = q.tender;
+    if (!b || b[0] !== c || b[2] !== "door") return [];
+    if (b[1] === "force") return [{ p: q, jack: false }];
+    if (b[1] === "tool" && t.tool === "jack" && t.uses > 0) return [{ p: q, jack: true }];
+    return [];
+  });
+  if (!shoulders.length && !tenders.length) return null;
+  const e = doorPush(shoulders, tenders, (names) => crew.filter((q) => { const a = act(q); return a[0] === "help" && a[1] !== null && names.includes(a[1]); }));
+  return { force: e.force, needs: room.door.force, parts: e.parts };
+}
+/** Whom p's tender may shield on a turn: p, and anyone else inside in the same room. The model takes any of these names as the shield's target. */
+export function shieldable(s: Visit, p: Person): string[] {
+  return [p.name, ...here(s, p.room).filter((q) => q !== p && q.boxes > 0).map((q) => q.name)];
+}
+/**
+ * The rooms p's horn may send the watchman to, by number (the target of a ["tool", n] act): every room of the department.
+ * None when p's tender has no horn or no blast left, or when he is looking for somebody on overtime and nothing turns him.
+ */
+export function hornRooms(s: Visit, p: Person): number[] {
+  if (p.tender.tool !== "horn" || p.tender.uses <= 0 || hunted(s) !== null) return [];
+  return s.rooms.map((_r, j) => j);
+}
 
 /** Play one turn in a room. Everyone there takes part; anyone not named hides. Returns what happened, a line at a time. */
 export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
@@ -670,7 +743,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
     const pl = plans[p.name]!;
     const cost = turnCharge(s, p, pl);
     p.boxes -= 1; p.turns += 1;                      // every turn fills a box, the free ones too
-    if (wmHere && !pl.bot && pl.me.every(([v]) => v === "hide" || v === "stay")) { free.push(p.name); continue; }
+    if (onlyHiding(pl)) { free.push(p.name); continue; }
     p.charge += cost;
     p.turnsIn[String(idx)] = (p.turnsIn[String(idx)] ?? 0) + 1;
   }
@@ -681,7 +754,6 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
     out.push("THE NIGHT WATCHMAN IS IN THE ROOM.");
   }
   const wm = live.wm;
-  const dark = room.dark && lampIn(s, idx) < 1;
   const roughT = by(room.rough);
   const rough = roughT && roughT.t === "machine" && !roughT.gone ? roughT : null;
   let roughBeat = -1, roughDir = 0;
@@ -720,7 +792,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         }
       }
     }
-    const at = new Map<number, Machine[]>();
+    const at = new Map<number, Machine[]>(), where = new Map<string, number>();
     for (const m of things) {                         // machines move
       if (m.t !== "machine" || m.gone || heldM.has(m.name)) continue;
       let spM = m.round[c]!; m.off = false;
@@ -730,9 +802,25 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         m.off = true;
       }
       at.set(spM, [...(at.get(spM) ?? []), m]);
+      where.set(m.name, spM);
     }
     const acts = new Map<string, Act>();
     for (const p of crew) if (p.out === null) acts.set(p.name, plans[p.name]!.me[c]!);
+    // A punch card is fed from beside the machine as the beat starts, and the card stops it: it knocks nobody this beat and
+    // leaves for another floor. The feeder stands at its spot, where any other machine there acts as it would.
+    const fedNow = new Set<string>();
+    for (const p of crew) {
+      const [v, tg] = acts.get(p.name) ?? ["stay", null];
+      const m = v === "feed" ? by(tg) : null;
+      if (!m || m.t !== "machine" || m.gone) continue;
+      const cd = pocketThing(p, "punch card");
+      if (!cd) continue;
+      const sp = where.get(m.name) ?? m.round[c]!;
+      cd[0].splice(cd[0].indexOf(cd[1]), 1); m.gone = true; fedNow.add(p.name);
+      if (at.has(sp)) at.set(sp, at.get(sp)!.filter((x) => x !== m));
+      p.spot = sp;
+      out.push(say(p, `{N} fed a punch card to the ${m.name} at ${atThe(room, sp)}, from beside it. The card stopped it, and it trundled off to another floor.`));
+    }
     const occ = new Set<string>(), gettingIn = new Set<string>();   // cover: whoever is in one keeps it; then first choices; then any free
     for (const p of crew) {
       if (p.out) continue;
@@ -779,9 +867,9 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         else { out.push("(There is no such thing on the floor.)"); verb = "stay"; target = null; }
       }
       if (verb === "shoulder") sp = room.spots.length - 1;
-      if (verb === "feed") {
-        if (tt && tt.t === "machine" && !tt.gone) sp = tt.round[c]!;
-        else { verb = "stay"; target = null; }
+      if (verb === "feed" && !fedNow.has(p.name)) {
+        out.push(tt && tt.t === "machine" && !tt.gone ? say(p, "{N} {has} no punch card.") : tt && tt.t === "machine" ? `(The ${tt.name} has gone already.)` : "(There is no such machine here.)");
+        verb = "stay"; target = null;
       }
       if (verb === "stay" && target !== null && room.spots.includes(target)) sp = room.spots.indexOf(target);
       if (sp !== null) p.spot = sp;
@@ -817,7 +905,6 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       }
       if (stopped || verb === "stay") continue;
       if (verb === "read" && tt && tt.t === "read") {
-        if (dark) { out.push(say(p, `{N} cannot read the ${target} in the dark.`)); continue; }
         tt.read = true;
         const m = by(tt.of) as Machine;
         m.round.forEach((s2, cc) => { s.known[`${idx}:${m.name}:c${cc}`] = s2; });
@@ -855,10 +942,6 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       } else if (verb === "take") {
         const a = findNamed(room.floor, target);
         if (a) { room.floor.splice(room.floor.indexOf(a), 1); pickUp(s, p, a, out, room); }
-      } else if (verb === "feed" && tt && tt.t === "machine") {
-        const cd = pocketThing(p, "punch card");
-        if (cd) { cd[0].splice(cd[0].indexOf(cd[1]), 1); tt.gone = true; out.push(say(p, `{N} fed a punch card to the ${target}. It trundled off to another floor.`)); }
-        else out.push(say(p, "{N} {has} no punch card."));
       } else if (verb === "shoulder" && room.door) {
         room.shoulders.push(p.name);
       } else if (verb === "memo") {                   // ADDED: the book's Memos. A form, a stamp, the head's desk.
@@ -876,18 +959,21 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
     for (const [who, t] of stood) {                   // a shield that was in place and had nothing to take
       if (!tookAny.has(who) && P(s, who).out === null) out.push(say(P(s, who), `The ${t.name} stood in front of {n} on this beat. Nothing came, and no plating was used.`));
     }
+    /**
+     * Who helps a tender (named by its own name or its owner's) or a person at the shoulder on this beat: anyone whose act is
+     * help, naming them. As in the paper model, a helper knocked flat on that beat still counts. Unsettled: a knock loses the beat, so perhaps it should not.
+     */
+    const helping = (names: string[]) => crew.filter((q) => { const a = plans[q.name]!.me[c]!; return q.out === null && a[0] === "help" && a[1] !== null && names.includes(a[1]); });
+    // The far door takes everyone's force on a beat together: shoulders, tenders forcing or jacking it, and those helping them.
+    const atDoor: { p: Person; jack: boolean }[] = [];
     for (const p of crew) {                           // tenders that act after the people
       const b = plans[p.name]!.bot, t = p.tender;
       if (!b || b[0] !== c || b[1] === "shield" || b[1] === "hold" || b[1] === "lift") continue;
       const verb = b[1], target = b[2], tb = by(target);
-      let helpers = crew.filter((q) => { const a = plans[q.name]!.me[c]!; return q.out === null && a[0] === "help" && (a[1] === t.name || a[1] === p.name); }).length;
+      const helpers = helping([t.name, p.name]).length;
       if (verb === "force") {
-        if (target === "door" && room.door) {
-          helpers += room.shoulders.length; room.shoulders = [];
-          noise(s, idx, out, live, t, p.spot);
-          if (t.motors + helpers >= room.door.force) { room.door = null; out.push(`The ${t.name} forced the far door.`); }
-          else out.push(`The ${t.name} leaned on the far door (force ${room.door.force}) and it held.`);
-        } else if (tb && tb.t === "box" && !tb.open && tb.brute.force !== undefined) {
+        if (target === "door" && room.door) atDoor.push({ p, jack: false });
+        else if (tb && tb.t === "box" && !tb.open && tb.brute.force !== undefined) {
           noise(s, idx, out, live, t, p.spot);
           if (t.motors + helpers >= tb.brute.force) { out.push(`The ${t.name} forced the ${target}.`); brokenOpen(tb, out); }
           else out.push(`The ${t.name} heaved at the ${target} (force ${tb.brute.force}) and it held.`);
@@ -903,11 +989,8 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
             else out.push(`The ${t.name} sawed at the ${target}. One more cut will do it.`);
           } else out.push("A saw is no use on that.");
         } else if (t.tool === "jack") {
-          if (target === "door" && room.door) {
-            t.uses -= 1;
-            if (t.motors + 2 + helpers >= room.door.force) { room.door = null; out.push(`The ${t.name} jacked the far door off its latch without a sound.`); }
-            else out.push(`The ${t.name}'s jack was not enough for the far door.`);
-          } else if (tb && tb.t === "box" && tb.brute.force !== undefined && !tb.open) {
+          if (target === "door" && room.door) { t.uses -= 1; atDoor.push({ p, jack: true }); }
+          else if (tb && tb.t === "box" && tb.brute.force !== undefined && !tb.open) {
             t.uses -= 1;
             if (t.motors + 2 + helpers >= tb.brute.force) { out.push(`The ${t.name} jacked the ${target} open without a sound.`); brokenOpen(tb, out); }
             else out.push(`The ${t.name}'s jack was not enough for the ${target}.`);
@@ -927,17 +1010,20 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         else out.push(`The ${t.name} could not pick that up` + (a && a.hands !== 1 ? ": it carries one-hand articles only." : a ? ": its frame is full." : ": there is no such thing on the floor."));
       }
     }
-    if (room.shoulders.length && room.door) {
-      const n = room.shoulders.length;
-      room.shoulders = [];
-      noise(s, idx, out, live, null, room.spots.length - 1);
-      if (n >= room.door.force) { room.door = null; out.push("A shoulder to the far door, and it gave."); }
-      else out.push(`A shoulder to the far door (force ${room.door.force}), and it held.`);
+    if (room.door && (room.shoulders.length || atDoor.length)) {
+      const e = doorPush(crew.filter((q) => room.shoulders.includes(q.name)), atDoor, (names) => helping(names));
+      const f = room.door.force;
+      // Loud unless the only force is tenders whose tread takes it (a jack makes no sound).
+      const forcers = atDoor.filter((x) => !x.jack).map((x) => x.p.tender);
+      if (room.shoulders.length || forcers.some((t) => t.silent <= 0)) noise(s, idx, out, live, null, room.shoulders.length ? room.spots.length - 1 : atDoor[0]!.p.spot);
+      else for (const t of forcers) noise(s, idx, out, live, t, null);
+      if (e.force >= f) room.door = null;
+      out.push(`${e.parts.join(", ")}: force ${e.force} against the far door's ${f}, ` + (e.force >= f ? "and it gave. The door is open." : "and it held."));
     }
     room.shoulders = [];
   }
   for (const m of things) if (m.t === "machine") delete m.off;
-  if (free.some((n) => P(s, n).out === null)) out.push("(Nothing done but keeping out of the watchman's sight: no charge, but it was a turn and filled a box of the card.)");
+  for (const n of free) { const q = P(s, n); if (q.out === null) out.push(say(q, "({N} did nothing but keep out of sight: no charge, but it was a turn and filled a box of {ns} card.)")); }
   rollRough(s, idx);
   tick(s, out);
   return out;
@@ -1002,6 +1088,45 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   text.push(...note);
   if (wmIn(s, j) && left.length) text.push("THE WATCHMAN IS IN THIS ROOM. Nobody walks out until a turn has been played here.");
   return { ok: true, text };
+}
+
+/** What a walk would leave a caller with, before it is taken. */
+export interface WalkPreview {
+  /** Whether the walk can be taken now, and if not, why (the refusal `go` would give). */
+  ok: boolean; why: string | null;
+  /** The room walked into, and the charge the walk takes from this caller (2 for a room not been in before). */
+  to: number; charge: number;
+  /** Boxes left on the card after the walk. */
+  boxes: number;
+  /** Walks from the room walked into to the nearest lift by an open way (99 if every way is shut). */
+  walksOut: number;
+  /** After the walk the watchman is in that room, so a turn must be played there before anyone leaves it. */
+  watchman: boolean;
+  /** A turn can be played there: the card is not full. */
+  turn: boolean;
+  /** Boxes left after walking straight out from there, less a turn if he is there: the time card's "turns to spare". Below 0, too few to walk out. */
+  spare: number;
+  /** Certain overtime: the walk fills the card, or there are too few boxes left to walk out from there. */
+  overtime: boolean;
+  /** The walk ends in being shown out: the card fills under his eye, or one on overtime meets him. */
+  shownOut: boolean;
+  /** What the walk would print, for a screen that wants to show it. */
+  text: string[];
+}
+/**
+ * Before a walk: what it would leave caller p with. It plays the walk on a copy of the visit (so a wade, a key, the doorway and
+ * the watchman's tick are all as they would be) and leaves the visit untouched. `names` is everyone walking (p by default; a
+ * pair on KEEP WITH ME walk together on one tick).
+ */
+export function walkPreview(s: Visit, p: Person, to: number | "back", useKey = false, names: string[] = [p.name]): WalkPreview {
+  const c = JSON.parse(JSON.stringify(s)) as Visit, q = P(c, p.name);
+  const j = to === "back" ? s.rooms[p.room]!.back ?? p.room : to;
+  const charge = walkCharge(p, j);
+  const d = go(c, names.includes(p.name) ? names : [p.name, ...names], to, useKey);
+  if (!d.ok) return { ok: false, why: d.text[0] ?? null, to: j, charge: 0, boxes: p.boxes, walksOut: walksOut(s, p.room), watchman: wmIn(s, p.room), turn: p.boxes > 0, spare: p.boxes - walksOut(s, p.room), overtime: p.over, shownOut: false, text: d.text };
+  const w = walksOut(c, q.room), there = q.out === null && wmIn(c, q.room), spare = q.boxes - w - (there ? 1 : 0);
+  return { ok: true, why: null, to: j, charge, boxes: q.boxes, walksOut: w, watchman: there, turn: q.out === null && q.boxes > 0, spare,
+    overtime: q.over || spare < 0, shownOut: q.out === "shown out", text: d.text };
 }
 
 // ---- free things
@@ -1084,13 +1209,17 @@ export function tube(s: Visit, p: Person, ids: string[]): Done {
     + ` ${tubeOf(s) - p.tubed[String(p.room)]!} more will go from this landing.`;
   return { ok: sent.length > 0, text: [text] };
 }
+/**
+ * The landing clock: CLOCK_ADDS (or the department's figure) more boxes on this caller's own card, once for each caller. In a
+ * pair each has a card, each may punch it once, and a punch adds to the puncher's card only. Every line names whose card.
+ */
 export function punchClock(s: Visit, p: Person): Done {
   if (s.rooms[p.room]!.kind !== "landing") return no("The clock is on the second landing.");
-  if (p.room === 0) return no("The clock by the lift is the one you clocked in on.");
-  if (p.clocked.includes(p.room)) return no("You have already punched this clock.");
-  if (p.boxes <= 0) return no("Your card is full, and a full card cannot be punched. You are on overtime: leave.");
+  if (p.room === 0) return no(say(p, "The clock by the lift is the one {n} clocked in on."));
+  if (p.clocked.includes(p.room)) return no(say(p, "{N} {has} already punched this clock: it adds to {ns} card once."));
+  if (p.boxes <= 0) return no(say(p, "{Ns} card is full, and a full card cannot be punched. {N} {is} on overtime: leave."));
   p.clocked.push(p.room); p.boxes += clockAddsOf(s);
-  return { ok: true, text: [say(p, `{N} punched the landing clock: ${clockAddsOf(s)} more boxes. ${p.boxes} boxes left on the card.`)] };
+  return { ok: true, text: [say(p, `{N} punched the landing clock: ${clockAddsOf(s)} more boxes on {ns} card, which has ${num(p.boxes, "box")} left.`)] };
 }
 /** The board on a landing: the watchman's book. From then on his torch is shown before you plan. */
 export function board(s: Visit, p: Person): Done {
@@ -1110,6 +1239,62 @@ export function offShelf(s: Visit, p: Person, id: string): Done {
   const out: string[] = [];
   pickUp(s, p, a, out, room);
   return { ok: true, text: out };
+}
+/** One thing that may (or may not) be handed from one caller to another, and where it would go. */
+export interface Handable { art: Art; from: "hands" | "pockets"; to: "hands" | "pockets" | null; ok: boolean; why: string }
+/**
+ * Where `to` would put `a` if handed it: a pocket for a stamp, punch card or key, else a free hand; a hand for anything else;
+ * both hands for the prize. Never onto the tender (the receiver can stow it after).
+ */
+function handRoom(to: Person, a: Art): "hands" | "pockets" | null {
+  if (a.hands === 0) return to.pockets.length < POCKETS ? "pockets" : held(to) < HANDS ? "hands" : null;
+  return held(to) + a.hands <= HANDS ? "hands" : null;
+}
+/** Why nothing at all can pass between the two just now, or null when they can hand things over. */
+function handBar(s: Visit, from: Person, to: Person): string | null {
+  if (from === to) return "Nobody hands a thing to themselves.";
+  if (from.out !== null) return say(from, "{N} {is} not inside.");
+  if (to.out !== null) return say(to, "{N} {is} not inside.");
+  if (from.room !== to.room) return say(to, `{N} {is} in room ${to.room}, not here: a thing is handed over in the same room.`);
+  return null;
+}
+/**
+ * For the screen: everything `from` holds in hand or pocket, each with whether it may be handed to `to` now, where it would
+ * go, and why not. Empty when `from` carries nothing in hand or pocket. Between turns, free, and no tick.
+ */
+export function handable(s: Visit, from: Person, to: Person): Handable[] {
+  const bar = handBar(s, from, to);
+  const name = to.you ? "you" : to.name;
+  return [...from.hands.map((a) => [a, "hands"] as const), ...from.pockets.map((a) => [a, "pockets"] as const)].map(([a, src]) => {
+    const where = handRoom(to, a);
+    const why = bar ?? (where === null
+      ? a.hands === 2 ? `the prize takes both hands, and ${name} ${to.you ? "have" : "has"} ${num(held(to), "hand")} full`
+        : a.hands === 0 ? `${name} ${to.you ? "have" : "has"} no free pocket or hand`
+        : `${name} ${to.you ? "have" : "has"} no free hand`
+      : where === "pockets" ? `into ${to.you ? "your" : `${to.name}'s`} pocket` : `into ${to.you ? "your" : `${to.name}'s`} ${a.hands === 2 ? "hands" : "hand"}`);
+    return { art: a, from: src, to: bar ? null : where, ok: !bar && where !== null, why };
+  });
+}
+/**
+ * Hand one thing (by "#id" or name, as `drop` takes it) from `from`'s hands or pockets to `to`'s, between turns. Both must be
+ * inside and in the same room, and `to` must have room of the right kind: a pocket or hand for a stamp, a card or a key, a hand
+ * for anything else, both hands for the prize. Free, and no tick passes. Whoever carries a thing out keeps it.
+ */
+export function handOver(s: Visit, from: Person, to: Person, id: string): Done {
+  const bar = handBar(s, from, to);
+  if (bar) return no(bar);
+  const m = pocketOrHand(from, id);
+  if (!m) return no(say(from, "{N} {is} not holding that in hand or pocket.") + (findNamed(from.tender.load, id) ? say(from, ` It is on {ns} tender: take it back in hand first.`) : ""));
+  const [src, a] = m, h = handable(s, from, to).find((x) => x.art === a)!;
+  if (!h.ok) return no(`${worth(a)} cannot be handed over: ${h.why}.`);
+  src.splice(src.indexOf(a), 1);
+  (h.to === "pockets" ? to.pockets : to.hands).push(a);
+  const toName = to.you ? "you" : to.name;
+  return { ok: true, text: [say(from, `{N} handed ${worth(a)} to ${toName}, ${h.why}.`)] };
+}
+function pocketOrHand(p: Person, id: string): [Art[], Art] | null {
+  for (const src of [p.hands, p.pockets]) { const a = findNamed(src, id); if (a) return [src, a]; }
+  return null;
 }
 
 // ---- pay and the paperwork

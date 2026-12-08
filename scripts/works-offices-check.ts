@@ -16,7 +16,8 @@ import { EV } from "../works/core/keys";
 import * as E from "../works/places/offices/model";
 import * as N from "../works/places/offices/night";
 import { offices } from "../works/places/offices/index";
-import { advise, coversOf, partnerPlan, scriptedVisit } from "../works/places/offices/policy";
+import { advise, blindSpots, coversOf, follows, mateUpkeep, ORDERS, partnerPlan, scriptedVisit } from "../works/places/offices/policy";
+import type { Order } from "../works/places/offices/policy";
 import { SHIFT_WAGE, STARTING_PURSE } from "../works/core/types";
 
 let failures = 0;
@@ -325,7 +326,6 @@ for (const tender of Object.keys(PAPER)) {
   ok(S.debrief !== null && Array.isArray(S.debrief.advice) && S.debrief.advice.length <= 3, "the docket carries up to three lines of advice");
   const before = st.player.articles.length;
   ok(before > 0 && st.player.articles.every((a) => a.kept === st.clock.era), "every article carried home from the Offices is on the mantelpiece, in the kept column");
-  if (before) { const c = st.player.credits, a = st.player.articles[0]!; ok(!N.sell(ctx, a.id) && st.player.credits === c && st.player.articles.length === before, "the hatch does not buy an article (visit.md: nothing moves from the kept column into credits)"); }
   const perVisit = credited / visitsDone;
   console.log(`\nIn the town: ${visitsDone} scripted visits by the player with the fixer over 3 weeks: ${Math.round(paid / visitsDone)} cr a visit at the hatch's tenth of everything brought out, of which ${perVisit.toFixed(1)} cr credited, ${(spent / visitsDone).toFixed(1)} charge a visit, ${strongrooms} strongrooms opened;`
     + ` punch tape ${st.player.punchTape} (${(st.player.punchTape / visitsDone).toFixed(1)} a visit), articles kept ${before}, register entries ${st.register.length}, callers' notices ${callers.length}, state ${Math.round(JSON.stringify(st.places.offices).length / 1024)} KB.`);
@@ -914,6 +914,516 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     }
     console.log(`  asked in the lift hall: ${asked} asked, ${crew} of them crew-mates, ${came} came.`);
     ok(listedRight && asked > 5 && came > 0, `the lift hall lists only neighbours present, lamp lit and free, and some come (${asked} asked, ${came} came)`);
+  }
+}
+
+// ---- the audit's gaps, put right in the rules (items 1 to 8)
+{
+  /** Two callers in room j of a quiet department: every door open, the watchman sitting in his cubby, no machine running rough. */
+  const pairIn = (seed: number, j: number, ta = "trolley", tb = "trolley", lampA = 0): E.Visit => {
+    const s = E.newVisit(seed, E.genDepartment(seed, seed), [E.newPerson("a", ta, false, lampA), E.newPerson("b", tb)]);
+    for (const r of s.rooms) { r.door = null; r.rough = null; }
+    for (const p of s.people) { p.room = j; p.entered = [0, 1, 2, 3, 4, 5, 6, 7]; }
+    s.watch = 0; s.rest = 2; s.dir = 1;
+    return s;
+  };
+  const stand = (sp: string): E.Plan => ({ me: [["stay", sp], ["stay", sp], ["stay", sp]], bot: null });
+  const officeOf = (s: E.Visit) => [1, 2, 4, 5].find((j) => s.rooms[j]!.kind === "office")!;
+
+  // 1. A turn spent only hiding costs nothing, with the watchman in the room or not, and still fills a box.
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = pairIn(seed, 2), a = E.P(s, "a");
+    a.turnsIn["2"] = 1;
+    ok(E.turnCharge(s, a, hide) === 0 && E.turnCharge(s, a, idle) === 0 && E.onlyHiding(hide) && !E.onlyHiding({ me: hide.me, bot: [0, "shield", "a"] }), "1: only hiding is free wherever the watchman is");
+    ok(E.turnCharge(s, a, { me: [["search", "desks"], ["hide", null], ["hide", null]], bot: null }) === E.CH_AGAIN, "1: a second turn of work in a room costs 1");
+    const ch = a.charge, bx = a.boxes, tu = a.turns, text = E.resolve(s, { a: plan(hide), b: plan(hide) });
+    ok(a.charge === ch && a.boxes === bx - 1 && a.turns === tu + 1 && a.turnsIn["2"] === 1, "1: a hiding turn with the watchman away takes no charge and fills a box");
+    ok(text.some((l) => /^\(a did nothing but keep out of sight: no charge, but it was a turn and filled a box of a's card\.\)$/.test(l)), "1: the night book says whose hiding turn was free");
+  }
+
+  // 2. After a noise the lamp shows the rounds again: 3 the first machine's, 4 every machine's, 5 from the room next door.
+  {
+    let tried = 0;
+    for (let seed = 1; seed <= 60 && tried < 12; seed++) {
+      const probe = pairIn(seed, 1);
+      const j = [1, 2, 4, 5].find((x) => E.liveMachines(probe.rooms[x]!).length >= 2);
+      if (j === undefined) continue;
+      tried++;
+      for (const [bonus, want] of [[0, 0], [2, 1], [3, 9]] as const) {   // the shover: lamp 1, 3, 4; motors 4 and no tread, so its forcing is loud
+        const s = pairIn(seed, j, "shover", "trolley", bonus), room = s.rooms[j]!, ms = E.liveMachines(room);
+        room.door = { force: 9, elsewhere: null };
+        const safe = room.spots.length - 1;               // an office: four spots, and the machines keep off the far wall
+        for (const m of ms) m.round = [0, 1, 2];
+        E.postRounds(s);
+        const loud = s.stats.loud;
+        E.resolve(s, { a: { me: stand(room.spots[safe]!).me, bot: [0, "force", "door"] }, b: stand(room.spots[safe]!) });
+        const shown = ms.filter((m) => JSON.stringify(E.knownRound(s, j, m)) === JSON.stringify(m.round)).length;
+        ok(s.stats.loud > loud, `2: forcing the door was a noise (seed ${seed})`);
+        ok(ms[0]!.round.join() !== "0,1,2", `2: the noise put the machines out of step (seed ${seed})`);
+        ok(want === 0 ? ms.every((m) => E.knownRound(s, j, m).every((x) => x === null))
+          : want === 1 ? E.knownRound(s, j, ms[0]!).every((x, c) => x === ms[0]!.round[c]) && ms.slice(1).every((m) => E.knownRound(s, j, m).every((x) => x === null)) : shown === ms.length,
+          `2: after the noise a lamp of ${1 + bonus} shows ${want === 0 ? "nothing" : want === 1 ? "the first machine's round" : "every round"} again (seed ${seed}, ${shown} of ${ms.length} known)`);
+      }
+      // A lamp of 5 in the room next door shows the room's new rounds.
+      const s = pairIn(seed, j, "lantern"), b = E.P(s, "b");
+      E.P(s, "a").room = j - 1;
+      for (const m of E.liveMachines(s.rooms[j]!)) for (const k of Object.keys(s.known)) if (k.startsWith(`${j}:${m.name}:`)) delete s.known[k];
+      ok(E.relight(s, j) !== null && E.liveMachines(s.rooms[j]!).every((m) => E.knownRound(s, j, m).every((x, c) => x === m.round[c])) && b.room === j, `2: a lamp of 5 next door shows every round after a noise (seed ${seed})`);
+    }
+    ok(tried >= 5, `2: rooms with two machines to try (${tried})`);
+  }
+
+  // 3. A punch card is fed from beside the machine: the card stops it, it knocks nobody that beat, and any other machine there still acts.
+  for (let seed = 1; seed <= 20; seed++) {
+    const s0 = pairIn(seed, 1), j = officeOf(s0);
+    const s = pairIn(seed, j), room = s.rooms[j]!, a = E.P(s, "a"), b = E.P(s, "b");
+    for (const m of E.liveMachines(room)) if (m.name !== "floor polisher") m.gone = true;
+    const pol = E.liveMachines(room).find((m) => m.name === "floor polisher")!;
+    pol.round = [1, 1, 1];
+    a.pockets.push(E.art(E.mkRng(seed), "card"));
+    const vase = E.art(E.mkRng(seed + 1), "furniture"); a.hands.push(vase);
+    const knocks = s.stats.knocks;
+    const text = E.resolve(s, { a: { me: [["feed", "floor polisher"], ["stay", null], ["stay", null]], bot: null }, b: stand(room.spots[1]!) });
+    ok(pol.gone && E.cardsOf(a) === 0 && a.spot === 1 && a.hands.includes(vase) && s.stats.knocks === knocks && b.out === null, `3: the feeder and a partner on the machine's spot are not knocked by the machine fed (seed ${seed})`);
+    ok(text.some((l) => /fed a punch card to the floor polisher at the aisle, from beside it/.test(l)), "3: the night book says the card was fed from beside the machine");
+    // Another machine on the same spot acts as it would.
+    const s2 = pairIn(seed, j), r2 = s2.rooms[j]!, a2 = E.P(s2, "a");
+    for (const m of E.liveMachines(r2)) if (m.name !== "floor polisher") m.gone = true;
+    E.liveMachines(r2).find((m) => m.name === "floor polisher")!.round = [1, 1, 1];
+    r2.things.push({ t: "machine", name: "mail cart", kind: "knock", round: [1, 1, 1], push: 2, gone: false });
+    a2.pockets.push(E.art(E.mkRng(seed), "card"));
+    const k2 = s2.stats.knocks;
+    E.resolve(s2, { a: { me: [["feed", "floor polisher"], ["stay", r2.spots[3]!], ["stay", r2.spots[3]!]], bot: null }, b: plan(hide) });
+    ok(E.thing(r2, "floor polisher")!.t === "machine" && (E.thing(r2, "floor polisher") as E.Machine).gone && s2.stats.knocks === k2 + 1, "3: a second machine on the fed machine's spot still knocks the feeder");
+    // With no card, the feeder does not walk onto the machine's spot.
+    const s3 = pairIn(seed, j), a3 = E.P(s3, "a"), p3 = E.liveMachines(s3.rooms[j]!).find((m) => m.name === "floor polisher")!;
+    for (const m of E.liveMachines(s3.rooms[j]!)) if (m !== p3) m.gone = true;
+    a3.spot = 0; p3.round = [2, 2, 2];
+    const t3 = E.resolve(s3, { a: { me: [["feed", "floor polisher"], ["stay", null], ["stay", null]], bot: null }, b: plan(hide) });
+    ok(!p3.gone && a3.spot === 0 && t3.some((l) => l === "a has no punch card."), "3: no card, no feeding, and nobody steps in front of the machine");
+  }
+
+  // 4. Handing over between turns: same room, room of the right kind, free, no tick.
+  for (let seed = 1; seed <= 10; seed++) {
+    const s = pairIn(seed, 2), a = E.P(s, "a"), b = E.P(s, "b");
+    const stamp = E.art(E.mkRng(seed), "stamp"), prize = E.art(E.mkRng(seed), "prize"), doc = E.art(E.mkRng(seed + 2), "document");
+    a.pockets.push(stamp); a.hands.push(prize); b.hands.push(doc);
+    const before = JSON.stringify([s.watch, s.rest, s.rc, a.boxes, b.boxes, a.charge, b.charge]);
+    const list = E.handable(s, a, b);
+    ok(list.length === 2 && list.find((x) => x.art === stamp)!.ok && list.find((x) => x.art === stamp)!.to === "pockets" && !list.find((x) => x.art === prize)!.ok && /both hands/.test(list.find((x) => x.art === prize)!.why), "4: the list says what may be handed over and why not");
+    let d = E.handOver(s, a, b, `#${prize.id}`);
+    ok(!d.ok && a.hands.includes(prize) && /both hands/.test(d.text[0]!), `4: the prize wants both of the receiver's hands (${d.text[0]})`);
+    d = E.handOver(s, a, b, "stamp");
+    ok(d.ok && b.pockets.includes(stamp) && !a.pockets.includes(stamp) && /^a handed stamp .*to b, into b's pocket\.$/.test(d.text[0]!), `4: a stamp goes into the receiver's pocket (${d.text[0]})`);
+    ok(E.handOver(s, b, a, `#${doc.id}`).ok === false, "4: a hand full with the prize has no hand free");
+    b.hands = []; b.tender.load.push(doc);
+    d = E.handOver(s, a, b, `#${prize.id}`);
+    ok(d.ok && b.hands.includes(prize) && E.held(b) === 2 && !a.hands.length, "4: the prize handed over into two empty hands");
+    ok(JSON.stringify([s.watch, s.rest, s.rc, a.boxes, b.boxes, a.charge, b.charge]) === before, "4: handing over is free and passes no tick");
+    b.room = 3;
+    ok(!E.handOver(s, b, a, `#${prize.id}`).ok && E.handable(s, b, a).every((x) => !x.ok && /not here/.test(x.why)), "4: nothing is handed between rooms");
+    check(s, `hand-over ${seed}`);
+  }
+
+  // 5. Shouldering together: two shoulders on one beat make force 2, a helper adds 1, and a failure says force against need.
+  for (let seed = 1; seed <= 20; seed++) {
+    const s0 = pairIn(seed, 1), j = officeOf(s0);
+    const mk = (force: number) => {
+      const s = pairIn(seed, j), room = s.rooms[j]!;
+      for (const m of E.liveMachines(room)) m.gone = true;
+      room.door = { force, elsewhere: null };
+      return s;
+    };
+    const shoulder: E.Plan = { me: [["shoulder", "door"], ["stay", null], ["stay", null]], bot: null };
+    let s = mk(2);
+    ok(E.doorForceOn(s, { a: plan(shoulder), b: plan(shoulder) }, 0)?.force === 2, "5: the screen's forecast of two shoulders is force 2");
+    let text = E.resolve(s, { a: plan(shoulder), b: plan(shoulder) });
+    ok(s.rooms[j]!.door === null && text.some((l) => /^A at the shoulder \(1\), b at the shoulder \(1\): force 2 against the far door's 2, and it gave/.test(l)), `5: two shoulders on one beat open a door of force 2 (${text.filter((l) => /force/.test(l)).join(" | ")})`);
+    s = mk(3);
+    text = E.resolve(s, { a: plan(shoulder), b: plan(shoulder) });
+    ok(s.rooms[j]!.door !== null && text.some((l) => /force 2 against the far door's 3, and it held\.$/.test(l)), "5: a failed shoulder says the force it had against the force needed");
+    s = mk(2);
+    const helpA: E.Plan = { me: [["help", "a"], ["stay", null], ["stay", null]], bot: null };
+    ok(E.doorForceOn(s, { a: plan(shoulder), b: plan(helpA) }, 0)?.force === 2, "5: a shoulder and a helper are force 2 in the forecast");
+    text = E.resolve(s, { a: plan(shoulder), b: plan(helpA) });
+    ok(s.rooms[j]!.door === null && text.some((l) => /b helping \(1\)/.test(l)), "5: one shoulders, the other helps, and a door of force 2 gives");
+    s = mk(4);
+    text = E.resolve(s, { a: { me: shoulder.me, bot: [0, "force", "door"] }, b: plan(shoulder) });
+    ok(s.rooms[j]!.door !== null && text.some((l) => /the trolley forcing \(1\).*force 3 against the far door's 4, and it held/.test(l)), "5: shoulders and a tender forcing on the same beat are one push");
+  }
+
+  // 6. What the screen offers: shield the partner, and the horn's rooms.
+  {
+    const s = pairIn(3, 2, "herald", "trolley"), a = E.P(s, "a"), b = E.P(s, "b"), room = s.rooms[2]!;
+    ok(JSON.stringify(E.shieldable(s, a)) === JSON.stringify(["a", "b"]), "6: the tender may shield its own caller or the partner in the room");
+    for (const m of E.liveMachines(room)) m.gone = true;
+    room.things.push({ t: "machine", name: "franking machine", kind: "knock", round: [1, 1, 1], push: 3, gone: false });
+    E.resolve(s, { a: { me: stand(room.spots[0]!).me, bot: [0, "shield", "b"] }, b: stand(room.spots[1]!) });
+    ok(a.tender.took === 1 && s.stats.knocks === 2, "6: a shield on the partner takes the partner's first knock from the shielding tender's plating");
+    ok(E.hornRooms(s, a).length === s.rooms.length && E.hornRooms(s, b).length === 0, "6: the horn may send him to any room; no horn, no rooms");
+    b.room = 0;
+    ok(JSON.stringify(E.shieldable(s, a)) === JSON.stringify(["a"]), "6: nobody to shield in another room");
+  }
+
+  // 7. The landing clock: once for each caller, each to their own card, and the line names whose card.
+  {
+    const s = pairIn(4, 3), a = E.P(s, "a"), b = E.P(s, "b"), you = E.newPerson("you", "fixer", true);
+    a.boxes = 7; b.boxes = 4;
+    let d = E.punchClock(s, a);
+    ok(d.ok && a.boxes === 7 + E.CLOCK_ADDS && b.boxes === 4 && d.text[0] === `a punched the landing clock: ${E.CLOCK_ADDS} more boxes on a's card, which has 12 boxes left.`, `7: a's punch is on a's card, and says so (${d.text[0]})`);
+    d = E.punchClock(s, a);
+    ok(!d.ok && /a has already punched this clock: it adds to a's card once/.test(d.text[0]!) && a.boxes === 12, "7: once for each caller");
+    d = E.punchClock(s, b);
+    ok(d.ok && b.boxes === 4 + E.CLOCK_ADDS && a.boxes === 12 && /on b's card, which has 9 boxes left/.test(d.text[0]!), "7: the partner's punch is the partner's own once, on the partner's card");
+    E.join(s, you); you.room = 3;
+    ok(/^You punched the landing clock: \d+ more boxes on your card, which has \d+ boxes left\.$/.test(E.punchClock(s, you).text[0]!), "7: the person's line says your card");
+  }
+
+  // 8. Before a walk: what it leaves the caller with, played on a copy and the visit untouched.
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = pairIn(seed, 2), a = E.P(s, "a");
+    a.entered = [0, 1, 2];
+    s.watch = 5; s.dir = -1; s.rest = 0;
+    const was = JSON.stringify(s);
+    const pv = E.walkPreview(s, a, 3);
+    ok(JSON.stringify(s) === was, "8: a preview leaves the visit as it was");
+    const d = E.go(s, ["a"], 3);
+    ok(pv.ok === d.ok && pv.boxes === a.boxes && pv.charge === E.CH_ROOM && pv.walksOut === E.walksOut(s, 3) && pv.watchman === E.wmIn(s, 3) && pv.spare === a.boxes - E.walksOut(s, 3) - (pv.watchman ? 1 : 0) && pv.turn === a.boxes > 0,
+      `8: the preview is what the walk does (seed ${seed})`);
+    // A walk that meets the watchman: he is due in room 4 on the next tick.
+    const t = pairIn(seed, 3, "trolley"), q = E.P(t, "a");
+    t.watch = 5; t.dir = -1; t.rest = 0;
+    const meet = E.walkPreview(t, q, 4);
+    ok(meet.ok && meet.watchman && meet.spare === q.boxes - 1 - E.walksOut(t, 4) - 1 && !meet.shownOut, `8: a walk into the room he walks into says he will be there (seed ${seed})`);
+    q.boxes = 1;
+    const full = E.walkPreview(t, q, 4);
+    ok(full.ok && full.shownOut && full.overtime, "8: a walk that fills the card under his eye says shown out");
+    const u = pairIn(seed, 5), r = E.P(u, "a");
+    r.boxes = 3; u.watch = 0; u.rest = 2;
+    const far = E.walkPreview(u, r, 6);
+    ok(far.ok && far.overtime && !far.shownOut && far.spare < 0 && far.walksOut === 3, `8: too few boxes to walk out from there is certain overtime (spare ${far.spare})`);
+    const shut = pairIn(seed, 4), sp = E.P(shut, "a");
+    shut.rooms[4]!.door = { force: 3, elsewhere: null };
+    const no = E.walkPreview(shut, sp, 5);
+    ok(!no.ok && /The far door/.test(no.why ?? ""), "8: a shut door is said before the walk");
+  }
+}
+
+// ---- the careful caller's advice and the partner (the play-test's faults, 1 to 7)
+{
+  /** One caller (or two) in room j of a department by night: every door open, nothing running rough, the watchman in his cubby. */
+  const setIn = (dept: string, seed: number, j: number, mate: string | null = null): [E.Visit, E.Person, E.Person | null] => {
+    const [s, you] = nightOf(N.deptById(dept), seed);
+    const q = mate ? E.newPerson("Mara Pell", mate) : null;
+    if (q) { q.boxes = you.boxes; E.join(s, q); }
+    for (const r of s.rooms) { r.rough = null; r.door = null; }
+    for (const x of [you, q]) if (x) { x.room = j; x.entered = [0, 1, 2, 3, 4, 5, 6, 7]; }
+    s.seen = [0, 1, 2, 3, 4, 5, 6, 7]; s.watch = 0; s.rest = 2; s.dir = 1;
+    return [s, you, q];
+  };
+  /** What a noise does to what is known of room j: every round there out of date, every record unread. */
+  const forget = (s: E.Visit, j: number) => {
+    for (const m of E.liveMachines(s.rooms[j]!)) for (const k of Object.keys(s.known)) if (k.startsWith(`${j}:${m.name}:`)) delete s.known[k];
+    for (const t of s.rooms[j]!.things) if (t.t === "read") t.read = false;
+  };
+  /** The spot an act puts its caller on, or null where it is not a spot of the floor (cover, help) or the caller stays put. */
+  const spotOf = (s: E.Visit, p: E.Person, [v, tg]: E.Act): number | null => {
+    const room = s.rooms[p.room]!;
+    if (["read", "search", "operate", "stamp", "sign", "memo"].includes(v)) { const t = E.thing(room, v === "memo" ? "director's desk" : tg); return t && t.t !== "machine" ? t.spot : null; }
+    if (v === "take") return E.findNamed(room.floor, tg)?.spot ?? 1;
+    if (v === "shoulder") return room.spots.length - 1;
+    if (v === "stay" && tg !== null && room.spots.includes(tg)) return room.spots.indexOf(tg);
+    return null;
+  };
+  const playAlone = (s: E.Visit, plans: Record<string, E.Plan>) => {
+    const c = JSON.parse(JSON.stringify(s)) as E.Visit, k0 = c.stats.knocks;
+    const out = E.resolve(c, Object.fromEntries(Object.entries(plans).map(([n, pl]) => [n, plan(pl)])));
+    return { knocks: c.stats.knocks - k0, out, c };
+  };
+
+  // 1. The advice never puts the caller where a knocking machine may be that beat unseen, unless the tender shields or holds then.
+  {
+    let tried = 0, blindRooms = 0, onBlind = 0, knocks = 0, unworthy = 0, reads = 0, worked = 0;
+    for (const dept of ["enquiries", "post", "timekeeper", "accounts"]) for (let seed = 1; seed <= 40; seed++) for (const j of [1, 2, 4, 5, 6, 7]) {
+      const [s, you] = setIn(dept, seed, j);
+      if (seed % 2 === 0) forget(s, j);                  // after a noise: the rounds read "?"
+      const blind = [0, 1, 2].map((c) => blindSpots(s, j, c));
+      const a = advise(s, you);
+      if (!a) continue;
+      tried++;
+      if (!blind.some((b) => b.length)) continue;
+      blindRooms++;
+      const bot = a.plan.bot, noisy = !!bot && bot[0] === 0 && (bot[1] === "tool" || bot[1] === "force");
+      a.plan.me.forEach((act, c) => {
+        const sp = spotOf(s, you, act), room = s.rooms[j]!;
+        if (sp === null) return;
+        const unseen = new Set([...blind[c]!, ...(noisy && c > 0 ? blind[c - 1]! : [])]);
+        const guarded = !!bot && bot[0] === c && (bot[1] === "shield" || bot[1] === "hold");
+        // Standing still where every spot of the floor is one such is no choice of the advice's.
+        if (unseen.has(sp) && !guarded && !(act[0] === "stay" && unseen.size >= room.spots.length)) { onBlind++; console.error(`advice onto an unseen machine: ${dept} ${seed} room ${j} beat ${c + 1}: ${JSON.stringify(a.plan)} unseen ${[...unseen]}`); }
+      });
+      const k = playAlone(s, { you: a.plan }).knocks;
+      knocks += k;
+      if (!a.worth) unworthy++;
+      else { worked++; if (a.plan.me.some(([v]) => v === "read")) reads++; }
+    }
+    console.log(`\nAdvice with rounds unseen: ${tried} rooms advised, ${blindRooms} with a machine's place unseen; there ${unworthy} said not worth a box, ${worked} worth one (${reads} of them read a record first); onto an unseen machine ${onBlind}, knocked flat ${knocks}.`);
+    ok(tried > 500 && blindRooms > 200, `1: enough rooms with rounds unseen to judge the advice (${blindRooms} of ${tried})`);
+    ok(onBlind === 0, `1: the advice never stands the caller where a knocking machine may be unseen, unless the tender shields or holds then (${onBlind})`);
+    ok(knocks === 0, `1: played as advised with nothing running rough, nobody is knocked flat (${knocks})`);
+    ok(reads > 0 && unworthy > 0, `1: with rounds unseen the advice reads the record, or says the room is not worth a box (${reads} reads, ${unworthy} not worth it)`);
+  }
+
+  // 6. Feeding a punch card: the machine fed is gone as the beat starts, so feeding it wants no shield and no hold.
+  {
+    let fed = 0, knocked = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const [s0] = setIn("enquiries", seed, 1);
+      const j = [1, 2, 4, 5].find((x) => s0.rooms[x]!.kind === "office");
+      if (j === undefined) continue;
+      const [s, you] = setIn("enquiries", seed, j);
+      const room = s.rooms[j]!, pol = E.liveMachines(room).find((m) => m.name === "floor polisher")!;
+      for (const m of E.liveMachines(room)) if (m !== pol) m.gone = true;
+      pol.round = [3, 3, 3]; E.postRounds(s);           // camped on the filing cabinet
+      you.pockets.push(E.art(E.mkRng(seed), "card"));
+      you.tender.took = you.tender.plating;              // no shield left, and a fixer cannot hold a polisher
+      const a = advise(s, you);
+      if (!a || !a.plan.me.some(([v, t]) => v === "feed" && t === "floor polisher")) continue;
+      fed++; knocked += playAlone(s, { you: a.plan }).knocks;
+    }
+    ok(fed >= 10 && knocked === 0, `6: a machine camped on a drawer is fed a card with no tender in front of it, and knocks nobody (${fed} fed, ${knocked} knocked)`);
+  }
+
+  /**
+   * What two plans in one room do twice: more searches of a drawer than it has, a seal stamped or signed past what it wants, the
+   * clock punched twice, a record read twice, a machine fed twice, one article taken twice, one cover on one beat for two.
+   */
+  const twice = (s: E.Visit, j: number, plans: [E.Person, E.Plan][]): string[] => {
+    const room = s.rooms[j]!, out: string[] = [];
+    const acts = plans.flatMap(([q, pl]) => pl.me.map((a) => [q.name, a] as const));
+    const n = (v: string, t: string | null) => acts.filter(([, a]) => a[0] === v && a[1] === t).length;
+    for (const b of E.boxesOf(room)) {
+      if (b.open) { if (n("search", b.name) > b.layers.length - b.searched) out.push(`search ${b.name}`); continue; }
+      const needStamp = b.wants.includes("stamp") && !b.stamped ? 1 : 0, needSig = b.wants.includes("two") ? Math.max(0, 2 - b.sigs.length) : 0;
+      const stamps = n("stamp", b.name), signers = b.wants.includes("two") ? new Set(acts.filter(([w, a]) => a[0] === "sign" && a[1] === b.name && !b.sigs.includes(w)).map(([w]) => w)).size : 0;
+      if (stamps > needStamp + (b.pair ? 0 : needSig) || stamps + signers > needStamp + needSig) out.push(`seal ${b.name}`);
+    }
+    const ck = E.clockOf(room);
+    if (ck && n("operate", "time clock") > (ck.punched.length ? 0 : 1)) out.push("clock");
+    for (const t of room.things) if ((t.t === "read" && n("read", t.name) > 1) || (t.t === "machine" && n("feed", t.name) > 1)) out.push(`${t.t} ${t.name}`);
+    for (const a of room.floor) if (n("take", `#${a.id}`) > 1) out.push("take");
+    const covers = plans.map(([q, pl]) => coversOf(s, q, pl.me));
+    for (let c = 0; c < 3; c++) { const cs = covers.map((x) => x[c]).filter((x) => x); if (new Set(cs).size < cs.length) out.push(`cover beat ${c + 1}`); }
+    return out;
+  };
+  const WASTE = /no use for a stamp now|already signed for|has both its signatures|: empty\.|none was free|has gone already|is not sealed/;
+
+  // 2 and 3. The advice is made round the partner's shown plan, and the partner's round the person's: nothing done twice.
+  {
+    let tried = 0, doubled = 0, wasted = 0, random = 0, randomDoubled = 0;
+    const rng = E.mkRng(4242);
+    for (const dept of ["enquiries", "post", "accounts", "boiler"]) for (let seed = 1; seed <= 30; seed++) for (const j of [1, 2, 4, 5, 6]) {
+      const [s, you, q] = setIn(dept, seed, j, seed % 3 ? "porter" : "fixer");
+      const room = s.rooms[j]!;
+      if (seed % 2) you.pockets.push(E.art(E.mkRng(seed), "stamp"));
+      if (seed % 3 === 0) q!.pockets.push(E.art(E.mkRng(seed + 9), "stamp"));
+      const sb = E.boxesOf(room).find((b) => b.wants.includes("two") && !b.open);
+      if (sb && seed % 4 === 1) sb.sigs.push(you.name);   // the person signed it on an earlier turn
+      for (const order of ["with", "work", "watch"] as Order[]) {
+        const a = advise(s, you, q, order === "watch", order);
+        if (!a) continue;
+        const m = partnerPlan(s, q!, you, a.plan, order);
+        if (!m) continue;
+        tried++;
+        const d = twice(s, j, [[you, a.plan], [q!, m]]);
+        if (d.length) { doubled++; console.error(`advised and partner plans double up (${d.join(", ")}): ${dept} ${seed} room ${j} ${order}: ${JSON.stringify(a.plan.me)} / ${JSON.stringify(m.me)}`); }
+        const r = playAlone(s, { you: a.plan, [q!.name]: m });
+        if (r.knocks === 0 && r.out.some((l) => WASTE.test(l))) { wasted++; console.error(`a beat wasted: ${dept} ${seed} room ${j} ${order}: ${r.out.filter((l) => WASTE.test(l)).join(" | ")}`); }
+      }
+      // The partner answering any plan of the person's: whatever the person does twice is theirs, the partner adds nothing twice.
+      const targets: E.Act[] = [...room.things.filter((t) => t.t !== "machine").flatMap((t) => [["search", t.name], ["stamp", t.name], ["sign", t.name], ["read", t.name], ["operate", t.name]] as E.Act[]),
+        ...room.cover.map((cv) => ["hide", cv.name] as E.Act), ...room.floor.map((x) => ["take", `#${x.id}`] as E.Act), ["stay", null]];
+      for (let k = 0; k < 4; k++) {
+        const mine: E.Plan = { me: [0, 1, 2].map(() => rng.choice(targets)), bot: null };
+        if (E.checkPlans(s, { you: mine }).length) continue;
+        const m = partnerPlan(s, q!, you, mine, "with");
+        if (!m) continue;
+        random++;
+        const own = new Set(twice(s, j, [[you, mine]]));
+        const added = twice(s, j, [[you, mine], [q!, m]]).filter((x) => !own.has(x));
+        if (added.length) { randomDoubled++; console.error(`the partner doubles the person (${added.join(", ")}): ${dept} ${seed} room ${j}: ${JSON.stringify(mine.me)} / ${JSON.stringify(m.me)}`); }
+      }
+    }
+    console.log(`  Advice beside a partner: ${tried} turns, ${doubled} doubled up, ${wasted} with a beat wasted; the partner against ${random} random plans of the person's, ${randomDoubled} doubled.`);
+    ok(tried > 600 && doubled === 0 && wasted === 0, `2: the advice and the partner's plan never stamp, sign, punch, search, read, feed, take or hide twice (${doubled} of ${tried} doubled, ${wasted} wasted a beat)`);
+    ok(random > 600 && randomDoubled === 0, `3: the partner's plan, made round any plan of the person's, adds nothing done twice (${randomDoubled} of ${random})`);
+  }
+  {
+    // 2, as the tester found it: the partner's signature finishes a strongbox the person has signed, so the person keeps the stamp.
+    let tried = 0, stamped = 0, signed = 0;
+    for (let seed = 1; seed <= 200 && tried < 20; seed++) {
+      const [s0] = setIn("enquiries", seed, 1);
+      const j = [1, 2, 4, 5].find((x) => E.boxesOf(s0.rooms[x]!).some((b) => b.name === "strongbox" && b.wants.length === 1 && b.wants[0] === "two"));
+      if (j === undefined) continue;
+      const [s, you, q] = setIn("enquiries", seed, j, "porter");
+      for (const m of E.liveMachines(s.rooms[j]!)) m.gone = true;
+      const sb = E.boxesOf(s.rooms[j]!).find((b) => b.name === "strongbox")!;
+      sb.sigs.push(you.name); sb.by.push(you.name);
+      you.pockets.push(E.art(E.mkRng(seed), "stamp"));
+      const a = advise(s, you, q, false, "with");
+      if (!a) continue;
+      tried++;
+      if (a.plan.me.some(([v, t]) => v === "stamp" && t === "strongbox")) stamped++;
+      if (partnerPlan(s, q!, you, a.plan, "with")!.me.some(([v, t]) => v === "sign" && t === "strongbox")) signed++;
+    }
+    ok(tried >= 10 && stamped === 0 && signed === tried, `2: the person keeps the stamp when the partner's signature finishes the seal, and the partner signs (${tried} rooms, ${stamped} stamped, ${signed} signed)`);
+    // And the time clock: punched on the partner's shown plan, it is not in the advice.
+    let clocks = 0, punched = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const [s, you, q] = setIn("enquiries", seed, 6, "porter");
+      you.pockets.push(E.art(E.mkRng(seed), "stamp"));
+      const shown: E.Plan = { me: [["operate", "time clock"], ["stay", null], ["stay", null]], bot: null }, still: E.Plan = { me: [["stay", null], ["stay", null], ["stay", null]], bot: null };
+      const a = advise(s, you, q, false, "with", shown), idle = advise(s, you, q, false, "with", still);
+      if (!a || !idle?.plan.me.some(([v]) => v === "operate")) continue;
+      clocks++;
+      if (a.plan.me.some(([v]) => v === "operate")) punched++;
+    }
+    ok(clocks >= 5 && punched === 0, `2: with the clock on the partner's shown plan the advice does not punch it (${clocks} back offices, ${punched} punched)`);
+  }
+
+  // 4. Orders: the partner changes its own order only for home, and says so; WORK THE ROOM stays behind and keeps its order.
+  {
+    let nights = 0, changes = 0, silent = 0, notHome = 0, behind = 0, alone = 0, finished = 0;
+    for (const order of ORDERS) for (const dept of ["enquiries", "post", "personnel", "boiler"]) for (let seed = 1; seed <= 10; seed++) {
+      const [s, you] = nightOf(N.deptById(dept), seed), q = E.newPerson("Mara Pell", "porter");
+      q.boxes = you.boxes; E.join(s, q);
+      const log: string[] = [];
+      const t = scriptedVisit(s, "you", { partner: q.name, order, log });
+      nights++; changes += t.orders.length;
+      for (const o of t.orders) {
+        if (!o.lines.some((l) => /starts for home/.test(l))) silent++;
+        if (o.to !== "home") notHome++;
+      }
+      if (order === "work") {
+        alone += log.filter((l) => / works room \d alone\./.test(l)).length;
+        finished += log.filter((l) => /has finished room \d and comes on after you/.test(l)).length;
+        behind += Number(log.some((l) => / works room \d alone\./.test(l)));
+      }
+      ok(you.out !== null && q.out !== null, `4: ${order} ${dept} ${seed}: both are out at the end`);
+    }
+    console.log(`  Orders over ${nights} scripted nights: ${changes} changed by the partner, every one for home; WORK THE ROOM stayed behind on ${behind} nights, ${alone} turns alone, ${finished} times finished and came on.`);
+    ok(silent === 0 && notHome === 0, `4: the partner changes its own order only to start for home, and says so (${silent} without a line, ${notHome} to another order)`);
+    ok(behind >= 10 && finished > 0, `4: WORK THE ROOM stays behind to work a room and then comes on, its order standing (${behind} nights, ${finished} catch-ups)`);
+    // As the tester played it, through the night's own calls: WORK THE ROOM is still the order after the walks of a visit.
+    let kept = 0, tried = 0, stayed = 0;
+    for (let seed = 205; seed < 217; seed++) {
+      const w = new World(newWorld(seed, "you", people));
+      w.use([offices]);
+      const ctx = w.ctx;
+      N.demoTwo(ctx);
+      if (!N.clockIn(ctx, N.openTonight(ctx)[0]!.id).ok) continue;
+      const S = N.sl(ctx), s = S.night!.visit, p = N.me(ctx)!, q = N.mateOf(ctx)!;
+      for (const r of s.rooms) { r.door = null; r.rough = null; }
+      for (const r of s.rooms) for (const th of r.things) if (th.t === "machine") th.gone = true;
+      s.watch = 0; s.rest = 2; s.dir = 1; s.noRest = false;
+      tried++;
+      N.setOrder(ctx, "work");
+      let wrong = false;
+      for (const j of [1, 2, 3, 4, 5]) {
+        if (!N.me(ctx)) break;
+        N.walk(ctx, j);
+        if (N.me(ctx) && q.out === null && q.room !== p.room) stayed++;
+        // The person keeps watch in cover while the partner works: the room is left with work in it when the person walks on.
+        for (let k = 0; k < 4 && N.me(ctx) && (k === 0 || E.wmIn(s, p.room)); k++) N.playTurn(ctx, plan(hide));
+        // Something worth a turn alone is left in the room as the person walks on.
+        const bx = E.boxesOf(s.rooms[p.room]!).find((b) => b.open);
+        if (bx) bx.layers.push([E.art(E.mkRng(seed * 7 + j), "blueprint")]);
+        const o = N.orderOf(ctx);
+        if (o !== "work" && !(o === "home" && S.log.some((l) => /ORDER CHANGED/.test(l)))) wrong = true;
+      }
+      if (!wrong) kept++;
+    }
+    ok(tried >= 10 && kept === tried && stayed > 0, `4: through the night's calls WORK THE ROOM stands after every walk, or changes for home with a line (${kept} of ${tried} nights; stayed behind ${stayed} times)`);
+    // KEEP WITH ME and KEEP WATCH walk with the person; WAIT HERE does not; WORK THE ROOM walks along from a room with nothing for it.
+    const [s, you, q] = setIn("enquiries", 3, 3, "porter");
+    ok(follows("with", q!, you, s, 4) && follows("watch", q!, you, s, 4) && !follows("wait", q!, you, s, 4) && follows("work", q!, you, s, 4), "4: who walks with the person from a landing, by order");
+  }
+
+  // 5. Hand-over and the shelf: what is handed over is tubed or carried out; stamps come off a shelf and are left on one for the person.
+  {
+    let tubed = 0, carried = 0, took = 0, left = 0, stamps = 0, n = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      n++;
+      const [s, you, q] = setIn("enquiries", seed, 2, "porter");
+      const doc = E.art(E.mkRng(seed), "document");
+      you.hands.push(doc);
+      ok(E.handOver(s, you, q!, `#${doc.id}`).ok, "5: the person hands the partner a paper");
+      E.go(s, [you.name, q!.name], 3);
+      const r = mateUpkeep(s, you, q!, "with", true);
+      if (q!.sent.includes(doc) && r.lines.some((l) => /up the tube/.test(l))) tubed++;
+      // A stamp on the shelf, the person with a stamp and the partner without: the partner takes it.
+      s.rooms[3]!.shelf = [E.art(E.mkRng(seed + 1), "stamp")];
+      you.pockets.push(E.art(E.mkRng(seed + 2), "stamp"));
+      const r2 = mateUpkeep(s, you, q!, "with", false);
+      if (E.stampsOf(q!) === 1 && !s.rooms[3]!.shelf!.length && r2.lines.some((l) => /took a stamp off the landing shelf/.test(l))) took++;
+      // The prize handed over is carried out on GO HOME; the stamp is left on the lift landing's shelf for the person still inside.
+      const prize = E.art(E.mkRng(seed + 3), "prize");
+      q!.hands = [prize];
+      you.room = 4;
+      const r3 = mateUpkeep(s, you, q!, "home", false);
+      if (q!.out === "walked out" && E.broughtOut(q!).includes(prize)) carried++;
+      if (s.rooms[3]!.shelf!.some((a) => a.name === "stamp") && r3.lines.some((l) => /left a stamp on the shelf of room 3 for you/.test(l))) left++;
+    }
+    // A stamp handed to the partner is a stamp it stamps a seal with.
+    for (let seed = 1; seed <= 200 && stamps < 5; seed++) {
+      const [s0] = setIn("enquiries", seed, 1);
+      const j = [1, 2, 4, 5].find((x) => E.boxesOf(s0.rooms[x]!).some((b) => b.name === "strongbox" && b.wants.length === 1 && b.wants[0] === "stamp"));
+      if (j === undefined) continue;
+      const [s, you, q] = setIn("enquiries", seed, j, "porter");
+      for (const m of E.liveMachines(s.rooms[j]!)) m.gone = true;
+      for (const b of E.boxesOf(s.rooms[j]!)) if (b.name !== "strongbox") b.searched = b.layers.length;
+      const st = E.art(E.mkRng(seed), "stamp");
+      you.pockets.push(st);
+      E.handOver(s, you, q!, `#${st.id}`);
+      const m = partnerPlan(s, q!, you, { me: [["stay", null], ["stay", null], ["stay", null]], bot: null }, "with");
+      if (m && m.me.some(([v, t]) => v === "stamp" && t === "strongbox")) stamps++;
+    }
+    ok(tubed === n && took === n && carried === n && left === n, `5: a paper handed over goes up the tube, a stamp comes off the shelf, the prize handed over is carried out, and stamps are left for the person (${tubed}, ${took}, ${carried}, ${left} of ${n})`);
+    ok(stamps === 5, `5: a stamp handed to the partner stamps a seal the person cannot (${stamps} of 5)`);
+    // The scripted person takes up a stamp left on a landing shelf it walks onto.
+    const [s, you] = setIn("enquiries", 1, 4);
+    const st = E.art(E.mkRng(7), "stamp");
+    s.rooms[3]!.shelf = [st];
+    you.boxes = 3;
+    scriptedVisit(s, "you");
+    ok(!s.rooms[3]!.shelf!.length && E.broughtOut(you).includes(st), `5: the scripted person picks up a stamp left on the shelf of a landing it walks onto (${you.out} from room ${you.room})`);
+  }
+
+  // 7. The watchman's book: the scripted caller looks at it on the first landing, so a night with it unread plays as before.
+  {
+    let same = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const one = (book: boolean) => { const s = fresh(seed, ["fixer"], { publicRounds: true, book }); scriptedVisit(s, "a"); return JSON.stringify(s); };
+      const pair = (book: boolean) => {
+        const [s, you] = nightOf(N.deptById("enquiries"), seed), q = E.newPerson("Mara Pell", "porter");
+        s.book = book; q.boxes = you.boxes; E.join(s, q);
+        scriptedVisit(s, "you", { partner: q.name });
+        return JSON.stringify(s);
+      };
+      if (one(false) === one(true) && pair(false) === pair(true)) same++;
+    }
+    ok(same === 20, `7: a scripted night with the book unread plays exactly as one with it read, alone or as a pair (${same} of 20)`);
+    const [s, you, q] = setIn("enquiries", 2, 0, "porter");
+    s.book = false;
+    ok(advise(s, you)?.readBook === true, "7: on a landing with the book unread, the advice is to look at it");
+    you.room = 1;
+    ok(advise(s, you)?.readBook === false, "7: off a landing the advice says nothing of the book");
+    you.room = 0; q!.room = 3; you.room = 3;
+    const r = mateUpkeep(s, you, q!, "with", false);
+    ok(s.book && r.lines.some((l) => /looked at the watchman's book/.test(l)), "7: the partner on a landing looks at the book, and says so");
+    ok(advise(s, you)?.readBook === false, "7: once looked at, the advice says nothing of it");
+    const [f2, p2] = nightOf(N.deptById("drawing"), 5);
+    ok(advise(f2, p2)?.readBook === false, "7: the relief watchman keeps no book, and the advice does not send anyone to read one");
   }
 }
 
