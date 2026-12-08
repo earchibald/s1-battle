@@ -11,11 +11,11 @@
  * 4. The Register's record of the most brought out says what it counts.
  * 5. The partner's order, changed by rule, is said in the night book.
  * 6. Every refused order and ask says why.
- * 7. A person who presses only the careful caller's advice (adviseNext between turns, advise's beats in a turn) through the
+ * 7. A person who presses only the careful visitor's advice (adviseNext between turns, advise's beats in a turn) through the
  *    screen's own calls, on nights furnished as the game furnishes them, in a town at week 1 and after three weeks: nothing
  *    found falls for want of room, no paper goes to a shredder, nobody is knocked flat or shown out, no beat is wasted, no turn
  *    is offered before the step it needs, forms go to the head's desk, the docket marks what was lost, and the night is the
- *    scripted caller's.
+ *    scripted visitor's.
  */
 import { World, newWorld } from "../works/core/world";
 import { SYSTEMS } from "../works/systems";
@@ -78,7 +78,7 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
       if (N.clockIn(ctx, dept.id).ok) {
         const s = S.night!.visit, p = N.me(ctx)!;
         scriptedVisit(s, "you");
-        ctx.spendCharge(Math.min(st.player.charge, p.charge - E.CH_IN), "the scripted caller's rooms and turns");
+        ctx.spendCharge(Math.min(st.player.charge, p.charge - E.CH_IN), "the scripted visitor's rooms and turns");
         N.sync(ctx);
         const db = S.debrief!, reels = E.broughtOut(p).filter((a) => a.name === "punch tape").length;
         visits++;
@@ -253,9 +253,9 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
   console.log(`  ?seed=7&skip=3w: ${JSON.parse(a).when}, open: ${(JSON.parse(a).depts as [string][]).map((d) => d[0]).join(", ")}; loaded twice, the same night: ${a === b}.`);
 }
 
-// ---- 7. A person who presses only what the careful caller says, through the screen's own calls, on nights furnished as the
+// ---- 7. A person who presses only what the careful visitor says, through the screen's own calls, on nights furnished as the
 // game furnishes them (night.ts with every system loaded: the head's safe, the folio, the department's one thing, the town's
-// knock-ons), set against the scripted caller on a copy of the same night.
+// knock-ons), set against the scripted visitor on a copy of the same night.
 {
   const FREE = ["book", "clock", "stow", "tube", "drop", "give", "shelf", "order"];
   const WASTED = /tried the .*Its seal still needs|has already signed|has no use for a stamp|is not sealed\. .* did nothing|has both its signatures|has no stamp\.|There is no such thing on the floor|no hand free to take|nothing there that force would open|A saw is no use|There is no '.*' here to/;
@@ -296,7 +296,7 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
       const q = N.mateOf(ctx), order = N.orderOf(ctx);
       const nx = adviseNext(s, p, q, q ? order : undefined);
       const a = advise(s, p, q, N.torchCalled(ctx), q ? order : undefined);
-      if (!nx) { t.blank++; console.error(`  ${tag}: the careful caller offers nothing in room ${p.room} with the night not over`); break; }
+      if (!nx) { t.blank++; console.error(`  ${tag}: the careful visitor offers nothing in room ${p.room} with the night not over`); break; }
       // Walking out of the back office with a blank form, a stamp and a turn to spare on the card, the desk clear on a beat and
       // the watchman not due: the head's desk was left unused.
       if (p.room === 6 && ["walk", "back", "side"].includes(nx.act) && E.stampsOf(p) > 0 && E.carried(p).some((x) => x.memo && !x.stamped) && p.boxes - E.walksOut(s, 6) - 1 >= 1
@@ -363,7 +363,7 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
     if (lost && db.advice.some((l) => /Nothing to mark/.test(l))) { t.nothingToMark++; console.error(`  ${tag}: "Nothing to mark" with something lost`); }
     scriptedVisit(copy, "you", mateName ? { partner: mateName } : {});
     if (JSON.stringify(copy) === JSON.stringify(s)) t.same++;
-    else if (t.nights - t.same <= 3) console.error(`  ${tag}: the follower's night is not the scripted caller's`);
+    else if (t.nights - t.same <= 3) console.error(`  ${tag}: the follower's night is not the scripted visitor's`);
   };
   const cases: { label: string; floor: string; pair: boolean; towns: [string, number][] }[] = [
     { label: "alone, ground floor", floor: "Ground floor", pair: false, towns: [["week 1", 0], ["week 4", 63]] },
@@ -372,7 +372,7 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
     { label: "a pair, second floor", floor: "Second floor", pair: true, towns: [["week 3", 42], ["week 4", 63], ["week 5", 84]] },
   ];
   const PER = 72;
-  console.log(`\n7. A person pressing only the careful caller's advice through the screen's calls, on furnished nights (fixer; ${PER} nights a case over the town states named):`);
+  console.log(`\n7. A person pressing only the careful visitor's advice through the screen's calls, on furnished nights (fixer; ${PER} nights a case over the town states named):`);
   console.log("  case                   nights  back  sealed  sawn  prize out  memos out (blank)  folios out/there  credited  tape  same as scripted");
   const snaps = new Map<number, string>();
   for (const c of cases) {
@@ -384,7 +384,7 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
     }
     const n = Math.max(1, t.nights);
     console.log(`  ${c.label.padEnd(22)} ${String(t.nights).padStart(6)}  ${String(t.back).padStart(4)}  ${String(t.seal).padStart(6)}  ${String(t.saw).padStart(4)}  ${String(t.prize).padStart(9)}  ${String(t.memos).padStart(9)} (${t.blankOut})  ${`${t.folios}/${t.folioHere}`.padStart(16)}  ${(t.credited / n).toFixed(1).padStart(5)} cr  ${(t.tape / n).toFixed(1)}  ${t.same} of ${t.nights}`);
-    console.log(`    faults: ${t.fell} found things fell for want of room, ${t.shred} papers taken by a shredder (either caller), ${t.knocked} knocked flat (either caller), ${t.wasted} beats wasted, ${t.early} turns offered before a step, ${t.blank} times nothing advised, ${t.refused} steps refused, ${t.spareStamp} forms not taken to the head's desk with a stamp and the time to stamp them, ${t.nothingToMark} "nothing to mark" dockets with something lost; shown out ${t.shown}`);
+    console.log(`    faults: ${t.fell} found things fell for want of room, ${t.shred} papers taken by a shredder (either visitor), ${t.knocked} knocked flat (either visitor), ${t.wasted} beats wasted, ${t.early} turns offered before a step, ${t.blank} times nothing advised, ${t.refused} steps refused, ${t.spareStamp} forms not taken to the head's desk with a stamp and the time to stamp them, ${t.nothingToMark} "nothing to mark" dockets with something lost; shown out ${t.shown}`);
     ok(t.nights >= 60, `7: ${c.label}: at least 60 nights (${t.nights})`);
     ok(t.fell === 0, `7: ${c.label}: nothing found falls to the floor for want of room (${t.fell})`);
     ok(t.shred === 0, `7: ${c.label}: no paper is taken by a shredder on an advised beat (${t.shred})`);
@@ -393,8 +393,8 @@ const strongroomLines = (w: World, dept: N.Dept) => w.state.register.filter((e) 
     ok(t.early === 0, `7: ${c.label}: no turn is offered as ready while a step is to be done first (${t.early})`);
     // The relief watchman keeps no book: met on the way out with no box to spare for waiting, getting into cover is a chance taken.
     ok(c.floor === "Second floor" ? t.shown <= t.nights / 50 : t.shown === 0, `7: ${c.label}: neither the follower nor the partner is shown out${c.floor === "Second floor" ? ", but for a night in fifty under the relief watchman" : ""} (${t.shown})`);
-    ok(t.blank === 0 && t.refused === 0, `7: ${c.label}: the careful caller always offers a step the game takes (${t.blank} blank, ${t.refused} refused)`);
-    ok(t.same === t.nights, `7: ${c.label}: the follower's night is the scripted caller's (${t.same} of ${t.nights})`);
+    ok(t.blank === 0 && t.refused === 0, `7: ${c.label}: the careful visitor always offers a step the game takes (${t.blank} blank, ${t.refused} refused)`);
+    ok(t.same === t.nights, `7: ${c.label}: the follower's night is the scripted visitor's (${t.same} of ${t.nights})`);
     ok(t.spareStamp === 0, `7: ${c.label}: a blank form is carried in to the head's desk, not tubed, when a stamp is carried and the back office is reached (${t.spareStamp})`);
     console.log(`    forms in the back office with a stamp carried: ${t.formsAt6}, of which stamped into a memo and brought out: ${t.formsStamped}`);
     ok(t.formsAt6 === 0 || t.formsStamped > 0, `7: ${c.label}: forms are stamped at the head's desk (${t.formsStamped} of ${t.formsAt6} carried into the back office with a stamp to spare)`);

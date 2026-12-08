@@ -321,9 +321,9 @@ match: order of call, on the call, at the call, the call gives
 (1) The order in which the town's postings are settled at a whistle. The Company calls the town's roll one name further down each time, and where two machines ask for the same waybill the earlier name has it. The day sheet prints a resident's place, such as "12th of 24 on the call". (2) At a face, a call is a short order to the machine, such as "hold" or "to me".
 :::
 
-:::term caller
-match: caller, callers
-A resident on a night visit to the Offices. The Offices are planned for two callers on one docket.
+:::term visitor
+match: visitor, visitors
+A resident on a night visit to the Offices. The Offices are planned for two visitors on one docket.
 :::
 
 :::term card
@@ -571,7 +571,7 @@ match: the gate, the gates, at the gates, to the gates, gate price, =No. 1 Gate
 
 :::term gatehouse
 match: =gatehouse
-The way into the Offices. A caller clocks in there, a second signature is given there, and its hatch buys what is carried out.
+The way into the Offices. A visitor clocks in there, a second signature is given there, and its hatch buys what is carried out.
 :::
 
 :::term gift
@@ -670,7 +670,7 @@ A change that a deed in one place makes in another. An inset thrown below runs t
 
 :::term landing
 match: lift landing, a landing, landings, landing's, second landing
-A room of a department in the Offices where the lift stops. A landing has the tube, by which what a caller carries is sent safely out, and the watchman's book hangs there.
+A room of a department in the Offices where the lift stops. A landing has the tube, by which what a visitor carries is sent safely out, and the watchman's book hangs there.
 :::
 
 :::term letter of engagement
@@ -747,7 +747,7 @@ A resident in their first 21 whistles. For that week each place shows only what 
 
 :::term night watchman
 match: night watchman, watchman, watchman's
-The Company machine that walks a round through the Offices at night. A caller found in his beam is shown out with only what has already gone up the tube, so a visit is planned around where he will be.
+The Company machine that walks a round through the Offices at night. A visitor found in his beam is shown out with only what has already gone up the tube, so a visit is planned around where he will be.
 :::
 
 :::term No. 4 Seam
@@ -1000,7 +1000,7 @@ Something a rule may order a machine to do. Closing to attack, backing away and 
 
 :::term tender
 match: tender, tenders, tender's
-The small machine a resident takes into the Offices in place of the fighting machine. It is one of seven patterns, such as the trolley and the fixer, and it carries, lights and opens things and can shield its caller for a beat.
+The small machine a resident takes into the Offices in place of the fighting machine. It is one of seven patterns, such as the trolley and the fixer, and it carries, lights and opens things and can shield its visitor for a beat.
 :::
 
 :::term terrace
@@ -1082,7 +1082,7 @@ The opponent may be a Company unit of any class and kind, another crew's keeper 
 
 :::term tube
 match: the tube, pneumatic tube, up the tube
-The pneumatic tube in the Offices. What is sent up it is safely out, three articles at a time, whatever happens to the caller afterwards.
+The pneumatic tube in the Offices. What is sent up it is safely out, three articles at a time, whatever happens to the visitor afterwards.
 :::
 
 :::term turn

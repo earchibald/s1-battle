@@ -230,7 +230,7 @@ due in 6 to 8                                               due in 3 ticks
 You have 27 charge. With the fixer. The visit takes the 14.00 box on your day sheet.
 ```
 
-The row of rooms runs on to room 7. Once clocked in, the same row stays at the top with the caller and the watchman marked on it. Below it are the time card, a plan of the room the caller is in, the three beats of the coming turn with the tender's one act, and what is carried. Four folds hold the full sheet, the other floors, the town's papers and the other callers.
+The row of rooms runs on to room 7. Once clocked in, the same row stays at the top with the visitor and the watchman marked on it. Below it are the time card, a plan of the room the visitor is in, the three beats of the coming turn with the tender's one act, and what is carried. Four folds hold the full sheet, the other floors, the town's papers and the other visitors.
 
 ## Tickets and the State of the Works
 

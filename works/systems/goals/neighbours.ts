@@ -176,7 +176,7 @@ export function nb(ctx: Ctx): NeighbourState {
 /** The Company's stock of door plates. */
 export const DOOR_PLATES = [
   "NO HAWKERS", "KNOCK AND WAIT", "NO CIRCULARS", "PLEASE WIPE YOUR FEET", "SHIFT WORKER SLEEPING", "TRADESMEN TO THE SIDE DOOR",
-  "ALL ENQUIRIES TO THE BRANCH", "CALLERS WELCOME", "BELL OUT OF ORDER", "NO SLIPS UNDER THE DOOR",
+  "ALL ENQUIRIES TO THE BRANCH", "VISITORS WELCOME", "BELL OUT OF ORDER", "NO SLIPS UNDER THE DOOR",
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

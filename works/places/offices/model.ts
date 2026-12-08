@@ -66,9 +66,9 @@ export interface Art {
   spot?: number;
   /** ADDED: a form names the memo it makes, and is stamped at the head's desk. */
   memo?: MemoKind; stamped?: boolean;
-  /** ADDED: put down on the floor by this caller, to make room; picked up again, it loses the mark. */
+  /** ADDED: put down on the floor by this visitor, to make room; picked up again, it loses the mark. */
   putBy?: string;
-  /** ADDED: found by this caller with no hand, pocket or place on the tender free, or knocked out of their hands: left on the floor. */
+  /** ADDED: found by this visitor with no hand, pocket or place on the tender free, or knocked out of their hands: left on the floor. */
   left?: string;
 }
 export interface Machine { t: "machine"; name: string; kind: "knock" | "take" | "shut"; round: number[]; push: number; gone: boolean; off?: boolean }
@@ -77,14 +77,14 @@ export interface TimeClock { t: "clock"; name: string; spot: number; punched: st
 export interface Box {
   t: "box"; name: string; spot: number; layers: Art[][]; searched: number; wants: string[]; brute: { cut?: number; force?: number };
   open: boolean; sigs: string[]; stamped: string | null; by: string[]; cuts: number; wage: number; paid: boolean;
-  /** ADDED: a seal for two callers. Its two signatures are two names on tonight's docket: no stamp stands for one, and no tool opens it. */
+  /** ADDED: a seal for two visitors. Its two signatures are two names on tonight's docket: no stamp stands for one, and no tool opens it. */
   pair?: boolean;
 }
 export type Thing = Machine | Record_ | TimeClock | Box;
 export type RoomKind = "landing" | "corridor" | "office" | "store" | "back office";
 /**
  * `dark`: drawn with the layout (the draw is kept so that layouts stay as they were), and of no effect in the rules: every
- * tender carries a lamp of 1 or more, so no room is ever dark to a caller.
+ * tender carries a lamp of 1 or more, so no room is ever dark to a visitor.
  */
 export interface Room {
   kind: RoomKind; name: string; spots: string[]; things: Thing[]; floor: Art[]; exits: number[]; back: number | null;
@@ -97,14 +97,14 @@ export interface Person {
   wages: number; charge: number; boxes: number; out: null | "walked out" | "shown out"; tender: Tender; entered: number[];
   tubed: Record<string, number>; clocked: number[]; turnsIn: Record<string, number>; turns: number; walks: number;
   over: boolean; overWalks: number; fell: Art[];
-  /** ADDED: times this caller was knocked flat tonight (the visit's stats count everyone's). */
+  /** ADDED: times this visitor was knocked flat tonight (the visit's stats count everyone's). */
   knocks?: number;
   /** ADDED: credits drawn on wage packets, each share at the hatch's tenth as it is paid, so the figure printed is the figure credited. */
   drawn: number;
   /**
    * ADDED: the visit so far, in order: each room walked into (its number), and after it each turn played there: TRAIL_WORK for a
    * turn worked, TRAIL_WATCHED for one worked with the watchman in the room, TRAIL_HID for one spent only hiding. Read by the
-   * careful caller (policy.ts) to know where it is in its night. Absent on a person made before it was kept.
+   * careful visitor (policy.ts) to know where it is in its night. Absent on a person made before it was kept.
    */
   trail?: number[];
 }
@@ -330,7 +330,7 @@ export function postRounds(s: Visit): void {
   s.rooms.forEach((room, j) => { for (const m of liveMachines(room)) m.round.forEach((sp, c) => { s.known[`${j}:${m.name}:c${c}`] = sp; }); });
 }
 /**
- * Another caller arrives at the lift (the crew relay, or a neighbour who signed in to work the visit beside the person): the
+ * Another visitor arrives at the lift (the crew relay, or a neighbour who signed in to work the visit beside the person): the
  * rooms stay as the last one left them, and the newcomer starts at the lift landing.
  */
 export function join(s: Visit, p: Person): void { s.people.push(p); lampSees(s, p.room); }
@@ -605,7 +605,7 @@ export function missing(s: Visit, idx: number, bx: Box): string[] {
   const m: string[] = [], ck = clockOf(s.rooms[idx]!);
   if (bx.wants.includes("clock") && !(ck && ck.punched.length)) m.push("this room's time clock punched");
   if (bx.wants.includes("stamp") && !bx.stamped) m.push("a stamp");
-  if (bx.wants.includes("two") && bx.sigs.length < 2) m.push(bx.pair ? `two callers' signatures (has ${bx.sigs.length}; no stamp stands for one)` : `two signatures (has ${bx.sigs.length}; a stamp can stand for one of the two)`);
+  if (bx.wants.includes("two") && bx.sigs.length < 2) m.push(bx.pair ? `two visitors' signatures (has ${bx.sigs.length}; no stamp stands for one)` : `two signatures (has ${bx.sigs.length}; a stamp can stand for one of the two)`);
   return m;
 }
 function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
@@ -941,7 +941,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
           } else { out.push(say(p, `The seal on the ${target} has no use for a stamp now. {N} keep{s} it.`)); continue; }
         } else {
           if (!bx.wants.includes("two")) { out.push(`The seal on the ${target} does not ask for signatures.`); continue; }
-          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second ${bx.pair ? "caller's signature on tonight's docket" : "person, or a stamp"}.`)); continue; }
+          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second ${bx.pair ? "visitor's signature on tonight's docket" : "person, or a stamp"}.`)); continue; }
           if (bx.sigs.length >= 2) { out.push(`The ${target} has both its signatures.`); continue; }
           bx.sigs.push(p.name); out.push(say(p, `{N} signed for the ${target}.`));
         }
@@ -1106,11 +1106,11 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   return { ok: true, text };
 }
 
-/** What a walk would leave a caller with, before it is taken. */
+/** What a walk would leave a visitor with, before it is taken. */
 export interface WalkPreview {
   /** Whether the walk can be taken now, and if not, why (the refusal `go` would give). */
   ok: boolean; why: string | null;
-  /** The room walked into, and the charge the walk takes from this caller (2 for a room not been in before). */
+  /** The room walked into, and the charge the walk takes from this visitor (2 for a room not been in before). */
   to: number; charge: number;
   /** Boxes left on the card after the walk. */
   boxes: number;
@@ -1124,7 +1124,7 @@ export interface WalkPreview {
   spare: number;
   /**
    * Certain overtime: the walk fills the card, or there are too few boxes left to walk out from there. Not said of a walk that
-   * ends on a lift landing the caller can leave by at once (leaving takes no box), whatever the card has left.
+   * ends on a lift landing the visitor can leave by at once (leaving takes no box), whatever the card has left.
    */
   overtime: boolean;
   /** The walk leaves only the boxes to walk out from there and none for a turn (and it does not end in overtime). */
@@ -1135,7 +1135,7 @@ export interface WalkPreview {
   text: string[];
 }
 /**
- * Before a walk: what it would leave caller p with. It plays the walk on a copy of the visit (so a wade, a key, the doorway and
+ * Before a walk: what it would leave visitor p with. It plays the walk on a copy of the visit (so a wade, a key, the doorway and
  * the watchman's tick are all as they would be) and leaves the visit untouched. `names` is everyone walking (p by default; a
  * pair on KEEP WITH ME walk together on one tick).
  */
@@ -1234,7 +1234,7 @@ export function tube(s: Visit, p: Person, ids: string[]): Done {
   return { ok: sent.length > 0, text: [text] };
 }
 /**
- * The landing clock: CLOCK_ADDS (or the department's figure) more boxes on this caller's own card, once for each caller. In a
+ * The landing clock: CLOCK_ADDS (or the department's figure) more boxes on this visitor's own card, once for each visitor. In a
  * pair each has a card, each may punch it once, and a punch adds to the puncher's card only. Every line names whose card.
  */
 export function punchClock(s: Visit, p: Person): Done {
@@ -1264,7 +1264,7 @@ export function offShelf(s: Visit, p: Person, id: string): Done {
   pickUp(s, p, a, out, room);
   return { ok: true, text: out };
 }
-/** One thing that may (or may not) be handed from one caller to another, and where it would go. */
+/** One thing that may (or may not) be handed from one visitor to another, and where it would go. */
 export interface Handable { art: Art; from: "hands" | "pockets"; to: "hands" | "pockets" | null; ok: boolean; why: string }
 /**
  * Where `to` would put `a` if handed it: a pocket for a stamp, punch card or key, else a free hand; a hand for anything else;

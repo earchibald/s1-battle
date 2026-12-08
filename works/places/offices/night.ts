@@ -20,7 +20,7 @@ export const FLOOR: Record<string, FloorDef> = {
   "First floor": { mult: 1.3, short: 0, rough: 1.5, ask: { label: "NOTHING POSTED", text: "The machines' rounds are not on the sheet, and one runs rough in half of all turns. A round is learnt from its record in the room, a beat to read, or shown by the tender's lamp: 3 for the first machine in a room, 4 for every one." } },
   "Second floor": { mult: 1.3, short: 0, rough: 1, ask: { label: "THE RELIEF WATCHMAN", text: "A younger man has the second floor. He keeps to the back, second landing to back office and round again, six ticks the circuit, and does not sit down. He writes nothing in the book: where his torch will fall is not known, so when he is in the room the only safe place is cover. Rooms 1 and 2 never see him." } },
   Basement: { mult: 1.4, short: 0, rough: 1, ask: { label: "ONE WAY OUT, AND WATER", text: "There is one lift, at the landing you come in by: the back office and out is 12 walks, not 9. Rooms 4 and 5 stand in water unless the pumps are on the levels: wading into either is a noise, which brings the watchman and puts that room's machines out of step, unless your tender's tread takes it." } },
-  "Board floor": { mult: 1.5, short: 3, rough: 1, ask: { label: "A SHORT CARD", text: "A caller is given 9 boxes on the Board floor, not 12. The back office and out is 9 walks: the clock on the second landing pays for the turns." } },
+  "Board floor": { mult: 1.5, short: 3, rough: 1, ask: { label: "A SHORT CARD", text: "A visitor is given 9 boxes on the Board floor, not 12. The back office and out is 9 walks: the clock on the second landing pays for the turns." } },
 };
 /** In how many turns in 100 a machine runs rough on a floor, before the shutters have their say. */
 export const roughOn = (floor: string): number => Math.round(Math.min(0.9, E.ROUGH * (FLOOR[floor]?.rough ?? 1)) * 100);
@@ -63,7 +63,7 @@ export function visitBox(ctx: Ctx, whose = "your"): string {
   const at = ctx.boxes()[0];
   return at === undefined ? `the next box on ${whose} day sheet` : `the ${hourOf(at)} box on ${whose} day sheet`;
 }
-/** The head's safe in every back office: it opens to two callers' signatures and to nothing else. */
+/** The head's safe in every back office: it opens to two visitors' signatures and to nothing else. */
 export const SAFE = "head's safe";
 
 // ---- two signatures (neighbours.md, "Ask, by name": "A second signature wanted at the Offices tonight")
@@ -226,7 +226,7 @@ export const KNOWN: Record<string, { label: string; text: string }> = {
 /**
  * A department, its papers, forms and prizes, and what its articles are valued at against the ground floor. The floor's
  * figure is the default; a department whose own rule already pays (the plan chests, the wages float, the master clock)
- * is set lower, so that a careful caller with the fixer brings out 28 to 35 cr a charge on every floor, measured over 150
+ * is set lower, so that a careful visitor with the fixer brings out 28 to 35 cr a charge on every floor, measured over 150
  * nights a department in scripts/works-offices-check.ts. A deeper floor asks more of the plan; it does not pay more a charge.
  */
 const D = (id: string, name: string, floor: string, head: string, filed: string, docs: string[], forms: MemoKind[], prizes: string[], mult = FLOOR[floor]?.mult ?? 1): Dept =>
@@ -285,7 +285,7 @@ export interface DebriefItem { name: string; value: number; via: "tube" | "carri
 export interface Debrief {
   shift: number; dept: string; how: string; shownOut: boolean; items: DebriefItem[]; wages: number; pay: number; credits: number; charge: number;
   turns: number; walks: number; boxesLeft: number; fell: { name: string; value: number }[];
-  /** What the caller put down to make room, and left in the building. */
+  /** What the visitor put down to make room, and left in the building. */
   put?: { name: string; value: number }[]; tape: number; strongroom: boolean; memos: MemoKind[]; register: string[];
   /** Up to three lines on what to do differently, from what happened. */
   advice: string[];
@@ -342,14 +342,14 @@ export function minutes(ctx: Ctx): { have: { dept: Dept; who: string }[]; want: 
   return { have, want: MINUTES.filter((d) => !S.minutes[d]).map(deptById), done: have.length >= MINUTES.length };
 }
 export function needText(n: FileNeed): string { return n.what === "record" ? `a record brought out of ${deptById(n.dept).name}` : `a seal finished in ${deptById(n.dept).name}`; }
-/** Where each pending file stands: what is in, what is wanted, and whether the wanted department takes callers tonight. */
+/** Where each pending file stands: what is in, what is wanted, and whether the wanted department takes visitors tonight. */
 export function fileStatus(ctx: Ctx): { file: PendingFile; closed: boolean; needs: { text: string; have: boolean; by: string; tonight: boolean }[] }[] {
   const S = sl(ctx), open = openTonight(ctx).map((d) => d.id);
   return FILES.map((file) => ({ file, closed: S.filesClosed.includes(file.id),
     needs: file.needs.map((n) => ({ text: needText(n), have: (S.files[file.id] ?? []).includes(`${n.dept}:${n.what}`), by: S.fileBy[`${file.id}/${n.dept}:${n.what}`] ?? "", tonight: open.includes(n.dept) })) }));
 }
 /**
- * Put what a caller supplied on every open file that wants it from this department. Returns a line for each file touched.
+ * Put what a visitor supplied on every open file that wants it from this department. Returns a line for each file touched.
  * A file with everything in is closed: the plaque goes up, the Register has the names, and a resident named on it is sent the article.
  */
 function fileIn(ctx: Ctx, deptId: string, got: { record: boolean; stamp: boolean }, who: { name: string; you: boolean }, tellMissing = false): string[] {
@@ -575,7 +575,7 @@ export function furnish(rooms: E.Room[], night: number, dept: Dept, opts: { foli
     a.name = "the resolutions in draft";
     if (sr) sr.layers[0]!.push(a);
   }
-  // The head's safe: two callers' signatures on tonight's docket, and nothing else, open it. Its own dice, as above.
+  // The head's safe: two visitors' signatures on tonight's docket, and nothing else, open it. Its own dice, as above.
   const safe = E.mkRng(E.hash32(night, 9103));
   const reel = () => { const a = E.art(safe, "small", 1, dept.gen); a.name = "punch tape"; return a; };
   rooms[6]!.things.push({ t: "box", name: SAFE, spot: 4, layers: [[reel(), reel()]], searched: 0, wants: ["two"], pair: true, brute: {}, open: false, sigs: [], stamped: null, by: [], cuts: 0,
@@ -745,7 +745,7 @@ function watchStrongroom(ctx: Ctx): void {
 }
 /** Punch tape for a strongroom opened, the first in its department this era. */
 export const STRONGROOM_TAPE = 2;
-/** Bring the place up to date with a visit played on the model directly (the scripted caller in the check). */
+/** Bring the place up to date with a visit played on the model directly (the scripted visitor in the check). */
 export function sync(ctx: Ctx): void {
   const S = sl(ctx);
   if (!S.inside || !S.night) return;
@@ -968,7 +968,7 @@ export function handOver(ctx: Ctx, give: boolean, id: string): Done {
 
 const keeper = (a: E.Art) => a.hands === 2 || E.kindOf(a) === "furniture";
 
-/** What this caller left on a floor: found with no room or knocked out of a hand (`left`), or put down to make room (`putBy`). */
+/** What this visitor left on a floor: found with no room or knocked out of a hand (`left`), or put down to make room (`putBy`). */
 export function leftBehind(s: Visit, p: Person): { a: E.Art; room: number; how: "no room" | "put down" }[] {
   return s.rooms.flatMap((r, j) => r.floor.filter((a) => a.left === p.name || a.putBy === p.name).map((a) => ({ a, room: j, how: a.left === p.name ? "no room" as const : "put down" as const })))
     .sort((x, y) => y.a.value - x.a.value);
@@ -1155,7 +1155,7 @@ function folioIn(ctx: Ctx, dept: Dept, who: string, you: boolean): string[] {
 }
 /**
  * The gatehouse hatch buys paper and small things as they come out of the building, and never an article: an article is in
- * the kept column, and nothing moves from it into credits (visit.md, three columns). Kept for callers that still ask.
+ * the kept column, and nothing moves from it into credits (visit.md, three columns). Kept for visitors that still ask.
  */
 export function sell(_ctx: Ctx, _id: string): boolean { return false; }
 
@@ -1232,14 +1232,14 @@ export const CLERK = { record: 0.07, seal: 0.25, folio: 0.1, memo: 0.4 };
 /**
  * Who calls at night. Only an understudy who looks in at this whistle (ctx.present) calls, and then as a person would: one
  * visit at most, on the floors open to anyone tonight, for one whistle's charge or less. A clerk who looks in calls most
- * times; anyone else now and then. Set so that a town of 24 sees about the callers it saw before presence was counted.
+ * times; anyone else now and then. Set so that a town of 24 sees about the visitors it saw before presence was counted.
  */
 export const CALLER = { clerk: 0.9, other: 0.2, chargeFrom: 17, chargeSpread: 6 };
 const FOUND = ["a ledger page", "two routing slips", "a blueprint", "a tin of tea and a timetable fragment", "three reels of punch tape", "a sheaf of cost sheets"];
 /**
- * What a caller's visit is credited, as a valuation the hatch pays a tenth of, by the die: shown out (what was up the tube),
+ * What a visitor's visit is credited, as a valuation the hatch pays a tenth of, by the die: shown out (what was up the tube),
  * paper brought out, a seal finished and its packet drawn, the strongroom opened. Only paper, small things and wage packets
- * are credited; the prize and any furniture go on the caller's mantelpiece. Set beside the person's careful visit with the
+ * are credited; the prize and any furniture go on the visitor's mantelpiece. Set beside the person's careful visit with the
  * fixer in scripts/works-offices-check.ts, which is credited about the same.
  */
 export const CALLER_VALUED = { shown: [30, 90], found: [180, 380], seal: [300, 460], strongroom: [320, 520] } as const;
@@ -1247,15 +1247,15 @@ const roll = (rnd: () => number, [lo, hi]: readonly [number, number]) => paidOf(
 /** The shift a Branch last posted a memo: the board has one frame for each Branch, one memo a whistle. */
 function frames(S: Slice): Record<string, number> { return (S.frames ??= {}); }
 /**
- * One visit by understudies who called tonight: one caller, or two on one docket with two signatures. A pair throws the
+ * One visit by understudies who called tonight: one visitor, or two on one docket with two signatures. A pair throws the
  * better of two dice (two hands for the same boxes, and every seal that wants two has them), splits what is credited, and
- * opens the head's safe whenever they reach the back office. Pay goes into each caller's own purse.
+ * opens the head's safe whenever they reach the back office. Pay goes into each visitor's own purse.
  */
 function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number, how: "alone" | "pair", pr?: Pair): void {
   const st = ctx.state, open = openTonight(ctx), rs = ids.map((id) => ctx.resident(id)!).filter(Boolean);
   if (!rs.length) return;
   const r = rs[0]!, names = listOf(rs.map((x) => x.name)), two = how === "pair" && rs.length === 2;
-  // Two callers in three keep to the ground floor; the rest go wherever is open.
+  // Two visitors in three keep to the ground floor; the rest go wherever is open.
   const dept = rnd() < 0.67 ? open[0]! : open[Math.floor(rnd() * open.length)]!;
   for (const x of rs) takeBox(ctx, x.id, dept, two ? `THE OFFICES, ${dept.name}, two signatures` : undefined);
   const d1 = 1 + Math.floor(rnd() * 6), d2 = 1 + Math.floor(rnd() * 6), die = two ? Math.max(d1, d2) : d1;
@@ -1276,13 +1276,13 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
     const prize = dept.gen.prizes[Math.floor(rnd() * dept.gen.prizes.length)]!;
     text = `${who} opened the strongroom in ${dept.name} and walked the ${prize} out by the lift for the mantelpiece: ${pay} cr credited besides.`;
     let first = false;
-    // A line in the Register once for each department in an era, as the person's: only for a caller new to this strongroom.
+    // A line in the Register once for each department in an era, as the person's: only for a visitor new to this strongroom.
     const fresh = rs.filter((x) => !(ctx.state.counts[DEED.strongroom(dept.id)] ?? []).includes(x.id));
     for (const x of rs) { if (ctx.count(DEED.strongroom(dept.id), x.id) === 1) first = true; ctx.emit(EV.strongroom, { who: x.id, dept: dept.id }); ctx.emit(EV.wantMet, { who: x.id, id: strongroomWant(dept) }); }
     if (fresh.length) ctx.enter(`Opened the strongroom in ${dept.name}`, two ? names : r.name, { place: "offices" });
     if (first) text += " The first this era.";
   }
-  // Two signatures open the head's safe, which no lone caller can: its packet is shared, and both names are entered.
+  // Two signatures open the head's safe, which no lone visitor can: its packet is shared, and both names are entered.
   let safe = 0;
   if (two && die >= 5) {
     safe = roll(rnd, [70, 98]);
@@ -1298,7 +1298,7 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
   // A pair works one visit: what is credited is split between the two purses.
   const each = two ? Math.round(pay / 2) + Math.round(safe / 2) : pay;
   for (const x of rs) ctx.credit(x.id, each, "Offices: a visit");
-  // The board carries the first caller of the shift, every strongroom and every pair; the rest are on the Offices' own list.
+  // The board carries the first visitor of the shift, every strongroom and every pair; the rest are on the Offices' own list.
   if (went === 1 || die === 6 || two) ctx.notice(text, { cause: two ? names : r.name, place: "offices", kind: "board" });
   for (const x of rs) ctx.emit(EV.visit, { who: x.id, pay: each, charge, shownOut, dept: dept.id });
   // What a clerk's visit does for the town's paperwork, by name: a record or a seal for a pending file, a folio of the Minutes, a memo.
@@ -1307,7 +1307,7 @@ function call(ctx: Ctx, S: Slice, ids: string[], rnd: () => number, went: number
     const lines = fileIn(ctx, dept.id, { record: aside[0]! < CLERK.record, stamp: die >= 5 && aside[0]! < CLERK.seal }, { name: r.name, you: false });
     if (lines.length) text += ` ${lines.filter((l) => !/CLOSED/.test(l)).join(" ")}`.trimEnd();
     if (MINUTES.includes(dept.id) && !S.minutes[dept.id] && aside[1]! < CLERK.folio) { folioIn(ctx, dept, r.name, false); text += ` With it, a folio of the Minutes.`; }
-    // A memo goes up in the caller's Branch's frame, which takes one a whistle, as the person's does.
+    // A memo goes up in the visitor's Branch's frame, which takes one a whistle, as the person's does.
     if (die === 5 && aside[2]! < CLERK.memo && frames(S)[r.crewId] !== st.clock.shift) {
       const kind = dept.gen.forms[Math.floor(aside[3]! * dept.gen.forms.length)]!, all = memoTargets(ctx, kind);
       // A clerk posts a stocktake on a line their own crew holds, to have its bin read by every hauler; with none, none.
@@ -1360,12 +1360,12 @@ export function whistle(ctx: Ctx): void {
   const prnd = ctx.rng("offices.pairs"), done = new Set<string>();
   let went = 0;
   for (const pr of S.pairs.filter((x) => x.at === now)) went += keepNight(ctx, pr, prnd, went, done);
-  // The other callers: the neighbours who look in at this whistle and choose the Offices. The die says how it went.
+  // The other visitors: the neighbours who look in at this whistle and choose the Offices. The die says how it went.
   const rnd = ctx.rng("offices.callers");
   for (const r of st.residents) {
     if (r.isPlayer || done.has(r.id) || !ctx.present(r.id)) continue;
     if (rnd() > (r.habit === "clerk" ? CALLER.clerk : CALLER.other)) continue;
-    // The visit takes the caller's next box, as the person's does: not when the machine is at a hearing, below, or in already.
+    // The visit takes the visitor's next box, as the person's does: not when the machine is at a hearing, below, or in already.
     if (!nextBoxFree(ctx, r.id).ok) continue;
     went += 1;
     call(ctx, S, [r.id], rnd, went, "alone");
@@ -1380,7 +1380,7 @@ export function whistle(ctx: Ctx): void {
 // ---- the docket
 
 /**
- * What a careful caller alone brings out, from scripts/works-offices-check.ts: about 500 cr valued, for 21 charge, which the
+ * What a careful visitor alone brings out, from scripts/works-offices-check.ts: about 500 cr valued, for 21 charge, which the
  * Company pays at a tenth. Printed on the briefing sheet and the docket.
  */
 export const TYPICAL = { credits: [30, 50] as const, charge: 21 };
@@ -1388,7 +1388,7 @@ export const TYPICAL = { credits: [30, 50] as const, charge: 21 };
 const STRONGROOM_VALUED = { wage: 140 };
 
 /**
- * What a caller takes home from what they have sent up and (if `out`) carry: credits at the hatch's tenth for paper, small
+ * What a visitor takes home from what they have sent up and (if `out`) carry: credits at the hatch's tenth for paper, small
  * things and wage packets; punch tape; articles for the mantelpiece, which the hatch does not buy. Stamped forms go to the out-tray.
  */
 export function takeHome(p: Person, out = p.out === "walked out"): { credits: number; tape: number; kept: number } {

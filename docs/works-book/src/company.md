@@ -110,7 +110,7 @@ FROM THE CHIEF DRAUGHTSMAN. Entry to the Drawing Office after 17.30 requires For
 countersigned in ink. Pencil is not ink. The brass set-square you dropped has been
 returned to the cabinet.
 
-PERSONNEL. Callers are reminded that the pneumatic tube is for inter-departmental
+PERSONNEL. Visitors are reminded that the pneumatic tube is for inter-departmental
 correspondence, not cast-iron desk lamps. The blockage in Pipe 3 has been cleared and
 noted against your name.
 ```

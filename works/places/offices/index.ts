@@ -1,8 +1,8 @@
 /**
  * The Offices at night. A visit is a heist against the time card, with the watchman and the machines as the timetable.
  *   model.ts   the rules: a port of the sixth paper model (scripts/works-models/offices6.py)
- *   policy.ts  a scripted caller, for scripts/works-offices-check.ts
- *   night.ts   the department open tonight, clocking in and out, pay, memos, the other callers, the docket
+ *   policy.ts  a scripted visitor, for scripts/works-offices-check.ts
+ *   night.ts   the department open tonight, clocking in and out, pay, memos, the other visitors, the docket
  *   view.ts    the screen
  */
 import type { System } from "../../core/types";

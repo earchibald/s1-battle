@@ -1,6 +1,6 @@
-// A person in the real screen who presses only what the careful caller says: N between turns, Pencil it in and play in a
-// turn, until the night ends. Scrapes the night book and the docket. Fails on any loss line, and on any moment the careful
-// caller offers nothing while the night is not over.
+// A person in the real screen who presses only what the ADVICE note says: its N button for a step between turns, its Pencil it
+// in and then Enter for a turn, until the night ends. Scrapes the night book and the docket. Fails on any loss line, and on any
+// moment the advice offers nothing while the night is not over.
 //   node scripts/works-offices-follow.mjs [--phone] [--port 5273] seed[:pair] seed@3w/drawing ...
 // Needs the dev server (npx vite --port 5273), Chrome, and playwright-core: set WORKS_PLAYWRIGHT to the folder that holds
 // its node_modules. Per-night logs go to WORKS_FOLLOW_OUT (default the system temp folder).
@@ -46,29 +46,33 @@ for (const run of runs) {
     if (!mate) faults.push("nobody in the lift hall came, or no confirmation line was printed");
   }
   await page.locator("button", { hasText: /Clock in at/i }).first().click();
-  await page.waitForSelector(".ofc-careful, .ofc-nextline", { timeout: 10000 });
+  await page.waitForSelector(".ofc-advice", { timeout: 10000 });
   const book = [];
   let seenLog = 0, idle = 0, shot = false;
   for (let guard = 0; guard < 160; guard++) {
     // The night is over when the docket is up.
     if (await page.locator("text=/Gatehouse docket:/").count()) break;
-    const careful = page.locator(".ofc-careful");
+    // The advice is the one paper note on the screen, headed ADVICE: a step between turns (its N button), or a turn to
+    // pencil in (its Pencil it in button), or a turn already pencilled to play.
+    const careful = page.locator(".ofc-advice");
     const has = await careful.count();
     const text = has ? (await careful.first().innerText()).replace(/\s+/g, " ") : "";
-    const nBtn = careful.locator("button", { hasText: /^\s*N\s*$/ });
-    const pencil = careful.locator("button", { hasText: /Pencil it in/i });
-    const nextLine = page.locator(".ofc-nextline");
+    const nBtn = careful.first().locator("[data-adv=next]");
+    const pencil = careful.first().locator("[data-adv=pencil]");
     const before = await page.evaluate(() => { const p = window.works.state.places.offices.night?.visit.people.find((q) => q.you); return p ? `${p.room}:${p.turns}:${p.walks}:${p.boxes}:${p.hands.length}:${p.pockets.length}:${p.tender.load.length}:${p.sent.length}` : "out"; });
     if (!shot && /First, between turns/.test(text)) { shot = true; await careful.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: `${OUT}/pending-${run.seed}${phone ? "-phone" : ""}.png` }); }
     if (has && await pencil.count()) {
       steps.push(`turn: ${text.slice(0, 160)}`);
       await pencil.first().click();
       await page.keyboard.press("Enter");
-    } else if ((has && await nBtn.count()) || await nextLine.locator("button").count()) {
-      steps.push(`step: ${(has && await nBtn.count() ? text : (await nextLine.first().innerText()).replace(/\s+/g, " ")).slice(0, 160)}`);
+    } else if (has && await nBtn.count()) {
+      steps.push(`step: ${text.slice(0, 160)}`);
       await page.keyboard.press("n");
+    } else if (has && /Pencilled in\. Play it/.test(text)) {
+      steps.push(`turn (already pencilled): ${text.slice(0, 160)}`);
+      await page.keyboard.press("Enter");
     } else {
-      faults.push(`the careful caller offers nothing with the night not over: "${text.slice(0, 200)}"`);
+      faults.push(`the advice offers nothing with the night not over: "${text.slice(0, 200)}"`);
       break;
     }
     await page.waitForTimeout(60);
@@ -104,7 +108,7 @@ for (const run of runs) {
   await page.close();
 }
 await browser.close();
-console.log(`\n${phone ? "Phone 390x844" : "Desktop 1400x1000"}: a person pressing only the careful caller's advice`);
+console.log(`\n${phone ? "Phone 390x844" : "Desktop 1400x1000"}: a person pressing only what the ADVICE note says`);
 console.log("seed         partner  rooms     strongroom  prize  memo  folio  cr   tape  lost   faults");
 for (const r of rows) console.log(`${String(r.seed).padEnd(12)} ${(r.pair || "alone").padEnd(8)} ${r.rooms.padEnd(9)} ${r.strongroom.padEnd(11)} ${(r.prize ? "out" : "-").padEnd(6)} ${String(r.memo).padEnd(5)} ${(r.folio ? "out" : "-").padEnd(6)} ${String(r.cr).padEnd(4)} ${String(r.tape).padEnd(5)} ${r.lost.padEnd(6)} ${r.faults}`);
 console.log(failed ? `FAILED on ${failed} of ${rows.length} nights` : `all ${rows.length} nights clean`);
