@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.." || exit 1
 L="${WORKS_CHECK_LOGS:-$(mktemp -d)}"
 mkdir -p "$L"
-ALL="tsc era joins economy engine face deep offices knockon goals lines trade town tote audit progress handbook shell pin firstday nouns"
+ALL="tsc era joins economy engine face deep offices offices-night knockon goals lines trade town tote audit progress handbook shell pin firstday nouns"
 bad=0
 one() {
   local name="$1"; shift

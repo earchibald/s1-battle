@@ -70,6 +70,7 @@ At a face and inside the Offices the digits and letters give orders instead, and
 | `economy` | Plays the first two weeks under several scripted residents and asserts what each earns |
 | `engine`, `face` | Fights in the arena and at a face: that a fight replays exactly, the ladder of classes, and timings |
 | `deep`, `offices`, `knockon`, `goals`, `lines`, `trade`, `town`, `tote`, `progress` | Each place's own rules, played through its main paths |
+| `offices-night` | A night in the Offices with every other place loaded: what a strongroom pays and how often, and what the docket says ended a night |
 | `handbook` | The rule book and the minder: that every rule has its words, which corner is turned down when, and that the allowance is paid once |
 | `audit` | A whole era with a resident who stands where the docket says, and the count of lines at the gates |
 | `shell` | The chit's figures over an era, the guard on Read a copy in, the seven places and the sheets, the clock's hours and where a move lands |

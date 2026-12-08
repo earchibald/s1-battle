@@ -16,7 +16,7 @@ import { EV } from "../works/core/keys";
 import * as E from "../works/places/offices/model";
 import * as N from "../works/places/offices/night";
 import { offices } from "../works/places/offices/index";
-import { advise, blindSpots, coversOf, follows, mateUpkeep, ORDERS, partnerPlan, scriptedVisit } from "../works/places/offices/policy";
+import { advise, adviseNext, blindSpots, coversOf, follows, mateUpkeep, ORDERS, partnerPlan, scriptedVisit, sendHome, torchCalled } from "../works/places/offices/policy";
 import type { Order } from "../works/places/offices/policy";
 import { SHIFT_WAGE, STARTING_PURSE } from "../works/core/types";
 
@@ -547,8 +547,9 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     // About a posting or less: a department whose strongroom a lone caller seldom opens sells more paper instead of keeping a prize.
     ok(c.cr <= SHIFT_WAGE * 1.25, `${dept.name}: a careful visit is credited about a posting or less (${c.cr.toFixed(1)} cr against ${SHIFT_WAGE})`);
     creditedAll += c.cr;
-    // Every department, every floor: the band of 28 to 35 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
-    ok(c.per >= 28 && c.per <= 35, `${dept.name}: a careful caller is paid inside the band of 28 to 35 cr a charge (${c.per.toFixed(1)})`);
+    // Every department, every floor: the band of 28 to 36 cr a charge (punch tape on top). A deeper floor asks more of the plan, not more pay.
+    // (35 until the careful caller stopped searching into full hands and walking into rooms it would not work: Enquiries went from 33.6 to 35.3.)
+    ok(c.per >= 28 && c.per <= 36, `${dept.name}: a careful caller is paid inside the band of 28 to 36 cr a charge (${c.per.toFixed(1)})`);
     ok(c.shown <= 0.12, `${dept.name}: a careful caller is seldom shown out (${Math.round(c.shown * 100)}%)`);
     if (dept.id === "registry") ok(c.sr === 0, "Registry's press takes no saw, and a lone fixer with one stamp to hand does not open it");
   }
@@ -1106,6 +1107,17 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     shut.rooms[4]!.door = { force: 3, elsewhere: null };
     const no = E.walkPreview(shut, sp, 5);
     ok(!no.ok && /The far door/.test(no.why ?? ""), "8: a shut door is said before the walk");
+    // A walk back that fills the card on a lift landing is left by at once: no overtime. One that leaves only the walk out says so.
+    const lift = pairIn(seed, 4), la = E.P(lift, "a");
+    la.boxes = 1; lift.watch = 0; lift.rest = 2;
+    const lw = E.walkPreview(lift, la, "back");
+    ok(lw.ok && lw.to === 3 && lw.boxes === 0 && !lw.overtime && lw.noTurn, `8: a walk that ends at a lift with the card full is not overtime (overtime ${lw.overtime}, noTurn ${lw.noTurn})`);
+    const tight = pairIn(seed, 5), ta = E.P(tight, "a");
+    ta.boxes = 2; tight.watch = 0; tight.rest = 2;
+    const tw = E.walkPreview(tight, ta, "back");
+    ta.boxes = 3;
+    const tw2 = E.walkPreview(tight, ta, "back");
+    ok(tw.ok && tw.noTurn && !tw.overtime && tw2.ok && !tw2.noTurn, `8: a walk that leaves the boxes for the walk out and no turn is marked (${tw.noTurn}, ${tw2.noTurn})`);
   }
 }
 
@@ -1293,7 +1305,7 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
 
   // 4. Orders: the partner changes its own order only for home, and says so; WORK THE ROOM stays behind and keeps its order.
   {
-    let nights = 0, changes = 0, silent = 0, notHome = 0, behind = 0, alone = 0, finished = 0;
+    let nights = 0, changes = 0, silent = 0, notHome = 0, behind = 0, alone = 0, finished = 0, falseDone = 0;
     for (const order of ORDERS) for (const dept of ["enquiries", "post", "personnel", "boiler"]) for (let seed = 1; seed <= 10; seed++) {
       const [s, you] = nightOf(N.deptById(dept), seed), q = E.newPerson("Mara Pell", "porter");
       q.boxes = you.boxes; E.join(s, q);
@@ -1308,11 +1320,17 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
         alone += log.filter((l) => / works room \d alone\./.test(l)).length;
         finished += log.filter((l) => /has finished room \d and comes on after you/.test(l)).length;
         behind += Number(log.some((l) => / works room \d alone\./.test(l)));
+        // "Has finished" is said only of a room with nothing open left to search: a drawer left there is a false line.
+        for (const l of log) {
+          const j = Number(l.match(/has finished room (\d) and comes on after you/)?.[1] ?? -1);
+          if (j >= 0 && E.boxesOf(s.rooms[j]!).some((b) => b.open && b.searched < b.layers.length && b.name !== N.SAFE)) falseDone++;
+        }
       }
       ok(you.out !== null && q.out !== null, `4: ${order} ${dept} ${seed}: both are out at the end`);
     }
     console.log(`  Orders over ${nights} scripted nights: ${changes} changed by the partner, every one for home; WORK THE ROOM stayed behind on ${behind} nights, ${alone} turns alone, ${finished} times finished and came on.`);
     ok(silent === 0 && notHome === 0, `4: the partner changes its own order only to start for home, and says so (${silent} without a line, ${notHome} to another order)`);
+    ok(falseDone === 0, `6: WORK THE ROOM says it has finished a room only when nothing open is left there to search (${falseDone} not so)`);
     ok(behind >= 10 && finished > 0, `4: WORK THE ROOM stays behind to work a room and then comes on, its order standing (${behind} nights, ${finished} catch-ups)`);
     // As the tester played it, through the night's own calls: WORK THE ROOM is still the order after the walks of a visit.
     let kept = 0, tried = 0, stayed = 0;
@@ -1424,6 +1442,133 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
     ok(advise(s, you)?.readBook === false, "7: once looked at, the advice says nothing of it");
     const [f2, p2] = nightOf(N.deptById("drawing"), 5);
     ok(advise(f2, p2)?.readBook === false, "7: the relief watchman keeps no book, and the advice does not send anyone to read one");
+  }
+
+  // 9. The relief watchman in the room: no book, so his torch is not known; the advice is a turn in cover, never nothing.
+  {
+    let tried = 0, hid = 0;
+    for (let seed = 1; seed <= 20; seed++) for (const j of [4, 5]) {
+      const [s, you] = nightOf(N.deptById("drawing"), seed);
+      for (const r of s.rooms) r.door = null;
+      you.room = j; you.entered = [0, 1, 2, 3, 4, 5]; s.watch = j;
+      const a = advise(s, you), nx = adviseNext(s, you);
+      tried++;
+      if (a && !a.worth && a.plan.me.some(([v]) => v === "hide") && nx?.act === "turn" && /relief watchman/.test(nx.why)) hid++;
+    }
+    ok(hid === tried, `9: with the relief watchman in the room the advice is a turn in cover, and says why (${hid} of ${tried})`);
+    // 3. Rounds posted are rounds known: no spot is unseen on the ground floor until a noise puts a room's rounds out of date.
+    let unseen = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const [g] = nightOf(N.deptById(seed % 2 ? "enquiries" : "post"), seed);
+      for (const j of [1, 2, 4, 5, 6, 7]) for (let c = 0; c < 3; c++) unseen += blindSpots(g, j, c).length;
+    }
+    ok(unseen === 0, `3: with the rounds posted no spot counts as unseen (${unseen})`);
+  }
+}
+
+// ---- 10. A person who presses only what the advice says: adviseNext between turns, and advise's beats when it says "turn"
+{
+  const NIGHTS = Math.max(60, Math.min(100, Math.round(visits / 2)));
+  interface Run { back: number; credited: number; shown: number; strongroom: number; pay: number; charge: number; prize: number }
+  const zero = (): Run => ({ back: 0, credited: 0, shown: 0, strongroom: 0, pay: 0, charge: 0, prize: 0 });
+  const tally = (r: Run, s: E.Visit, you: E.Person) => {
+    r.back += Number(you.entered.includes(6)); r.credited += N.takeHome(you).credits; r.shown += Number(you.out === "shown out");
+    r.strongroom += Number(E.strongroomOf(s).open); r.pay += E.pay(you); r.charge += you.charge; r.prize += Number(E.broughtOut(you).some((a) => a.hands === 2));
+  };
+  const FREE = ["book", "clock", "stow", "tube", "drop", "give", "shelf"];
+  /** Plays a night by the advice alone, as the screen's presses do: the partner answers each turn and moves after each turn and walk. */
+  const follow = (s: E.Visit, you: E.Person, q: E.Person | null, faults: Record<string, number>, seen: string[], tag = "") => {
+    let order: Order = "with", moved = new Set<string>(), stows = 0, promised: number | null = null;
+    for (let guard = 0; guard < 400 && you.out === null; guard++) {
+      const st = adviseNext(s, you, q, order);
+      if (!st) break;
+      seen.push(st.act);
+      if (promised !== null && you.room === promised && !FREE.includes(st.act)) {
+        if (st.act !== "turn") { faults.promise++; console.error(`${tag}: advice walked into room ${promised} for what it holds, then said ${st.act}: ${st.why}`); }
+        promised = null;
+      }
+      // On the way, the advice may find work in a room it passes through, or change its mind with the boxes: the promise lapses.
+      if (promised !== null && you.room !== promised && !FREE.includes(st.act) && !st.why.startsWith(`Room ${promised} still holds`)) promised = null;
+      const room = s.rooms[you.room]!;
+      const upkeep = (w = false) => { if (q && q.out === null) { if (you.out !== null) sendHome(s, you, q); else order = mateUpkeep(s, you, q, order, w).order; } };
+      const fell = (txt: string[]) => txt.filter((l) => /^You found .*(no room for it|both hands full)\. It is on the floor/.test(l)).length;
+      let d: E.Done;
+      if (st.act === "turn") {
+        const a = advise(s, you, q, !!q && torchCalled(order, q, you), q ? order : undefined);
+        if (!a) { faults.refused++; console.error(`advise gave nothing for a turn: room ${you.room}`); break; }
+        const plans: Record<string, E.Plan> = { [you.name]: plan(a.plan) };
+        if (q && q.out === null && q.room === you.room && q.boxes > 0) { const mp = partnerPlan(s, q, you, a.plan, order); if (mp && !E.checkPlans(s, { [q.name]: mp }).length) plans[q.name] = mp; }
+        const boxes = you.boxes, out = E.resolve(s, plans);
+        d = { ok: you.boxes < boxes || you.out !== null, text: out };
+        faults.fell += fell(out);
+        if (d.ok) upkeep();
+      } else if (st.act === "walk" || st.act === "back" || st.act === "side") {
+        const to = st.act === "back" ? "back" : st.to!;
+        if (st.act === "back" && room.back !== st.to) { faults.refused++; console.error(`advice to walk back to ${st.to} from room ${you.room}, whose way back is ${room.back}`); }
+        const who = q && follows(order, q, you, s, to) ? [you.name, q.name] : [you.name];
+        d = E.go(s, who, to, !!st.key);
+        if (d.ok) upkeep(who.length > 1);
+        const pr = st.why.match(/^Room (\d) still holds/);
+        if (pr) promised = Number(pr[1]);
+      } else if (st.act === "leave") { d = E.leave(s, you); if (d.ok) upkeep(); }
+      else if (st.act === "book") d = E.board(s, you);
+      else if (st.act === "clock") d = E.punchClock(s, you);
+      else if (st.act === "tube") d = E.tube(s, you, [st.id!]);
+      else if (st.act === "drop") d = E.drop(s, you, st.id!);
+      else if (st.act === "give") d = q ? E.handOver(s, you, q, st.id!) : { ok: false, text: ["no partner"] };
+      else if (st.act === "shelf") d = E.findNamed(room.shelf ?? [], st.id!) ? E.offShelf(s, you, st.id!) : E.drop(s, you, st.id!);
+      else {                                              // stow: which things it moved, so that none is moved twice between turns
+        const before = you.hands.map((a) => a.id);
+        d = E.stow(s, you);
+        for (const id of before) if (!you.hands.some((a) => a.id === id)) { if (moved.has(`#${id}`)) faults.twice++; moved.add(`#${id}`); }
+        stows++;
+      }
+      if (!d.ok) { faults.refused++; console.error(`the model refused the advised ${st.act} ${st.to ?? st.id ?? ""} in room ${you.room}: ${d.text.join(" ")}`); break; }
+      if (st.act === "drop" || st.act === "give" || st.act === "shelf") { if (moved.has(st.id!)) faults.twice++; moved.add(st.id!); }
+      if (!FREE.includes(st.act)) { if (stows > 1) faults.twice++; moved = new Set(); stows = 0; }
+    }
+    if (q && q.out === null) sendHome(s, you, q);
+  };
+  const cases: { label: string; dept: string; pair: boolean }[] = [
+    { label: "alone, Enquiries", dept: "enquiries", pair: false },
+    { label: "alone, the Drawing Office", dept: "drawing", pair: false },
+    { label: "a pair, Enquiries", dept: "enquiries", pair: true },
+  ];
+  console.log(`\nA person who presses only what the advice says, against the scripted visitor, ${NIGHTS} nights a case (fixer; the partner a porter on KEEP WITH ME):`);
+  console.log("  case                        who        back office  credited  strongroom  prize out  valued a charge  shown out  same night");
+  for (const c of cases) {
+    const f = zero(), sv = zero(), faults: Record<string, number> = { fell: 0, refused: 0, twice: 0, promise: 0 };
+    let same = 0, scriptedFell = 0;
+    const acts = new Set<string>();
+    for (let seed = 1; seed <= NIGHTS; seed++) {
+      const mk = (): [E.Visit, E.Person, E.Person | null] => {
+        const [s, you] = nightOf(N.deptById(c.dept), seed);
+        let q: E.Person | null = null;
+        if (c.pair) { q = E.newPerson("Mara Pell", "porter"); q.boxes = you.boxes; E.join(s, q); }
+        return [s, you, q];
+      };
+      const [a, ya, qa] = mk(), seen: string[] = [];
+      follow(a, ya, qa, faults, seen, `${c.label} ${seed}`);
+      seen.forEach((x) => acts.add(x));
+      ok(ya.out !== null, `10: ${c.label} ${seed}: the follower left`);
+      tally(f, a, ya);
+      const [b, yb] = mk(), log: string[] = [];
+      try { scriptedVisit(b, "you", { log, ...(c.pair ? { partner: "Mara Pell" } : {}) }); } catch (e) { failures++; console.error(`scripted ${c.label} ${seed}:`, e); continue; }
+      scriptedFell += log.filter((l) => /^You found .*(no room for it|both hands full)\. It is on the floor/.test(l)).length;
+      tally(sv, b, yb);
+      if (JSON.stringify(a) === JSON.stringify(b)) same++;
+    }
+    const row = (who: string, r: Run, extra: string) => console.log(`  ${c.label.padEnd(27)} ${who.padEnd(10)} ${`${Math.round((100 * r.back) / NIGHTS)}%`.padStart(11)}  ${(r.credited / NIGHTS).toFixed(1).padStart(5)} cr  ${`${Math.round((100 * r.strongroom) / NIGHTS)}%`.padStart(10)}  ${`${Math.round((100 * r.prize) / NIGHTS)}%`.padStart(9)}  ${(r.pay / Math.max(1, r.charge)).toFixed(1).padStart(15)}  ${`${Math.round((100 * r.shown) / NIGHTS)}%`.padStart(9)}  ${extra}`);
+    row("follower", f, `${same} of ${NIGHTS}`);
+    row("scripted", sv, "");
+    console.log(`    faults: ${faults.fell} found things fell for want of room (scripted ${scriptedFell}), ${faults.refused} steps refused, ${faults.twice} things moved twice between turns, ${faults.promise} walks for "still holds" without a turn; acts used: ${[...acts].sort().join(" ")}`);
+    ok(faults.fell === 0 && scriptedFell === 0, `10: ${c.label}: nothing found falls to the floor for want of room (${faults.fell} following, ${scriptedFell} scripted)`);
+    ok(faults.refused === 0, `10: ${c.label}: the model refuses no advised step (${faults.refused})`);
+    ok(faults.twice === 0, `10: ${c.label}: the hands are cleared in one pass, nothing moved twice between two turns (${faults.twice})`);
+    ok(faults.promise === 0, `10: ${c.label}: a walk back for what a room holds is followed there by a turn (${faults.promise})`);
+    ok(Math.abs(f.back - sv.back) <= NIGHTS * 0.05, `10: ${c.label}: the follower reaches the back office as often as the scripted visitor (${f.back} against ${sv.back})`);
+    ok(Math.abs(f.credited - sv.credited) <= 0.1 * sv.credited, `10: ${c.label}: the follower is credited within a tenth of the scripted visitor (${(f.credited / NIGHTS).toFixed(1)} against ${(sv.credited / NIGHTS).toFixed(1)} cr)`);
+    ok(f.shown <= sv.shown, `10: ${c.label}: the follower is shown out no more often (${f.shown} against ${sv.shown})`);
   }
 }
 

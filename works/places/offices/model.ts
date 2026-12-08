@@ -66,6 +66,8 @@ export interface Art {
   spot?: number;
   /** ADDED: a form names the memo it makes, and is stamped at the head's desk. */
   memo?: MemoKind; stamped?: boolean;
+  /** ADDED: put down on the floor by this caller, to make room; picked up again, it loses the mark. */
+  putBy?: string;
 }
 export interface Machine { t: "machine"; name: string; kind: "knock" | "take" | "shut"; round: number[]; push: number; gone: boolean; off?: boolean }
 export interface Record_ { t: "read"; name: string; spot: number; of: string; read: boolean }
@@ -95,7 +97,14 @@ export interface Person {
   over: boolean; overWalks: number; fell: Art[];
   /** ADDED: credits drawn on wage packets, each share at the hatch's tenth as it is paid, so the figure printed is the figure credited. */
   drawn: number;
+  /**
+   * ADDED: the visit so far, in order: each room walked into (its number), and after it each turn played there: TRAIL_WORK for a
+   * turn worked, TRAIL_WATCHED for one worked with the watchman in the room, TRAIL_HID for one spent only hiding. Read by the
+   * careful caller (policy.ts) to know where it is in its night. Absent on a person made before it was kept.
+   */
+  trail?: number[];
 }
+export const TRAIL_WORK = -1, TRAIL_HID = -2, TRAIL_WATCHED = -3;
 export interface Visit {
   seed: number; rooms: Room[]; people: Person[]; ring: Art[]; passkeys: number;
   watch: number; dir: number; rest: number; divert: number | null; wait: number; wmRound: number[]; book: boolean;
@@ -283,7 +292,7 @@ export function newPerson(name: string, tender: string, you = false, lampBonus =
   const spec = TENDERS[tender] ?? TENDERS.trolley!;
   const t: Tender = { ...spec, lamp: Math.min(5, spec.lamp + lampBonus), name: tender, took: 0, load: [], uses: spec.fitting, silent: spec.tread };
   return { name, you, room: 0, spot: 0, cover: null, hands: [], pockets: [], sent: [], wages: 0, charge: CH_IN, boxes: CARD, out: null, tender: t,
-    entered: [0], tubed: {}, clocked: [], turnsIn: {}, turns: 0, walks: 0, over: false, overWalks: 0, fell: [], drawn: 0 };
+    entered: [0], tubed: {}, clocked: [], turnsIn: {}, turns: 0, walks: 0, over: false, overWalks: 0, fell: [], drawn: 0, trail: [0] };
 }
 export function newVisit(seed: number, rooms: Room[], party: Person[], opts: NightOpts = {}): Visit {
   const s: Visit = { seed, rooms, people: party, ring: [], passkeys: 0, watch: 6, dir: -1, rest: 0, divert: null, wait: 0, wmRound: [0, 0, 0],
@@ -618,6 +627,7 @@ function shownOut(s: Visit, p: Person, room: Room, sp: number, out: string[], do
   out.push(say(p, `The watchman's torch found {n} at ${atThe(room, sp)}${doing}. {N} {is} shown out, keeping only wages and what went up the tube.`));
 }
 function pickUp(s: Visit, p: Person, a: Art, out: string[], room: Room): boolean {
+  delete a.putBy;
   if (a.name === "door key") { s.ring.push(a); out.push(say(p, `{N} found the key to the far door of room ${a.door}. It goes on the ring.`)); return true; }
   const where = roomFor(p, a), t = p.tender;
   if (where === "pockets") { p.pockets.push(a); out.push(say(p, `{N} pocketed a ${a.name}.`)); return true; }
@@ -743,6 +753,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
     const pl = plans[p.name]!;
     const cost = turnCharge(s, p, pl);
     p.boxes -= 1; p.turns += 1;                      // every turn fills a box, the free ones too
+    p.trail?.push(onlyHiding(pl) ? TRAIL_HID : wmHere ? TRAIL_WATCHED : TRAIL_WORK);
     if (onlyHiding(pl)) { free.push(p.name); continue; }
     p.charge += cost;
     p.turnsIn[String(idx)] = (p.turnsIn[String(idx)] ?? 0) + 1;
@@ -1068,6 +1079,7 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   const door = !back ? 0 : idx === 7 ? 1 : s.rooms[j]!.spots.length - 1;
   for (const p of ps) {
     p.room = j; p.spot = door; p.cover = null;
+    p.trail?.push(j);
     if (!p.entered.includes(j)) { p.entered.push(j); p.charge += CH_ROOM; }
     if (p.boxes > 0) { p.boxes -= 1; p.walks += 1; }       // every room walked into fills a box
     else p.overWalks += 1;
@@ -1106,8 +1118,13 @@ export interface WalkPreview {
   turn: boolean;
   /** Boxes left after walking straight out from there, less a turn if he is there: the time card's "turns to spare". Below 0, too few to walk out. */
   spare: number;
-  /** Certain overtime: the walk fills the card, or there are too few boxes left to walk out from there. */
+  /**
+   * Certain overtime: the walk fills the card, or there are too few boxes left to walk out from there. Not said of a walk that
+   * ends on a lift landing the caller can leave by at once (leaving takes no box), whatever the card has left.
+   */
   overtime: boolean;
+  /** The walk leaves only the boxes to walk out from there and none for a turn (and it does not end in overtime). */
+  noTurn: boolean;
   /** The walk ends in being shown out: the card fills under his eye, or one on overtime meets him. */
   shownOut: boolean;
   /** What the walk would print, for a screen that wants to show it. */
@@ -1123,10 +1140,13 @@ export function walkPreview(s: Visit, p: Person, to: number | "back", useKey = f
   const j = to === "back" ? s.rooms[p.room]!.back ?? p.room : to;
   const charge = walkCharge(p, j);
   const d = go(c, names.includes(p.name) ? names : [p.name, ...names], to, useKey);
-  if (!d.ok) return { ok: false, why: d.text[0] ?? null, to: j, charge: 0, boxes: p.boxes, walksOut: walksOut(s, p.room), watchman: wmIn(s, p.room), turn: p.boxes > 0, spare: p.boxes - walksOut(s, p.room), overtime: p.over, shownOut: false, text: d.text };
+  if (!d.ok) return { ok: false, why: d.text[0] ?? null, to: j, charge: 0, boxes: p.boxes, walksOut: walksOut(s, p.room), watchman: wmIn(s, p.room), turn: p.boxes > 0, spare: p.boxes - walksOut(s, p.room), overtime: p.over, noTurn: false, shownOut: false, text: d.text };
   const w = walksOut(c, q.room), there = q.out === null && wmIn(c, q.room), spare = q.boxes - w - (there ? 1 : 0);
+  // A lift landing with the watchman elsewhere is left at once, for no box: a card that fills on the walk there is no overtime.
+  const outAtOnce = q.out === null && liftsOf(c).includes(q.room) && !there;
+  const overtime = (q.over || spare < 0) && !outAtOnce;
   return { ok: true, why: null, to: j, charge, boxes: q.boxes, walksOut: w, watchman: there, turn: q.out === null && q.boxes > 0, spare,
-    overtime: q.over || spare < 0, shownOut: q.out === "shown out", text: d.text };
+    overtime, noTurn: q.out === null && !overtime && spare <= 0, shownOut: q.out === "shown out", text: d.text };
 }
 
 // ---- free things
@@ -1148,7 +1168,7 @@ export function drop(s: Visit, p: Person, id: string): Done {
     src.splice(src.indexOf(a), 1); room.shelf.push(a);
     return { ok: true, text: [say(p, `{N} left ${worth(a)} on the landing shelf (${room.shelf.length} of ${SHELF} places used).`)] };
   }
-  src.splice(src.indexOf(a), 1); a.spot = p.spot; room.floor.push(a);
+  src.splice(src.indexOf(a), 1); a.spot = p.spot; a.putBy = p.name; room.floor.push(a);
   return { ok: true, text: [say(p, `{N} left ${worth(a)} on the floor at ${atThe(room, p.spot)}.`)] };
 }
 /** Move something between hands and the tender (or a stamp from a hand to a pocket). */

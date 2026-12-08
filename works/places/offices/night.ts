@@ -945,6 +945,24 @@ export function free(ctx: Ctx, what: FreeAct, id?: string): Done {
   if (d.ok && p.out !== null) settle(ctx);
   return d;
 }
+/** Free, on a landing: look at the watchman's book. Said in the night book. */
+export function readBook(ctx: Ctx): Done {
+  const S = sl(ctx), p = me(ctx);
+  if (!p || !S.night) return { ok: false, text: ["You are not clocked in."] };
+  const d = E.board(S.night.visit, p);
+  if (d.ok) say(ctx, d.text);
+  return d;
+}
+/** Free: hand a thing (by "#id") to the partner (`give`) or take it from them, in the same room. Said in the night book. */
+export function handOver(ctx: Ctx, give: boolean, id: string): Done {
+  const S = sl(ctx), p = me(ctx), q = mateOf(ctx);
+  if (!p || !S.night) return { ok: false, text: ["You are not clocked in."] };
+  if (!q) return { ok: false, text: ["There is nobody signed in with you."] };
+  const from = give ? p : q, a = [...from.hands, ...from.pockets].find((x) => `#${x.id}` === id);
+  const d = E.handOver(S.night.visit, from, give ? q : p, id);
+  if (d.ok) say(ctx, [give ? `You gave ${q.name} the ${a?.name ?? "thing"}.` : `You took the ${a?.name ?? "thing"} from ${q.name}.`]);
+  return d;
+}
 
 const keeper = (a: E.Art) => a.hands === 2 || E.kindOf(a) === "furniture";
 

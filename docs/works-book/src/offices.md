@@ -12,7 +12,7 @@ A resident goes for punch tape, for articles to stand on the mantelpiece, and fo
 
 **What you decide.** You decide how far in to go, because every room walked and every turn played fills a box on your time card, and the walk out has to be paid for from the same card. You decide what to carry in two hands and two pockets, what to load on the tender, and what to send up the tube from a landing so that it is safe. You decide where to spend the tender's few saw cuts, and whether to wait in cover for the watchman to pass or to move ahead of him.
 
-**What you risk.** A visit costs about 21 charge of the 27 a whistle brings, and it takes your machine's next box on the day sheet. If the watchman's torch finds you, or he reaches you on a full card, you are shown out and keep only your wage packets and what you sent up a tube.
+**What you risk.** A visit costs about 20 charge of the 27 a whistle brings, and it takes your machine's next box on the day sheet. If the watchman's torch finds you, or he reaches you on a full card, you are shown out and keep only your wage packets and what you sent up a tube.
 
 **What you bring back.** Paper and small things are bought at the gatehouse hatch for credits, about 30 to 50 cr for a careful visit alone {model}, which is roughly what the box would have earned. The lasting pay is punch tape, articles kept on the mantelpiece, and your name in the Register for a strongroom opened. A visit may also bring out a stamped form, a record or a stamp for one of the town's pending files, or a folio of the Minutes.
 
@@ -28,7 +28,7 @@ In the prototype: the second caller is a neighbour who signed, and the neighbour
 | WAIT HERE | Stays on the landing |
 | GO HOME | Makes for the lift |
 
-Their next three beats are shown before the person commits their own, and are planned round the person's: they leave the drawers the person will take and the cover the person will be in. A seal that wants two signatures opens when both have signed it, and the head's safe opens to the two of them. Each takes home what they carried, and a packet is split among the names on its seal. When the person leaves, the neighbour makes for the lift. A scripted pair brought out 55 cr of valuation for each charge the person spent, against 33 alone, and opened the head's safe on 79 nights in 100 {model}. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are reported on a panel of callers (see [The prototype](#prototype)).
+Their next three beats are shown before the person commits their own, and are planned round the person's: they leave the drawers the person will take and the cover the person will be in. A seal that wants two signatures opens when both have signed it, and the head's safe opens to the two of them. Each takes home what they carried, and a packet is split among the names on its seal. When the person leaves, the neighbour makes for the lift. A scripted pair brought out 53 cr of valuation for each charge the person spent, against 34 alone, and opened the head's safe on 80 nights in 100 {model}. With nobody signed on, a second stamp stands for the second signature on an ordinary seal. Other residents' visits are reported on a panel of callers (see [The prototype](#prototype)).
 
 ```
 WHAT YOU ARE AFTER   About 240 cr at the hatch in all, the most in room 6, the back
@@ -80,6 +80,7 @@ BETWEEN TURNS: FREE
 - The tender's acts are to shield you for a beat, hold a machine still for a beat, force a lock, use its tool, carry, or lift a pass key from the watchman's belt. A pass key opens one door once.
 - The tender has one act a turn, so that it cannot shield on every beat and make the machines irrelevant.
 - Walking between rooms and stowing your hands on the tender are done between turns.
+- The planner prints what a careful caller would do with the turn, and between turns the next thing such a caller would press: stow, send up the tube, walk on, walk back or leave. Following it is never required.
 
 ## Machines
 
@@ -91,7 +92,7 @@ Each machine keeps a round, which is a spot for each beat.
 | Shredder | Takes a paper from your hand | Keep off its spot, or stow papers on the tender first |
 | Commissionaire | Blocks whatever it stands in front of, which cannot be opened that beat | Act on that thing in a beat when it stands elsewhere |
 
-A machine's round is written on a record in its room, which takes a beat to read. A punch card fed to a machine sends it off to another floor. On the ground floor one machine runs rough in a third of turns and does not keep to its round, and a tender's lamp of 2 or more shows which.
+A machine's round is written on a record in its room, which takes a beat to read. A punch card fed to a machine sends it off to another floor at the start of that beat, so the machine being fed knocks nobody. On the ground floor one machine runs rough in a third of turns and does not keep to its round, and a tender's lamp of 2 or more shows which.
 
 There is no fighting in the Offices, so that a visit is decided by the plan and never by which weapon the caller's machine carries.
 
@@ -188,31 +189,33 @@ A scripted caller with the fixer, careful, alone, over 150 nights a department {
 
 | Department | Credited a visit | Strongroom opened in 100 | Shown out in 100 |
 |---|---|---|---|
-| Enquiries | 36 cr | 86 | 0 |
-| The Post Room | 34 cr | 85 | 0 |
-| The Timekeeper's Office | 36 cr | 88 | 0 |
-| Accounts | 34 cr | 86 | 0 |
-| Personnel | 49 cr | 25 | 6 |
-| The Drawing Office | 37 cr | 75 | 4 |
-| Registry | 53 cr | 0 | 5 |
-| The Secretary's Office | 39 cr | 60 | 0 |
-| The Boiler House | 38 cr | 63 | 0 |
+| Enquiries | 41 cr | 67 | 0 |
+| The Post Room | 39 cr | 66 | 0 |
+| The Timekeeper's Office | 36 cr | 76 | 0 |
+| Accounts | 34 cr | 75 | 0 |
+| Personnel | 46 cr | 17 | 5 |
+| The Drawing Office | 44 cr | 60 | 5 |
+| Registry | 48 cr | 0 | 5 |
+| The Secretary's Office | 35 cr | 48 | 0 |
+| The Boiler House | 41 cr | 57 | 0 |
 
-- A visit takes 20 to 21 charge {model}.
-- Over three weeks in a town, the same caller brought out 0.7 punch tape and 1.4 articles a visit {model}.
-- A greedy caller, who stays one more turn whenever something is left to take, brings out less for each charge in eight departments of nine and is shown out in up to 71 visits of 100 {model}.
-- With the rounds posted, the tender matters: the trolley brings out about three quarters of what the fixer does for each charge {model}.
+The careful caller opens a strongroom only on a night when the prize can be carried out, which is why it stands shut on a third of nights on the ground floor.
+
+- A visit takes about 20 charge {model}.
+- Over three weeks in a town, the same caller brought out 0.8 punch tape and 1.1 articles a visit {model}.
+- A greedy caller, who stays one more turn whenever something is left to take, brings out less for each charge in eight departments of nine and is shown out in up to 53 visits of 100 {model}.
+- With the rounds posted, the tender matters: the trolley brings out about two thirds of what the fixer does for each charge {model}.
 
 With a neighbour's signature on the docket {model}:
 
-| Department | Strongroom opened in 100 | Alone | Head's safe opened in 100 | The neighbour's share |
+| Department | Strongroom opened in 100 | Alone | Head's safe opened in 100 | The neighbour's share, for each charge the person spent |
 |---|---|---|---|---|
-| Enquiries | 68 | 86 | 94 | 9.7 cr a night |
-| Personnel | 28 | 25 | 68 | 5.2 cr |
-| Registry | 14 | 0 | 21 | 2.9 cr |
-| The Boiler House | 57 | 63 | 64 | 4.1 cr |
+| Enquiries | 64 | 56 | 100 | 2.8 cr |
+| Personnel | 8 | 20 | 48 | 1.7 cr |
+| Registry | 4 | 0 | 4 | 1.1 cr |
+| The Boiler House | 52 | 56 | 88 | 2.8 cr |
 
-The safe competes with the strongroom for the last boxes on the card, which is why the strongroom opens less often in Enquiries with a signature than without.
+These are 25 nights a department, so a figure here can differ by several in 100 from the table above. The safe competes with the strongroom for the last boxes on the card, and it shows where the card is tightest: in Personnel the strongroom opens on 8 nights in 100 with a signature and on 20 without.
 
 ## Memos
 
