@@ -143,7 +143,7 @@ function deed<T>(what: string, fn: () => T, net: (out: T) => number): { out: T; 
 // ---------------------------------------------------------------- the docket, read every shift
 
 const SUBS: Record<string, RegExp> = {
-  goals: /^(register|board|letter|demo|sheet|neighbours|slips|pegs)$/, lines: /^(bench|board|claim|watch|demo)$/,
+  goals: /^(register|board|letter|demo|sheet|neighbours|slips|pegs)$/, lines: /^(bench|board|claim|watch|demo|note|note:.+)$/,
   trade: /^(want-.+|dock-.+|fetch-.+|favours|rates|book|board|demo)$/, town: /^(scheme|train|hall|chest|house|demo.*)$/,
   tote: /^(slips|records|fixture:.+|watch:.+|demo.*)$/,
 };

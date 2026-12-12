@@ -3,10 +3,10 @@
  * a watched trial bout and fifty unwatched, and each machine's record, which the yard keeps without the resident
  * writing anything. DOM-free.
  */
-import { SHIFTS_PER_ERA, type Ctx } from "../../core/types";
+import { SHIFTS_PER_ERA, type Ctx, type DocketLine } from "../../core/types";
 import type { Fighter, Kind } from "../../engine/api";
-import { Series, benchOf, fit, stockBench, trial, validateBench, type BenchBuild, type SeriesReport, type TrialReport } from "../../engine/bench";
-import { PRACTICE_CHARGE, certify, crewName, fighterLabel, machineOf, playerFighter, refreshOpen, residentFighter, residentMachine, slice, type Bout, type Machine } from "./rules";
+import { NOTE_ALONE, NOTE_BEAT_SECONDS, Series, benchOf, fit, stockBench, trial, validateBench, yardNote, type BenchBuild, type SeriesReport, type TrialReport, type YardNote } from "../../engine/bench";
+import { ID, PRACTICE_CHARGE, unpackF, certify, crewName, fighterLabel, machineOf, mmss, playerFighter, refitSince, refreshOpen, residentFighter, residentMachine, slice, unkept, type Bout, type Machine } from "./rules";
 
 /** Charge to fit a changed build: a decision, not a slider to fiddle with between bouts. */
 export const FIT_CHARGE = 6;
@@ -41,7 +41,7 @@ export interface FormEntry {
   shift: number;
   era: number;
   m: Machine;
-  what: "hearing" | "stray" | "trial";
+  what: "hearing" | "stray" | "trial" | "face";
   /** At a hearing: whether it stood as claimant or as keeper. */
   stood?: "claimant" | "keeper";
   lineId?: string;
@@ -51,6 +51,13 @@ export interface FormEntry {
   seconds: number;
   /** A claim that won and took the line. */
   took?: boolean;
+  /** The yard's note: the beat it lost most condition in and the rule it was obeying then. Not on a trial. */
+  note?: YardNote;
+  /** The machine it met, for the bench: the bout on the yard's board (by id) while it is there, or the face's unit as met. */
+  bout?: string;
+  vs?: Fighter;
+  /** Who owned the machine it met (a resident id or "company"), for when the bout has left the board. */
+  vsOwner?: string;
 }
 
 /**
@@ -58,7 +65,12 @@ export interface FormEntry {
  * shut, with the last trial and the last fifty. It is the fitted build until something is changed. `draft` is the
  * bench machine's sheet, `shedDraft` the shed machine's.
  */
-type BenchSlice = { draft?: BenchBuild | null; shedDraft?: BenchBuild | null; inHand?: Machine; trial?: Trial | null; fifty?: Fifty | null; record?: FormEntry[]; fifties?: Partial<Record<Machine, { against: string; won: number; n: number; shift: number }>> };
+type BenchSlice = {
+  draft?: BenchBuild | null; shedDraft?: BenchBuild | null; inHand?: Machine; trial?: Trial | null; fifty?: Fifty | null; record?: FormEntry[];
+  fifties?: Partial<Record<Machine, { against: string; won: number; n: number; shift: number }>>;
+  /** The record entry whose yard's note the docket carries, until the bench is next opened. */
+  noteOpen?: string;
+};
 const bs = (ctx: Ctx) => slice(ctx) as unknown as BenchSlice;
 
 export function hasShed(ctx: Ctx): boolean { return !!slice(ctx).shed; }
@@ -109,7 +121,7 @@ export function fitBuild(ctx: Ctx, draft: BenchBuild, m: Machine = "bench"): { o
 export function sparringCrews(ctx: Ctx): { id: string; label: string }[] {
   return Object.keys(slice(ctx).machines).filter((id) => !!ctx.resident(id)).map((id) => {
     const m = residentMachine(ctx, id), r = ctx.resident(id)!;
-    return { id, label: `${r.name}'s ${m.name} (${m.kind}), ${crewName(ctx, r.crewId)}` };
+    return { id, label: `${r.name}'s ${m.name} (${m.kind}), ${crewName(ctx, r.crewId)}${refitSince(ctx, id) ? ", refitted since it last fought" : ""}` };
   });
 }
 export function keeperOf(ctx: Ctx, who: string): Fighter { return residentFighter(ctx, who); }
@@ -203,6 +215,11 @@ function note(ctx: Ctx, e: FormEntry): void {
   const rec = (bs(ctx).record ??= []);
   if (rec.some((x) => x.id === e.id)) return;
   rec.push(e);
+  // A fight with a note goes on the docket until the bench is next opened: the latest one.
+  if (e.note && e.what !== "trial") {
+    const open = rec.find((x) => x.id === bs(ctx).noteOpen);
+    if (!open || open.era < e.era || (open.era === e.era && open.shift <= e.shift)) bs(ctx).noteOpen = e.id;
+  }
   rec.sort((p, q) => p.shift - q.shift);
   if (rec.length > RECORD_KEEP) rec.splice(0, rec.length - RECORD_KEEP);
 }
@@ -227,10 +244,13 @@ export function harvestRecord(ctx: Ctx): number {
     if (!side) continue;
     const me = side === "a" ? b.a : b.b, them = side === "a" ? b.b : b.a;
     const result = b.winner === null ? "drawn" : b.winner === side ? "won" : "lost";
+    // The yard's note: the fight run again with the tally (the same fight), unless nothing stood to fight it.
+    const walked = unkept(b.b) || (b.seconds === 0 && b.reason === "judges");
     note(ctx, {
       id: `b.${b.id}`, shift: b.shift, era: b.era, m: whose(ctx, me)!, what: b.kind === "stray" ? "stray" : "hearing",
       stood: b.kind === "stray" ? undefined : side === "a" ? "claimant" : "keeper", lineId: b.lineId || undefined,
       against: fighterLabel(them), result, how: b.reason, seconds: Math.round(b.seconds), took: side === "a" && b.took ? true : undefined,
+      ...(walked ? {} : { note: yardNote([unpackF(b.a), unpackF(b.b)], b.seed, side === "a" ? 0 : 1), bout: b.id, vsOwner: them.owner ?? "company" }),
     });
     added++;
   }
@@ -269,6 +289,7 @@ const LOST_HOW: Record<string, string> = { knockout: ", wrecked", pit: " in the 
 export function entryWords(e: FormEntry): string {
   const res = e.result === "won" ? `${e.what === "stray" ? "Cleared" : "Won"}${WON_HOW[e.how] ?? ""}` : e.result === "lost" ? `Lost${LOST_HOW[e.how] ?? ""}` : "No decision";
   if (e.what === "trial") return `Trial at the bench against ${e.against}. ${res}.`;
+  if (e.what === "face") return `${e.lineId ?? "A face in the Deep"}, against ${e.against}. ${e.result === "won" ? "Won" : e.result === "lost" ? "Lost" : "Came away"}.`;
   if (e.what === "stray") return `Stray at Line ${e.lineId ?? "?"}, ${e.against}. ${res}.`;
   if (e.stood === "keeper") return `Hearing, Line ${e.lineId ?? "?"}: kept the line against ${e.against}. ${res}; ${e.result === "lost" ? "the line went" : "the line held"}.`;
   const tail = e.result !== "won" ? "" : e.took ? "; line taken" : "; a faster claimant took the line";
@@ -284,4 +305,92 @@ export function demoDraft(): BenchBuild {
     id: "pit", when: [{ s: "arena.pitOpen", op: "is", v: true }, { s: "arena.pitDist", op: "<", v: 3 }], maneuver: "retreat", target: "policy", danger: 0.6, dangerIfThreat: 0.8, note: "",
   });
   return d;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+/* The yard's note: one line on each fight, and the press that takes it to the bench                 */
+/* ------------------------------------------------------------------------------------------------ */
+
+const pc = (x: number) => `${Math.round(Math.min(1, Math.max(0, x)) * 100)}%`;
+/** "the beat from 0:15 to 0:20" */
+export function beatWords(beat: number): string { return `the beat from ${mmss((beat - 1) * NOTE_BEAT_SECONDS)} to ${mmss(beat * NOTE_BEAT_SECONDS)}`; }
+/** The note in one line of the Company's words, or "" for a fight with none. */
+export function noteText(n: YardNote | undefined): string {
+  if (!n) return "";
+  if (n.beat === 0) return "It lost no condition.";
+  const head = `It lost most in ${beatWords(n.beat)}, ${pc(n.lost)} of its condition`;
+  // The pace: the named rule's share of the loss beside its share of the fight (left out when it held all fight).
+  const lostIt = `${pc(n.share)} of all it lost${n.time !== undefined && n.time < NOTE_ALONE ? `, in force for ${pc(n.time)} of the fight` : ""}`;
+  if (!n.blame) {
+    const why = n.rule?.id === "operator" ? ", under your order from the refuge" : "";
+    const none = n.why === "thin" ? "no rule lost as much as a third of it" : "it lost at much the same pace whatever rule it obeyed";
+    return `${head}${why}. No one rule lost it: ${none}.`;
+  }
+  if (n.then) {
+    const then = n.then.n > 0 ? `obeying rule ${n.then.n}` : n.then.id === "operator" ? "under your order from the refuge" : "with no rule holding";
+    const who = n.rule!.n > 0 ? `rule ${n.rule!.n}, ${lostIt}: ${n.rule!.words}` : `the time with no rule holding, ${lostIt}: it closed and attacked.`;
+    return `${head}, ${then}. Over the whole fight what lost it was ${who}`;
+  }
+  if (n.rule?.n === 0) return `${head}, with no rule holding: it closed and attacked. That lost it ${lostIt}.`;
+  return `${head}, obeying rule ${n.rule!.n}: ${n.rule!.words} That rule lost it ${lostIt}.`;
+}
+/** The fight a record entry was, in a few words for the docket: "your hearing at Line 7-B". */
+export function fightWords(e: FormEntry): string {
+  if (e.what === "face") return `your face, ${e.lineId ?? "in the Deep"}`;
+  if (e.what === "stray") return `your fight with the stray at Line ${e.lineId ?? "?"}`;
+  return `your hearing at Line ${e.lineId ?? "?"}`;
+}
+/** The entry whose note the docket carries, if the bench has not been opened since. */
+export function openNote(ctx: Ctx): FormEntry | null {
+  const id = bs(ctx).noteOpen;
+  return id ? (bs(ctx).record ?? []).find((e) => e.id === id && !!e.note) ?? null : null;
+}
+/** The newest entry with a note, for the bench when it is opened from one. */
+export function latestNote(ctx: Ctx): FormEntry | null {
+  return (bs(ctx).record ?? []).filter((e) => !!e.note && e.what !== "trial").slice(-1)[0] ?? null;
+}
+/** The bench was opened: the docket's line goes. */
+export function noteRead(ctx: Ctx): void { delete bs(ctx).noteOpen; }
+/** The record entry of that id. */
+export function entryById(ctx: Ctx, id: string): FormEntry | null { return (bs(ctx).record ?? []).find((e) => e.id === id) ?? null; }
+
+/**
+ * The machine a noted fight was against, for a trial: as it fought (the bout on the board, or the face's unit as met),
+ * or, once the bout has left the board, the owner's machine as it stands now.
+ */
+export function noteOpponent(ctx: Ctx, e: FormEntry): Fighter | null {
+  if (e.vs) return e.vs;
+  const b = e.bout ? (slice(ctx).board as Bout[]).find((x) => x.id === e.bout) : undefined;
+  if (b) return unpackF(whose(ctx, b.a) ? b.b : b.a);
+  if (e.vsOwner && e.vsOwner !== "company" && ctx.resident(e.vsOwner)) return residentFighter(ctx, e.vsOwner);
+  return null;
+}
+
+/** The docket's line for the note, until the bench is next opened. */
+export function noteDocket(ctx: Ctx): DocketLine[] {
+  const e = openNote(ctx);
+  if (!e?.note) return [];
+  return [{
+    span: "yours", mark: true, advice: true, charge: 0, go: { place: ID, sub: "note" },
+    text: `On ${fightWords(e)} (${e.result === "won" ? "won" : e.result === "lost" ? "lost" : "no decision"}, against ${e.against}). ${noteText(e.note)}`,
+    pay: `The bench opens${e.note.blame ? " at that rule," : ""} with that machine chosen and fifty trials set against it. No charge.`,
+  }];
+}
+
+/** A unit at a face by name, with its class and kind unless the name is no more than those ("Class A hammer"). */
+function unitWords(u: Fighter): string {
+  const plain = `Class ${u.grade ?? "?"} ${u.kind}`;
+  return u.name.toLowerCase() === plain.toLowerCase() ? plain : `${u.name} (${plain})`;
+}
+/** A face fought in the Deep (EV "deep.faceFought" from the descent): it goes on the machine's record with its note. */
+export function onFaceFought(ctx: Ctx, p: { title?: string; level?: number; seed?: number; player?: Fighter; units?: Fighter[]; won?: boolean; how?: string; beats?: number; note?: YardNote } | undefined): void {
+  if (!p?.note || !p.player || !Array.isArray(p.units) || !p.units[0]) return;
+  const unit = p.units[0];
+  const m = whose(ctx, { ...p.player, owner: "you" }) ?? "bench";
+  note(ctx, {
+    id: `f.${ctx.state.clock.era}.${ctx.state.clock.shift}.${p.seed ?? 0}`, shift: ctx.state.clock.shift, era: ctx.state.clock.era, m, what: "face",
+    lineId: `Level ${p.level ?? "?"}`, against: `${unitWords(unit)}${p.units.length > 1 ? ` and ${p.units.length - 1} more` : ""}`,
+    result: p.won ? "won" : p.how === "withdrew" ? "drawn" : "lost", how: p.how ?? "", seconds: Math.round((p.beats ?? 0) * NOTE_BEAT_SECONDS),
+    note: p.note, vs: { id: unit.id, name: unit.name, kind: unit.kind, points: unit.points, brain: unit.brain, ...(unit.grade ? { grade: unit.grade } : {}), owner: "company" }, vsOwner: "company",
+  });
 }

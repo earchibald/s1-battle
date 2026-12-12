@@ -1,5 +1,6 @@
 /** The contract between the descent and a fight at a face. Re-exported by ./index.ts. No code here. */
 import type { Fighter } from "../../../engine/api";
+import type { YardNote } from "../../../engine/bench";
 
 export interface FaceConfig {
   seed: number;
@@ -74,4 +75,6 @@ export interface FaceOutcome {
   mateCondition?: number[];
   /** Won with the player's machine out: the name of the machine that finished the face. */
   finishedBy?: string;
+  /** The yard's note on the player's machine: the beat it lost most condition in and the rule on its card it was obeying. */
+  note?: YardNote;
 }

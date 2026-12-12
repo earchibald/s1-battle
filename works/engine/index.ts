@@ -13,14 +13,17 @@ import { CLASSES, KINDS, type ClassLetter, type Engine, type Fighter, type Kind 
 import { LADDER, describeFighter, kindWord, resolve } from "./builds";
 import { chanceSlice, runFight, useBakedChances, winChance } from "./fight";
 import { BAKED, BAKED_N } from "./odds";
+import { printedTable } from "./printed";
 import { mountReplay } from "./replay";
 import { briefOf, fittedFor, validateBench } from "./bench";
 export * from "./api";
 export * as bench from "./bench";
+export * as printed from "./printed";
 export { Bout, playChance } from "./fight";
 export type { ReplayOptions } from "./replay";
 
-useBakedChances(BAKED, BAKED_N);
+// The printed patterns a neighbour may fit at the bench (./printed.ts) are kept beside the stock ones, at the same count.
+useBakedChances({ ...BAKED, ...printedTable() }, BAKED_N);
 
 export const engine: Engine = {
   kinds: KINDS,

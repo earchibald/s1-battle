@@ -129,12 +129,36 @@ function take(ctx: Ctx, who: string, n: number, sink?: string): boolean {
 /** Crates of a good in a resident's store: the core's store, the person's and every understudy's alike. */
 const have = (ctx: Ctx, who: string, g: Good) => ctx.held(who, g);
 /**
+ * The town's crates in a resident's store (the depth report's third rule): a hold bought on the town's posting for the
+ * wall, the footings or the train, or carried home off a dock chalked HOME FOR THE TOWN, is the town's. It may be placed
+ * on the scheme or its footings, loaded on the train, or handed back at the gate's price (trade's gate); it goes into no
+ * room, course of the monument, charter or monument placing. Kept in the shared flags `town.held.<who>.<good>`, which
+ * trade writes too, and never more than the store holds.
+ */
+const townKey = (who: string, g: Good) => `town.held.${who}.${g}`;
+/** For the measuring scripts only: `on` false is the rule before (no crate in a store is the town's). */
+export const TOWN_CRATES: { on: boolean } = { on: true };
+export function townHeld(ctx: Ctx, who: string, g: Good): number {
+  if (!TOWN_CRATES.on) return 0;
+  const v = Number(ctx.state.flags?.[townKey(who, g)] ?? 0);
+  return Math.max(0, Math.min(Number.isFinite(v) ? Math.floor(v) : 0, have(ctx, who, g)));
+}
+/** Crates of `g` in `who`'s store that are their own: what a room, a course, a charter or the monument may take. */
+export const free = (ctx: Ctx, who: string, g: Good) => have(ctx, who, g) - townHeld(ctx, who, g);
+function setTownHeld(ctx: Ctx, who: string, g: Good, n: number): void {
+  const k = townKey(who, g), v = Math.max(0, Math.min(n, have(ctx, who, g)));
+  if (v > 0) ctx.state.flags[k] = v; else delete ctx.state.flags[k];
+}
+/**
  * Take crates from a resident's store into the town's works (the wall, the train, a charter). The town's ledger counts
  * the understudies' stores among its holdings and the person's store outside them, so crates crossing the person's
- * store are booked.
+ * store are booked. `forTown`: the scheme, its footings or the train, which take the town's crates first.
  */
-function takeCrates(ctx: Ctx, who: string, g: Good, n: number): boolean {
+function takeCrates(ctx: Ctx, who: string, g: Good, n: number, forTown = false): boolean {
+  const was = townHeld(ctx, who, g);
+  if (!forTown && have(ctx, who, g) - was < n) return false;
   if (!ctx.unstock(who, g, n)) return false;
+  setTownHeld(ctx, who, g, forTown ? was - n : was);
   if (who === "you") bump(town(ctx).ledger.gSrc, "player", n);
   return true;
 }
@@ -448,7 +472,7 @@ export function layFootings(ctx: Ctx, who: string, g: Good, n: number): string |
   }
   if (!footGoods(s).includes(g)) return `The footings take ${footGoods(s).map(goodName).join(" or ")}.`;
   n = Math.min(n, room, have(ctx, who, g));
-  if (n <= 0 || !takeCrates(ctx, who, g, n)) return `You have no ${goodName(g)} in your store.`;
+  if (n <= 0 || !takeCrates(ctx, who, g, n, true)) return `You have no ${goodName(g)} in your store.`;
   const f: Footings = (s.footings ??= { share: room, lays: [] });
   f.lays.push({ who, g, n, at: ctx.state.clock.shift });
   gaveWall(ctx, who, n, f.share);
@@ -527,7 +551,7 @@ export function playerPlace(ctx: Ctx, g: Good, n = 1, slot?: { r: number; i: num
       if (crates) break;
       return { ok: false, why: `No open place takes ${goodName(g)} just now.` };
     }
-    if (!takeCrates(ctx, "you", g, 1)) {
+    if (!takeCrates(ctx, "you", g, 1, true)) {
       if (crates) break;
       return { ok: false, why: `You have no ${goodName(g)} in your store.` };
     }
@@ -832,8 +856,8 @@ export function placeMonument(ctx: Ctx, who: string, g: Good, n: number): string
   const s = town(ctx);
   if (!monumentOpen(ctx)) return "The monument course opens when the Audit is two weeks off, and for good when the wall is finished.";
   monumentOf(ctx);
-  n = Math.min(n, have(ctx, who, g));
-  if (n <= 0 || !takeCrates(ctx, who, g, n)) return `You have no ${goodName(g)} in your store.`;
+  n = Math.min(n, free(ctx, who, g));
+  if (n <= 0 || !takeCrates(ctx, who, g, n)) return townHeld(ctx, who, g) ? `The ${goodName(g)} in your store is the town's: for the scheme, the train or the gate.` : `You have no ${goodName(g)} in your store.`;
   bump(s.ledger.gSink, "monument", n);
   bump(s.totals.placed, who, n);
   if (who === "you") s.placedWeek = ctx.week();
@@ -985,7 +1009,7 @@ export function trainRoom(ctx: Ctx, o: TrainOrder, who: string): number {
 }
 function load(ctx: Ctx, o: TrainOrder, who: string, g: Good, n: number): number {
   n = Math.min(n, orderRoom(o, g), have(ctx, who, g), trainRoom(ctx, o, who));
-  if (n <= 0 || !takeCrates(ctx, who, g, n)) return 0;
+  if (n <= 0 || !takeCrates(ctx, who, g, n, true)) return 0;
   o.goods.find((y) => y.g === g)!.loaded += n;
   const l = (o.loaders[who] ??= {});
   l[g] = (l[g] ?? 0) + n;
@@ -1117,10 +1141,14 @@ function settleTown(ctx: Ctx): void {
       continue;
     }
     ctx.stock(who, g, HOLD);
+    // A hold bought for the town is the town's: the scheme, its footings, the train or back at the gate. A room's own
+    // posting (grit or coolant for a room) is the resident's.
+    const forTown = p.data?.for !== "room";
+    if (forTown) setTownHeld(ctx, who, g, townHeld(ctx, who, g) + HOLD);
     if (who === "you") {
       (s.carried ??= []).push({ at: ctx.now(), who, good: g, n: HOLD, cost });
       if (s.carried.length > 12) s.carried.splice(0, s.carried.length - 12);
-      ctx.notice(`${ctx.state.player.bot.name} carried ${qty(HOLD, g)} home from the gate. ${cost} cr laid out for them at the gate. They are in your store, for ${p.data?.for === "train" ? "the train" : p.data?.for === "footings" ? "the footings" : p.data?.for === "room" ? `the ${(ROOM_BY_KEY[String(p.data?.room ?? "")]?.name ?? "house").toLowerCase()}` : "the wall"}.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
+      ctx.notice(`${ctx.state.player.bot.name} carried ${qty(HOLD, g)} home from the gate. ${cost} cr laid out for them at the gate. They are in your store, for ${p.data?.for === "train" ? "the train" : p.data?.for === "footings" ? "the footings" : p.data?.for === "room" ? `the ${(ROOM_BY_KEY[String(p.data?.room ?? "")]?.name ?? "house").toLowerCase()}` : "the wall"}${forTown ? ": the town's crates, for the scheme, the train or back at the gate" : ""}.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
     } else {
       bump(s.ledger.gSrc, "gate", HOLD);
       // An understudy keeps what it carried for the wall for the wall, as a person who carried for it would.
@@ -1144,6 +1172,7 @@ function loadFromGate(ctx: Ctx, who: string, g: Good, p: Posting): void {
     return;
   }
   ctx.stock(who, g, n);
+  setTownHeld(ctx, who, g, townHeld(ctx, who, g) + n);
   const k = load(ctx, o, who, g, n);
   if (!you) bump(s.ledger.gSrc, "gate", n);
   else ctx.notice(`${ctx.state.player.bot.name} loaded ${qty(k, g)} from the gate on the ${o.label} train. ${cost} cr laid out for them at the gate. They pay ${k * trainPays(ctx, g, true)} cr if it leaves full and ${k * trainPays(ctx, g, false)} cr if it leaves short.`, { place: "town", kind: "report", cause: nameOf(ctx, "you") });
@@ -1359,9 +1388,9 @@ export function subscribeCrates(ctx: Ctx, who: string, g: Good, n: number): stri
   const room = charterRoom(ctx, who);
   if (room <= 0) return charterRefusal(ctx, who);
   const price = gate(ctx, g);
-  n = Math.min(n, Math.floor(room / price), have(ctx, who, g));
+  n = Math.min(n, Math.floor(room / price), free(ctx, who, g));
   if (Math.floor(room / price) <= 0) return `A crate of ${goodName(g)} counts ${price} cr, more than the ${room} cr left of your shares.`;
-  if (n <= 0 || !takeCrates(ctx, who, g, n)) return `You have no ${goodName(g)} in your store.`;
+  if (n <= 0 || !takeCrates(ctx, who, g, n)) return townHeld(ctx, who, g) ? `The ${goodName(g)} in your store is the town's: for the scheme, the train or the gate.` : `You have no ${goodName(g)} in your store.`;
   const before = c.subs[who] ?? 0;
   bump(c.subs, who, n * price);
   bump(weekBook(ctx).charter, who, n * price);
@@ -1623,7 +1652,7 @@ export function fitRoom(ctx: Ctx, key: string, who = "you"): string | null {
   if (!room) return "No such room.";
   const rooms = roomsOf(s, who);
   if (rooms.includes(key)) return "Already fitted out.";
-  for (const [g, n] of Object.entries(room.goods)) if (have(ctx, who, g as Good) < (n ?? 0)) return `${who === "you" ? "You need" : "It needs"} ${qty(n ?? 0, g as Good)} in store: ${have(ctx, who, g as Good)} held.`;
+  for (const [g, n] of Object.entries(room.goods)) if (free(ctx, who, g as Good) < (n ?? 0)) return `${who === "you" ? "You need" : "It needs"} ${qty(n ?? 0, g as Good)} in store: ${townHeld(ctx, who, g as Good) ? `${free(ctx, who, g as Good)} ${who === "you" ? "yours" : "its own"}, and ${townHeld(ctx, who, g as Good)} the town's, only for the scheme, the train or the gate` : `${free(ctx, who, g as Good)} held`}.`;
   if (ctx.purse(who) < room.credits) return `${who === "you" ? "You need" : "It needs"} ${room.credits} cr.`;
   take(ctx, who, room.credits, "house");
   for (const [g, n] of Object.entries(room.goods)) { takeCrates(ctx, who, g as Good, n ?? 0); bump(s.ledger.gSink, "house", n ?? 0); }
@@ -2284,7 +2313,7 @@ function simulate(ctx: Ctx): void {
         for (const g of [...SCARCE, ...GOODS.filter((x) => !SCARCE.includes(x))]) {
           while (room > 0 && held(g) > (keep[g] ?? 0) && sc.toppedOut === undefined) {
             const at = bestSlot(ctx, sc, g, r.id);
-            if (!at || !takeCrates(ctx, r.id, g, 1)) break;
+            if (!at || !takeCrates(ctx, r.id, g, 1, true)) break;
             const res = putCrate(ctx, sc, at.r, at.i, r.id);
             gaveWall(ctx, r.id, 1, share, res.last);
             n++; room--; moved = true;
@@ -2448,7 +2477,7 @@ function offerPosting(ctx: Ctx, who: string, o: TownOffer | null, pays?: string)
 export function roomWant(ctx: Ctx, who: string, key: string): Want {
   const def = ROOM_BY_KEY[key]!;
   const goods = Object.entries(def.goods) as [Good, number][];
-  const needs: WantNeed[] = goods.map(([g, n]) => ({ of: "crates", good: g, have: Math.min(have(ctx, who, g), n), need: n }));
+  const needs: WantNeed[] = goods.map(([g, n]) => ({ of: "crates", good: g, have: Math.min(free(ctx, who, g), n), need: n }));
   needs.push({ of: "cr", have: Math.min(ctx.purse(who), def.credits), need: def.credits });
   // R8: the town's own posting for a room carries only grit or coolant from the gate, the goods the gate always sells.
   // The rest come off docks, on a want posted for a hold home, or from a neighbour (goals' YOURS row lays them out).
@@ -2459,7 +2488,7 @@ export function roomWant(ctx: Ctx, who: string, key: string): Want {
   if (short && at !== null) {
     const cost = HOLD * gate(ctx, short.g);
     w.posting = { at, p: townPosting(short.g, "room", key, cost), text: `Carry ${HOLD} ${goodName(short.g)} home from the gate for ${title.toLowerCase()}, ${cost} cr out.`,
-      pays: `${Math.min(short.n, have(ctx, who, short.g) + HOLD)} of ${short.n} ${goodName(short.g)} in store` };
+      pays: `${Math.min(short.n, free(ctx, who, short.g) + HOLD)} of ${short.n} ${goodName(short.g)} in store` };
   }
   return w;
 }
@@ -2513,7 +2542,7 @@ export function wants(ctx: Ctx, who: string): Want[] {
 export function courseWant(ctx: Ctx, who: string): Want {
   const s = town(ctx);
   const total = s.monument?.total ?? 0;
-  const needs: WantNeed[] = (Object.entries(COURSE_BILL.goods) as [Good, number][]).map(([g, n]) => ({ of: "crates", good: g, have: Math.min(have(ctx, who, g), n), need: n }));
+  const needs: WantNeed[] = (Object.entries(COURSE_BILL.goods) as [Good, number][]).map(([g, n]) => ({ of: "crates", good: g, have: Math.min(free(ctx, who, g), n), need: n }));
   needs.push({ of: "cr", have: Math.min(ctx.purse(who), COURSE_BILL.credits), need: COURSE_BILL.credits });
   return { id: WANT.monument, title: `A course of the monument, course ${Math.floor(total / T.course) + 1} or the one after`, needs, go: { place: "town", sub: "scheme" } };
 }
@@ -2522,7 +2551,7 @@ export function courseWant(ctx: Ctx, who: string): Want {
  * height under their name, open all era like the list. Returns why not, or null.
  */
 export function layCourse(ctx: Ctx, who: string): string | null {
-  for (const [g, n] of Object.entries(COURSE_BILL.goods) as [Good, number][]) if (have(ctx, who, g) < n) return `${who === "you" ? "You need" : "It needs"} ${qty(n, g)} in store: ${have(ctx, who, g)} held.`;
+  for (const [g, n] of Object.entries(COURSE_BILL.goods) as [Good, number][]) if (free(ctx, who, g) < n) return `${who === "you" ? "You need" : "It needs"} ${qty(n, g)} in store: ${free(ctx, who, g)} held${townHeld(ctx, who, g) ? `, and ${townHeld(ctx, who, g)} more that are the town's` : ""}.`;
   if (ctx.purse(who) < COURSE_BILL.credits) return `${who === "you" ? "You need" : "It needs"} ${COURSE_BILL.credits} cr.`;
   const s = town(ctx);
   take(ctx, who, COURSE_BILL.credits, "monument");

@@ -674,7 +674,10 @@ for (const people of [6, 24]) {
   const wantsBefore = TR.slice(c).wants.length;
   ok(r1.postWant ? TR.postHomeWant(c, "you", r1.postWant) === null : (r1.trade ? TR.postOffer(c, "you", b1, r1.trade) : c.post("you", b1, r1.post!)).ok, "fix5 1: the way is taken");
   const r2 = yoursRow(c, TR.firstOpenBox(c, "you")!)!;
-  ok(!/in hand/.test(r2.text) && (/short again|No way/.test(`${r2.pay ?? ""} ${r2.text}`) || Number((/(\d+) of \d+ cr/.exec(r2.pay ?? "") ?? [])[1] ?? doorCr) < doorCr), `fix5 1: the next box counts the outlay against the door's credits (${r2.text} | ${r2.pay})`);
+  // After the person's first fortnight the row lists its ways side by side (the depth report's third rule), and each way
+  // says for itself when its outlay puts the credits short ("then 17 cr short"), in place of the lead's "After it" line.
+  const ways2 = (r2.ways ?? []).map((x) => x.short).join("; ");
+  ok(!/in hand/.test(r2.text) && (/short again|No way|cr short\b/.test(`${r2.pay ?? ""} ${r2.text} ${ways2}`) || Number((/(\d+) of \d+ cr/.exec(r2.pay ?? "") ?? [])[1] ?? doorCr) < doorCr), `fix5 1: the next box counts the outlay against the door's credits (${r2.text} | ${r2.pay} | ${ways2})`);
   c.unpost("you", b1);
   if (TR.slice(c).wants.length > wantsBefore) TR.slice(c).wants.splice(wantsBefore);
   // Design call: only credits wanted: the row says how far and offers the best-paid posting as one of any paid row.

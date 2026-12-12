@@ -8,6 +8,7 @@ import { SHIFTS_PER_DAY, SHIFTS_PER_ERA, type Ctx, type DocketLine, type Fixture
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
 import { fightReport, lineOf, noteFight, readChance, type FightReport } from "./form";
 import { toteChance } from "./chance";
+import { patternBuild } from "../../engine/printed";
 import {
   PUNTER, RULES, SHAPE, advance, atRisk, barredSide, clampP, earlyOpen, formKey, fracText, isClosed, isSealed, isUpcoming, legName, logit, markOf, mostAt, net,
   newTote, offer, ofCrew, openMarket, place, punterBets, quote, rakeOf, refitted, residentMachine, returnAt, seedOf, settle, sigmoid, stamp, voidOpen,
@@ -190,9 +191,13 @@ function machineFor(ctx: Ctx, residentId: string): Fighter {
   const r = ctx.state.residents[idx]!;
   const m = residentMachine(r, idx, ctx.engine.kinds);
   // A resident has one machine: the one the yard keeps for them (keeper two; the town ground had its own names).
-  const own = (ctx.state.places.lines as { machines?: Record<string, { name?: unknown; kind?: unknown }> } | undefined)?.machines?.[r.id];
+  const own = (ctx.state.places.lines as { machines?: Record<string, { name?: unknown; kind?: unknown; pattern?: unknown }> } | undefined)?.machines?.[r.id];
   const name = typeof own?.name === "string" ? own.name : m.name, kind = typeof own?.kind === "string" && ctx.engine.kinds.includes(own.kind as Kind) ? own.kind : m.kind;
-  return ctx.engine.stock(kind as Kind, { id: `m-${r.id}`, name, owner: r.id, points: m.points });
+  const f = ctx.engine.stock(kind as Kind, { id: `m-${r.id}`, name, owner: r.id, points: m.points });
+  // A printed pattern the resident fitted at the bench is that machine's build on the town ground as at a hearing.
+  const b = patternBuild(own, kind as Kind);
+  if (b) { f.build = b; f.points = 60; }
+  return f;
 }
 /** How close two machines are to an even match by the catalogue. The matchmaker sees no more than the public does. */
 function gapOf(ctx: Ctx, a: Fighter, b: Fighter): number {

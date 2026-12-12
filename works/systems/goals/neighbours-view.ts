@@ -125,7 +125,8 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
   }, { tone });
   // A pinned slip that is ready is answered here, with the slip's own press: the YOURS row is on the docket already.
   const slip = row.ready && row.want.id.startsWith("goals.slip.") ? nb(ctx).slips.find((s) => `goals.slip.${s.id}` === row!.want.id && s.status === "open") : undefined;
-  const act = row.postWant && !row.ready ? wantPress(row.postWant, "go")
+  const act = row.side && !row.ready ? null
+    : row.postWant && !row.ready ? wantPress(row.postWant, "go")
     : canPost
       ? button(row.anyPaid ? `Post the best for ${boxHead(ctx, at!)}` : `Post it for ${boxHead(ctx, at!)}`, () => {
         const r = row!.trade ? postOffer(ctx, "you", at!, row!.trade) : ctx.post("you", at!, row!.post!);
@@ -145,15 +146,18 @@ function yoursEl(ctx: Ctx, at: number | null, nm: Names): HTMLElement {
     ctx.redraw();
   };
   const ways = (row.ways ?? []).filter((w) => w.want || w.slip || ((w.trade || w.post) && at !== null));
-  const more = !row.ready && ways.length ? h("div.n-yours-change", "Or: ",
+  // After the first fortnight the ways stand side by side, one press each, and none is put first as the one to take.
+  const side = row.side && !row.ready && ways.length ? h("ol.n-yours-ways", { style: { margin: "4px 0 2px 20px", padding: "0" } }, ways.map((w) => h("li",
+    h("button.g-name", { type: "button", onclick: take(w) }, w.short)))) : null;
+  const more = !row.side && !row.ready && ways.length ? h("div.n-yours-change", "Or: ",
     ways.map((w, i) => [i ? " | " : null, h("button.g-name", { type: "button", onclick: take(w) }, w.short)])) : null;
   return h("div.n-offer.n-yours", h("span.n-asker", "YOURS"),
     h("div.n-offer-body",
       h("div.n-yours-head", ...nm(stop(row.head))),
-      h("div", ...nm(stop(row.text))),
+      h("div", ...nm(row.side ? `${row.text}:` : stop(row.text))),
       // A want's own posting may state what it brings rather than what it pays ("2 of 2 plate in store").
       row.pay ? h("div.g-meta", /^\d[\d,]* cr\b/.test(row.pay) ? `Pays: ${row.pay}` : `After it: ${row.pay}`) : null,
-      more,
+      side, more,
       h("div.n-yours-change", h("button.g-name", { type: "button", onclick: () => { pickOpen = !pickOpen; ctx.redraw(); } }, pickOpen ? "keep it" : "pin another"), " | ",
         h("button.g-name", { type: "button", onclick: () => { setPin(ctx, "you", null); ctx.seen("you"); pickOpen = false; ctx.redraw(); } }, "take it down")),
       picker()),

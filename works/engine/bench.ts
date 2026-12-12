@@ -379,6 +379,99 @@ export interface TrialReport {
   lost: { where: string; share: number }[];
   /** Condition the machine took off the other, as a share of the other's. */
   dealt: number;
+  /**
+   * Five-second beats, as the Deep's faces count them: condition lost in each, as a share of the machine's full
+   * condition, and by the rule in force when it was lost (rule id; "default" when no rule held).
+   */
+  beats?: { lost: number; by: Record<string, number> }[];
+  /** Ticks each rule was in force (rule id; "default" when no rule held), for the yard's note's pace. */
+  inForce?: Record<string, number>;
+}
+
+/** A beat: five seconds of a fight, as an operator at a face counts them. */
+export const NOTE_BEAT_SECONDS = 5;
+/** The yard's note names a rule only where it lost this share or more of all the condition the machine lost... */
+export const NOTE_SHARE = 1 / 3;
+/**
+ * ...and lost it at least this many times as fast (condition lost for time in force) as the machine lost under the rest
+ * of its card, so a rule that was in force for most of a fight and lost most of it at the same pace is not named. A rule
+ * in force for `NOTE_ALONE` of the fight or more has nothing to be set against and is named on its share alone.
+ * Measured over 600 trial fights like a hearing's (every kind, printed patterns, Company classes B to G and stock
+ * machines): a third alone named a rule in 97 of 100; with the pace, in 60 (torch 46, grabber 74).
+ */
+export const NOTE_PACE = 2;
+export const NOTE_ALONE = 0.95;
+/**
+ * The yard's note on one fight: the beat in which the machine lost most condition, the rule it was obeying then, and
+ * whether one rule lost it (a third or more of everything lost, at twice the pace of the rest of the card). Plain JSON,
+ * kept on the machine's record.
+ */
+export interface YardNote {
+  /** The beat, counted from 1, and the condition lost in it, as a share of full condition. */
+  beat: number;
+  lost: number;
+  /** Condition lost in the whole fight, as a share of full condition. */
+  total: number;
+  /** The rule in force for most of that beat's loss: its id, its place on the card as fought (1 up; 0 none), its words. */
+  rule: { id: string; n: number; words: string } | null;
+  /** That rule's share of everything lost in the fight. */
+  share: number;
+  /** One rule lost it (a third or more of the whole, at twice the pace of the rest of the card): the note names it. */
+  blame: boolean;
+  /** Where the rule named is not the one obeyed in that beat (which did not lose it, by that test): the one obeyed then. */
+  then?: { id: string; n: number; words: string };
+  /** The named rule's share of the fight's time in force. */
+  time?: number;
+  /** No rule named: "thin" when no rule on the card lost a third of the whole, "even" when the loss kept pace with the time. */
+  why?: "thin" | "even";
+}
+/**
+ * Read a fight's beats into the yard's note. `rules` is the card as fought (for the rule's place and words); a rule id
+ * not on it ("operator", a call at a face) is named by `others`. `time` is how long each rule was in force (ticks, or any
+ * unit), for the pace; without it a rule is named on its share alone.
+ */
+export function noteFrom(beats: { lost: number; by: Record<string, number> }[], rules: Rule[], others: Record<string, string> = {}, time?: Record<string, number>): YardNote {
+  const total = beats.reduce((s, b) => s + b.lost, 0);
+  let worst = -1;
+  beats.forEach((b, i) => { if (b.lost > 0.0005 && (worst < 0 || b.lost > beats[worst]!.lost)) worst = i; });
+  if (worst < 0) return { beat: 0, lost: 0, total: r3(total), rule: null, share: 0, blame: false };
+  const top = (by: Record<string, number>) => Object.keys(by).filter((k) => k).sort((x, y) => by[y]! - by[x]! || x.localeCompare(y))[0] ?? "";
+  const whole: Record<string, number> = {};
+  for (const b of beats) for (const [k, v] of Object.entries(b.by)) whole[k] = (whole[k] ?? 0) + v;
+  const shareOf = (id: string) => (total > 0 ? (whole[id] ?? 0) / total : 0);
+  const allTime = time ? Object.values(time).reduce((s, t) => s + t, 0) : 0;
+  const timeOf = (id: string) => (allTime > 0 ? (time![id] ?? 0) / allTime : NaN);
+  // Only a rule on the card is named: an order given from the refuge at a face is not the card's doing.
+  const onCard = (id: string) => rules.some((r) => r.id === id) || id === "default";
+  // Its pace against the rest of the card's: condition lost for time in force, under it and under everything else.
+  const fast = (id: string) => {
+    const L = shareOf(id), T = timeOf(id);
+    if (!Number.isFinite(T) || T >= NOTE_ALONE || T <= 0 || L >= 1 - 1e-9) return true;
+    return L / T >= NOTE_PACE * ((1 - L) / (1 - T));
+  };
+  const lostIt = (id: string) => !!id && onCard(id) && shareOf(id) >= NOTE_SHARE - 1e-9 && fast(id);
+  const ruleOf = (id: string) => {
+    const at = rules.findIndex((r) => r.id === id);
+    return { id, n: at + 1, words: at >= 0 ? ruleWords(rules[at]!) : id === "default" ? NO_RULE : others[id] ?? "" };
+  };
+  const id = top(beats[worst]!.by);
+  const out: YardNote = { beat: worst + 1, lost: r3(beats[worst]!.lost), total: r3(total), rule: id ? ruleOf(id) : null, share: r3(shareOf(id)), blame: lostIt(id) };
+  // The rule obeyed in that beat did not lose it, but another rule did: that one is named, and the beat's rule said.
+  const most = top(Object.fromEntries(Object.entries(whole).filter(([k]) => lostIt(k))));
+  if (!out.blame && most && most !== id) {
+    out.then = out.rule ?? undefined;
+    if (!out.then) delete out.then;
+    out.rule = ruleOf(most); out.share = r3(shareOf(most)); out.blame = true;
+  }
+  if (out.blame && out.rule && Number.isFinite(timeOf(out.rule.id))) out.time = r3(timeOf(out.rule.id));
+  if (!out.blame) out.why = Object.keys(whole).some((k) => onCard(k) && shareOf(k) >= NOTE_SHARE - 1e-9) ? "even" : "thin";
+  return out;
+}
+/** The fight run again with the yard's tally, for one machine (`meIndex`): its note. The same fight runFight gives. */
+export function yardNote(fighters: Fighter[], seed: number, meIndex = 0): YardNote {
+  const rep = trial(fighters, seed, meIndex);
+  const me = resolve(fighters[meIndex] ?? fighters[0]!);
+  return noteFrom(rep.beats ?? [], me.build.logic.rules, {}, rep.inForce);
 }
 
 const LOSS_WORD: Record<string, string> = {
@@ -401,6 +494,14 @@ export function trial(fighters: Fighter[], seed: number, meIndex = 0): TrialRepo
   const full = Math.max(1, me.bot.def.stats.hp);
   let last = "", total = 0, before = me.bot.hpFrac, dealt = 0;
   const recent: string[] = [];
+  const beats: { lost: number; by: Record<string, number> }[] = [];
+  const inBeat = (id: string, x: number) => {
+    const i = Math.max(0, Math.floor(bout.time / NOTE_BEAT_SECONDS));
+    while (beats.length <= i) beats.push({ lost: 0, by: {} });
+    const b = beats[i]!;
+    b.lost += x;
+    b.by[id] = (b.by[id] ?? 0) + x;
+  };
   while (!bout.over) {
     before = me.bot.hpFrac;
     // The rule in force when a blow lands is the one that was being obeyed going into the tick.
@@ -419,6 +520,7 @@ export function trial(fighters: Fighter[], seed: number, meIndex = 0): TrialRepo
       if (e.type === "hit" && e.victim === me.simId) {
         bump(lost, LOSS_WORD[e.weapon] ?? "The other machine's weapon", e.amount / full);
         bump(lostBy, blame, e.amount / full);
+        inBeat(blame, e.amount / full);
       } else if (e.type === "hit" && e.attacker === me.simId && e.victim !== me.simId) {
         const v = bout.seatOf(e.victim);
         if (!v) continue;
@@ -433,6 +535,7 @@ export function trial(fighters: Fighter[], seed: number, meIndex = 0): TrialRepo
         for (const r of recent) { bump(votes, r, 1); if ((votes.get(r) ?? 0) > (votes.get(most) ?? 0)) most = r; }
         bump(lost, "The pit", before);
         bump(lostBy, most, before);
+        inBeat(most, before);
       }
     }
   }
@@ -449,6 +552,8 @@ export function trial(fighters: Fighter[], seed: number, meIndex = 0): TrialRepo
     rules: rows,
     lost: [...lost.entries()].map(([where, share]) => ({ where, share: r3(share) })).filter((x) => x.share >= 0.005).sort((a, b) => b.share - a.share),
     dealt: r3(dealt),
+    beats: beats.map((b) => ({ lost: r3(b.lost), by: Object.fromEntries(Object.entries(b.by).map(([k, v]) => [k, r3(v)])) })),
+    inForce: Object.fromEntries(ticks),
   };
 }
 

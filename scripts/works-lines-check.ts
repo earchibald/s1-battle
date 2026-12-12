@@ -8,12 +8,22 @@
  * (Class F and up); strays at the lines can be cleared; the demo board builds; state stays JSON. Rivals: each crew has
  * the crew across the way; an understudy weighs that crew's lines first, then a crew it bears a grudge, and a crew already
  * facing a resident's claim that week last; deeds go to ctx.did once each; the Tote's punters lean by regard; and an idle
- * era is measured for lines passing between crews and the claims a crew's lines face.
+ * era is measured for lines passing between crews and the claims a crew's lines face. The neighbours go to the bench: the
+ * printed patterns are legal and their kept trial fights current; an understudy fits a pattern only when it betters its
+ * machine by the margin, once a week, one a whistle; the person's form follows the refitted keeper while the Tote's book
+ * keeps the machine last seen; and an era is measured for refits and the lines the town holds, against the rule it
+ * replaced and against no refits. The yard's note: every hearing and stray of the person's machine gets one line naming
+ * the beat it lost most in and, where one rule lost a third or more, that rule; the docket carries it until the bench opens.
+ * A line well kept: the dock and bins make a held line well kept, neither or poorly kept at the thresholds, a keeper away a
+ * week counts as well kept with the dock's own state said beside it, and the gang's roll moves 10 and a class either way on
+ * the same draw. Chalk: the keeper's owner chalks, a crew-mate only while the keeper's lamp is out, understudies by rule.
  */
 import { World, mulberry, newWorld } from "../works/core/world";
 import { EV, MOD } from "../works/core/keys";
 import { SHIFT_WAGE, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx } from "../works/core/types";
-import { CLASSES } from "../works/engine/api";
+import { CLASSES, KINDS, type Fighter } from "../works/engine/api";
+import { playChance } from "../works/engine/fight";
+import * as PR from "../works/engine/printed";
 import { lines } from "../works/places/lines/index";
 import { audit } from "../works/systems/audit/index";
 import { tote } from "../works/places/tote/index";
@@ -335,6 +345,48 @@ check(fixturesPosted / (seeds.length * SHIFTS_PER_ERA / 3) >= 2, "several fixtur
   check(!R.slice(ctx).claims.some((x) => x.id === c.id), "and the claim is cleared");
   for (let i = 0; i < 24; i++) world.soundWhistle();
   check(R.nextHearing(ctx, line, ctx.state.clock.shift) === R.hearingAfter(line, ctx.state.clock.shift), "the week after, the line is heard at its usual hour");
+}
+
+// ---------------------------------------------------------------- the hearing hour, set by the keeper (lines.md)
+
+// The resident whose machine keeps a line sets its weekly hour. The new hour runs from the Monday after the week of the
+// open hearing, so nothing filed moves; once a week; one hearing a week either side of the change; the printed hour goes
+// back up when the line returns to its gang; refused to anyone else and in the Audit's march.
+{
+  const world = new World(newWorld(1961));
+  world.use([lines, tote]);
+  const ctx: Ctx = world.ctx;
+  for (let i = 0; i < 4; i++) world.soundWhistle();
+  const crew = ctx.state.player.crewId, now = ctx.state.clock.shift;
+  const line = ctx.state.lines[0]!;
+  line.holder = crew; line.heldSince = now;
+  R.slice(ctx).keptBy[line.id] = "you";
+  const printed = { ...line.hearing };
+  const open = R.fileableHearing(ctx, line)!;
+  const can = R.canSetHour(ctx, line);
+  check(can.ok && can.from % SHIFTS_PER_WEEK === 0 && can.from > open && ctx.week(can.from) === ctx.week(open) + 1, `the new hour runs from the Monday after the open hearing (open ${open}, from ${can.from}: ${can.why})`);
+  const nd = (printed.day + 3) % 7, nw = (printed.whistle + 1) % 3;
+  check(R.setHour(ctx, line.id, nd, nw).ok, "the keeper sets a new hour");
+  check(R.fileableHearing(ctx, line) === open, "the open hearing keeps its hour");
+  check(!R.setHour(ctx, line.id, (nd + 1) % 7, nw).ok, "an hour is set once a week");
+  check(R.nextHearing(ctx, line, can.from - 1) === can.from + nd * 3 + nw, "the first hearing at the new hour is in the week it opens");
+  const Hs: number[] = [];
+  for (let s = now; Hs.length < 4;) { s = R.nextHearing(ctx, line, s); Hs.push(s); }
+  check(Hs.every((H, i) => i === 0 || ctx.week(H) === ctx.week(Hs[i - 1]!) + 1), `one hearing a week across the change (${Hs.join(", ")})`);
+  check(ctx.state.notices.some((n) => new RegExp(`sets Line ${line.id}'s hearing to`).test(n.text)), "the yard posts the new hour");
+  while (ctx.state.clock.shift < can.from) world.soundWhistle();
+  if (line.holder === crew) {
+    check(line.hearing.day === nd && line.hearing.whistle === nw && !line.hearingNext, "the new hour is the line's when its week opens");
+    if (R.keeperOf(ctx, line) === "you") check(R.canSetHour(ctx, line).ok, "and may be set again in the new week");
+  }
+  R.slice(ctx).keptBy[line.id] = "";
+  check(!R.canSetHour(ctx, line).ok, "nobody but the keeper sets the hour");
+  line.holder = null;
+  world.soundWhistle();
+  check(line.hearing.day === printed.day && line.hearing.whistle === printed.whistle && !line.hearingNext, "the printed hour goes back up when the line returns to its gang");
+  line.holder = crew; R.slice(ctx).keptBy[line.id] = "you";
+  ctx.setMod(MOD.auditMarch, 1, "check");
+  check(!R.canSetHour(ctx, line).ok, "no hour is set in the Audit's march");
 }
 
 // ---------------------------------------------------------------- neighbours.md: filing, keeping, standing
@@ -783,6 +835,274 @@ for (const people of [3, 6, 12, 24]) {
   // Nothing about a fight between two Company units changes: the side is the form's, as before.
   fx.a.owner = "company"; fx.b.owner = "company";
   check(TT.regardShare(TM.desk(ctx), punter.id, fx) === null, "a fight with no resident's machine is not leaned at all");
+}
+
+// ---------------------------------------------------------------- the neighbours go to the bench (depth proposal 2)
+
+// The printed patterns: legal, made by the rule, and their trial fights kept and current.
+{
+  let n = 0;
+  for (const k of KINDS) for (const p of PR.PRINTED) {
+    const b = PR.printedPattern(k, p);
+    if (!b) continue;
+    n++;
+    check(EB.validateBench(b).ok, `the printed ${k} ${p} is legal for a hearing`);
+    check(PR.printedOf(k, p === "stock" ? undefined : b) === p, `the printed ${k} ${p} is known again from its build`);
+  }
+  const stock = EB.stockBench("saw"), heavy = PR.printedPattern("saw", "heavy")!;
+  const armour = (b: typeof stock) => EB.BENCH_LEVEL_COST[b.levels.armor]!;
+  check(armour(heavy) - armour(stock) === PR.MOVE_POINTS && heavy.levels.motor < stock.levels.motor, `the heavy saw has ${PR.MOVE_POINTS} points more armour plate, from its drive motors (${stock.levels.motor} to ${heavy.levels.motor})`);
+  check(PR.printedPattern("grabber", "pit")!.logic.rules[0]!.maneuver === "drag_to_pit", "the grabber's pit pattern puts its pit rule first on the card");
+  check(PR.printedPattern("saw", "pit")!.logic.rules[0]!.id === "pit", "a kind that cannot put a machine in the pit gets a rule to back off it, first on the card");
+  // A sample of the kept table against fresh trial fights (all of it: npx tsx scripts/works-printed-bake.ts --check).
+  const w0 = new World(newWorld(5));
+  const eng = w0.ctx.engine;
+  const v = (k: (typeof KINDS)[number], p: PR.Printed): Fighter => ({ ...eng.stock(k), build: PR.printedPattern(k, p)! });
+  const sample: [Fighter, Fighter][] = [[v("saw", "heavy"), eng.company("hammer", "D")], [v("grabber", "pit"), eng.stock("ram")], [v("hammer", "light"), v("ram", "heavy")]];
+  const t0 = Date.now();
+  for (const [a, b] of sample) {
+    const kept = eng.winChance(a, b), fresh = playChance(a, b, 60);
+    check(Math.abs(kept - fresh) < 1e-3, `the kept chance for ${a.kind} against ${b.grade ? `Class ${b.grade} ` : ""}${b.kind} is current (${kept} kept, ${fresh.toFixed(4)} fresh; run scripts/works-printed-bake.ts)`);
+  }
+  const t1 = Date.now();
+  for (let i = 0; i < 200; i++) eng.winChance(v(KINDS[i % 7]!, "heavy"), eng.company(KINDS[(i * 3) % 7]!, CLASSES[i % 9]!));
+  console.log(`bench: ${n} printed patterns of ${KINDS.length} kinds; 200 lookups of their kept chances in ${Date.now() - t1} ms (3 played afresh in ${t1 - t0} ms)`);
+}
+
+// One understudy at the bench: it fits a pattern only where it betters its machine by the margin; the person's form
+// against it follows it; the board and the card mark it until it fights; the Tote prices the machine as last seen.
+{
+  const world = new World(newWorld(1961));
+  world.use([audit, lines, tote]);
+  const ctx: Ctx = world.ctx;
+  for (let i = 0; i < 3; i++) world.soundWhistle();
+  const sl = R.slice(ctx);
+  const who = Object.keys(sl.machines).find((id) => sl.machines[id]!.kind === "saw") ?? Object.keys(sl.machines)[0]!;
+  // Against a machine its own saw meets badly, a better pattern is fitted; against one it beats, nothing is.
+  const opps: Fighter[] = KINDS.flatMap((k) => ["B", "D", "F"].map((g) => ctx.engine.company(k, g as never)));
+  let fitted = 0, refused = 0, wrong = 0;
+  for (const vs of opps) {
+    const before = JSON.stringify(sl.machines[who]);
+    const p0 = R.chance(ctx, R.residentFighter(ctx, who), vs);
+    delete sl.refits?.[who];
+    const did = R.benchFor(ctx, who, vs, mulberry(7));
+    const r = sl.refits?.[who];
+    if (did) {
+      fitted++;
+      if (!r || r.p1 - r.p0 < R.BENCH_TUNE.margin - 1e-9 || Math.abs(r.p0 - p0) > 1e-9) wrong++;
+      if (Math.abs(R.chance(ctx, R.residentFighter(ctx, who), vs) - r!.p1) > 1e-9) wrong++;
+      sl.machines[who] = JSON.parse(before);
+    } else { refused++; if (JSON.stringify(sl.machines[who]) !== before || r) wrong++; }
+  }
+  console.log(`bench: one understudy's saw against ${opps.length} Company units: fitted a pattern ${fitted} times, kept its machine ${refused} times`);
+  check(wrong === 0, `a pattern is fitted only where it betters the machine by ${Math.round(R.BENCH_TUNE.margin * 100)} in 100, and then fights as tried (${wrong} wrong)`);
+  check(fitted > 0 && refused > 0, "some machines are worth a refit and some are not");
+
+  // The person's form against a refitted keeper, and the marks.
+  const line = ctx.state.lines[0]!, crew = R.crewOf(ctx, who)!;
+  line.holder = crew; line.heldSince = ctx.state.clock.shift; sl.keptBy[line.id] = who;
+  // It has fought in public once (a fight another place put on the calendar), as the machine it is now.
+  ctx.state.fixtures.push({ id: "chk.bench.0", shift: ctx.state.clock.shift, title: "Check", by: "check", a: R.residentFighter(ctx, who), b: ctx.engine.company("saw", "C"), seed: 1, stake: "", result: { winner: null, seconds: 30, summary: "" } } as never);
+  world.soundWhistle();
+  const me = R.playerFighter(ctx);
+  const formBefore = R.chance(ctx, me, R.holderEntry(ctx, line));
+  const seenBefore = R.publicMachine(ctx, who);
+  const vs = ctx.engine.company("flipper", "D");
+  const r = R.fitPattern(ctx, who, "ram", "heavy", vs, 0.3, 0.5)!;
+  const entry = R.holderEntry(ctx, line);
+  check(entry.kind === "ram" && JSON.stringify(entry.build) === JSON.stringify(PR.printedPattern("ram", "heavy")), "the keeper's entry is the refitted machine");
+  const formAfter = R.chance(ctx, me, entry);
+  check(Math.abs(formAfter - Math.round(ctx.engine.winChance(me, entry) * 1000) / 1000) < 1e-9 && formAfter !== formBefore, `the person's form against the keeper is worked out against the refitted machine (${Math.round(formBefore * 100)}% before, ${Math.round(formAfter * 100)}% after)`);
+  check(!!R.refitSince(ctx, who), "the keeper is marked refitted since it last fought");
+  check(R.publicMachine(ctx, who).kind === seenBefore.kind && JSON.stringify(R.publicMachine(ctx, who).build ?? null) === JSON.stringify(seenBefore.build ?? null), "the machine as last fought in public is unchanged by the refit");
+  console.log(`  ${R.refitWords(ctx, r)}`);
+  // The Tote's book on a fight with the refitted machine: made from the machine as it last fought, not the entry.
+  const fx = { id: "chk.bench.1", shift: ctx.state.clock.shift + 4, title: "Check", by: "check", a: R.playerFighter(ctx), b: R.residentFighter(ctx, who), seed: 1, stake: "" };
+  const t = TM.slice(ctx);
+  t.form[TT.formKey(fx.b)] = { ...(t.form[TT.formKey(fx.b)] ?? { name: fx.b.name, owner: who, kind: "saw", rows: [], n: 1, w: 0, l: 1, exp: 0, vr: 0, pit: 0, put: 0, vents: 0, shock: 0, pad: 0, cert: -1, last: 0 }), seen: { ...seenBefore, id: fx.b.id }, mark: TT.markOf(seenBefore) } as never;
+  const price = TM.publicChance(ctx, fx as never), fromEntry = ctx.engine.winChance(fx.a, fx.b);
+  check(Math.abs(price - TM.publicChance(ctx, { ...fx, b: { ...seenBefore, id: fx.b.id } } as never)) < 1e-9, `the Tote prices the refitted machine as it last fought (${Math.round(price * 100)}%; from the entry it would be ${Math.round(fromEntry * 100)}%)`);
+  check(TT.refitted(t, fx.b), "the Tote's book knows the machine has been refitted since it last fought");
+  // It fights in public (a fight another place put on the calendar), and the mark goes.
+  ctx.state.fixtures.push({ ...fx, id: "chk.bench.2", shift: ctx.state.clock.shift, result: { winner: fx.a.id, seconds: 30, summary: "" } } as never);
+  world.soundWhistle();
+  check(!R.refitSince(ctx, who), "once the refitted machine has fought in public the mark goes");
+  check(R.publicMachine(ctx, who).kind === "ram", "and the machine as last fought in public is the refitted one");
+}
+
+// An era of understudies at the bench: how often they refit, the rules on it, and the lines the town holds, against the
+// rule it replaced (three in ten after a loss, a random kind) and against no refits at all. Every system in play.
+{
+  const SEEDS = all ? [1961, 7, 42, 314, 2026, 1066] : [1961, 7, 42];
+  const { SYSTEMS: EVERY } = await import("../works/systems");
+  const t0 = Date.now();
+  const sum: Record<string, { refits: number; wk6: number; gates: number; peak: number; towns: number; worstWhistle: number; twiceAWeek: number }> = {};
+  for (const people of [6, 12, 24]) for (const mode of ["bench", "random", "none"] as const) {
+    const key = `${mode}.${people}`, acc = (sum[key] = { refits: 0, wk6: 0, gates: 0, peak: 0, towns: 0, worstWhistle: 0, twiceAWeek: 0 });
+    R.BENCH_TUNE.mode = mode;
+    for (const seed of SEEDS) {
+      const world = new World(newWorld(seed, "you", people));
+      world.use(EVERY);
+      const ctx: Ctx = world.ctx;
+      const perWeek: Record<string, number> = {};
+      // A refit is a machine whose kind or printed pattern changed at the whistle (the old rule wrote no record of one).
+      const fitOf = () => Object.fromEntries(Object.entries(R.slice(ctx).machines).map(([id, m]) => [id, `${m.kind}.${m.pattern ?? "stock"}`]));
+      for (let i = 0; i < SHIFTS_PER_ERA - 1; i++) {
+        const before = fitOf();
+        world.soundWhistle();
+        const after = fitOf(), wk = Math.floor(ctx.state.clock.shift / SHIFTS_PER_WEEK);
+        let now = 0;
+        for (const [id, m] of Object.entries(after)) if (before[id] !== undefined && before[id] !== m) { now++; perWeek[`${id}|${wk}`] = (perWeek[`${id}|${wk}`] ?? 0) + 1; }
+        acc.refits += now;
+        acc.worstWhistle = Math.max(acc.worstWhistle, now);
+        const held = ctx.state.lines.filter((l) => l.holder).length;
+        acc.peak = Math.max(acc.peak, held);
+        if (ctx.state.clock.shift === 6 * SHIFTS_PER_WEEK) acc.wk6 += held;
+      }
+      acc.twiceAWeek += Object.values(perWeek).filter((n) => n > 1).length;
+      acc.gates += ctx.state.lines.filter((l) => l.holder).length;
+      acc.towns++;
+    }
+  }
+  R.BENCH_TUNE.mode = "bench";
+  const f = (x: number, n: number) => (x / n).toFixed(1);
+  for (const people of [6, 12, 24]) {
+    const row = (mode: string) => { const a = sum[`${mode}.${people}`]!; return `${mode}: ${f(a.refits, a.towns)} refits an era, ${f(a.wk6, a.towns)} lines held at the end of week 6, ${f(a.gates, a.towns)} at the gates, most at once ${a.peak}`; };
+    console.log(`bench, an era with every system, ${people} people, ${SEEDS.length} seeds: ${row("bench")}; ${row("random")}; ${row("none")}`);
+    const b = sum[`bench.${people}`]!;
+    check(b.worstWhistle <= 1, `${people} people: one understudy goes to the bench a whistle (${b.worstWhistle} refits at one whistle)`);
+    check(b.twiceAWeek === 0, `${people} people: one refit a week each (${b.twiceAWeek} twice in a week)`);
+    check(b.refits / b.towns >= people / 6 && b.refits / b.towns <= people * 2, `${people} people: the understudies refit a few times an era, not never and not every week (${f(b.refits, b.towns)} an era)`);
+  }
+  console.log(`  (measured in ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+}
+
+// ---------------------------------------------------------------- the yard's note (depth proposal 5)
+
+{
+  const world = new World(newWorld(1961));
+  world.use([audit, lines, tote]);
+  const ctx: Ctx = world.ctx;
+  let n = 0, named = 0, plain = 0, apart = 0, docketed = 0, stray = 0, unchanged = 0, wrongBeat = 0;
+  for (let i = 0; i < SHIFTS_PER_ERA - 30; i++) {
+    world.soundWhistle();
+    if (!all) for (const r of ctx.state.residents) if (!r.isPlayer && ctx.present(r.id)) ctx.credit(r.id, SHIFT_WAGE, "check: a shift's wage");
+    for (const l of ctx.state.lines) {
+      if (l.holder === ctx.state.player.crewId) continue;
+      if (ctx.state.player.credits < R.CLAIM_FEE) ctx.addCredits(R.CLAIM_FEE, "check: fee in hand");
+      ctx.state.player.charge = ctx.state.player.chargeMax;
+      if (R.canFile(ctx, l).ok) { R.fileClaim(ctx, l.id, "bench"); break; }
+    }
+    // A stray at the lines now and then, fought by the person. This world has no Deep to wake one, so one is put beside
+    // a line as the knock-on would den it.
+    if (i % 5 === 0) {
+      if (!R.denned(ctx).length) {
+        const kinds = ctx.engine.kinds, line = ctx.state.lines[i % ctx.state.lines.length]!;
+        ctx.state.strays.push({ name: `CHECK STRAY ${i}`, kind: kinds[i % kinds.length]!, grade: (["B", "C", "D"] as const)[i % 3]!, wokenBy: "crew1", level: 0, lineId: line.id, hoard: {}, bounty: 0 });
+      }
+      const s0 = R.denned(ctx)[0]!;
+      ctx.state.player.charge = ctx.state.player.chargeMax;
+      R.clearStray(ctx, s0.name);
+      Bench.harvestRecord(ctx);
+    }
+    const open = Bench.openNote(ctx);
+    if (open) {
+      const d = world.docket().filter((l) => l.advice && l.go?.sub === "note");
+      if (d.length === 1 && d[0]!.text.includes(Bench.noteText(open.note))) docketed++;
+    }
+  }
+  for (const e of Bench.recordOf(ctx, "bench")) {
+    if (!e.note || e.what === "trial") continue;
+    n++;
+    if (e.what === "stray") stray++;
+    if (e.note.blame) { named++; if (e.note.then) apart++; } else plain++;
+    const text = Bench.noteText(e.note);
+    // Named: a third or more of the whole, at twice the pace of the rest of the card (or in force all fight); the figures
+    // are kept to three places, so the pace is read with a little room.
+    const L = e.note.share, T = e.note.time;
+    const paced = T === undefined || T >= EB.NOTE_ALONE || T <= 0 || L >= 0.999 || L / T >= EB.NOTE_PACE * ((1 - L) / (1 - T)) * 0.97;
+    if (e.note.blame && !(L >= EB.NOTE_SHARE - 0.002 && paced && /rule|no rule/.test(text))) wrongBeat++;
+    if (!e.note.blame && !/No one rule lost it: /.test(text) && e.note.beat > 0) wrongBeat++;
+    if (e.note.blame && /No one rule/.test(text)) wrongBeat++;
+    // The note is the fight's own: the same fight run again gives the same note.
+    const b = R.slice(ctx).board.find((x) => `b.${x.id}` === e.id);
+    if (b) { const again = EB.yardNote([R.unpackF(b.a), R.unpackF(b.b)], b.seed, b.a.owner === "you" ? 0 : 1); if (JSON.stringify(again) !== JSON.stringify(e.note)) unchanged++; }
+  }
+  const latest = Bench.latestNote(ctx);
+  console.log(`yard's note: ${n} of the person's fights noted (${stray} strays): ${named} name a rule (${apart} a rule other than the one obeyed in the worst beat), ${plain} say no one rule lost it; the docket carried the note at ${docketed} whistles`);
+  if (latest) console.log(`  ${Bench.entryWords(latest)} ${Bench.noteText(latest.note)}`);
+  check(n >= 5, `the person's hearings get the yard's note (${n})`);
+  check(wrongBeat === 0, `a rule is named only where it lost a third or more of all the condition lost at twice the pace of the rest of the card, and the note says so plainly otherwise (${wrongBeat} wrong)`);
+  // Measured over 600 trial fights the note names a rule in about 60 of 100; a run of the person's fights lands near it.
+  check(named >= 0.25 * n && plain >= 0.1 * n, `the note names a rule in some fights and says no one rule lost it in others (${named} and ${plain} of ${n})`);
+  check(stray > 0, `a stray fought at the lines gets the note too (${stray})`);
+  check(unchanged === 0, `the note is the fight's own: run again, the same note (${unchanged} differ)`);
+  check(docketed > 0, "the docket carries the note");
+  // Opening the bench takes it off the docket; the bench is set at the rule, against the machine it met.
+  if (latest) {
+    check(!!Bench.noteOpponent(ctx, latest), "the machine a noted fight was against can be met at the bench");
+    Bench.noteRead(ctx);
+    check(!world.docket().some((l) => l.advice && l.go?.sub === "note"), "once the bench is opened the docket no longer carries the note");
+  }
+  // The pure rule: a third or more names the rule; under it, none.
+  const rules = EB.stockBench("saw").logic.rules;
+  const a = EB.noteFrom([{ lost: 0.1, by: { spin: 0.1 } }, { lost: 0.3, by: { flank: 0.2, charge: 0.1 } }, { lost: 0.1, by: { bail: 0.1 } }], rules);
+  check(a.beat === 2 && a.rule?.id === "flank" && a.rule.n === 3 && a.blame && Math.abs(a.share - 0.4) < 1e-9, `the worst beat's rule, named at a third or more (${JSON.stringify(a)})`);
+  const b = EB.noteFrom([{ lost: 0.2, by: { spin: 0.2 } }, { lost: 0.25, by: { flank: 0.1, charge: 0.15 } }, { lost: 0.2, by: { bail: 0.2 } }, { lost: 0.2, by: { flank: 0.2 } }], rules);
+  check(b.beat === 2 && b.blame && b.rule?.id === "flank" && b.then?.id === "charge", `the beat's rule under a third, another over it: that one is named, and the beat's said (${JSON.stringify(b)})`);
+  const c = EB.noteFrom([{ lost: 0.2, by: { spin: 0.2 } }, { lost: 0.25, by: { flank: 0.1, charge: 0.15 } }, { lost: 0.2, by: { bail: 0.2 } }, { lost: 0.2, by: { default: 0.2 } }], rules);
+  check(c.beat === 2 && !c.blame && c.why === "thin" && /No one rule lost it: no rule lost as much as a third of it\./.test(Bench.noteText(c)), `no rule at a third: none named (${JSON.stringify(c)})`);
+  // The pace: a rule in force for most of a fight that lost most of it at the same pace is not named; one that lost the
+  // same share in a short time is.
+  const beats: { lost: number; by: Record<string, number> }[] = [{ lost: 0.1, by: { spin: 0.1 } }, { lost: 0.5, by: { flank: 0.4, spin: 0.1 } }, { lost: 0.1, by: { spin: 0.1 } }];
+  const even = EB.noteFrom(beats, rules, {}, { spin: 40, flank: 60 });
+  check(!even.blame && even.why === "even" && /No one rule lost it: it lost at much the same pace whatever rule it obeyed\./.test(Bench.noteText(even)), `a rule that lost at the pace it held: none named (${JSON.stringify(even)})`);
+  const quick = EB.noteFrom(beats, rules, {}, { spin: 85, flank: 15 });
+  check(quick.blame && quick.rule?.id === "flank" && quick.time === 0.15 && /in force for 15% of the fight/.test(Bench.noteText(quick)), `a rule that lost it fast: named, with its time (${JSON.stringify(quick)})`);
+  const alone = EB.noteFrom(beats, rules, {}, { flank: 98, spin: 2 });
+  check(alone.blame && alone.rule?.id === "flank" && alone.time === 0.98 && !/in force for/.test(Bench.noteText(alone)), `a rule in force all fight has nothing to be set against (${JSON.stringify(alone)})`);
+  check(EB.noteFrom([], rules).beat === 0 && Bench.noteText(EB.noteFrom([], rules)) === "It lost no condition.", "a fight that lost nothing says so");
+}
+
+// ---------------------------------------------------------------- a line well kept, and chalk on the dock (depth 4 and 6)
+{
+  const world = new World(newWorld(1961));
+  world.use([lines]);
+  const ctx = world.ctx, crew = ctx.state.player.crewId;
+  const line = ctx.state.lines.find((l) => !l.holder)!;
+  line.holder = crew; line.heldSince = ctx.state.clock.shift; R.slice(ctx).keptBy[line.id] = "you";
+  // Trade's dock and bins, as the yard reads them (defensively, from state.places.trade).
+  const tr = { lines: { [line.id]: { dock: 5, bin: { grit: 2 } as Record<string, number> } } };
+  (ctx.state.places as Record<string, unknown>).trade = tr;
+  const at = (dock: number, grit: number) => { tr.lines[line.id]!.dock = dock; tr.lines[line.id]!.bin.grit = grit; return R.keptState(ctx, line); };
+  // The person not seen for a week: the lamp is out, so the line counts as well kept whatever it holds, and says what the dock alone makes of it.
+  (ctx.state.lamps as Record<string, number>).you = ctx.now() - 30;
+  const away = at(11, 0);
+  check(away.state === "well" && !!away.away && away.stands?.state === "poor" && /lamp is out/.test(away.why), `a line whose keeper's lamp is out counts as well kept, the dock's own state kept beside it (${JSON.stringify(away)})`);
+  check(/On its dock and bins alone it would be poorly kept \(the grit bin is empty\)/.test(R.keptHow(away)), `and the words say what the dock alone would make of it: "${R.keptHow(away)}"`);
+  ctx.seen("you");
+  const cases: [number, number, string][] = [[6, 1, "well"], [0, 2, "well"], [7, 2, "neutral"], [10, 2, "neutral"], [11, 2, "poor"], [3, 0, "poor"]];
+  for (const [dock, grit, want] of cases) { const k = at(dock, grit); check(k.state === want && !k.away, `dock ${dock}, grit bin ${grit}: ${want} (${k.state}: ${k.why})`); }
+  check(/grit bin is empty/.test(at(3, 0).why) && /11 crates on the dock/.test(at(11, 2).why), "the bin or the dock that moved it is named");
+  // The roll: the same draw read against a chance 10 lower or higher, and the unit a class lower or higher.
+  const H = R.nextHearing(ctx, line, ctx.state.clock.shift);
+  const roll = (state: "well" | "neutral" | "poor") => R.counterRoll(ctx, line, H, { state, dp: state === "well" ? -R.KEPT_SWING : state === "poor" ? R.KEPT_SWING : 0, dc: state === "well" ? -R.KEPT_CLASS : state === "poor" ? R.KEPT_CLASS : 0, why: "" });
+  const n0 = roll("neutral"), w0 = roll("well"), p0 = roll("poor");
+  check(Math.abs(n0.p - w0.p - 0.1) < 1e-9 && Math.abs(p0.p - n0.p - 0.1) < 1e-9 && n0.r === w0.r && n0.r === p0.r, `the chance moves by 10 either way on the same draw (${w0.p}, ${n0.p}, ${p0.p})`);
+  check(R.classIdx(p0.grade) === Math.min(R.classIdx(n0.grade) + 1, 8) && R.classIdx(w0.grade) === Math.max(R.classIdx(n0.grade) - 1, 0), `and the unit a class (${w0.grade}, ${n0.grade}, ${p0.grade})`);
+  // Chalk: the keeper's owner chalks; a crew-mate may not while the keeper's lamp is lit, and may once it is out.
+  const mate = (ctx.crew(crew)?.members ?? []).find((m) => m !== "you")!;
+  check(R.mayChalk(ctx, line, "you").ok && R.setChalk(ctx, line.id, "you", "leave") === null && R.chalkOf(ctx, line)?.mark === "leave" && R.chalkOf(ctx, line)?.by === "you", "the keeper's owner chalks LEAVE on the dock");
+  check(!R.mayChalk(ctx, line, mate).ok && R.setChalk(ctx, line.id, mate, "sell") !== null && R.chalkOf(ctx, line)?.mark === "leave", `a crew-mate may not change it while your lamp is lit (${R.mayChalk(ctx, line, mate).why})`);
+  const outsider = ctx.state.residents.find((r) => r.crewId && r.crewId !== crew && !r.isPlayer)!;
+  check(!R.mayChalk(ctx, line, outsider.id).ok, "nobody outside the crew chalks its dock");
+  (ctx.state.lamps as Record<string, number>).you = ctx.now() - 30;
+  check(R.mayChalk(ctx, line, mate).ok && R.setChalk(ctx, line.id, mate, "feed") === null && R.chalkOf(ctx, line)?.by === mate, "with your lamp out, a crew-mate may");
+  // The understudies' rule: a builder HOME FOR THE TOWN, a hauler SELL, nobody LEAVE.
+  const marks = ctx.state.residents.filter((r) => !r.isPlayer).map((r) => ({ habit: r.habit, mark: R.chalkRule(ctx, r.id, line) }));
+  check(marks.every((m) => m.mark !== "leave") && marks.filter((m) => m.habit === "builder").every((m) => m.mark === "town") && marks.filter((m) => m.habit === "hauler").every((m) => m.mark === "sell"), `the understudies chalk by their stated rule (${[...new Set(marks.map((m) => `${m.habit}:${m.mark}`))].join(", ")})`);
+  check(new Set(marks.map((m) => m.mark)).size >= 2, "and the town is not all one mark");
+  console.log(`kept and chalk: away ${R.keptHow(away).trim()}`);
 }
 
 console.log(failures ? `FAILED: ${failures}` : "ok");

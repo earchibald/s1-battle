@@ -27,6 +27,7 @@ import type { HitWeapon, SimEvent } from "../../../../src/sim/events";
 import { applyDamage, releaseHold, type WeaponContext } from "../../../../src/sim/weapons";
 import { World } from "../../../../src/sim/world";
 import type { Fighter } from "../../../engine/api";
+import { noteFrom } from "../../../engine/bench";
 import { EDGE, EDGE_MATE, EDGE_MATE_TWO, EDGE_PAIR, FLOORS, PIECES, type FloorKey, type FloorRefuge, type Ground, type PieceDef, type PieceKey, type Spot } from "./floors";
 import { machineFor, policyOf, theNet, type Machine, type Sees } from "./machines";
 import type { FaceOutcome } from "./types";
@@ -322,6 +323,15 @@ const FIRE_REACH = 3;
 const FIRE_MEND = 0.05;
 
 export class Face {
+  /**
+   * The yard's tally (works/engine/bench.ts, the yard's note): condition the player's own machine lost in each beat, as
+   * a share of its full condition, by the rule on its card it was obeying ("operator" while an order from the refuge
+   * held it). Plain numbers, so a copy of the fight carries it too.
+   */
+  noteBeats: { lost: number; by: Record<string, number> }[] = [];
+  /** Ticks each rule (or "operator") held the player's machine, for the note's pace. */
+  noteTime: Record<string, number> = {};
+  private noteLast = "";
   d: SeatDriver;
   machines: Machine[];
   /** World ids: [0] is the player's machine, then the units, then a neighbour's machine if one rides with the player. */
@@ -479,6 +489,8 @@ export class Face {
     f.plateArmed = [...this.plateArmed];
     f.cutHeld = this.cutHeld.map((x) => [...x]);
     f.tally = { ...this.tally };
+    f.noteBeats = this.noteBeats.map((b) => ({ lost: b.lost, by: { ...b.by } }));
+    f.noteTime = { ...this.noteTime };
     f.outcome = this.outcome ? { ...this.outcome } : null;
     f.install();
     return f;
@@ -940,6 +952,7 @@ export class Face {
     let toFire = !!L && this.dischargeIn(this.beats);
     for (let k = 0; k < BEAT_TICKS && !this.settle(); k++) {
       const tick: SimEvent[] = [];
+      const own = this.own, hp0 = own.alive ? own.hp : 0, inForce = this.noteLast;
       for (const e of this.d.step()) {
         this.note(rep, e, "cycle");
         tick.push(e);
@@ -950,6 +963,7 @@ export class Face {
       }
       if (w.phase === "fighting" && (this.live.length || this.auto.length)) this.plantTick(rep, tick);
       this.fence();
+      this.noteTick(hp0, inForce);
       onTick?.(tick);
     }
     this.live = [];
@@ -968,6 +982,22 @@ export class Face {
       rep.pos1.push({ ...this.bot(i).p });
     }
     return rep;
+  }
+
+  /** The yard's tally for one tick: what the player's machine lost in it, laid to the rule in force going into it. */
+  private noteTick(hp0: number, inForce: string) {
+    const own = this.own;
+    const id = own.alive ? own.intent?.ruleId ?? "" : "";
+    const lost = hp0 - (own.alive ? own.hp : 0);
+    this.noteLast = id && id !== "none" ? id : "";
+    if (this.noteLast) this.noteTime[this.noteLast] = (this.noteTime[this.noteLast] ?? 0) + 1;
+    if (!(lost > 1e-6)) return;
+    const blame = inForce || this.noteLast;
+    const full = Math.max(1, own.def.stats.hp);
+    while (this.noteBeats.length <= this.beats) this.noteBeats.push({ lost: 0, by: {} });
+    const b = this.noteBeats[this.beats]!;
+    b.lost += lost / full;
+    b.by[blame] = (b.by[blame] ?? 0) + lost / full;
   }
 
   /** One order of a beat, carried out at its head. */
@@ -1241,6 +1271,8 @@ export class Face {
     const won = !!o?.win;
     const how: FaceOutcome["how"] = !o || o.reason === "withdrew" ? "withdrew" : o.reason === "judges" ? "clock" : !won ? "lost" : beaten.length ? "knockout" : "pit";
     const out: FaceOutcome = { won, how, beats: this.beats, toolsLeft: { weld: this.welds, fusee: this.fusees }, condition: this.own.alive ? this.own.hpFrac : 0, beaten, pitted };
+    // The yard's note on the player's machine: the beat it lost most in, and the rule on its card it was obeying then.
+    out.note = noteFrom(this.noteBeats, this.machines[0]!.build.logic.rules, { operator: "your order from the refuge" }, this.noteTime);
     const mates = this.mates();
     if (mates.length) {
       out.mateCondition = mates.map((i) => (this.bot(i).alive ? this.bot(i).hpFrac : 0));

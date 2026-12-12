@@ -4,11 +4,46 @@ import { SHIFTS_PER_ERA } from "../../core/types";
 import { CLASSES } from "../../engine/api";
 import { button, facts, h, note, para, table, tag, toast } from "../../ui/kit";
 import {
-  A, CLAIM_AHEAD, MARCH_FROM, PICTURE_FLAG, RESOLUTIONS, TUNE, VOTE_FROM, auditFixtures, canVote, claimsAt, giveVote, heldLines, marchText, phase,
-  foundingWords, matchTarget, resolutionDef, tally, toGates, unitClass, type Picture, type PictureLine,
+  A, CLAIM_AHEAD, MARCH_FROM, PICTURE_FLAG, RESOLUTIONS, TUNE, VOTE_FROM, auditFixtures, canVote, claimsAt, dayClass, filedAt, giveVote, heldLines, marchText, nextInMarch, phase,
+  foundingWords, resolutionDef, sealsAt, tally, toGates, townStep, unitClass, type Picture, type PictureLine,
 } from "./rules";
+import WORDS from "./words.json";
+// The Audit and the yard are one owner's: the Audit's panel prints the yard's form figures and opens its bench.
+import { hourLabel, playerFighter } from "../../places/lines/rules";
+import { lazyChance } from "../../places/lines/view";
 
 let pending: string | null = null;
+
+/** A commissioned line from words.json with its placeholders filled, or "" while the slot is empty or a placeholder is left. */
+function said(id: string, fill: Record<string, string | number>): string {
+  const slot = (WORDS.slots as { id: string; text: string[] }[]).find((x) => x.id === id);
+  const t = slot?.text?.[0];
+  if (!t) return "";
+  const out = t.replace(/\{(\w+)\}/g, (m, k: string) => (k in fill ? String(fill[k]) : m));
+  return /\{\w+\}/.test(out) ? "" : out;
+}
+/** The posted unit, as a rule statement with today's figures (the commissioned words, or the plain rule while there are none). */
+function postedRule(ctx: Ctx, held: number): string {
+  // A claim filed now is heard CLAIM_AHEAD whistles on, and takes the day's class at that whistle.
+  const at = ctx.state.clock.shift + CLAIM_AHEAD;
+  const day = CLASSES[Math.max(0, Math.min(CLASSES.length - 1, dayClass(ctx, at)))]!, top = CLASSES[TUNE.classTop] ?? "H";
+  const step = townStep(held), cls = unitClass(ctx, at);
+  const rule = said("posted.rule", { day, every: TUNE.classEvery, top, ease: TUNE.ease, press: TUNE.press, press2: TUNE.press2 });
+  const stepped = step < 0 ? said("posted.step.lower", { held, class: cls }) : step > 1 ? said("posted.step.higher2", { held, class: cls }) : step > 0 ? said("posted.step.higher", { held, class: cls }) : "";
+  if (rule && (!step || stepped)) return `${rule}${stepped ? ` ${stepped}` : ""}`;
+  return `Each claim names its unit when it files: the day's class (Class ${day} now, a class up every ${TUNE.classEvery} whistles as far as Class ${top}) and a kind the Company draws. Units file a class lower while the town holds ${TUNE.ease} lines or fewer, a class higher while it holds ${TUNE.press} or more${TUNE.press2 ? ` and two higher at ${TUNE.press2} or more` : ""}${step ? ` (it holds ${held}: Class ${cls})` : ""}. Entries seal a whistle before the hearing. Until then a keeper may be refitted at the bench against the unit named, or a better machine put in its place.`;
+}
+/** The held lines the Company files against next, when, and at what class as the town stands now. */
+function nextToFile(ctx: Ctx): HTMLElement | null {
+  const n = ctx.state.clock.shift, per = claimsAt(n + 1, heldLines(ctx).length);
+  const next = nextInMarch(ctx, 3);
+  if (!next.length || n + 1 + CLAIM_AHEAD >= SHIFTS_PER_ERA) return null;
+  return h("div", h("h4.ko-sub", "Next to file, as the town stands"),
+    table(["Line", "Crew", "Files", "Class", "Kind"], next.map((l, i) => {
+      const at = n + 1 + Math.floor(i / Math.max(1, per));
+      return [h("b", l.id), ctx.crew(l.holder ?? "")?.name ?? "", hourLabel(ctx, at), `Class ${unitClass(ctx, at + CLAIM_AHEAD)}`, h("span.dim", "drawn when it files")];
+    })));
+}
 
 function crewRows(ctx: Ctx): (HTMLElement | string)[][] {
   const s = A(ctx), st = ctx.state;
@@ -56,13 +91,36 @@ export function auditPanel(ctx: Ctx): HTMLElement | null {
   const held = heldLines(ctx).length, total = st.lines.length;
   const open = auditFixtures(ctx).filter((f) => !f.result).sort((a, b) => a.shift - b.shift);
   const marching = ph === "march" || ph === "last";
+  const postedTable = [
+    open.length ? [
+      h("h4.ko-sub", `Units posted against held lines (${open.length})`),
+      table(["Heard", "Line", "The Company's unit", "Filed, sealed", "Stands for the line", "Your machine as fitted", ""], open.map((f) => {
+        const line = st.lines.find((l) => l.id === f.id.split(".")[1]);
+        const theirs = h("b", ""), yours = h("b", "");
+        if (f.b.name === "NO MACHINE STOOD" && !f.b.owner) theirs.textContent = "walks over"; else lazyChance(ctx, f.b, f.a, theirs);
+        const me = playerFighter(ctx, "bench");
+        lazyChance(ctx, me, f.a, yours);
+        const sealed = sealsAt(f) <= st.clock.shift;
+        return [
+          hourLabel(ctx, f.shift),
+          h("span", h("b", line?.id ?? ""), line?.holder === st.player.crewId ? h("span", " ", tag("yours", "good")) : null, h("br"), h("span.dim", line?.holder ? (ctx.crew(line.holder)?.name ?? "") : "")),
+          h("span", f.a.name, h("br"), h("b", `Class ${f.a.grade ?? "?"} ${f.a.kind}`)),
+          h("span", `filed ${hourLabel(ctx, filedAt(f))}`, h("br"), sealed ? tag("entries sealed", "dim") : h("span", `seals ${hourLabel(ctx, sealsAt(f))}`)),
+          h("span", `${f.b.name}${f.b.owner === "you" ? ", yours" : ""} (${f.b.kind}), form `, theirs),
+          h("span", `${me.name}: `, yours),
+          h("span", button("The bench", () => ctx.go("lines", `unit:${f.id}`), { tone: sealed ? "plain" : "go", title: `Fifty trials of your machine against ${f.a.name}, a Class ${f.a.grade ?? "?"} ${f.a.kind}` }), " ",
+            button("The yard", () => ctx.go("lines", "board"), { title: "Stand a machine for the line" }), " ", button("The Grandstand", () => ctx.go("tote"), { title: "The Tote prices every claim" })),
+        ];
+      })),
+    ] : marching ? note("No claim stands on the calendar.") : null,
+  ];
   return h("section.panel", { id: "ko-audit" }, h("h3.panel-title", `The Audit: ${toGates(ctx)}`), h("div.panel-body",
     force,
     para(marching
-      ? `Company units are up from No. 1 Gate. ${claimsAt(st.clock.shift, held) > 1 ? "Two file against held lines" : "One files against a held line"} at every whistle${st.clock.shift < VOTE_FROM && TUNE.week8 > TUNE.week7 ? `, and two from Monday of week 8${TUNE.few ? ` while the town holds more than ${TUNE.few}` : ""}` : st.clock.shift >= VOTE_FROM && TUNE.few ? `, two while the town holds more than ${TUNE.few} lines and one when it holds ${TUNE.few} or fewer` : ""}, each heard ${CLAIM_AHEAD} whistles on. ${TUNE.match > 0
-        ? `The Company reads each keeper's record and sends the unit, of whatever kind and within two classes of the day's (Class ${unitClass(ctx)} now), that the keeper would beat about ${Math.round(matchTarget(ctx) * 100)} times in 100${TUNE.matchBand ? `: ${Math.round(TUNE.matchLow * 100)} while the town holds ${TUNE.ease} lines or fewer, ${Math.round(TUNE.match * 100)} in between, ${Math.round(TUNE.matchHigh * 100)} while it holds ${TUNE.press} or more` : ""}. A machine of another kind stood in the keeper's place may do better against it.`
-        : `They rise a class every ${TUNE.classEvery} whistles as far as Class ${CLASSES[TUNE.classTop] ?? "I"} and stand at Class ${unitClass(ctx)} now${TUNE.escalate ? `, and every claim a line holds off sends the next unit on that line a class higher` : ""}.`} A line the Audit takes answers a claim at any whistle until the gates. ${marchText(ctx)} A line lost goes back to the Company. No crew files against another until the gates: every crew in town is answering the same claims. At the yard a resident may stand a machine for a neighbour's line, and may claim a line the Company holds at its hearing and take it back for the town.`
-      : `The Audit is posted. The Company starts up from No. 1 Gate on Monday of week 7, ${MARCH_FROM - st.clock.shift} whistles from now. ${marchText(ctx)}`),
+      ? `Company units are up from No. 1 Gate: ${claimsAt(st.clock.shift, held) > 1 ? "two claims" : "one claim"} a whistle${st.clock.shift < VOTE_FROM && TUNE.week8 > TUNE.week7 ? ", two from Monday of week 8" : ""}, each heard ${CLAIM_AHEAD} whistles after it is filed. ${postedRule(ctx, held)}`
+      : `The Audit is posted. The Company starts up from No. 1 Gate on Monday of week 7, ${MARCH_FROM - st.clock.shift} whistles from now. ${postedRule(ctx, held)}`),
+    postedTable,
+    marching ? nextToFile(ctx) : null,
     facts([
       ["The town holds", h("strong", `${held} of ${total} lines`)],
       ["Claims so far", `${s.filed} filed by the Company, ${s.held} held off, ${s.lost} lost${s.stood.held + s.stood.lost ? `. Your machines stood for a neighbour at ${s.stood.held + s.stood.lost} and held ${s.stood.held}` : ""}`],
@@ -72,13 +130,7 @@ export function auditPanel(ctx: Ctx): HTMLElement | null {
     ]),
     h("h4.ko-sub", "What each crew holds"),
     table(["Crew", "Going in", "Now", "Lines"], crewRows(ctx)),
-    open.length ? [
-      h("h4.ko-sub", `Company claims on the calendar (${open.length})`),
-      table(["Heard", "Line", "The Company's unit", "Stands for the line", ""], open.map((f) => [
-        ctx.when(f.shift).split(", ").slice(1).join(", "), f.title.replace("The Audit, ", ""), `${f.a.name}, Class ${f.a.grade ?? "?"} ${f.a.kind}`, `${f.b.name}${f.b.owner === "you" ? ", yours" : ""}`,
-        h("span", button("The yard", () => ctx.go("lines", "board"), { tone: "go", title: "See the form and stand a machine for the line" }), " ", button("The Grandstand", () => ctx.go("tote"), { title: "The Tote prices every claim" })),
-      ])),
-    ] : marching ? note("No claim stands on the calendar.") : null,
+    marching ? note(`A line the Audit takes answers a claim at any whistle until the gates. ${marchText(ctx)} A line lost goes back to the Company. No crew files against another until the gates: every crew in town is answering the same claims. At the yard a resident may stand a machine for a neighbour's line, and may claim a line the Company holds at its hearing and take it back for the town.`) : note(marchText(ctx)),
     resolutionBlock(ctx)));
 }
 

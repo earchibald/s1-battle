@@ -1,0 +1,87 @@
+{
+  "meta": {
+    "place": "the Audit's panel on State of the Works (#knockon/audit): the rule of the posted unit, read by the person while the Audit is posted and in the march",
+    "written": true
+  },
+  "slots": [
+    {
+      "id": "posted.rule",
+      "where": "the paragraph at the head of the Audit's panel on State of the Works, under the line that says how many claims the Company files a whistle; above a table of the units posted against held lines",
+      "facts": [
+        "every claim the Audit files against a held line is filed by one Company unit, and the unit is named when the claim is filed: its name (AUDIT UNIT and a number), its class and its kind",
+        "the claim is heard three whistles after it is filed",
+        "the entries for the claim seal one whistle before it is heard; after that nothing that stands for the line can change",
+        "so between the filing and the seal there are two whistles",
+        "the unit's class is the day's class: Class {day} now; the day's class goes up one every {every} whistles, never above Class {top}",
+        "the kind is drawn by the Company; nothing about the machine that keeps the line is read to choose it",
+        "the unit files one class lower while the town holds {ease} lines or fewer, one class higher while it holds {press} or more, and two classes higher while it holds {press2} or more; the count is read at the whistle the claim is filed",
+        "before the seal you may take your machine to the bench and refit it against the named unit (a refit costs 6 charge), put your machine in place of your crew's keeper for that one claim at no charge, or stand it for another crew's line for 9 charge; either only where its form against the unit is strictly the higher",
+        "the neighbours do the same: a neighbour whose machine keeps a line takes it to the bench against the unit named"
+      ],
+      "placeholders": [
+        "{day}",
+        "{every}",
+        "{top}",
+        "{ease}",
+        "{press}",
+        "{press2}"
+      ],
+      "max": 440,
+      "variants": 1,
+      "text": [
+        "A unit's kind is drawn without reading the keeper. Its class is the day's (Class {day} now, up one every {every} whistles, never above Class {top}), moved by the lines the town holds at filing: one class lower at {ease} or fewer, one higher at {press} or more, two higher at {press2} or more. Entries seal 1 whistle before the hearing; until then you may refit at the bench or stand your machine where its form is strictly the higher."
+      ]
+    },
+    {
+      "id": "posted.step.lower",
+      "where": "one sentence added after posted.rule while the town holds few enough lines that units file a class lower",
+      "facts": [
+        "the town holds {held} lines now",
+        "so the units filed now come a class lower than the day's: Class {class}"
+      ],
+      "placeholders": [
+        "{held}",
+        "{class}"
+      ],
+      "max": 110,
+      "variants": 1,
+      "text": [
+        "The town holds {held} lines, so units filed now come a class lower than the day's: Class {class}."
+      ]
+    },
+    {
+      "id": "posted.step.higher",
+      "where": "one sentence added after posted.rule while the town holds enough lines that units file a class higher",
+      "facts": [
+        "the town holds {held} lines now",
+        "so the units filed now come a class higher than the day's: Class {class}"
+      ],
+      "placeholders": [
+        "{held}",
+        "{class}"
+      ],
+      "max": 110,
+      "variants": 1,
+      "text": [
+        "The town holds {held} lines, so units filed now come a class higher than the day's: Class {class}."
+      ]
+    },
+    {
+      "id": "posted.step.higher2",
+      "where": "one sentence added after posted.rule while the town holds enough lines that units file two classes higher",
+      "facts": [
+        "the town holds {held} lines now",
+        "so the units filed now come two classes higher than the day's: Class {class}"
+      ],
+      "placeholders": [
+        "{held}",
+        "{class}"
+      ],
+      "max": 110,
+      "variants": 1,
+      "text": [
+        "The town holds {held} lines, so units filed now come two classes higher than the day's: Class {class}."
+      ]
+    }
+  ]
+}

@@ -130,6 +130,7 @@ brine wells | wells
 toll
 feed | fed | unfed
 dock
+chalk | chalked
 works plan
 want
 favour

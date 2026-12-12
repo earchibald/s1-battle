@@ -599,6 +599,66 @@ function openDockShare(): string {
   return `Open boxes on the crew's dock: the person's boxes open, lamp lit; full at ${out.join("; ")}. "${said}"`;
 }
 
+/**
+ * Chalk on the dock (the depth report's sixth rule). The crew's home line is chalked with each mark in turn, the person's
+ * boxes open and lamp lit, its bins kept full and a second crew line that eats its good kept short, for two weeks. Every
+ * hold that comes off the dock by a box left open or an understudy's carry goes where the chalk says: FEED into the crew's
+ * bin, SELL to the gate or a Company bin, HOME FOR THE TOWN home as the town's crates; under LEAVE nothing comes off and
+ * the dock fills.
+ */
+function chalked(): string {
+  const out: string[] = [];
+  for (const mark of R.CHALKS) {
+    let offs = 0, wrong = 0, fell = 0, town = 0, fullAt = 0, ex = "";
+    for (const [n, sd] of [[6, 1961], [24, 7]] as const) {
+      const w = new World(newWorld(sd, "you", n)); w.use([trade]);
+      const ctx = w.ctx, st = w.state;
+      const l = st.lines.find((x) => x.district === R.homeDistrict(st, "crew0"))!;
+      l.holder = "crew0"; l.heldSince = 0;
+      const eater = st.lines.find((x) => x.id !== l.id && R.RECIPE[x.good].includes(l.good))!;
+      eater.holder = "crew0"; eater.heldSince = 0;
+      st.flags[`chalk.${l.id}`] = `${mark}|crew0|you|0`;
+      const town0 = () => st.residents.reduce((x, r) => x + R.townHeld(ctx, r.id, l.good), 0);
+      for (let i = 0; i < 2 * SHIFTS_PER_WEEK; i++) {
+        const ls = R.slice(ctx).lines[l.id]!;
+        for (const g of R.RECIPE[l.good]) ls.bin[g] = R.BIN_CAP;
+        R.slice(ctx).lines[eater.id]!.bin[l.good] = 0;
+        for (const at of ctx.boxes()) ctx.unpost("you", at);
+        ctx.seen("you");
+        const t0 = town0();
+        w.soundWhistle();
+        if (ls.dock >= R.DOCK_CAP) fullAt++;
+        town += town0() - t0;
+        // The trade slice's `done` is the whistle just sounded.
+        for (const d of R.slice(ctx).done) {
+          // A box left open: "took a hold of plate off the crew's 7-A dock and sold it at the gate"; an understudy's carry:
+          // "carried 2 plate from the 7-A dock to the 12-A bin".
+          if (!d.label.includes(`off the crew's ${l.id} dock`) && !d.label.includes(`from the ${l.id} dock`)) continue;
+          offs++;
+          const to = d.label.match(/(?:dock to|sold it at|put it in) (?:the crew's )?(.*?)(?:,|$)/)?.[1] ?? "";
+          const bin = to.match(/^the ([\w-]+) bin|^([\w-]+) bin/), binLine = bin ? st.lines.find((x) => x.id === (bin[1] ?? bin[2])) : null;
+          const sold = /^the gate/.test(to) || (!!binLine && binLine.holder !== "crew0");
+          const ok = mark === "feed" ? binLine?.id === eater.id : mark === "sell" ? sold : mark === "town" ? /store|home/.test(to) : false;
+          // FEED with the crew's bin full, and HOME FOR THE TOWN with the carrier's store full, sell instead.
+          if (!ok && sold && mark !== "sell") fell++;
+          else if (!ok) { wrong++; if (!ex) ex = d.label; }
+        }
+      }
+    }
+    if (mark === "leave") {
+      check(offs === 0, `under LEAVE nothing comes off the dock by a box or an understudy (${offs}: ${ex})`);
+      check(fullAt > 0, "under LEAVE the dock fills and the line stops");
+    } else {
+      check(offs > 0, `${mark}: holds come off the dock (${offs})`);
+      check(wrong === 0, `${mark}: every hold off the dock goes where the chalk says, or is sold where it has no room (${wrong} of ${offs} did not: ${ex})`);
+      check(fell <= 0.25 * offs, `${mark}: most holds go where the chalk says, not to the sale it falls back on (${fell} of ${offs} sold)`);
+    }
+    if (mark === "town") check(town > 0, `HOME FOR THE TOWN: the crates carried home are the town's (${town})`);
+    out.push(`${R.CHALK_LABEL[mark]} ${offs} off${fell ? ` (${fell} sold, no room)` : ""}${mark === "leave" ? `, full at ${fullAt} whistles` : ""}${mark === "town" ? `, ${town} crates the town's` : ""}`);
+  }
+  return `Chalk on the dock, two weeks each, 6 and 24 people: ${out.join("; ")}`;
+}
+
 // ---------------------------------------------------------------- unasked help, deeds and regard
 /** A world whose residents' pins are read from `pins` (who: good short of), the attic standing for each. */
 function pinned(pins: Record<string, Good>): World {
@@ -716,6 +776,6 @@ for (const n of people === 24 ? [24, 6] : [people]) {
   for (const x of r.supply) console.log(`   ${x}`);
   // The band on a week of tickets is the economy check's, with every place in play; trade alone has no other work for anyone.
 }
-for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins, dockShare, openDockShare, unasked, deeds]) console.log(f());
+for (const f of [orderOfCall, ticketGone, dock, purses, favours, stamps, gifts, cratesAsk, stocktake, feedFull, laterBoxes, fallbackCap, passed, pins, dockShare, openDockShare, chalked, unasked, deeds]) console.log(f());
 if (failures.length) { console.log(`FAILED: ${failures.length}`); for (const f of failures.slice(0, 20)) console.log("  " + f); process.exit(1); }
 console.log("ok");

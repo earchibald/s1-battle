@@ -14,7 +14,7 @@ import {
   BIN_CAP, CARTER_WAIT, DOCK_CAP, EAT_EVERY, FAVOURS_HELD_MAX, FAVOURS_OWED_MAX, FEED, FEED_ADDS, NTH, OUT_FED, OUT_UNFED, GATE_CARRIAGE, GIFT_WEEK, HOLD, PREMIUM_START, RATE_MAX, RATE_MIN, RECIPE, RAW, SHORT_PREMIUMS, STEP, TOLL, WELLS_CAP,
   boxHead, callIn, callPlace, callText, companyOffers, crewName, crewNeighbour, districts, gateBuy, gatePay, gateWords, giftRoom, givenThisWeek, giveCrates, guardOffers,
   heldBy, homeDistrict, junctions, mayCarry, nameOf, open, ordinal, owedBy, postOffer, postWant, rate, ratesEarly, setupDemo, slice, standingBy, stocktakeOn, stockText,
-  storeCap, storeTotal, townOffer, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
+  storeCap, storeTotal, townHeld, townOffer, chalkOn, CHALK_LABEL, wantPriceFor, wellsDistrict, whoName, alight, hoardOf,
   type Offer, type Service, type TradeSlice,
 } from "./rules";
 
@@ -212,6 +212,8 @@ function lineCard(ctx: Ctx, s: TradeSlice, l: WorksLine, focus = false): HTMLEle
     stray ? h("div.tr-mini", h("span.tr-red", "stray"), h("span", `${stray.name} ${(ls.guardUntil ?? -1) > st.clock.shift ? "kept off by a guard" : "eats half"}, holds ${hoardOf(stray)}`), h("span", "")) : null,
     alight(st, l.id) ? h("div.tr-mini", h("span.tr-red", "fire"), h("span", "alight after a hearing: makes half"), h("span", "")) : null,
     mine && !mayCarry(ctx, l, "you") ? h("div.tr-mini", h("span", ""), h("span", "your lamp is out"), h("span", "")) : null,
+    // The chalk on a held line's dock (set on the yard's lines board by the keeper's owner).
+    l.holder ? h("div.tr-mini", h("span", "chalk"), h("span", chalkOn(st, l) ? CHALK_LABEL[chalkOn(st, l)!.mark] : "none"), h("span", "")) : null,
   );
 }
 
@@ -264,9 +266,12 @@ function favoursPanel(ctx: Ctx, s: TradeSlice, redo: () => void): HTMLElement {
 
 function storePanel(ctx: Ctx): HTMLElement {
   const st = ctx.state, cap = storeCap(st), tot = storeTotal(st);
-  const rows = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).map((g) => [GOOD_LABEL[g], String(st.player.store[g])]);
-  return h("div", note(`${tot} of ${cap} crates.`), rows.length ? table(["Good", "Crates"], rows) : note("Empty."),
-    note("The wall and the train take their crates from this store. A crew posting can carry your crew's crates home to it; the town's posting buys a hold at the gate."));
+  // The town's crates (bought on the town's posting, or carried home off a dock chalked HOME FOR THE TOWN) are said apart.
+  const town = GOODS.some((g) => townHeld(ctx, "you", g) > 0);
+  const rows = GOODS.filter((g) => (st.player.store[g] ?? 0) > 0).map((g) => [GOOD_LABEL[g], String(st.player.store[g]), ...(town ? [townHeld(ctx, "you", g) ? String(townHeld(ctx, "you", g)) : ""] : [])]);
+  return h("div", note(`${tot} of ${cap} crates.`), rows.length ? table(["Good", "Crates", ...(town ? ["The town's"] : [])], rows) : note("Empty."),
+    note("The wall and the train take their crates from this store. A crew posting can carry your crew's crates home to it; the town's posting buys a hold at the gate."),
+    town ? note("The town's crates go on the scheme, on the train, or back at the gate's price: never into a room, a gift or a course of the monument.") : null);
 }
 function gatePanel(ctx: Ctx, s: TradeSlice): HTMLElement {
   const st = ctx.state;

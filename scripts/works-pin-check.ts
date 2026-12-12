@@ -4,7 +4,8 @@
  *
  *   A  every open box takes the best-paid posting on offer (trade's bestPaidOffer);
  *   B  every open box takes the YOURS row's posting, the one that advances the pinned want most (the best-paid row
- *      only when YOURS offers none).
+ *      only when YOURS offers none). From the person's third week the row lists its ways side by side and leads with
+ *      none; B then takes the first it lists (the sure ways come first, cheapest first).
  *
  * Under both, the pinned want is bought or done as soon as its needs are in hand, and the next is pinned. The ruling
  * holds when B completes measurably more wants than A, and A earns no more than 15 in 100 more credits than B.
@@ -73,6 +74,13 @@ function doWant(ctx: Ctx, w: Want): boolean {
 interface Run { rule: "A" | "B" | "C"; seed: number; met: number; earned: number; held: number; homeBoxes: number; homeCrates: number; yoursPosted: number; homeOffered: number; wantsPosted: number; companyDock: number; ownDock: number; gateCarry: number; byNeighbour: number; byCarters: number; source: string; titles: string[] }
 /** Pins taken, and of them those whose want asks a good off no dock the person's crew holds at the time (R8). */
 const farGood = { pins: 0, far: 0 };
+/**
+ * The want B posts: the row's lead, or, after the person's first fortnight, when the row lists its ways side by side and
+ * leads with none, the first listed way when that is a want (the sure ways come first, cheapest first).
+ */
+const leadWant = (row: ReturnType<typeof yoursRow>): Good | undefined => row?.postWant ?? (row?.side ? row.ways?.[0]?.want : undefined);
+/** Wants for a hold home the Company's carters brought, of grit and coolant and of a made good (the third rule: none). */
+const carted = { raw: 0, made: 0 };
 function play(seed: number, rule: "A" | "B" | "C"): Run {
   const world = new World(newWorld(seed, "you", 24));
   world.use([...SYSTEMS, roomShim]);
@@ -109,7 +117,8 @@ function play(seed: number, rule: "A" | "B" | "C"): Run {
       // and is worked on the Company's waybill at the call (R9).
       for (let k = 0; k < 4; k++) {
         const row = yoursRow(ctx, firstOpenBox(ctx, "you"));
-        if (!row?.postWant || postHomeWant(ctx, "you", row.postWant) !== null) break;
+        const lw = leadWant(row);
+        if (!lw || postHomeWant(ctx, "you", lw) !== null) break;
         wantsPosted++;
       }
       for (let at = firstOpenBox(ctx, "you"); at !== null; at = firstOpenBox(ctx, "you")) {
@@ -117,8 +126,9 @@ function play(seed: number, rule: "A" | "B" | "C"): Run {
         const w = wantsOf(ctx, "you").find((x) => x.id === pinOf(ctx, "you"));
         const g = w?.needs.find((n) => n.of === "crates" && n.have < n.need)?.good;
         if (g && homeOffers(ctx, "you", at, g).length) homeOffered++;
-        if (row?.postWant && postHomeWant(ctx, "you", row.postWant) === null) { wantsPosted++; continue; }
-        if (!row || row.postWant || row.anyPaid || !(row.trade || row.post)) {
+        const lw = leadWant(row);
+        if (lw && postHomeWant(ctx, "you", lw) === null) { wantsPosted++; continue; }
+        if (!row || lw || row.anyPaid || !(row.trade || row.post)) {
           // The row has no posting for this box: the best-paid row, as rule A takes it.
           const best = bestPaidOffer(ctx, "you", at) ?? companyOffers(ctx)[0];
           if (!best || !postOffer(ctx, "you", at, best).ok) break;
@@ -151,7 +161,7 @@ function play(seed: number, rule: "A" | "B" | "C"): Run {
     settling = false;
     for (const e of tradeSlice(ctx).wantLog ?? []) if (e.lineId === "home" && e.who === "you" && e.at === ctx.now() && !seenEnds.has(e.id)) {
       seenEnds.add(e.id);
-      if (e.end === "filled") byNeighbour++; else if (e.end === "carters") byCarters++;
+      if (e.end === "filled") byNeighbour++; else if (e.end === "carters") { byCarters++; if (e.good === "grit" || e.good === "coolant") carted.raw++; else carted.made++; }
     }
     const home = stored() - crates;
     if (home > 0) { homeBoxes++; homeCrates += home; }
@@ -201,4 +211,8 @@ for (const seed of seeds) {
 console.log(`all seeds: A ${aMet} wants, ${aCr} cr; B ${bMet} wants, ${bCr} cr (${Math.round((Date.now() - t0) / 1000)} s)`);
 console.log(`R8: of B's ${farGood.pins} pins, ${farGood.far} asked a good off a dock the person's crew did not hold at the time.`);
 ok(farGood.far === farGood.pins, "every pinned want asked at least one good off a dock the crew did not hold");
+// The third rule of the depth report: the carters bring a want for a hold home of grit or coolant only; a made good comes
+// by a neighbour or by a box.
+console.log(`The carters brought ${carted.raw} wants home of grit or coolant and ${carted.made} of a made good.`);
+ok(carted.made === 0, "the Company's carters brought no want for a hold home of a made good");
 process.exit(fails ? 1 : 0);

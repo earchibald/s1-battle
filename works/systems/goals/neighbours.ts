@@ -8,6 +8,7 @@
 import { EV } from "../../core/keys";
 import { GOODS, GOOD_LABEL, HOLD, LAMP_WHISTLES, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type Good, type Notice, type Resident, type Temper, type Want, type WorldState } from "../../core/types";
 import type { Kind } from "../../engine/api";
+import { printedPattern, type Printed } from "../../engine/printed";
 import { looksIn } from "../../core/world";
 import { firstOpenBox, homeOffers, pendingHome, type Offer as TradeOffer } from "../../places/trade/rules";
 import { chooseFor, pinnedShort, pinnedWant, pins, sendsSlip, setPin, tellPassed, tellYou, wantsOf } from "./pin";
@@ -551,7 +552,9 @@ export function machineFor(ctx: Ctx, id: string): { name: string; kind: Kind; bu
   const st = ctx.state, P = st.places as Record<string, any>;
   if (id === "you") return { name: st.player.bot.name, kind: st.player.bot.kind as Kind, ...(st.player.bot.build !== undefined ? { build: st.player.bot.build } : {}) };
   const own = P.lines?.machines?.[id];
-  if (own && typeof own.name === "string" && typeof own.kind === "string") return { name: own.name, kind: own.kind, ...(own.build !== undefined ? { build: own.build } : {}) };
+  // A printed pattern the neighbour fitted at the bench (the yard keeps its name) is that machine's build.
+  const printed = own && typeof own.pattern === "string" && own.pattern !== "stock" ? printedPattern(own.kind as Kind, own.pattern as Printed) : null;
+  if (own && typeof own.name === "string" && typeof own.kind === "string") return { name: own.name, kind: own.kind, ...(printed ? { build: printed } : {}) };
   const seen = P.goals?.people?.[id]?.machine;
   if (seen && typeof seen.name === "string") return { name: seen.name, kind: seen.kind };
   const h = hash(`${st.seed}:${id}`);

@@ -166,6 +166,11 @@ export interface WorksLine {
   gang: { kind: Kind; grade: ClassLetter; name: string };
   /** Its weekly hearing: day 0..6 (Monday = 0) and whistle 0..2. */
   hearing: { day: number; whistle: number };
+  /**
+   * A new weekly hour the keeper has set (lines owns it): in force for hearings at or after shift `from`, the Monday of
+   * the first week with nothing filed on the line. `hearing` takes it when that week opens.
+   */
+  hearingNext?: { day: number; whistle: number; from: number };
   heldSince?: number;
 }
 /** A fight on the calendar that anyone can watch or back. Places post them; the Tote reads them. */
@@ -298,6 +303,8 @@ export interface DocketLine {
   from?: string;
   /** Charge it costs to do, when the line is something to do tonight. */
   charge?: number;
+  /** Advice (the yard's note): drawn on the advice paper, apart from the hover colour. */
+  advice?: boolean;
 }
 
 export type Handler = (payload: any, ctx: Ctx) => void;

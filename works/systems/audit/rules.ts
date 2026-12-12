@@ -7,6 +7,7 @@
  * week 8 the town passes one resolution for the next era. At the last whistle the town's picture is taken and kept.
  */
 import { CLASSES, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
+import { patternBuild } from "../../engine/printed";
 import { EV, MOD } from "../../core/keys";
 import { GOOD_LABEL, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, type Ctx, type DocketLine, type Fixture, type WorksLine } from "../../core/types";
 
@@ -20,32 +21,28 @@ export const VOTE_FROM = SHIFTS_PER_WEEK * 7;
 /** A claim is heard this many whistles after it is filed. */
 export const CLAIM_AHEAD = 3;
 /**
- * The march's figures. The Company reads each keeper's record and sends the unit (kind, and class within two of the
- * day's) whose fight with that keeper stands nearest a figure: `match` in 100, `matchLow` while the town holds `ease`
- * lines or fewer, `matchHigh` while it holds `press` or more (`matchBand` switches the town's count in). The day's class
- * rises every `classEvery` whistles from `classStart` (2 is Class C) to `classTop`. The Company files `week7` claims a
- * whistle in week 7 and `week8` in week 8. `escalate`, `counter`, `few`, `many`, `rest`, `per7`/`per8`, `easeCrew`/
- * `pressCrew` and `salt` are other shapes of the march kept for the measuring scripts, off.
+ * The march's figures: the posted unit. Every claim is filed by a unit of the day's class, of a kind drawn by seed and
+ * named when it files, `CLAIM_AHEAD` whistles before it is heard; its entries seal a whistle before (lines/rules.ts,
+ * AUDIT_SEAL), so a crew has two whistles to refit its keeper against the unit or to put a better machine in. The day's
+ * class (read at the whistle the claim will be heard) rises every `classEvery` whistles from `classStart` (2 is Class C)
+ * to `classTop` (7 is H). The shutters open put it a class higher and the gangs' class shift moves it as it moves every
+ * gang. While the town holds `ease` lines or fewer the unit files a class lower, at `press` or more a class higher and at
+ * `press2` or more two higher (`ease2`, two lower, is off), counted at the whistle it files. The Company files `week7`
+ * claims a whistle in week 7 and `week8` in week 8. `rest`, `few`, `many` and `per7`/`per8` are other shapes of the march
+ * kept for the measuring scripts, off; `salt` (measuring scripts only) draws the Audit's kinds and fights afresh.
  *
- * Keeper three (R3: the verdict's "a climax from Monday of week 7 to Thursday of week 8", then nine whistles of waiting)
- * retuned it from a class every 6 whistles to Class I, two claims a whistle to the end. With a line the Audit took
- * answering a claim at any whistle (lines/rules.ts, heardDaily), shapes were played over ten towns of 24 with the
- * Audit's fights drawn four ways (salt 0 to 3). A fixed ladder leaves the count to which keeper kinds the town has: a
- * keeper no unit of its line's gang can touch holds any class (seed 1234 held 8 with keepers that had held off 6 to 8
- * claims each), and with those gone the same towns ended on 0 or 1. Matching the fight to the keeper takes the kinds'
- * luck out: every Audit hearing is a contest at a known figure, the count at the gates follows the figure, and a
- * resident's stand-in, of another kind than the keeper, is often the better machine against a unit chosen for the
- * keeper. A hard band at six lines made a resident's saved lines cost the other crews (their saves held the town in
- * it: seed 2026 ended on one line, six left alone), so `press` stands at eight, where only a town that has kept most of
- * its lines meets it, and the card offers no line to take back that would lift the town into it (lines/rules.ts).
- * Measured with these figures over four draws of the Audit's fights (salt 0 to 3): the gates held 2 to 6 in 9, 10, 8
- * and 10 towns of 10, the count changed in the last three whistles in 9, 6, 8 and 7, and a docket-following resident
- * kept 2.9, 1.6, 2.2 and 1.2 more lines, as many or more in 10, 8, 10 and 10. Where the resident ended worse (seed 5
- * and 2026 in the second draw) the other three draws of the same town end better: their own lines taken back stood in
- * for lines another crew would have taken back with a better keeper, and the rest is how one fight cascades.
- * scripts/works-audit-check.ts prints the table for the first two draws and bars them together.
+ * This replaced a march that read each keeper's record and sent the unit it would beat 72 times in 100 (95 at `ease`
+ * lines or fewer, 60 at `press` or more): a better build met a better unit and the odds stayed put. Measured over ten
+ * towns of 24 with ten draws each (scripts/works-audit-check.ts, part D): that march held 4.5 lines at the gates on the
+ * mean (sd 1.3), 2 to 6 in 96 of 100, the docket's follower 6.5 (1.9 more), a follower who also refits for the unit 7.0
+ * (0.5 more than following alone; measured in a copy with that march put back). The posted unit with the old ladder (a class every 12, one
+ * step each way at 3 and 8) held 5.8 (sd 2.2), 2 to 6 in only 66, up to 12; a class every 8 swept too far (3.3, six
+ * towns in 40 bare or on one line); every 10 with one step 4.8 (sd 2.0), with `press` at 7 4.4 (sd 2.1, 74 in 2 to 6,
+ * ten on one line or none). As set, a class every 10 with the second step at 10: 4.55 on the mean (sd 1.90), 81 in 2 to
+ * 6, 95 in 2 to 8, bare in 1; the follower 5.86; a resident who refits for the posted unit (part D's third player)
+ * 6.77, 0.91 more than the follower, more in 53 draws and fewer in 31, 18.3 refits an era.
  */
-export const TUNE = { classEvery: 12, classStart: 2, week7: 1, week8: 2, classTop: 7, rest: 0, few: 0, many: 0, press: 8, ease: 3, easeCrew: 0, pressCrew: 0, counter: 0, match: 0.72, matchBand: 1, matchLow: 0.95, matchHigh: 0.6, escalate: 0, per7: 0, per8: 0, salt: 0 };
+export const TUNE = { classEvery: 10, classStart: 2, week7: 1, week8: 2, classTop: 7, rest: 0, few: 0, many: 0, press: 8, ease: 3, press2: 10, ease2: 0, per7: 0, per8: 0, salt: 0 };
 export const CLASS_EVERY = TUNE.classEvery;
 /**
  * Claims the Company files at a given shift's whistle. With `per7`/`per8` set, one claim a whistle for every so many lines
@@ -144,7 +141,7 @@ export interface AuditState {
   plates: Record<string, { grade: ClassLetter; name: string }>;
   /** The march at each line, by line id: for the picture. */
   log: Record<string, LineLog>;
-  /** Audit claims each line has held off since its crew last took it: with `TUNE.escalate`, the next unit stands higher. */
+  /** Audit claims each line has held off since its crew last took it (kept for the record). */
   def?: Record<string, number>;
 }
 /** A founding as print names it. The town's event carries its key ("clerk"); the picture and the deeds print the name. */
@@ -202,35 +199,44 @@ export function marchText(ctx: Ctx): string {
   const open = mainSetting(ctx, "shutters") === "open";
   return `${gate ? "The conveyor runs to the gate, so the Company starts with the lines nearest the yard" : "The conveyor runs to the lines, so the Company starts with the lines farthest from the yard"}${open ? ", and with the shutters open its units stand a class higher" : ""}.`;
 }
-/** Every `TUNE.escalate` claims a line holds off, the next the Company files on it stands a class higher. */
-export function lineStep(ctx: Ctx, lineId?: string): number {
-  return TUNE.escalate > 0 && lineId ? Math.floor((A(ctx).def?.[lineId] ?? 0) / TUNE.escalate) : 0;
+/** The town's step on the day's class: a class lower while it holds `ease` lines or fewer, a class higher at `press` or more. */
+export function townStep(held: number): number {
+  if (TUNE.ease2 > 0 && held <= TUNE.ease2) return -2;
+  if (TUNE.ease > 0 && held <= TUNE.ease) return -1;
+  if (TUNE.press2 > 0 && held >= TUNE.press2) return 2;
+  if (TUNE.press > 0 && held >= TUNE.press) return 1;
+  return 0;
 }
-/** Class of the unit the Company sends at a given shift, against a given line when one is named. */
-export function unitClass(ctx: Ctx, shift = now(ctx), lineId?: string): ClassLetter {
+/** "a class lower, since the town holds 3 lines or fewer", or "" for none: what the town's count does to the class. */
+export function townStepWords(held: number): string {
+  const t = townStep(held);
+  if (t <= -2) return `two classes lower, since the town holds ${TUNE.ease2} ${TUNE.ease2 === 1 ? "line" : "lines"} or fewer`;
+  if (t >= 2) return `two classes higher, since the town holds ${TUNE.press2} or more`;
+  return t < 0 ? `a class lower, since the town holds ${TUNE.ease} lines or fewer` : t > 0 ? `a class higher, since the town holds ${TUNE.press} or more` : "";
+}
+/** The day's class at a shift, by the ladder, the shutters and the gangs' class shift, before the town's step. */
+export function dayClass(ctx: Ctx, shift = now(ctx)): number {
   const steps = Math.max(0, Math.floor((shift - MARCH_FROM) / TUNE.classEvery));
   const extra = (mainSetting(ctx, "shutters") === "open" ? 1 : 0) + Math.round(ctx.mod(MOD.gangClass, 0));
-  return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, Math.min(TUNE.classTop, TUNE.classStart + steps) + lineStep(ctx, lineId) + extra))]!;
+  return Math.min(TUNE.classTop, TUNE.classStart + steps) + extra;
 }
 /**
- * The class an Audit claim is fought at, read at its hearing: as filed, save that a town holding `ease` lines or fewer
- * meets the day's plain unit (no step for what the line has held off) a class lower, and one holding `press` or more
- * meets the filed unit a class higher. Null when the claim's unit has no class.
+ * Class of the unit the Company posts against a claim heard at `shift`, with the town holding `held` lines (as it holds
+ * now, unless named): the day's class and the town's step.
  */
-export function hearingGrade(ctx: Ctx, fx: Fixture): ClassLetter | null {
-  if (!fx.a.grade) return null;
-  if (TUNE.match > 0 && TUNE.matchBand > 0) return fx.a.grade;
-  const n = heldLines(ctx).length, filed = CLASSES.indexOf(fx.a.grade);
-  // By the crew: what the crew holding this line holds, so that one crew's lines kept never harden another crew's.
-  const holder = ctx.state.lines.find((l) => l.id === fxLine(fx))?.holder ?? null;
-  const c = holder ? ctx.state.lines.filter((l) => l.holder === holder).length : 0;
-  const easy = (TUNE.ease > 0 && n <= TUNE.ease) || (TUNE.easeCrew > 0 && !!holder && c <= TUNE.easeCrew);
-  const hard = (TUNE.press > 0 && n >= TUNE.press) || (TUNE.pressCrew > 0 && !!holder && c >= TUNE.pressCrew);
-  let g = filed;
-  if (easy) g = Math.min(filed, CLASSES.indexOf(unitClass(ctx, fx.shift))) - 1;
-  else if (hard) g = filed + 1;
-  return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, g))]!;
+export function unitClass(ctx: Ctx, shift = now(ctx), held = heldLines(ctx).length): ClassLetter {
+  return CLASSES[Math.max(0, Math.min(CLASSES.length - 1, dayClass(ctx, shift) + townStep(held)))]!;
 }
+/** The kind of the unit posted against a line for a claim heard at `at`: drawn by seed at the whistle it files. */
+export function postedKind(ctx: Ctx, lineId: string, at: number): Kind {
+  const kinds = ctx.engine.kinds;
+  const seed = ctx.seedFor(`audit.kind.${ctx.state.clock.era}.${lineId}.${at}${TUNE.salt ? `.${TUNE.salt}` : ""}`);
+  return kinds[Math.abs(Math.floor(seed)) % kinds.length]!;
+}
+/** The whistle at which a claim's entries seal: a whistle before it is heard (lines/rules.ts, AUDIT_SEAL). */
+export const sealsAt = (fx: Fixture) => fx.shift - 1;
+/** The whistle a claim was filed at. */
+export const filedAt = (fx: Fixture) => fx.shift - CLAIM_AHEAD;
 
 /**
  * Who stands for a held line: the machine that keeps it, as the yard has it (`places.lines.keptBy[lineId]`, a resident
@@ -247,7 +253,11 @@ function keeperOf(ctx: Ctx, line: WorksLine): Fighter {
   const who = k !== undefined && members.some((r) => r.id === k) ? k : members.find((r) => !r.isPlayer)?.id;
   if (who === "you") return ctx.engine.stock(st.player.bot.kind as Kind, { id, name: st.player.bot.name, owner: "you" });
   const m = who ? yard?.machines?.[who] : undefined;
-  return ctx.engine.stock(m?.kind ?? ("saw" as Kind), { id, name: m?.name ?? "STOCK NO. 1", owner: who ?? crewId });
+  const f = ctx.engine.stock(m?.kind ?? ("saw" as Kind), { id, name: m?.name ?? "STOCK NO. 1", owner: who ?? crewId });
+  // A printed pattern its owner fitted at the bench: the entry is the keeper as it stands, as the yard enters it.
+  const b = patternBuild(m, f.kind);
+  if (b) f.build = b;
+  return f;
 }
 /** The yard's entry for a line nobody keeps (a keeper stood down): the Audit's unit walks over. */
 const unkept = (f: Fighter) => f.name === "NO MACHINE STOOD" && !f.owner;
@@ -282,11 +292,7 @@ function fightDue(ctx: Ctx, s: AuditState): void {
     if (!line || !line.holder) { s.voided++; fx.result ={ winner: null, seconds: 0, summary: "Not heard. The line was already the Company's." }; continue; }
     // With the yard in play the entry is the one it last put up: the holder's keeper as fitted, or a machine a resident stood for the line.
     const crewId = line.holder, keeper = ctx.state.places.lines ? fx.b : keeperOf(ctx, line);
-    // The march answers the town as it stands at the hearing (keeper three, R3): a town down to its last `ease` lines
-    // meets the day's plain unit a class lower, whatever the line has held off (the Company's best are on the lines it
-    // has taken); a town still holding `press` or more meets a unit a class higher than was filed.
-    const graded = hearingGrade(ctx, fx);
-    if (graded && graded !== fx.a.grade) fx.a = ctx.engine.company(fx.a.kind, graded, { id: fx.a.id, name: fx.a.name });
+    // The unit fights as it was posted when it filed: its class and kind do not change between the docket and the floor.
     fx.b = keeper;
     const res = unkept(keeper) ? { winner: fx.a.id, seconds: 0, reason: "judges" } : ctx.engine.runFight([fx.a, fx.b], fx.seed);
     const lost = res.winner === fx.a.id, cls = fx.a.grade ?? "?";
@@ -371,39 +377,6 @@ export function nextInMarch(ctx: Ctx, k: number): WorksLine[] {
   }
   return out;
 }
-/**
- * The kind of unit the Company sends against a line: the line's own gang's kind, until the line has held off
- * `TUNE.counter` claims; then the Company has read its keeper's record and sends the kind that stands best against it.
- * A keeper whose kind no unit of the line's gang can touch would otherwise hold any class to the gates (seed 1234 held
- * 8, keepers that had held off 6 to 8 claims each). Each line by its own record, so one crew's lines kept never harden
- * another crew's.
- */
-/**
- * The keeper's chance the Company matches its unit to (`TUNE.match`). With `matchBand`, it answers the town as it
- * stands: a fairer fight while the town holds `ease` lines or fewer, a harder one while it holds `press` or more.
- */
-export function matchTarget(ctx: Ctx): number {
-  if (!(TUNE.matchBand > 0)) return TUNE.match;
-  const n = heldLines(ctx).length;
-  if (TUNE.ease > 0 && n <= TUNE.ease) return TUNE.matchLow > 0 ? TUNE.matchLow : Math.min(0.95, TUNE.match + TUNE.matchBand);
-  if (TUNE.press > 0 && n >= TUNE.press) return TUNE.matchHigh > 0 ? TUNE.matchHigh : Math.max(0.05, TUNE.match - TUNE.matchBand);
-  return TUNE.match;
-}
-function unitFor(ctx: Ctx, s: AuditState, line: WorksLine, grade: ClassLetter): { kind: Kind; grade: ClassLetter } {
-  const match = TUNE.match > 0, counter = TUNE.counter > 0 && (s.def?.[line.id] ?? 0) >= TUNE.counter;
-  if (!match && !counter) return { kind: line.gang.kind, grade };
-  const keeper = keeperOf(ctx, line), target = matchTarget(ctx), g0 = CLASSES.indexOf(grade);
-  // `match` looks a class or two either side of the day's for the nearest fair fight; `counter` stays at the day's class.
-  const grades = match ? [g0, g0 - 1, g0 + 1, g0 - 2, g0 + 2].filter((g) => g >= 0 && g < CLASSES.length) : [g0];
-  let best = { kind: line.gang.kind, grade }, score = Infinity;
-  for (const g of grades) for (const k of ctx.engine.kinds) {
-    const p = ctx.engine.winChance(keeper, ctx.engine.company(k, CLASSES[g]!, { id: "audit-read", name: "AUDIT UNIT" }), 24);
-    // `match`: the unit whose fight with the keeper stands nearest the figure set; `counter`: the keeper's worst.
-    const x = match ? Math.abs(p - target) : p;
-    if (x < score - 0.02) { score = x; best = { kind: k, grade: CLASSES[g]! }; }
-  }
-  return best;
-}
 /** File this whistle's claim against the next held line in the order of march. */
 function file(ctx: Ctx, s: AuditState): void {
   const n = now(ctx), at = n + CLAIM_AHEAD;
@@ -420,8 +393,10 @@ function file(ctx: Ctx, s: AuditState): void {
     if (!line) return;
     open.add(line.id);
     s.filed++;
-    const unit = unitFor(ctx, s, line, unitClass(ctx, at, line.id)), grade = unit.grade;
-    const a = ctx.engine.company(unit.kind, grade, { id: `audit-${line.id}-${at}`, name: `AUDIT UNIT ${s.filed}` });
+    // The posted unit: the day's class at its hearing with the town's step as the town stands now, of a kind drawn by
+    // seed. Nothing about the keeper is read.
+    const grade = unitClass(ctx, at), kind = postedKind(ctx, line.id, at);
+    const a = ctx.engine.company(kind, grade, { id: `audit-${line.id}-${at}`, name: `AUDIT UNIT ${s.filed}` });
     // The Tote draws a fight's seed from its fixture id; `salt` (measuring scripts only) draws the Audit's fights afresh.
     const fxId = `au${ctx.state.clock.era}.${line.id}.${at}${TUNE.salt ? `.s${TUNE.salt}` : ""}`;
     ctx.emit(EV.auditClaim, { lineId: line.id, crewId: line.holder, shift: at, classLetter: grade, fixtureId: fxId });
@@ -430,7 +405,11 @@ function file(ctx: Ctx, s: AuditState): void {
       // `salt` is for the measuring scripts only: the same town with its Audit fights drawn afresh.
       seed: ctx.seedFor(`audit.fx.${line.id}.${at}${TUNE.salt ? `.${TUNE.salt}` : ""}`), stake: `Line ${line.id} (${GOOD_LABEL[line.good]}): the Company claims from ${crewName(ctx, line.holder)}`,
     });
-    if (line.holder === ctx.state.player.crewId) hoot(s, 3, `The Company has filed against your crew's Line ${line.id}: a Class ${grade} unit, heard ${ctx.when(at).split(", ").slice(2).join(", ")}.`, "The Company", "lines");
+    const hour = (x: number) => ctx.when(x).split(", ").slice(2).join(", ");
+    // The hooter and the Shift Report read a notice by its head, up to the first full stop or colon: the unit, its class
+    // and kind, the hearing and the seal all go in the head.
+    if (line.holder === ctx.state.player.crewId) hoot(s, 3, `${a.name}, a Class ${grade} ${kind}, files against your crew's Line ${line.id}; heard ${hour(at)}, entries seal ${hour(at - 1)}.`, "The Company", "lines");
+    else ctx.notice(`${a.name}, a Class ${grade} ${kind}, files against Line ${line.id}, ${crewName(ctx, line.holder)}'s; heard ${hour(at)}, entries seal ${hour(at - 1)}.`, { cause: "The Company", place: "lines", kind: "board" });
   }
 }
 
@@ -653,7 +632,7 @@ export function onWhistle(ctx: Ctx): void {
     // The town's crews are told together, at each morning whistle, what the town still holds.
     if (n % SHIFTS_PER_DAY === 0) {
       const lead = n >= VOTE_FROM && Object.keys(s.votes).length ? ` The resolution stands at ${RESOLUTIONS.map((r) => `${r.name}, ${tally(s)[r.id]}`).join("; ")}.` : "";
-      hoot(s, 1, `The Audit, to every crew. The town holds ${heldLines(ctx).length} of ${st.lines.length} lines. Company units stand at Class ${unitClass(ctx)}. ${whistlesLeft(ctx)} whistles to the gates.${lead}`, "The Company");
+      hoot(s, 1, `The Audit, to every crew. The town holds ${heldLines(ctx).length} of ${st.lines.length} lines. Company units file at Class ${unitClass(ctx, n + CLAIM_AHEAD)}. ${whistlesLeft(ctx)} whistles to the gates.${lead}`, "The Company");
     }
     if (n === SHIFTS_PER_ERA - 1) hoot(s, 8, `The last whistle of Era ${st.clock.era}. The town stands on ${heldLines(ctx).length} of ${st.lines.length} lines. The gates shut at the next whistle.`, "The Company");
   }
@@ -682,10 +661,15 @@ export function docket(ctx: Ctx): DocketLine[] {
   }
   // The count is the era's band: the strip over the docket leads with it, so any job the Audit has comes before it.
   const queue = nextInMarch(ctx, 3);
-  out.push({ span: "era", mark: true, text: `The Audit. ${toGates(ctx)}. The town holds ${held} of ${total} lines. Company units stand at Class ${unitClass(ctx)}.${queue.length ? ` Next in the order of march: ${queue.map((l) => `Line ${l.id} (${crewName(ctx, l.holder)})`).join(", ")}.` : ""}`, pay: "Each line held at the gates is entered in the Register with its crew by name", go: { place: "knockon", sub: "audit" } });
+  const step = townStepWords(held);
+  // The unit posted last, by name, class and kind, with its hearing and when its entries seal.
+  const hour = (x: number) => ctx.when(x).split(", ").slice(2).join(", ");
+  const newest = auditFixtures(ctx).filter((f) => !f.result).sort((a, b) => b.shift - a.shift)[0];
+  const lastPosted = newest ? ` Posted last: ${newest.a.name}, a Class ${newest.a.grade ?? "?"} ${newest.a.kind}, against Line ${fxLine(newest)} (${crewName(ctx, st.lines.find((l) => l.id === fxLine(newest))?.holder ?? null)}), heard ${hour(newest.shift)}; entries seal ${hour(sealsAt(newest))}.` : "";
+  out.push({ span: "era", mark: true, text: `The Audit. ${toGates(ctx)}. The town holds ${held} of ${total} lines. Company units file at Class ${unitClass(ctx, n + CLAIM_AHEAD)}${step ? `, ${step}` : ""}.${lastPosted}${queue.length ? ` Next in the order of march: ${queue.map((l) => `Line ${l.id} (${crewName(ctx, l.holder)})`).join(", ")}.` : ""}`, pay: "Each line held at the gates is entered in the Register with its crew by name", go: { place: "knockon", sub: "audit" } });
   const next = auditFixtures(ctx).filter((f) => !f.result && st.lines.find((l) => l.id === fxLine(f))?.holder === mine).sort((a, b) => a.shift - b.shift)[0];
   // With the yard in play this line is the yard's, with the form and where to stand a machine.
-  if (next && !st.places.lines) out.push({ span: "tonight", mark: true, text: `The Company claims your crew's Line ${fxLine(next)}: ${next.a.name}, Class ${next.a.grade ?? "?"}, heard ${ctx.when(next.shift).split(", ").slice(2).join(", ")}. ${next.b.name} stands for the line.`, pay: "Hold it and the line stays the town's", go: { place: "lines" } });
+  if (next && !st.places.lines) out.push({ span: "tonight", mark: true, text: `The Company claims your crew's Line ${fxLine(next)}: ${next.a.name}, Class ${next.a.grade ?? "?"} ${next.a.kind}, heard ${ctx.when(next.shift).split(", ").slice(2).join(", ")}. ${next.b.name} stands for the line.`, pay: "Hold it and the line stays the town's", go: { place: "lines" } });
   if (n >= VOTE_FROM && canVote(ctx).ok) {
     const lead = leading(s);
     out.push({ span: "week", mark: true, text: `One resolution for Era ${st.clock.era + 1}. Your say is unspent. ${lead.of ? `${lead.def.name} leads with ${lead.votes} of the ${lead.of} given.` : "Nobody has given a say yet."}`, pay: "A say in the rule the next era is run under. It costs no charge.", go: { place: "knockon", sub: "audit" } });

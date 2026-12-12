@@ -11,7 +11,7 @@
 import { EV } from "../../core/keys";
 import { GOOD_LABEL, HOLD, SHIFTS_PER_WEEK, type Ctx, type Good, type Posting, type Resident, type Want, type WantNeed } from "../../core/types";
 import {
-  bestPaidOffer, callPlace, GATE_CARRIAGE, homeOffers, homeWantPrice, neighbourOffers, ordinal, pendingHome, pendingOutlay, postingOutlay, postOffer, slice as tradeSlice, townOffer, type Offer as TradeOffer,
+  bestPaidOffer, callPlace, cartersBring, DAY_TUNE, freeHeld, GATE_CARRIAGE, HOME_WANT_STANDS, homeOffers, homeWantPrice, neighbourOffers, ordinal, pendingHome, pendingOutlay, postingOutlay, postOffer, slice as tradeSlice, townOffer, type Offer as TradeOffer,
 } from "../../places/trade/rules";
 import { cannotSend, nameOf, nb, nowAbs, openTo, sendAsk } from "./neighbours";
 import { ambProgress, slice } from "./rules";
@@ -157,8 +157,13 @@ export interface YoursRow {
   postWant?: Good;
   /** R8: the other ways to the same crates, with what each costs: "2 lenses: ...; or ask tab, who holds 4; or ...". */
   alts?: string;
-  /** R8: the other ways, each with what one press takes it. */
-  ways?: { short: string; trade?: TradeOffer; post?: Posting; want?: Good; slip?: YoursRow["slip"] }[];
+  /** R8: the other ways, each with what one press takes it. With `side`, every way, none leading. */
+  ways?: { short: string; sure?: boolean; trade?: TradeOffer; post?: Posting; want?: Good; slip?: YoursRow["slip"] }[];
+  /**
+   * After the person's first fortnight a row short of crates lists the ways side by side and leads with none. `trade`
+   * or `post` is then the first listed way that takes a box (the stand-in's), not advice.
+   */
+  side?: boolean;
   /** R8: a neighbour who holds the crates, to ask on a slip. */
   slip?: { to: string; name: string; good: Good; n: number; holds: number };
   /** R8: a want for a hold home is one of the other ways (the lead is a posting). */
@@ -200,11 +205,14 @@ function waysFor(ctx: Ctx, who: string, at: number | null, g: Good, w: Want, spa
       if (laid <= spare) out.push({ text: w.posting.text.replace(/\.$/, ""), short: `the town's posting from the gate, ${laid} cr out and a box`, cost: laid + boxWorth, out: laid, sure: true, post: w.posting.p });
     }
   }
-  // A want posted for a hold home: credits put up, no box; a neighbour carries it or the Company's carters bring it in five whistles.
+  // A want posted for a hold home: credits put up, no box. Grit and coolant: a neighbour carries it or the Company's
+  // carters bring it in five whistles. A made good: only a neighbour, within nine whistles, or the credits come back.
   const price = safe(() => homeWantPrice(ctx, who, g), 0);
   if (price > 0 && price <= spare) {
-    out.push({ text: `Post a want for ${HOLD} ${label} carried home, ${price} cr put up and no box. A neighbour carries it at the call, or the Company's carters bring it in five whistles`,
-      short: `a want posted, ${price} cr put up and no box`, cost: price, out: price, sure: true, want: g });
+    const raw = cartersBring(g);
+    out.push({ text: raw ? `Post a want for ${HOLD} ${label} carried home, ${price} cr put up and no box. A neighbour carries it at the call, or the Company's carters bring it in five whistles`
+      : `Post a want for ${HOLD} ${label} carried home, ${price} cr put up and no box. It stands ${HOME_WANT_STANDS} whistles for a neighbour to carry; the ${price} cr come back if nobody does`,
+    short: raw ? `a want posted, ${price} cr put up and no box` : `a want posted, ${price} cr put up and no box, for a neighbour to carry within ${HOME_WANT_STANDS} whistles`, cost: price, out: price, sure: raw, want: g });
   }
   // A neighbour who holds them: a slip, no box, no certainty. A crew-mate first (no limit on gifts in a crew), then whoever holds most.
   const short = Math.max(HOLD, (w.needs.find((n) => n.of === "crates" && n.good === g)?.need ?? HOLD) - (w.needs.find((n) => n.of === "crates" && n.good === g)?.have ?? 0));
@@ -214,18 +222,25 @@ function waysFor(ctx: Ctx, who: string, at: number | null, g: Good, w: Want, spa
   const wk = Math.floor(nowAbs(st) / SHIFTS_PER_WEEK);
   const asksUs = (id: string) => safe(() => nb(ctx).slips.some((s) => s.status === "open" && s.from === id && s.to === who && (s.ref ?? "").startsWith(`crates:${g}:`)), false);
   const gaveThem = (id: string) => safe(() => (tradeSlice(ctx).gifts ?? []).some((x) => x.from === who && x.to === id && x.good === g && x.week === wk), false);
-  const holders = st.residents.filter((r) => r.id !== who && !r.isPlayer && safe(() => ctx.lampLit(r.id), false) && safe(() => ctx.held(r.id, g), 0) >= n
+  // The town's crates in a neighbour's store are not theirs to send.
+  const own = (id: string) => safe(() => freeHeld(ctx, id, g), 0);
+  const holders = st.residents.filter((r) => r.id !== who && !r.isPlayer && safe(() => ctx.lampLit(r.id), false) && own(r.id) >= n
     && !safe(() => cannotSend(ctx, who, r.id, "crates"), "x") && !asksUs(r.id) && !gaveThem(r.id))
-    .sort((a, b) => Number(mate(b.id)) - Number(mate(a.id)) || ctx.held(b.id, g) - ctx.held(a.id, g));
+    .sort((a, b) => Number(mate(b.id)) - Number(mate(a.id)) || own(b.id) - own(a.id));
   const h = holders[0];
   if (h) {
-    const holds = ctx.held(h.id, g);
+    const holds = own(h.id);
     out.push({ text: `Ask ${h.name}, who holds ${holds} ${label}, on a slip: no box, and it is ${h.name}'s to answer`, short: `ask ${h.name}, who holds ${holds}`, cost: 0, out: 0, sure: false,
       slip: { to: h.id, name: h.name, good: g, n, holds } });
   }
   return out;
 }
 const GATE_BACKED: Good[] = ["grit", "coolant"];
+/** The person's first fortnight from their first act in person (flags["you.arrived"]): the YOURS row leads with one way. */
+export function firstFortnight(ctx: Ctx): boolean {
+  const a = ctx.state.flags?.["you.arrived"];
+  return typeof a !== "number" || nowAbs(ctx.state) - a < 2 * SHIFTS_PER_WEEK;
+}
 /** R8: send the slip the YOURS row names: crates of a good for the pinned want, for nothing. */
 export function askForCrates(ctx: Ctx, s: NonNullable<YoursRow["slip"]>, forWhat: string): string | null {
   const st = ctx.state, now = nowAbs(st);
@@ -284,7 +299,21 @@ export function yoursRow(ctx: Ctx, at: number | null, who = "you"): YoursRow | n
     // the gate (grit and coolant always, other goods from its stock), the want's own town posting, a want posted for a
     // hold home (no box), and a neighbour who holds them (a slip, no box, no certainty). The cheapest sure way leads.
     const ways = waysFor(ctx, who, at, g, w, spare);
-    const lead = ways.filter((x) => x.sure).sort((a, b) => a.cost - b.cost)[0];
+    // The cheapest sure way leads. With none (a made good no dock in reach holds), a want posted for it.
+    const sure = ways.filter((x) => x.sure).sort((a, b) => a.cost - b.cost);
+    const lead = sure[0] ?? ways.find((x) => x.want);
+    // After the first fortnight the row stops leading: every way side by side, the sure ones cheapest first, then a want
+    // a neighbour may carry and a slip. The first that takes a box is the one the stand-in posts.
+    if (who === "you" && DAY_TUNE.made && !firstFortnight(ctx) && ways.length > 1) {
+      const listed = [...sure, ...ways.filter((x) => !x.sure)].slice(0, 5);
+      const first = listed.find((x) => x.trade || x.post);
+      // Each way says for itself when what it lays out would put the want's credits short again.
+      const tail = (x: Way) => { const cr = crCut(credits(ahead, x.out)); return cr && cr.have < cr.need ? `, then ${cr.need - cr.have} cr short` : ""; };
+      return { want: w, head, ready, side: true, text: `${HOLD} ${GOOD_LABEL[g]} needed, ${listed.length} ways`,
+        ...(first?.trade ? { trade: first.trade } : first?.post ? { post: first.post } : {}),
+        ways: listed.map((x) => ({ short: `${x.short}${tail(x)}`, sure: x.sure, ...(x.trade ? { trade: x.trade } : {}), ...(x.post ? { post: x.post } : {}), ...(x.want ? { want: x.want } : {}), ...(x.slip ? { slip: x.slip } : {}) })),
+        ...(ways.find((x) => x.slip)?.slip ? { slip: ways.find((x) => x.slip)!.slip! } : {}) };
+    }
     const others = ways.filter((x) => x !== lead).slice(0, 3);
     const alts = others.length ? `${HOLD} ${GOOD_LABEL[g]}: ${[lead ? lead.short : null, ...others.map((x) => x.short)].filter(Boolean).join("; or ")}` : undefined;
     const slip = ways.find((x) => x.slip)?.slip;
@@ -425,7 +454,8 @@ export function sendsSlip(ctx: Ctx, r: Resident, rnd: () => number): boolean {
 }
 /**
  * The person's stand-in (StandIn "sheet"), before a whistle they are not at the page for: each open box takes the posting
- * the YOURS row leads with, as the row's press would post it (trade's postOffer, or ctx.post), and lays out from the purse
+ * the YOURS row leads with (after the first fortnight, when the row lists its ways side by side, the first listed that
+ * takes a box: the cheapest sure one), as the row's press would post it (trade's postOffer, or ctx.post), and lays out from the purse
  * what that posting lays out when it is worked. A box the row has no posting for is left open, and is worked on the
  * Company's waybill at the call. It never posts a want, never buys or does the pinned thing, never answers a slip and
  * never spends charge. Returns the boxes filled.

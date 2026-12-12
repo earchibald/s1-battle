@@ -112,6 +112,8 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   }
   // THE DAY SHEET: three boxes and three offers, one from each asker, never sorted by pay.
   el.append(daySheet(ctx, ext, (t) => names(ctx, t)));
+  // Advice (the yard's note on a fight): on the advice paper, under the sheet, never folded away.
+  for (const l of by.yours.filter((x) => x.advice)) el.append(adviceLine(ctx, l));
   const cards: TonightCard[] = audit ? [{ line: audit, head: "", more: "" }] : [];
   // Then the Shift Report, when it has news of you: YOURS, what was passed over, the rest.
   if (lead) el.append(drawReport(ctx, s.reports, true));
@@ -120,7 +122,7 @@ function drawDocket(el: HTMLElement, ctx: Ctx, s: ReturnType<typeof slice>): voi
   const crates = Object.values(p.store).reduce((a, b) => a + b, 0);
   const held = st.lines.filter((l) => l.holder === p.crewId);
   const isAmb = (l: GLine) => l.src === "goals" && (l.text.startsWith("Ambition:") || /^Pick your (next )?ambition/.test(l.text));
-  const yours = by.yours.filter((l) => !isAmb(l));
+  const yours = by.yours.filter((l) => !isAmb(l) && !l.advice);
   const mw = machineWords(ctx, "you", p.bot);
   // In the person's first days (R6) the docket shows what they can act on, the day sheet, the ambition and the Induction
   // card, and a slip waiting for them; everything else is behind one closed row each.
@@ -222,10 +224,10 @@ const jobOpen: Record<string, boolean> = {};
 function jobCard(ctx: Ctx, c: TonightCard, first: boolean): HTMLElement {
   const l = c.line, go = l.go!;
   const place = placeName(go.place);
-  const dest = go.sub === "bench" ? "the bench" : go.place === "knockon" && go.sub === "audit" ? "the Audit" : place;
+  const dest = go.sub === "bench" || go.sub?.startsWith("unit:") ? "the bench" : go.place === "knockon" && go.sub === "audit" ? "the Audit" : place;
   const id = `${go.place}/${go.sub ?? ""}/${c.head}`;
   const extra = !!c.more || !!c.induction;
-  const goBtn = button(`Go to ${dest}`, () => ctx.go(go.place, go.sub), { tone: first ? "go" : "plain" });
+  const goBtn = button(go.place === "lines" && go.sub === "note" ? goLabel(go) : `Go to ${dest}`, () => ctx.go(go.place, go.sub), { tone: first ? "go" : "plain" });
   goBtn.classList.add("g-job-go");
   const card = h(`div.g-job${first ? ".first" : ""}${c.urgent ? ".urgent" : ""}${jobOpen[id] ? ".open" : ""}`,
     h("div.g-job-place", h("span", c.kicker ?? place.replace(/^the /, "").toUpperCase()),
@@ -286,6 +288,8 @@ function drawResident(ctx: Ctx, id: string): HTMLElement {
       between,
       h("div.g-who-facts",
         h("div", h("span.g-k", "MACHINE"), c.machine),
+        // The mark a neighbour's machine carries when it was refitted at the bench since it last fought in public.
+        c.refit ? h("div.g-who-refit", h("span.g-k.g-refit", "REFITTED"), h("span", h("b", "Since it last fought. "), ...names(ctx, c.refit))) : null,
         c.known ? h("div", h("span.g-k", "KNOWN FOR"), c.known) : null,
         h("div", h("span.g-k", "CREW"), `${c.crew}, ${c.r.street}`),
         h("div", h("span.g-k", "TRADE"), c.trade),
@@ -327,15 +331,29 @@ function chargeText(l: GLine): string {
   if (l.charge === 0) return "no charge";
   return `${l.about ? "about " : ""}${l.charge} charge`;
 }
+/** The press on a docket line: where it goes, in a few words. */
+function goLabel(go: NonNullable<GLine["go"]>): string {
+  if (go.place === "lines" && go.sub === "note") return "Take it to the bench";
+  if (go.place === "goals" && go.sub === "letter") return "Open the letter";
+  return `Go to ${go.sub === "bench" || go.sub?.startsWith("unit:") ? "the bench" : placeName(go.place)}`;
+}
+/** A line of advice, on the advice paper: the yard's note on a fight, with the press that takes it to the bench. */
+function adviceLine(ctx: Ctx, l: GLine): HTMLElement {
+  const [head, ...rest] = l.text.split(/(?<=\)\.) /);
+  return h("div.g-advice",
+    h("div.g-advice-t", h("span.g-advice-h", "THE YARD'S NOTE"), h("b", names(ctx, head ?? "")), rest.length ? h("div", names(ctx, rest.join(" "))) : null,
+      // Advice pays nothing: its last line says what the press does, under no "Pays:" label.
+      l.pay ? h("div.g-advice-pay", l.pay) : null),
+    l.go ? button(goLabel(l.go), () => ctx.go(l.go!.place, l.go!.sub), { tone: "go" }) : null);
+}
 function drawLine(ctx: Ctx, l: GLine): HTMLElement {
   const short = l.charge !== undefined && l.charge > ctx.state.player.charge;
   const meta = [l.pay ? `Pays: ${l.pay}` : null, l.span === "tonight" || l.charge !== undefined ? chargeText(l) : null].filter(Boolean).join(" | ");
   const go = l.go;
-  const dest = go ? (go.sub === "bench" ? "the bench" : placeName(go.place)) : "";
   return h(`div.g-line${l.mark ? ".marked" : ""}`,
     h("span.g-mark", l.mark ? ">" : ""),
     h("div.g-line-t", h("div", names(ctx, l.text)), meta ? h("div.g-meta", meta, short ? h("span.g-short", " | short of charge") : null) : null),
-    go && !(go.place === "goals" && !go.sub) ? button(go.place === "goals" && go.sub === "letter" ? "Open the letter" : `Go to ${dest}`, () => ctx.go(go.place, go.sub)) : null);
+    go && !(go.place === "goals" && !go.sub) ? button(goLabel(go), () => ctx.go(go.place, go.sub)) : null);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -670,6 +688,15 @@ function ensureStyle(): void {
 .g-empty { color: var(--dim); font-size: 13px; padding: 4px 0 4px 26px; }
 .g-line { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
 .g-line:last-child { border-bottom: none; }
+.g-who-facts > .g-who-refit .g-refit { color: #7a2f1c; font-weight: 700; }
+/* Advice: the Offices' cream paper, and nothing else is drawn on it. */
+.g-advice { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #efe6c8; color: #2a2414; border-radius: 2px; padding: 9px 12px 9px; margin: 0 0 14px; box-shadow: 0 2px 0 rgba(0,0,0,0.35); position: relative; font-size: 13.5px; line-height: 1.4; }
+.g-advice::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: repeating-linear-gradient(90deg, #cbbf9a 0 5px, transparent 5px 9px); }
+.g-advice-h { font: 700 11px var(--mono); letter-spacing: 0.16em; color: #fff; background: #7a2f1c; padding: 1px 5px; border-radius: 2px; margin-right: 8px; }
+.g-advice-pay { font: 12px var(--mono); color: #4d4636; margin-top: 2px; }
+.g-advice .g-name { color: #2a2414; }
+.g-advice .btn { background: #2a2414; color: #efe6c8; border-color: #2a2414; white-space: nowrap; }
+.g-advice .btn:hover:not(:disabled) { background: #000; color: #fff; border-color: #000; }
 .g-mark { font: 700 14px var(--mono); color: var(--amber); text-align: center; }
 .g-line.marked .g-line-t > div:first-child { color: #fff6dd; }
 .g-line.marked { background: linear-gradient(90deg, rgba(240,182,58,0.10), transparent 60%); }
@@ -867,6 +894,7 @@ details.g-fold > summary { display: flex; align-items: baseline; gap: 8px; flex-
   .g-band-body { padding: 4px 8px 8px; }
   .g-line { grid-template-columns: 16px 1fr; }
   .g-line > .btn { grid-column: 2; justify-self: start; }
+  .g-advice { flex-direction: column; align-items: flex-start; }
   .g-stand, .g-band-intro, .g-empty { padding-left: 0; }
   .g-row { flex-direction: column; gap: 2px; }
   .g-ind-row { grid-template-columns: 26px minmax(0, 1fr) 70px; }

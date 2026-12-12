@@ -92,7 +92,7 @@ The machine that took a line keeps it. The keeper defends the line at each weekl
 - The Company does not leave a held line alone. Before each hearing it may file with a unit of its own: with a chance of 42% in the first week a crew holds the line, rising 12 points a week to 85%, and with a unit one class stronger for each further week held. A line held for a month is harder to keep than one just taken.
 - That roll is fixed in advance. A scouting report costs 1 punch tape, says whether the gang files at the next hearing and at what class, and is posted to the crew's board so that one resident's tape serves the crew.
 
-> In the prototype: each line's hearing hour is fixed by the Works, and there is no adjournment.
+> In the prototype: you set the hour of a line your machine keeps, at the yard, once a week; it runs from the Monday after the line's open hearing, and the printed hour goes back up when the line returns to its gang. Understudies keep the hour they find, and there is no adjournment.
 
 A line changes hands at most once a week, eight times an era. No crew can sweep a district overnight or raid a sleeping crew, and a hearing is an appointment a small crew can keep and others can gather to watch.
 

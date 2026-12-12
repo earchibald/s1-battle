@@ -8,6 +8,7 @@
  *   the town  delver residents going down at each whistle                 whistle()
  */
 import { CLASSES, KINDS, type ClassLetter, type Engine, type Fighter, type Kind } from "../../engine/api";
+import { patternBuild } from "../../engine/printed";
 import { DEED, EV, MOD } from "../../core/keys";
 import { GOOD_LABEL, GOODS, SHIFTS_PER_ERA, type Article, type Posting, type Ctx, type DocketLine, type Good, type KitPiece, type Stray, type Want } from "../../core/types";
 import type { FaceConfig, FaceOutcome } from "./face/index";
@@ -993,7 +994,11 @@ export function mateFights(d: Descent): boolean { return !!d.mate && (d.mate.con
 export function mateFighter(ctx: Ctx, m: Mate): Fighter {
   const mm = m.machine ?? machineFor(ctx, m.id);
   const kind = (KINDS as string[]).includes(mm.kind) ? (mm.kind as Kind) : "saw";
-  return ctx.engine.stock(kind, { id: `mate-${m.id}`, name: mm.name, owner: m.id });
+  const f = ctx.engine.stock(kind, { id: `mate-${m.id}`, name: mm.name, owner: m.id });
+  // A printed pattern the neighbour fitted at the bench goes below with the machine (machineFor reads it from the yard).
+  const b = patternBuild(m.machine ? machineFor(ctx, m.id) : mm, kind);
+  if (b) f.build = b;
+  return f;
 }
 export function faceConfig(ctx: Ctx): FaceConfig | null {
   const d = slice(ctx).descent; const p = pendingFace(ctx);
@@ -1111,6 +1116,9 @@ export function resolveFace(ctx: Ctx, o: FaceOutcome): void {
   const s = slice(ctx); const d = s.descent; const p = pendingFace(ctx);
   if (!d || !p) return;
   const { face, chamber } = p; const level = d.level; const H = horizonOf(level);
+  // The yard keeps the machine's record (works/places/lines/bench.ts): the face goes on it with the yard's note.
+  const cfg = faceConfig(ctx);
+  if (cfg && o.note) ctx.emit("deep.faceFought", { title: cfg.title, level, seed: cfg.seed, player: cfg.player, units: cfg.units, won: o.won, how: o.how, beats: o.beats, note: o.note });
   // Won, lost or left, the Ganger's fight is the one a new operator is told about. No face after it says it again.
   if (isGanger(face)) s.taught = true;
   const rnd = mulberry(hashStr(`loot:${d.pending!.seed}`));
@@ -1925,12 +1933,13 @@ export function askToRide(ctx: Ctx, id: string): { came: boolean; line: string }
   return { came: true, line: `${r.name} comes to the cage with ${here.machine} and will ride down with you this shift: one winder's check for the two of you, half each.` };
 }
 /** An understudy's own machine, as the yard keeps it (read defensively: the yard may not have one for them). */
-export function machineFor(ctx: Ctx, id: string): { name: string; kind: Kind } {
-  const l = ctx.state.places.lines as { machines?: Record<string, { name?: unknown; kind?: unknown }> } | undefined;
+export function machineFor(ctx: Ctx, id: string): { name: string; kind: Kind; pattern?: string } {
+  const l = ctx.state.places.lines as { machines?: Record<string, { name?: unknown; kind?: unknown; pattern?: unknown }> } | undefined;
   const m = l && typeof l === "object" ? l.machines?.[id] : undefined;
   const kind = m && typeof m.kind === "string" && (KINDS as string[]).includes(m.kind) ? (m.kind as Kind) : KINDS[hashStr(`machine:${id}`) % KINDS.length]!;
   const name = m && typeof m.name === "string" && m.name ? m.name : `${(ctx.resident(id)?.name ?? id).split(" ")[0]!.toUpperCase()}'S ${kind.toUpperCase()}`;
-  return { name, kind };
+  // The printed pattern the yard says it carries (works/engine/printed.ts, patternBuild reads it back).
+  return m && m.kind === kind && typeof m.pattern === "string" ? { name, kind, pattern: m.pattern } : { name, kind };
 }
 /** "Saturday 14.00" for an absolute whistle in this era; "after the Audit" for one beyond it. */
 function cageHour(ctx: Ctx, at: number): string {

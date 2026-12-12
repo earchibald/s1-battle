@@ -12,6 +12,7 @@ import {
   type Ctx, type DocketLine, type Fixture, type Good, type Resident, type Stray, type WorksLine,
 } from "../../core/types";
 import { CLASSES, KINDS, type ClassLetter, type Fighter, type Kind } from "../../engine/api";
+import { patternBuild } from "../../engine/printed";
 import {
   BOUNTY, FILE_POINTS, FIRSTS, FIRST_IN_TOWN_CREDITS, FIRST_PAY, KILL_PLATE_WORTH, HORIZONS, MAINS, MAIN_IDS, MARK2_REWARD, MARK_AT, MARK_FROM, MARK_NAMES, MARK_NOTICE_SHIFTS,
   MARK_WIN, MAX_ABROAD, PARTY_BOUNTY, PARTY_CRATES, PARTY_NAME, SEAM_STRAYS, THREE_SHIFTS, WANTS,
@@ -759,7 +760,10 @@ function holderFighter(ctx: Ctx, line: WorksLine): Fighter {
   const kind = typeof m?.kind === "string" && (KINDS as string[]).includes(m.kind) ? (m.kind as Kind) : "saw";
   const name = typeof m?.name === "string" && m.name ? m.name : "STOCK NO. 1";
   const f = ctx.engine.stock(kind, { id: `keeper-${crewId}`, name, owner: keeper });
-  if (m?.build !== undefined && m.build !== null) f.build = m.build;
+  // A printed pattern its owner fitted at the bench (works/engine/printed.ts reads the yard's entry).
+  const pb = patternBuild(m, kind);
+  if (pb) f.build = pb;
+  else if (m?.build !== undefined && m.build !== null) f.build = m.build;
   return f;
 }
 

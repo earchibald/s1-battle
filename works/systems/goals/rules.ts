@@ -9,6 +9,8 @@ import {
 } from "../../core/types";
 // The one thing taken from the kit: toast, which returns at once when there is no page.
 import { toast } from "../../ui/kit";
+import { printedWords, type Printed } from "../../engine/printed";
+import type { Kind } from "../../engine/api";
 import {
   ASK_KINDS, COMMENDED_A_WEEK, DID, answerCratesFirst, boutsBetween, machineFor, commendedThisWeek, countCommended, dayHour, dayOnly, did, doneForOf, doorShut, lampOutSince, lapse, markObliged, mayOblige, nb, nameOf, obligedBy,
   nowAbs, openFrom, openTo, recordDone, sendAsk, understudiesAct, watchLamp, whose as possessive, type AskKind, type Slip, type YourDeed,
@@ -1120,9 +1122,11 @@ export function stateLines(ctx: Ctx, ext: DocketLine[] = []): GLine[] {
     L({ span: "tonight", text: `File a claim on Line ${l.id} (${l.good}), held by ${l.gang.name}, Class ${l.gang.grade} ${l.gang.kind}.`, pay: `the line's ${l.good} each shift while you hold it`, charge: USUAL.lines!.charge, about: true, go: { place: "lines" }, worth: 120 - 12 * classIdx(l.gang.grade) });
   }
   const held = st.lines.filter((l) => l.holder === st.player.crewId);
-  for (const l of held.slice(0, 2)) {
-    const days = (l.hearing.day - ctx.day() + 7) % 7;
-    L({ span: "week", text: `Line ${l.id} hearing ${days === 0 ? "today" : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][l.hearing.day]} ${WHISTLE_AT[l.hearing.whistle]}. Your crew keeps it or loses it there.`, pay: `${l.good} each shift while held`, go: { place: "lines" }, mark: days === 0 });
+  // While the Audit marches no hearing between crews is held: the Audit's own docket lines name the units that file.
+  for (const l of ctx.mod(MOD.auditMarch, 0) >= 1 ? [] : held.slice(0, 2)) {
+    const at = nextLineHearing(l, cur), hr = { day: Math.floor((at % SHIFTS_PER_WEEK) / 3), whistle: at % 3 };
+    const today = ctx.day(at) === ctx.day() && at - cur < 3;
+    L({ span: "week", text: `Line ${l.id} hearing ${today ? "today" : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][hr.day]} ${WHISTLE_AT[hr.whistle]}. Your crew keeps it or loses it there.`, pay: `${l.good} each shift while held`, go: { place: "lines" }, mark: today });
   }
 
   // Strays: denned ones can be cleared from the yard; ones below are walking up.
@@ -1661,6 +1665,8 @@ export interface ResidentCard {
   fights: string[];
   /** Their trade in the Company's words, and their machine with its build. */
   trade: string; machine: string;
+  /** Their machine refitted at the bench since it last fought in public, in words, or null. */
+  refit: string | null;
   /** What they are best known for this era, or null before they have done anything. */
   known: string | null;
   /** Their era in sentences; Register entries (the first few, and how many more); their latest notices; eras gone by. */
@@ -1737,6 +1743,21 @@ export function machineWords(ctx: Ctx, owner: string, m: { name: string; kind: s
     const text = typeof ctx.engine.brief === "function" ? ctx.engine.brief(f) : `${m.name}, ${m.kind}, ${d.points} of ${budget} points`;
     return { text, points: d.points, budget, own: /own pattern/.test(text) };
   } catch { return { text: `${m.name}, ${m.kind}`, points: 60, budget: 60, own: false }; }
+}
+/**
+ * A neighbour's machine refitted at the bench since it last fought in public (the yard keeps the refit and the last
+ * fight, `state.places.lines.refits` and `.fought`, read here defensively): what it is now, what it was tried against.
+ */
+export function refitLine(ctx: Ctx, id: string): string | null {
+  const L = (ctx.state.places as Record<string, any>).lines;
+  const r = L?.refits?.[id] as { abs: number; kind: Kind; was: Kind; pattern: Printed; against: string; p0: number; p1: number } | undefined;
+  if (!r || typeof r.abs !== "number" || typeof r.kind !== "string") return null;
+  const fought = Number(L?.fought?.[id]);
+  if (Number.isFinite(fought) && fought > r.abs) return null;
+  let what = `${r.kind}`;
+  try { what = printedWords(r.kind, r.pattern); } catch { /* a pattern this build does not know */ }
+  const day = shortWhen(((r.abs % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA).split(" ")[0];
+  return `Now ${what}${r.was !== r.kind ? `, in place of a ${r.was}` : ""}, fitted ${day}. Tried against ${r.against}: ${Math.round(r.p1 * 100)} in 100, from ${Math.round(r.p0 * 100)}.`;
 }
 export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   const st = ctx.state, era = st.clock.era;
@@ -1841,7 +1862,7 @@ export function residentCard(ctx: Ctx, id: string): ResidentCard | null {
   // The Tote's line in the era is said under fights and slips when there is one there.
   const eraLines = eraSentences(t).filter((x) => !(fights.some((f) => /at the Tote/.test(f)) && /^Had \d+ bets? settled at the Tote/.test(x)));
   return {
-    r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, known, standing, fights,
+    r, crew: crew?.name ?? "", mate: r.crewId === st.player.crewId, trade: tradeWords(r, t), machine, refit: refitLine(ctx, r.id), known, standing, fights,
     era: eraLines, entries, moreEntries: Math.max(0, all.length - entries.length), deeds, past: [...p.past].reverse(), holds, between, betweenRows: rows, commended: t.commended,
     lamp, plate: N.plates[r.id] ?? null, shutByYou: doorShut(N, "you", r.id), pin: pinWords(ctx, r.id),
     answers: answersLine(ctx, r.id), answersWhy: answersWhy(ctx, r.id), manner: MANNER_WORDS[safeManner(ctx, r.id)] ?? "Even",
@@ -1968,6 +1989,12 @@ export function auditJob(by: Record<DocketLine["span"], GLine[]>): GLine | undef
   const urgency = (l: GLine) => (l.span === "tonight" ? 3 : /(turn|say) is unspent/i.test(l.text) ? 2 : l.span === "week" ? 1 : 0);
   return lines.sort((a, b) => urgency(b) - urgency(a))[0];
 }
+/** A line's next weekly hearing after shift `s`: its hour, or the hour its keeper has set once that is in force (lines owns both). */
+function nextLineHearing(l: { hearing: { day: number; whistle: number }; hearingNext?: { day: number; whistle: number; from: number } }, s: number): number {
+  const after = (hr: { day: number; whistle: number }, x: number) => { let H = x - (x % SHIFTS_PER_WEEK) + hr.day * 3 + hr.whistle; if (H <= x) H += SHIFTS_PER_WEEK; return H; };
+  const H = after(l.hearing, s), p = l.hearingNext;
+  return p && (H >= p.from || s >= p.from - 1) ? after(p, Math.max(s, p.from - 1)) : H;
+}
 export interface Dated2 { shift: number; when: string; what: string; go?: { place: string; sub?: string }; yours?: boolean; /** The countdown to the gates, which leads the strip. */ gates?: boolean }
 /**
  * The dated things of the week ahead, in time order: your crew's fights, your lines' hearings, the train, the mains,
@@ -1994,8 +2021,7 @@ export function weekStrip(ctx: Ctx): Dated2[] {
   // While the Audit marches the gangs' weekly claims stand down: a held line is heard only when a unit files on it.
   const marching = ctx.mod(MOD.auditMarch, 0) >= 1;
   for (const l of marching ? [] : st.lines.filter((x) => x.holder === st.player.crewId)) {
-    let at = w0 + l.hearing.day * 3 + l.hearing.whistle;
-    if (at <= cur) at += SHIFTS_PER_WEEK;
+    const at = nextLineHearing(l, cur);
     if (!out.some((o) => o.shift === at && o.what.includes(`Line ${l.id}`))) add(at, `Line ${l.id} hearing: your crew keeps it or loses it`, { place: "lines" }, true);
   }
   for (const base of [w0, w0 + SHIFTS_PER_WEEK]) {

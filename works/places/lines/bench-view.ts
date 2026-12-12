@@ -11,8 +11,13 @@ import {
   FIT_CHARGE, SERIES_N, againstLabel, benchDraft, demoDraft, draftFighter, entryWords, fitBuild, fittedBuild, formLine, inHand, keepFifty, keeperOf, lastFifty, lastTrial,
   recordOf, sameBuild, setDraft, sparringCrews, startFifty, takeInHand, tryOut, type Fifty, type Trial,
   PATTERN_PREFIX, patternFighter, patternLabel, patternsGiven,
+  entryById, fightWords, latestNote, noteOpponent, noteText, openNote, type FormEntry,
 } from "./bench";
 import { KIND_NOTE, PRACTICE_CHARGE, SHED_BRASS, hourLabel, machineOf, mmss, slice, type Machine } from "./rules";
+import { auditLine, canStand, chance, crewName, keeperOf as keeperIdOf, playerFighter, residentMachine, auditSealed, standFor, unkept, whoName } from "./rules";
+import { filedAt, sealsAt } from "../../systems/audit/rules";
+import { PRINTED, printedPattern, printedWords, type Printed } from "../../engine/printed";
+import type { Fixture } from "../../core/types";
 
 type Rule = BenchBuild["logic"]["rules"][number];
 type Cond = Rule["when"][number];
@@ -21,6 +26,21 @@ let editing = -1;
 let against: string = "A";
 let againstKind: Kind = "saw";
 let demoDone = false;
+/** An opponent from the yard's note: the machine a noted fight was against, by the record entry's id. */
+const NOTE_PREFIX = "note:";
+/** The bench is to open at a note (the entry's id, or null for the one the docket carries); undefined when not. */
+let atNote: string | null | undefined;
+/** The note the bench was last opened at, shown at its head while it is the sheet's opponent. */
+let shownNote: string | null = null;
+/** Open the bench at a note's rule, with its opponent chosen and the fifty run against it, at the next draw. */
+export function benchAtNote(entryId: string | null): void { atNote = entryId; }
+/** An opponent from the Audit: the unit posted on a claim, by the claim's fixture id. */
+const UNIT_PREFIX = "unit:";
+let atUnit: string | undefined;
+/** Open the bench with the Audit's unit on a claim chosen as the opponent and the fifty run against it, at the next draw. */
+export function benchAtUnit(fixtureId: string): void { atUnit = fixtureId; }
+/** The Audit's claim by its fixture id, heard or not (it stays on the calendar until the gates). */
+const auditFx = (ctx: Ctx, id: string): Fixture | undefined => ctx.state.fixtures.find((f) => f.by === "audit" && f.id === id);
 
 /** A share as a percentage. A last blow can be worth more condition than was left, so shares are capped at the whole. */
 const pct = (x: number) => `${Math.round(Math.min(1, Math.max(0, x)) * 100)}%`;
@@ -43,6 +63,28 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
   if (demo && !demoDone) { demoDone = true; takeInHand(ctx, "bench"); setDraft(ctx, demoDraft()); editing = 1; }
   const root = h("div");
   el.append(root);
+  // Taken to the bench from the yard's note: the rule it names is open, the machine it met is the opponent, and the
+  // fifty trials start at once.
+  let runFifty = false, scrollTo = false;
+  if (atNote !== undefined) {
+    const e = atNote ? entryById(ctx, atNote) : openNote(ctx) ?? latestNote(ctx);
+    atNote = undefined;
+    if (e?.note) {
+      takeInHand(ctx, e.m);
+      shownNote = e.id;
+      against = NOTE_PREFIX + e.id;
+      const d0 = benchDraft(ctx, e.m);
+      editing = e.note.blame && e.note.rule ? d0.logic.rules.findIndex((r) => r.id === e.note!.rule!.id) : -1;
+      runFifty = !!noteOpponent(ctx, e);
+      scrollTo = true;
+    }
+  }
+  // Sent from the Audit's posted unit: the bench machine on the sheet, the unit as the opponent, the fifty at once.
+  if (atUnit !== undefined) {
+    const fx = auditFx(ctx, atUnit);
+    atUnit = undefined;
+    if (fx) { takeInHand(ctx, "bench"); against = UNIT_PREFIX + fx.id; editing = -1; runFifty = true; scrollTo = true; }
+  }
   let handle: { stop(): void } | null = null;
   let cancelJob: (() => void) | null = null;
   const stop = () => {
@@ -71,6 +113,12 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
     // ---------------------------------------------------------------- which machine, and its record
     const sl = slice(ctx);
     const sheetOf = (x: Machine) => (sameBuild(benchDraft(ctx, x), fittedBuild(ctx, x)) ? "" : ", sheet changed");
+    // The note the bench was opened at, on the advice paper, while its machine is the sheet's opponent.
+    const shown = shownNote && against === NOTE_PREFIX + shownNote ? entryById(ctx, shownNote) : null;
+    if (shown?.note) root.append(noteHead(ctx, shown, d));
+    // The Audit's unit the bench was opened at, while it is the sheet's opponent.
+    const unitFx = against.startsWith(UNIT_PREFIX) ? auditFx(ctx, against.slice(UNIT_PREFIX.length)) : undefined;
+    if (unitFx && m === "bench") root.append(unitHead(ctx, unitFx, (b) => { setDraft(ctx, b, "bench"); editing = -1; runFifty = true; paint(); }));
     root.append(panel(`Sheet in hand: ${mach.name}`,
       sl.shed
         ? row(h("span", "Work on "),
@@ -78,7 +126,7 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
             () => { takeInHand(ctx, x); editing = -1; paint(); }, { tone: x === m ? "go" : "plain" })),
           h("span.dim", ` Only ${machineOf(ctx, "bench").name} goes into a hearing.`))
         : note(`One machine. A second for the shed costs ${SHED_BRASS} brass (below); it is built here on the same 60 points, works below and on the floors, and never goes into a hearing.`),
-      recordPanel(ctx, m),
+      recordPanel(ctx, m, (id) => { benchAtNote(id); paint(); }),
     ));
 
     // ---------------------------------------------------------------- parts and techniques
@@ -123,11 +171,13 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
 
     // ---------------------------------------------------------------- the rule tree
     const rules = d.logic.rules;
+    const named = shown?.note?.blame ? shown.note.rule?.id : undefined;
     const ruleRows = rules.map((r, i) => {
       const missing = !d.techniques.includes(r.maneuver);
       return [
         `${i + 1}`,
-        h("span", ruleWords(r), missing ? h("span", " ", tag("technique not fitted", "bad")) : null, drivingOf(r) !== "steady" ? h("span", " ", tag("weaving", "dim")) : null),
+        h("span", ruleWords(r), missing ? h("span", " ", tag("technique not fitted", "bad")) : null, drivingOf(r) !== "steady" ? h("span", " ", tag("weaving", "dim")) : null,
+          named && r.id === named ? h("span", " ", h("span.yard-note-tag", "the yard's note")) : null),
         h("span", { style: { whiteSpace: "nowrap" } },
           button("Up", () => { [rules[i - 1], rules[i]] = [rules[i]!, rules[i - 1]!]; editing = editing === i ? i - 1 : -1; paint(); }, { disabled: i === 0 }), " ",
           button("Down", () => { [rules[i + 1], rules[i]] = [rules[i]!, rules[i + 1]!]; editing = editing === i ? i + 1 : -1; paint(); }, { disabled: i === rules.length - 1 }), " ",
@@ -181,7 +231,13 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       crews.map((c) => h("option", { value: c.id, selected: c.id === against }, c.label)));
     const kindSel = h("select", { onchange: (e: Event) => { againstKind = (e.target as HTMLSelectElement).value as Kind; } },
       eng.kinds.map((k) => h("option", { value: k, selected: k === againstKind }, k)));
+    if (unitFx) oppSel.prepend(h("option", { value: against, selected: true }, `The Audit's ${unitFx.a.name}, Class ${unitFx.a.grade ?? "?"} ${unitFx.a.kind}, Line ${auditLine(ctx, unitFx)?.id ?? ""}`));
+    const noted = against.startsWith(NOTE_PREFIX) ? entryById(ctx, against.slice(NOTE_PREFIX.length)) : null;
+    const notedOpp = noted ? noteOpponent(ctx, noted) : null;
+    if (noted && notedOpp) oppSel.prepend(h("option", { value: against, selected: true }, `As it met you: ${notedOpp.grade ? `Class ${notedOpp.grade} ${notedOpp.kind}` : `${notedOpp.name} (${notedOpp.kind})`}, ${fightWords(noted).replace(/^your /, "")}`));
     const opponent = (): Fighter => {
+      if (unitFx) return unitFx.a;
+      if (noted && notedOpp) return notedOpp;
       if ((CLASSES as string[]).includes(against)) return eng.company(againstKind, against as ClassLetter, { id: `trial-${againstKind}-${against}`, name: `Class ${against} ${againstKind}` });
       const p = against.startsWith(PATTERN_PREFIX) ? pats.find((x) => PATTERN_PREFIX + x.id === against) : undefined;
       return p ? patternFighter(ctx, p) : keeperOf(ctx, against);
@@ -230,6 +286,11 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
       fifty && fifty.sheet === JSON.stringify(d) && (fifty.m ?? "bench") === m ? fiftyTable(d, fifty, changed) : fifty ? note("The last fifty trials were run on a different sheet. Run them again for this one.") : null,
       one && (one.m ?? "bench") === m ? trialTable(ctx, one) : null,
     ));
+    if (runFifty && v.ok) { runFifty = false; fiftyBtn.click(); }
+    if (scrollTo) {
+      scrollTo = false;
+      setTimeout(() => (editing >= 0 ? root.querySelector(".claim") : root.querySelector(".bench-note"))?.scrollIntoView({ block: "center" }), 0);
+    }
 
     // ---------------------------------------------------------------- patterns given to you
     root.append(panel(`Patterns given to you (${pats.length})`,
@@ -251,15 +312,70 @@ export function drawWorkbench(el: HTMLElement, ctx: Ctx, demo = false): () => vo
   return stop;
 }
 
-/** A machine's record, as the yard keeps it: hearings, strays and watched trials, newest first. */
-function recordPanel(ctx: Ctx, m: Machine): HTMLElement {
+/**
+ * The Audit's posted unit the bench was opened at: which line it files against, when it is heard and when entries seal,
+ * what stands for the line and your machine as fitted, the Company's printed patterns that do best against it (one press
+ * puts one on the sheet), and the press that stands your machine for the line.
+ */
+function unitHead(ctx: Ctx, fx: Fixture, load: (b: BenchBuild) => void): HTMLElement {
+  const st = ctx.state, eng = ctx.engine, line = auditLine(ctx, fx), unit = fx.a, now = st.clock.shift;
+  const heard = !!fx.result || fx.shift <= now, sealed = heard || auditSealed(ctx, fx);
+  const me = playerFighter(ctx, "bench"), mine = chance(ctx, me, unit);
+  const own = !!line && line.holder === st.player.crewId;
+  const k = line?.holder ? keeperIdOf(ctx, line) : null;
+  const stands = !line?.holder ? "The line is the Company's again." : unkept(fx.b) ? "No machine stands for the line." : `${fx.b.owner === "you" ? "Your" : fx.b.owner ? `${whoName(ctx, fx.b.owner)}'s` : "The"} ${fx.b.name} (${fx.b.kind}) stands for it, form ${pc(chance(ctx, fx.b, unit))}.`;
+  // The Company's printed patterns, every kind, best first: the three that do best against this unit.
+  const tries: { kind: Kind; p: Printed; b: BenchBuild; x: number }[] = [];
+  for (const kind of eng.kinds) for (const p of PRINTED) {
+    const b = printedPattern(kind, p);
+    if (!b) continue;
+    const f = { ...eng.stock(kind, { id: "you-bench", name: me.name, owner: "you" }), build: b };
+    tries.push({ kind, p, b, x: chance(ctx, f, unit) });
+  }
+  const best = tries.sort((x, y) => y.x - x.x).slice(0, 3);
+  let press: HTMLElement | null = null;
+  if (line?.holder && !heard && fx.b.owner !== "you") {
+    const can = canStand(ctx, fx, "bench", true);
+    press = button(own ? `Put ${me.name} in for this claim (no charge)` : `Stand ${me.name} for ${crewName(ctx, line.holder)}${can.charge ? ` (${can.charge} charge)` : ""}`, () => {
+      const r = standFor(ctx, fx.id, "bench");
+      toast(r.ok ? `${me.name} stands for Line ${line.id} at ${hourLabel(ctx, fx.shift)}.` : r.why, r.ok ? "good" : "bad");
+      ctx.redraw();
+    }, { disabled: !can.ok, title: can.ok ? "Your machine as fitted fights the unit in place of the line's keeper" : can.why });
+    if (!can.ok) press = h("span", press, " ", h("span", can.why));
+  } else if (fx.b.owner === "you" && !heard) press = h("span", h("b", `${me.name} stands for the line at the hearing.`), own && k !== "you" ? ` ${k ? `${whoName(ctx, k)}'s machine keeps it after this claim.` : ""}` : "");
+  return h("div.yard-note.bench-note", h("span.yard-note-h", "THE AUDIT'S UNIT"),
+    h("b", `${unit.name}, a Class ${unit.grade ?? "?"} ${unit.kind}, against Line ${line?.id ?? "?"}${line?.holder ? ` (${crewName(ctx, line.holder)})` : ""}. `),
+    heard ? `Heard ${hourLabel(ctx, fx.shift)}${fx.result ? `: ${fx.result.summary}` : "."} ` : `Filed ${hourLabel(ctx, filedAt(fx))}, heard ${hourLabel(ctx, fx.shift)}. ${sealed ? "The entry is sealed." : `Entries seal ${hourLabel(ctx, sealsAt(fx))}.`} `,
+    stands, ` Your ${me.name} as fitted: ${pc(mine)}. The fifty trials below are against this unit.`,
+    h("div", "The Company's printed patterns that do best against it: ", ...best.flatMap((t, i) => [
+      i ? "; " : "", `${printedWords(t.kind, t.p).split(":")[0]} ${pc(t.x)} `,
+      button("On the sheet", () => load(JSON.parse(JSON.stringify(t.b)) as BenchBuild), { title: `Puts ${printedWords(t.kind, t.p)} on the sheet. It is not fitted until you fit it (${FIT_CHARGE} charge).` }),
+    ]), "."),
+    press ? h("div", press) : null);
+}
+const pc = (x: number) => `${Math.round(Math.min(1, Math.max(0, x)) * 100)}%`;
+
+/** The note the bench was opened at, on the advice paper: the fight, the beat and the rule, and what is set up below. */
+function noteHead(ctx: Ctx, e: FormEntry, d: BenchBuild): HTMLElement {
+  const n = e.note!, at = n.blame && n.rule ? d.logic.rules.findIndex((r) => r.id === n.rule!.id) : -1;
+  const set = n.blame && n.rule
+    ? at >= 0 ? `Rule ${at + 1} on the sheet is that rule, open below.` : n.rule.n === 0 ? "No rule held then: the card's foot is where a rule would go." : "That rule is no longer on the sheet."
+    : "The card is open below as it stands.";
+  return h("div.yard-note.bench-note", h("span.yard-note-h", "THE YARD'S NOTE"),
+    h("b", `On ${fightWords(e)}, against ${e.against}. `), noteText(n), h("div", `${set} The fifty trials below are against the machine it met.`));
+}
+
+/** A machine's record, as the yard keeps it: hearings, strays, faces and watched trials, newest first, each fight with its note. */
+function recordPanel(ctx: Ctx, m: Machine, onNote: (id: string) => void): HTMLElement {
   const rec = recordOf(ctx, m);
   const shown = rec.slice(0, 8);
   const mark = (r: string) => tag(r === "won" ? "won" : r === "lost" ? "lost" : "no decision", r === "won" ? "good" : r === "lost" ? "bad" : "dim");
   return h("div",
     para(h("b", "Form: "), formLine(ctx, m)),
     shown.length
-      ? table(["When", "", "Bout", "Lasted"], shown.map((e) => [hourLabel(ctx, e.shift), mark(e.result), entryWords(e), mmss(e.seconds)]))
+      ? table(["When", "", "Bout", "Lasted"], shown.map((e) => [hourLabel(ctx, e.shift), mark(e.result),
+        h("span", entryWords(e), e.note ? h("div.yard-note-line", h("span", noteText(e.note)), " ", button("Take it to the bench", () => onNote(e.id))) : null),
+        mmss(e.seconds)]))
       : null,
     note(`The yard enters every hearing, stray and watched trial this machine fights, without being asked${rec.length > shown.length ? `; ${rec.length - shown.length} older entries are on file` : ""}. The last fifty trials of the build it carries are entered beside them.`),
   );

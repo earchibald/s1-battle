@@ -7,8 +7,9 @@ import { GOOD_LABEL, GOODS, SHIFTS_PER_DAY, SHIFTS_PER_ERA, SHIFTS_PER_WEEK, typ
 import { DAYS, WHISTLES, absShift, hashStr } from "../../core/world";
 import { CLASSES, type ClassLetter, type Fighter, type FightResult, type Kind } from "../../engine/api";
 import { fit as fitEngine, legalBuild } from "../../engine/bench";
+import { PRINTED, printedOf, printedPattern, printedWords, type Printed } from "../../engine/printed";
 // The yard and the Audit are one owner's: the card reads the class of the Audit's next unit.
-import { TUNE as AUDIT_TUNE, unitClass } from "../../systems/audit/rules";
+import { TUNE as AUDIT_TUNE, MARCH_FROM as AUDIT_MARCH_FROM, filedAt, sealsAt, unitClass } from "../../systems/audit/rules";
 
 export const ID = "lines";
 /** Charge to file a sealed claim. */
@@ -34,8 +35,34 @@ export const FILE_KEEPER = 0.4;
 export const FILE_OTHER = 0.12;
 /** A present understudy asks a crew-mate to stand when the mate's machine is at least this much the better. */
 export const ASK_MARGIN = 0.08;
-/** Chance a present understudy whose machine lost its last hearing refits it to another kind. */
+/**
+ * The neighbours go to the bench. An understudy that looks in after its machine lost a hearing, or with a claim standing
+ * against a line its machine keeps (the Audit's posted unit among them, until its entries seal), tries the Company's printed patterns (works/engine/printed.ts: the three of its own
+ * kind it does not carry, and the stock pattern of one other kind drawn by seed) against the opposing machine as it last
+ * fought in public, and fits the best if that betters what it has by `margin` in the form guide's trial fights. One
+ * refit a week each, and one understudy goes to the bench a whistle. `mode` is for the measuring scripts: "random" is the
+ * rule this replaced (three times in ten after a loss, a random kind), "none" no refits at all.
+ */
+export const BENCH_TUNE: { mode: "bench" | "random" | "none"; margin: number } = { mode: "bench", margin: 0.08 };
+/** The rule BENCH_TUNE replaced, kept for measuring against: the chance a sore understudy changed to a random kind. */
 export const REFIT_AFTER_LOSS = 0.3;
+/** An understudy's refit at the bench, kept on the slice by resident id: what it fitted, against what, and the figures. */
+export interface Refit {
+  /** Absolute shift it was fitted (era and shift), and the week key (one refit a week). */
+  abs: number;
+  week: string;
+  /** The kind and printed pattern before and after. */
+  was: Kind;
+  wasPattern: Printed | null;
+  kind: Kind;
+  pattern: Printed;
+  /** The opposing machine it was tried against, in words ("your TIN OPENER (saw)"), and its owner ("company" for a gang). */
+  against: string;
+  vsWho: string;
+  /** The form guide's figure against that machine before and after. */
+  p0: number;
+  p1: number;
+}
 /** The entry for a line whose keeper was stood down and nobody put a machine in its place: a claim on it walks over. */
 export const NO_MACHINE = "NO MACHINE STOOD";
 /** {who, lineId, hearing} the player filed a sealed claim. Goals ticks its Induction row on it; the Tote prices the new hearing. */
@@ -103,8 +130,11 @@ export interface Bout {
 export interface Slice {
   claims: Claim[];
   board: Bout[];
-  /** Every understudy's own machine, by resident id. The person's is `state.player.bot`. */
-  machines: Record<string, { name: string; kind: Kind }>;
+  /**
+   * Every understudy's own machine, by resident id, with the printed pattern of its kind it carries (works/engine/printed.ts;
+   * none: the stock pattern). The person's is `state.player.bot`.
+   */
+  machines: Record<string, { name: string; kind: Kind; pattern?: Printed }>;
   /**
    * Who keeps each crew-held line, by line id: the resident whose machine took it, until its owner stands it down
    * ("" then) or a crew-mate puts their own machine in its place by their own press.
@@ -114,8 +144,21 @@ export interface Slice {
   lost: Record<string, { crewId: string; to: string; at: number }>;
   /** The week (era.week) each resident's machine last stood for a crew-mate's claim. */
   stoodFor: Record<string, string>;
-  /** Understudies whose machine lost its last hearing: they may refit when next they look in. */
+  /** Understudies whose machine lost its last hearing: they may go to the bench when next they look in. */
   sore: Record<string, number>;
+  /** The machine that beat each sore understudy's, as it fought. */
+  soreVs?: Record<string, Packed>;
+  /** Each understudy's last refit at the bench. */
+  refits?: Record<string, Refit>;
+  /**
+   * When each resident's machine last fought in public (absolute shift; a fight another place settles after the yard in
+   * the same whistle, such as the Tote's on the town ground, counts half a shift later), and the machine as it fought:
+   * its kind and the printed pattern it carried, or its own build (the person's).
+   */
+  fought?: Record<string, number>;
+  seenAs?: Record<string, { name: string; kind: Kind; pattern?: Printed | null; build?: unknown }>;
+  /** The question each understudy last put to the bench (its machine and the opposing one), so it is not put twice. */
+  asked?: Record<string, string>;
   /** The residents whose day-sheet box a fixture has taken, by fixture id (visit.md: a machine at a hearing has that whistle's box). */
   boxed?: Record<string, string[]>;
   /** Cached win chances, by pair key. */
@@ -137,6 +180,10 @@ export interface Slice {
   oneSide?: number;
   /** Hearings re-timed by a stamped form T-4, by line id: the weekly hearing at `from` is heard at `to`. */
   retimed?: Record<string, { from: number; to: number; by: string }>;
+  /** The printed hour of each line whose keeper has set a new one, by line id: it goes back up when the line returns to its gang. */
+  printedHour?: Record<string, { day: number; whistle: number }>;
+  /** The week (era.week) each line's hour was last set, by line id: once a week. */
+  hourSet?: Record<string, string>;
   /** The week (era.week) each crew with no line last filed its free claim, by crew id. */
   free?: Record<string, string>;
   /** Lines a crew has lost this era, by line id: the crew and when. A member may pin winning it back (a want). */
@@ -205,11 +252,17 @@ function newMachines(ctx: Ctx): Slice["machines"] {
 
 // ---------------------------------------------------------------- time
 
-export function hearingAfter(line: WorksLine, s: number): number {
-  const off = line.hearing.day * SHIFTS_PER_DAY + line.hearing.whistle;
+/** The first shift after `s` at a weekly hour. */
+function hourAfter(hour: { day: number; whistle: number }, s: number): number {
+  const off = hour.day * SHIFTS_PER_DAY + hour.whistle;
   let H = s - (((s % SHIFTS_PER_WEEK) + SHIFTS_PER_WEEK) % SHIFTS_PER_WEEK) + off;
   if (H <= s) H += SHIFTS_PER_WEEK;
   return H;
+}
+/** The line's next hearing after shift `s` at its weekly hour, or at the hour its keeper has set once that is in force. */
+export function hearingAfter(line: WorksLine, s: number): number {
+  const H = hourAfter(line.hearing, s), p = line.hearingNext;
+  return p && (H >= p.from || s >= p.from - 1) ? hourAfter(p, Math.max(s, p.from - 1)) : H;
 }
 /**
  * The march's answer in kind (keeper three, R3): while the Company is up from the gate, a line the Audit has taken back
@@ -227,7 +280,7 @@ export function nextHearing(ctx: Ctx, line: WorksLine, s: number): number {
   if (heardDaily(ctx, line)) return s + 1;
   const H = hearingAfter(line, s);
   const r = slice(ctx).retimed?.[line.id];
-  if (r && s < r.to && (H === r.from || (s >= r.from && H === r.from + SHIFTS_PER_WEEK))) return r.to;
+  if (r && s < r.to && (H === r.from || s >= r.from)) return r.to;
   return H;
 }
 /** The hearing a claim filed now would be heard at (the docket closes CLOSE shifts before it), or null past the era's end. */
@@ -243,6 +296,65 @@ export function hourLabel(ctx: Ctx, s: number): string {
   return `${prefix} ${WHISTLES[ctx.whistle(s)]}`;
 }
 export function lineHour(line: WorksLine): string { return `${DAYS[line.hearing.day]}s ${WHISTLES[line.hearing.whistle]}`; }
+/** "Saturdays 22.00", or "Saturdays 22.00, then Thursdays 14.00 from Monday wk 4" while a new hour waits for its week. */
+export function lineHourText(ctx: Ctx, line: WorksLine): string {
+  const p = line.hearingNext;
+  return p ? `${lineHour(line)}, then ${DAYS[p.day]}s ${WHISTLES[p.whistle]} from Monday wk ${ctx.week(p.from)}` : lineHour(line);
+}
+
+// ---------------------------------------------------------------- the hearing hour, set by the keeper (lines.md)
+
+/**
+ * The resident whose machine keeps a line sets the day and whistle of its weekly hearing (lines.md, "Keeping a line"). The
+ * new hour is in force from the Monday after the week of the line's open hearing, the last one a claim can be filed on now,
+ * so nothing already filed, scouted, re-timed or priced at the Tote moves. Once a week for each line, and not for a week of
+ * the Audit's march, when no hearing between crews is held. When the line goes back to its gang, the printed hour goes back
+ * up. Understudies keep the hour they find.
+ */
+export function hourFrom(ctx: Ctx, line: WorksLine): number {
+  const now = ctx.state.clock.shift, H = fileableHearing(ctx, line);
+  return (Math.floor(Math.max(now, H ?? now) / SHIFTS_PER_WEEK) + 1) * SHIFTS_PER_WEEK;
+}
+export function canSetHour(ctx: Ctx, line: WorksLine, who = "you"): { ok: boolean; why: string; from: number } {
+  const from = hourFrom(ctx, line);
+  const no = (why: string) => ({ ok: false, why, from });
+  if (!line.holder || keeperOf(ctx, line) !== who) return no("The hour is set by the resident whose machine keeps the line.");
+  if (march(ctx) || from >= AUDIT_MARCH_FROM) return no("No hearing between crews is held in the Audit's march, and the gates return every line to its gang.");
+  if (slice(ctx).hourSet?.[line.id] === weekKey(ctx, ctx.state.clock.shift)) return no(`Line ${line.id}'s hour has been set once this week.`);
+  return { ok: true, why: "", from };
+}
+export function setHour(ctx: Ctx, lineId: string, day: number, whistle: number, who = "you"): { ok: boolean; why: string } {
+  const line = ctx.state.lines.find((l) => l.id === lineId);
+  if (!line) return { ok: false, why: "No such line." };
+  if (!(day >= 0 && day < 7 && whistle >= 0 && whistle < 3)) return { ok: false, why: "No such hour." };
+  const can = canSetHour(ctx, line, who);
+  if (!can.ok) return can;
+  const now = line.hearingNext ?? line.hearing;
+  if (now.day === day && now.whistle === whistle) return { ok: false, why: `Line ${line.id} is heard ${DAYS[day]}s ${WHISTLES[whistle]} already.` };
+  const sl = slice(ctx);
+  (sl.printedHour ??= {})[line.id] ??= { ...line.hearing };
+  (sl.hourSet ??= {})[line.id] = weekKey(ctx, ctx.state.clock.shift);
+  line.hearingNext = { day, whistle, from: can.from };
+  const by = whoName(ctx, who), H = fileableHearing(ctx, line);
+  const open = H !== null && H < can.from ? ` Its hearing ${hourLabel(ctx, H)} stands as it is.` : "";
+  ctx.notice(`${by} sets Line ${line.id}'s hearing to ${DAYS[day]}s ${WHISTLES[whistle]} from Monday wk ${ctx.week(can.from)}.${open}`, { cause: by, place: ID, kind: "board" });
+  return { ok: true, why: "" };
+}
+/** At each whistle: a new hour whose week has opened becomes the line's hour; a line back with its gang has its printed hour. */
+function tendHours(ctx: Ctx): void {
+  const sl = slice(ctx), now = ctx.state.clock.shift;
+  for (const line of ctx.state.lines) {
+    const p = line.hearingNext;
+    if (!line.holder) {
+      delete line.hearingNext;
+      const printed = sl.printedHour?.[line.id];
+      if (printed) { line.hearing = { ...printed }; delete sl.printedHour![line.id]; }
+    } else if (p && now >= p.from) {
+      line.hearing = { day: p.day, whistle: p.whistle };
+      delete line.hearingNext;
+    }
+  }
+}
 export function mmss(sec: number): string { const s = Math.round(sec); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 
 // ---------------------------------------------------------------- classes and entries
@@ -296,17 +408,44 @@ export function matesOf(ctx: Ctx, who: string): string[] {
   const crew = crewOf(ctx, who);
   return (ctx.crew(crew ?? "")?.members ?? []).filter((id) => id !== who);
 }
-/** A resident's own machine: the person's on the bench, or an understudy's. */
+/** A resident's own machine: the person's on the bench, or an understudy's (its printed pattern's build put back). */
 export function residentMachine(ctx: Ctx, who: string): { name: string; kind: Kind; build?: unknown } {
   if (who === "you") return ctx.state.player.bot as { name: string; kind: Kind; build?: unknown };
-  return slice(ctx).machines[who] ?? { name: "STOCK NO. 1", kind: "saw" };
+  const m = slice(ctx).machines[who];
+  if (!m) return { name: "STOCK NO. 1", kind: "saw" };
+  const b = m.pattern && m.pattern !== "stock" ? printedPattern(m.kind, m.pattern) : null;
+  return b ? { name: m.name, kind: m.kind, build: b } : { name: m.name, kind: m.kind };
+}
+/**
+ * A fighter as the board keeps it: a printed pattern's build is written as its name ("heavy"), and put back when the
+ * bout is read (`unpackF`), so thirty bouts of refitted machines do not fill the save.
+ */
+export type Packed = Fighter & { printed?: Printed };
+export function packF(f: Fighter): Packed {
+  if (f.build === undefined || f.build === null || f.grade) return f;
+  const p = printedOf(f.kind, f.build);
+  if (!p || p === "stock") return f;
+  const out: Packed = { ...f, printed: p };
+  delete out.build;
+  return out;
+}
+export function unpackF(f: Packed): Fighter {
+  if (!f.printed) return f;
+  const out: Packed = { ...f };
+  const b = printedPattern(f.kind, f.printed);
+  delete out.printed;
+  if (b) out.build = b;
+  return out;
 }
 /** A resident's machine as it would fight now. Only ever the resident's own: the person's bench machine, never the shed's. */
 export function residentFighter(ctx: Ctx, who: string): Fighter {
   if (who === "you") return playerFighter(ctx, "bench");
   const m = residentMachine(ctx, who);
   const kind = (ctx.engine.kinds.includes(m.kind) ? m.kind : "saw") as Kind;
-  return ctx.engine.stock(kind, { id: `${who}-m`, name: m.name, owner: who });
+  const f = ctx.engine.stock(kind, { id: `${who}-m`, name: m.name, owner: who });
+  // A printed pattern fitted at the bench goes to every fight the machine is asked for.
+  if (m.build !== undefined && m.build !== null && legalBuild(m.build) && (m.build as { kind?: unknown }).kind === kind) f.build = m.build;
+  return f;
 }
 /** "tab's DOORSTOP", or "your TIN OPENER" for the person. */
 export function machineWords(ctx: Ctx, who: string, you = "your"): string {
@@ -849,12 +988,181 @@ export function syncBoxes(ctx: Ctx): void {
 
 // ---------------------------------------------------------------- the Company's counter-claims
 
-/** Whether the Company files against a crew-held line at hearing H, and at what class. Deterministic, so it can be scouted. */
-export function counterRoll(ctx: Ctx, line: WorksLine, H: number): { files: boolean; grade: ClassLetter; weeks: number } {
+// ---------------------------------------------------------------- a line well kept (the depth report's fourth rule)
+
+/** A held line whose every bin holds a crate and whose dock holds this many or fewer is well kept. */
+export const KEPT_DOCK = 6;
+/**
+ * A held line with a bin empty, or this many or more on its dock, is kept poorly. 11, not 10: a box left open lets a
+ * dock stand at 10 before it carries (trade's OPEN_DOCK_CALL), and that is not itself the fault.
+ */
+export const POOR_DOCK = 11;
+/** How far the state of a line moves the gang's chance of filing at its weekly hearing, and its unit's class. */
+export const KEPT_SWING = 0.1;
+export const KEPT_CLASS = 1;
+/** For the measuring scripts only: `on` false is the rule before (the state of a line moves nothing). */
+export const KEPT_TUNE: { on: boolean } = { on: true };
+/** The whistles before a hearing at which the gang decides whether to file (the first whistle of its window). */
+export const COUNTER_AHEAD = 6;
+/**
+ * `away`: the keeper's lamp is out, so the line counts as well kept; `stands` is then what its dock and bins alone would
+ * make of it, so a screen can say what lighting the lamp would change.
+ */
+export interface Kept { state: "well" | "neutral" | "poor"; dp: number; dc: number; why: string; away?: boolean; stands?: Kept }
+/**
+ * How a held line stands with the Company at a weekly hearing, read from trade's dock and bins (state.places.trade,
+ * defensively): well kept (every bin holds a crate and the dock 6 or fewer), kept poorly (a bin empty, or 11 or more on the
+ * dock), or neither. A line whose keeper's lamp is out (not seen for a week) counts as well kept. `why` names the bin, the
+ * dock or the lamp.
+ */
+export function keptState(ctx: Ctx, line: WorksLine): Kept {
+  if (!line.holder || !KEPT_TUNE.on) return { state: "neutral", dp: 0, dc: 0, why: "" };
+  const stands = keptByDock(ctx, line);
+  const k = keeperOf(ctx, line);
+  if (k && !ctx.lampLit(k)) return { state: "well", dp: -KEPT_SWING, dc: -KEPT_CLASS, why: `${k === "you" ? "your" : `${whoName(ctx, k)}'s`} lamp is out`, away: true, stands };
+  return stands;
+}
+/** The line judged on its dock and bins alone, as if its keeper were about. */
+function keptByDock(ctx: Ctx, line: WorksLine): Kept {
+  const neutral = (why: string): Kept => ({ state: "neutral", dp: 0, dc: 0, why });
+  const tr = (ctx.state.places?.trade as { lines?: Record<string, { dock?: unknown; bin?: Record<string, unknown> }> } | undefined)?.lines?.[line.id];
+  if (!tr || typeof tr !== "object") return neutral("");
+  const dock = Number(tr.dock) || 0;
+  const bins = Object.entries(tr.bin ?? {}).filter(([g]) => GOODS.includes(g as Good)).map(([g, n]) => ({ g: g as Good, n: Number(n) || 0 }));
+  const empty = bins.filter((b) => b.n <= 0);
+  if (empty.length) return { state: "poor", dp: KEPT_SWING, dc: KEPT_CLASS, why: `the ${empty.map((b) => GOOD_LABEL[b.g]).join(" and ")} bin${empty.length > 1 ? "s are" : " is"} empty` };
+  if (dock >= POOR_DOCK) return { state: "poor", dp: KEPT_SWING, dc: KEPT_CLASS, why: `${dock} crates on the dock` };
+  if (dock <= KEPT_DOCK) return { state: "well", dp: -KEPT_SWING, dc: -KEPT_CLASS, why: bins.length ? `no bin empty and ${dock} crates on the dock` : `${dock} crates on the dock` };
+  return neutral(`${dock} crates on the dock`);
+}
+/** "Dock 8 of 12; grit bin 2, coolant bin 0", from trade's state, defensively. */
+export function dockText(ctx: Ctx, line: WorksLine): string {
+  const tr = (ctx.state.places?.trade as { lines?: Record<string, { dock?: unknown; bin?: Record<string, unknown> }> } | undefined)?.lines?.[line.id];
+  if (!tr) return "";
+  const bins = Object.entries(tr.bin ?? {}).filter(([g]) => GOODS.includes(g as Good)).map(([g, n]) => `${GOOD_LABEL[g as Good]} bin ${Number(n) || 0}`);
+  return `Dock ${Number(tr.dock) || 0} of 12${bins.length ? `; ${bins.join(", ")} of 4` : ""}`;
+}
+/** The adjustment in the Company's words: "10 lower and a class lower", "10 higher and a class higher". */
+export function keptWords(k: Kept): string {
+  if (k.state === "neutral") return "no change";
+  return k.state === "well" ? `chance ${Math.round(KEPT_SWING * 100)} lower, unit a class lower` : `chance ${Math.round(KEPT_SWING * 100)} higher, unit a class higher`;
+}
+/**
+ * Whether the Company files against a crew-held line at hearing H, and at what class. Deterministic, so it can be scouted.
+ * The chance grows with the weeks the line has been held (30 in 100 and 12 a week, to 85); a line well kept as the gang
+ * decides takes 10 off it and its unit a class lower, a line kept poorly 10 on and a class higher (`kept`, the line as it
+ * stands now unless given). The Audit's posted units are another path (systems/audit) and are never moved by this.
+ */
+export function counterRoll(ctx: Ctx, line: WorksLine, H: number, kept: Kept = keptState(ctx, line)): { files: boolean; grade: ClassLetter; weeks: number; p: number; kept: Kept; r: number } {
   const weeks = Math.max(1, Math.round((H - (line.heldSince ?? H - SHIFTS_PER_WEEK)) / SHIFTS_PER_WEEK));
-  const p = Math.min(0.85, 0.3 + 0.12 * weeks);
+  const p = Math.max(0.05, Math.min(0.95, Math.min(0.85, 0.3 + 0.12 * weeks) + kept.dp));
   const r = (hashStr(`${ctx.state.seed}:${ctx.state.clock.era}:counter:${line.id}:${H}`) % 10000) / 10000;
-  return { files: !!line.holder && r < p, grade: shiftClass(line.gang.grade, weeks - 1 + classShift(ctx).n), weeks };
+  return { files: !!line.holder && r < p, grade: shiftClass(line.gang.grade, weeks - 1 + classShift(ctx).n + kept.dc), weeks, p, kept, r };
+}
+/** " Kept poorly (the cells bin is empty): 10 higher and a class higher.", or " Neither well nor poorly kept (the dock holds 8, over 6)." */
+export function keptHow(k: Kept): string {
+  if (k.state === "neutral") return k.why ? ` Neither well nor poorly kept (${k.why}).` : "";
+  if (k.away) return ` Counted well kept because ${k.why}: a line whose keeper is away a week counts as well kept, whatever its dock and bins (${keptWords(k)}).${k.stands && k.stands.state !== "well" && k.stands.why ? ` On its dock and bins alone it would be ${keptName(k.stands)} (${k.stands.why}).` : ""}`;
+  return ` ${k.state === "well" ? "Well" : "Poorly"} kept (${k.why}): ${keptWords(k)}.`;
+}
+/** "well kept", "poorly kept", "neither well nor poorly kept". */
+export function keptName(k: Kept): string {
+  return k.state === "well" ? "well kept" : k.state === "poor" ? "poorly kept" : "neither well nor poorly kept";
+}
+/** "52 in 100, with a Class E unit." and how the line is kept. */
+export function keptLine(roll: { p: number; grade: ClassLetter; kept: Kept }): string {
+  return `${Math.round(roll.p * 100)} in 100, with a Class ${roll.grade} unit.${keptHow(roll.kept)}`;
+}
+/** The whistle at which the gang decides on the hearing at H (never later than the docket's close). */
+export function counterAt(H: number): number { return H - COUNTER_AHEAD; }
+/**
+ * The gang's decision on `line`'s next hearing, as the line stands: null once it has decided, or with no hearing ahead.
+ * The gang decides at the first whistle of its window (`counterAt`) on the line as the whistle before it left it, so `at`
+ * is the last whistle whose boxes still count.
+ */
+export function counterPreview(ctx: Ctx, line: WorksLine): { H: number; at: number; roll: ReturnType<typeof counterRoll> } | null {
+  if (!line.holder || march(ctx)) return null;
+  const now = ctx.state.clock.shift, H = nextHearing(ctx, line, now);
+  if (H >= SHIFTS_PER_ERA || slice(ctx).counter[line.id] === H || H - now < CLOSE) return null;
+  return { H, at: Math.max(now, counterAt(H) - 1), roll: counterRoll(ctx, line, H) };
+}
+
+// ---------------------------------------------------------------- chalk on the dock (the depth report's sixth rule)
+
+/**
+ * The owner of a line's keeper chalks one instruction on its dock; a crew-mate may change it while the keeper's lamp is
+ * out. Kept in the shared flags (`chalk.<line>` = "mark|crew|who|whistle"), where trade reads it: a box left open and an
+ * understudy's carry off the dock obey it, and a posting made by hand overrides it.
+ */
+export type Chalk = "feed" | "sell" | "town" | "leave";
+export const CHALKS: Chalk[] = ["feed", "sell", "town", "leave"];
+export const CHALK_LABEL: Record<Chalk, string> = { feed: "FEED", sell: "SELL", town: "HOME FOR THE TOWN", leave: "LEAVE" };
+/** What each mark does, in one line for the board. */
+export const CHALK_DOES: Record<Chalk, string> = {
+  feed: "a hold goes to the crew's emptiest bin that takes it, and is sold if no bin has room",
+  sell: "a hold goes to the best Company bin or the gate",
+  town: "a hold goes home to the carrier's store as the town's crates, for the scheme or the train",
+  leave: "nothing comes off the dock unless someone posts it: a full dock stops the line",
+};
+export function chalkOf(ctx: Ctx, line: WorksLine): { mark: Chalk; by: string; at: number } | null {
+  const raw = ctx.state.flags?.[`chalk.${line.id}`];
+  if (typeof raw !== "string" || !line.holder) return null;
+  const [mark, crew, by, at] = raw.split("|");
+  if (!CHALKS.includes(mark as Chalk) || crew !== line.holder) return null;
+  return { mark: mark as Chalk, by: by ?? "", at: Number(at) || 0 };
+}
+/** Whether `who` may chalk `line`'s dock: the owner of its keeper, or a crew-mate while the keeper's lamp is out. */
+export function mayChalk(ctx: Ctx, line: WorksLine, who: string): { ok: boolean; why: string } {
+  if (!line.holder || crewOf(ctx, who) !== line.holder) return { ok: false, why: "Only the crew that holds the line chalks its dock." };
+  const k = keeperOf(ctx, line);
+  if (k === who) return { ok: true, why: "" };
+  if (!k || !ctx.lampLit(k)) return { ok: true, why: "" };
+  return { ok: false, why: `${whoName(ctx, k)}'s machine keeps it and ${whoName(ctx, k)}'s lamp is lit: the chalk is theirs.` };
+}
+export function setChalk(ctx: Ctx, lineId: string, who: string, mark: Chalk): string | null {
+  const line = ctx.state.lines.find((l) => l.id === lineId);
+  if (!line) return "No such line.";
+  if (!CHALKS.includes(mark)) return "No such mark.";
+  const may = mayChalk(ctx, line, who);
+  if (!may.ok) return may.why;
+  const was = chalkOf(ctx, line);
+  if (was?.mark === mark) return null;
+  ctx.state.flags[`chalk.${line.id}`] = `${mark}|${line.holder}|${who}|${absShift(ctx.state.clock.era, ctx.state.clock.shift)}`;
+  if (who === "you") ctx.seen("you");
+  if (line.holder === ctx.state.player.crewId && who !== "you")
+    ctx.notice(`${whoName(ctx, who)} chalked ${CHALK_LABEL[mark]} on the Line ${line.id} dock${was ? `, where it read ${CHALK_LABEL[was.mark]}` : ""}.`, { cause: whoName(ctx, who), place: ID, kind: "board" });
+  return null;
+}
+/**
+ * An understudy's chalk, by habit (so the town is not uniform): a builder HOME FOR THE TOWN, a hauler SELL, anyone else
+ * FEED where a line of its crew's eats the good, else SELL. Nobody chalks LEAVE by rule.
+ */
+export function chalkRule(ctx: Ctx, who: string, line: WorksLine): Chalk {
+  const habit = ctx.resident(who)?.habit;
+  if (habit === "builder") return "town";
+  if (habit === "hauler") return "sell";
+  const crew = crewOf(ctx, who);
+  return ctx.state.lines.some((l) => l.holder === crew && l.id !== line.id && feedsOn(l.good, line.good)) ? "feed" : "sell";
+}
+const RECIPE_IN: Record<string, string[]> = { plate: ["grit"], windings: ["plate"], cells: ["windings", "coolant"], lenses: ["grit", "coolant"], toolsteel: ["plate", "cells"] };
+/** Whether a line making `maker` eats `good` (the works plan's recipes, as trade has them). */
+function feedsOn(maker: Good, good: Good): boolean { return (RECIPE_IN[maker] ?? []).includes(good); }
+/**
+ * At each whistle: an understudy whose machine keeps a line with nothing chalked chalks it by its rule when it looks in;
+ * a crew-mate who looks in while the keeper's lamp is out and finds LEAVE chalked over a dock of 10 or more chalks its
+ * own rule, so a dock does not stop for want of a hand.
+ */
+function simChalk(ctx: Ctx): void {
+  const tr = ctx.state.places?.trade as { lines?: Record<string, { dock?: unknown }> } | undefined;
+  for (const line of ctx.state.lines) {
+    if (!line.holder) continue;
+    const k = keeperOf(ctx, line), c = chalkOf(ctx, line);
+    if (!c && k && k !== "you" && ctx.present(k)) { setChalk(ctx, line.id, k, chalkRule(ctx, k, line)); continue; }
+    if (c?.mark === "leave" && k && !ctx.lampLit(k) && (Number(tr?.lines?.[line.id]?.dock) || 0) >= 10) {
+      const mate = (ctx.crew(line.holder)?.members ?? []).find((m) => m !== "you" && m !== k && ctx.present(m));
+      if (mate) setChalk(ctx, line.id, mate, chalkRule(ctx, mate, line));
+    }
+  }
 }
 function companyCounterClaims(ctx: Ctx): void {
   const sl = slice(ctx);
@@ -867,10 +1175,14 @@ function companyCounterClaims(ctx: Ctx): void {
     if (H >= SHIFTS_PER_ERA || H - now > 6 || H - now < CLOSE || sl.counter[line.id] === H) continue;
     sl.counter[line.id] = H;
     const roll = counterRoll(ctx, line, H);
-    if (!roll.files) continue;
-    sl.claims.push({ id: `c${ctx.state.clock.era}.${line.id}.${H}.company`, lineId: line.id, crewId: "company", who: "company", grade: roll.grade, hearing: H, filed: now });
     const mine = line.holder === ctx.state.player.crewId;
-    ctx.notice(`The Company files a claim on Line ${line.id} (${GOOD_LABEL[line.good]}), held by ${crewName(ctx, line.holder)}: Class ${roll.grade} ${line.gang.kind}, heard ${hourLabel(ctx, H)}.`,
+    const how = roll.kept.state === "neutral" ? "" : ` The line ${roll.kept.away ? "counted as well kept" : `was ${roll.kept.state === "well" ? "well" : "poorly"} kept`} (${roll.kept.why}): its chance was ${Math.round(KEPT_SWING * 100)} ${roll.kept.state === "well" ? "lower" : "higher"} and its unit a class ${roll.kept.state === "well" ? "lower" : "higher"}.`;
+    if (!roll.files) {
+      if (mine && roll.kept.state === "well") ctx.notice(`The gang on Line ${line.id} stands down for the ${hourLabel(ctx, H)} hearing.${how}`, { cause: line.gang.name, place: ID, kind: "board" });
+      continue;
+    }
+    sl.claims.push({ id: `c${ctx.state.clock.era}.${line.id}.${H}.company`, lineId: line.id, crewId: "company", who: "company", grade: roll.grade, hearing: H, filed: now });
+    ctx.notice(`The Company files a claim on Line ${line.id} (${GOOD_LABEL[line.good]}), held by ${crewName(ctx, line.holder)}: Class ${roll.grade} ${line.gang.kind}, heard ${hourLabel(ctx, H)}.${mine ? how : ""}`,
       { cause: line.gang.name, place: ID, kind: mine ? "hooter" : "board" });
   }
 }
@@ -996,15 +1308,154 @@ function simRelieve(ctx: Ctx): void {
   }
 }
 
-/** A present understudy whose machine lost its last hearing may refit it as another kind. */
-function simRefit(ctx: Ctx): void {
+/**
+ * A resident's machine as it last fought in public: a hearing, the Audit's claim, a stray at the lines, or a fight
+ * another place put on the calendar (the Tote's on the town ground). One that has never fought in public is known as
+ * issued, the stock pattern of its kind.
+ */
+export function publicMachine(ctx: Ctx, who: string): Fighter {
+  const m = residentMachine(ctx, who), seen = slice(ctx).seenAs?.[who];
+  const kind = ((seen && ctx.engine.kinds.includes(seen.kind)) ? seen.kind : ctx.engine.kinds.includes(m.kind) ? m.kind : "saw") as Kind;
+  const f = ctx.engine.stock(kind, { id: `${who}-seen`, name: seen?.name ?? m.name, owner: who });
+  delete f.build;
+  const b = seen ? (seen.pattern ? printedPattern(kind, seen.pattern) : seen.pattern === null ? seen.build : undefined) : undefined;
+  if (b !== undefined && b !== null && legalBuild(b)) f.build = b;
+  return f;
+}
+/** "your TIN OPENER (saw)", "mara's BRADAWL (ram)" or "the Company's Class D hammer": a machine named for a card. */
+export function vsWords(ctx: Ctx, f: Fighter): string {
+  if (f.owner === "company" || f.grade) return `the Company's Class ${f.grade ?? "?"} ${f.kind}`;
+  return `${f.owner === "you" ? "your" : f.owner ? `${whoName(ctx, f.owner)}'s` : "a"} ${f.name} (${f.kind})`;
+}
+const absNow = (ctx: Ctx) => absShift(ctx.state.clock.era, ctx.state.clock.shift);
+/** A resident's machine fought in public at `at` (absolute shift): a refit before it is no longer news. */
+function seenFight(ctx: Ctx, f: Fighter, at: number): void {
+  const o = f.owner;
+  if (!o || o === "company" || f.grade || unkept(f) || (o !== "you" && !ctx.resident(o))) return;
+  const sl = slice(ctx);
+  if ((sl.fought?.[o] ?? -Infinity) > at) return;
+  (sl.fought ??= {})[o] = at;
+  const pattern = printedOf(f.kind, f.build);
+  (sl.seenAs ??= {})[o] = { name: f.name, kind: f.kind, pattern, ...(pattern === null ? { build: f.build } : {}) };
+}
+/** Machines that fought at this whistle in a hearing of the yard's, the Audit's claim or a stray at the lines. */
+function foughtNow(ctx: Ctx, ...fs: Fighter[]): void { for (const f of fs) seenFight(ctx, f, absNow(ctx)); }
+/** Fights other places settled on the calendar (the Tote's on the town ground): after the yard's in their whistle. */
+function seenElsewhere(ctx: Ctx): void {
+  const era = ctx.state.clock.era;
+  for (const fx of ctx.state.fixtures ?? []) {
+    if (!fx.result || fx.by === ID || fx.by === "audit") continue;
+    for (const f of [fx.a, fx.b]) seenFight(ctx, f, absShift(era, fx.shift) + 0.5);
+  }
+}
+/** An understudy's refit at the bench, if its machine has not fought in public since: the mark the board and the card carry. */
+export function refitSince(ctx: Ctx, who: string): Refit | null {
+  const sl = slice(ctx), r = sl.refits?.[who];
+  // The bench comes after the hearings at a whistle, so a refit at the whistle a machine fought is the later of the two.
+  if (!r || (sl.fought?.[who] ?? -1) > r.abs) return null;
+  return r;
+}
+/** "Refitted Tuesday as the stock ram; it was a spinner. Tried against your TIN OPENER (saw): 54 in 100, from 38." */
+export function refitWords(ctx: Ctx, r: Refit): string {
+  const day = DAYS[ctx.day(((r.abs % SHIFTS_PER_ERA) + SHIFTS_PER_ERA) % SHIFTS_PER_ERA)] ?? "";
+  const was = r.was !== r.kind ? `; it was a ${r.was}` : "";
+  return `Refitted ${day} as ${printedWords(r.kind, r.pattern)}${was}. Tried against ${r.against}: ${pct(r.p1)} in 100, from ${pct(r.p0)}.`;
+}
+
+/** The rule this replaced, for measuring against: three times in ten after a loss, a random kind. */
+function simRefitRandom(ctx: Ctx): void {
   const sl = slice(ctx), rnd = ctx.rng("lines.refit");
   for (const who of presentUnderstudies(ctx)) {
     if (!sl.sore[who]) continue;
     delete sl.sore[who];
     const m = sl.machines[who];
-    if (m && rnd() < REFIT_AFTER_LOSS) m.kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!;
+    if (m && rnd() < REFIT_AFTER_LOSS) { m.kind = ctx.engine.kinds[Math.floor(rnd() * ctx.engine.kinds.length)]!; delete m.pattern; }
   }
+}
+
+/**
+ * The neighbours go to the bench (BENCH_TUNE). Of the understudies who look in at this whistle, one whose machine keeps
+ * a line with a claim standing against it (its docket still open) goes first, then one whose machine lost its last
+ * hearing; ties by the draw. Returns who went, and whether they fitted anything.
+ */
+export function simBench(ctx: Ctx): { who: string; fitted: boolean } | null {
+  if (BENCH_TUNE.mode === "none") { slice(ctx).sore = {}; return null; }
+  if (BENCH_TUNE.mode === "random") { simRefitRandom(ctx); return null; }
+  const sl = slice(ctx), now = ctx.state.clock.shift, wk = weekKey(ctx, now), rnd = ctx.rng("lines.bench");
+  const cands: { who: string; vs: Fighter; urgent: boolean; r: number }[] = [];
+  for (const who of presentUnderstudies(ctx)) {
+    const m = sl.machines[who];
+    if (!m) continue;
+    const r = rnd();
+    if (sl.refits?.[who]?.week === wk) { delete sl.sore[who]; continue; }
+    // A claim standing against a line its machine keeps, while the entry can still change.
+    let vs: Fighter | null = null;
+    for (const line of ctx.state.lines) {
+      if (!line.holder || keeperOf(ctx, line) !== who) continue;
+      // The Audit's posted unit, named when it filed, while the entry can still change: the bench against that unit.
+      const posted = auditClaims(ctx).find((f) => lineOfFixture(f) === line.id && !auditSealed(ctx, f));
+      if (posted) { vs = posted.a; break; }
+      const c = sl.claims.filter((x) => x.lineId === line.id && x.crewId !== line.holder && x.hearing - now >= CLOSE).sort((x, y) => x.hearing - y.hearing)[0];
+      if (!c) continue;
+      vs = c.crewId === "company" ? gangFighter(ctx, line, c.grade ?? line.gang.grade, "claim") : publicMachine(ctx, c.entrant ?? c.who);
+      break;
+    }
+    if (vs) { cands.push({ who, vs, urgent: true, r }); continue; }
+    const beat = sl.sore[who] && sl.soreVs?.[who] ? unpackF(sl.soreVs[who]!) : undefined;
+    if (beat) cands.push({ who, vs: beat, urgent: false, r });
+    else if (sl.sore[who]) delete sl.sore[who];
+  }
+  // The same question is not put to the bench twice: the machine and the one it is tried against as they were.
+  const question = (c: { who: string; vs: Fighter }) => `${formKey(residentFighter(ctx, c.who), c.vs)}`;
+  const open = cands.filter((c) => {
+    if (sl.asked?.[c.who] !== question(c)) return true;
+    delete sl.sore[c.who];
+    return false;
+  }).sort((x, y) => Number(y.urgent) - Number(x.urgent) || x.r - y.r);
+  const go = open[0];
+  if (!go) return null;
+  delete sl.sore[go.who];
+  if (sl.soreVs) delete sl.soreVs[go.who];
+  (sl.asked ??= {})[go.who] = question(go);
+  return { who: go.who, fitted: benchFor(ctx, go.who, go.vs, rnd) };
+}
+
+/** One understudy at the bench: its printed patterns tried against `vs`, and the best fitted if it is better by the margin. */
+export function benchFor(ctx: Ctx, who: string, vs: Fighter, rnd: () => number): boolean {
+  const sl = slice(ctx), m = sl.machines[who]!;
+  const cur = residentFighter(ctx, who);
+  const kind = cur.kind, carries = m.kind === kind ? m.pattern ?? "stock" : "stock";
+  const tries: { kind: Kind; pattern: Printed }[] = PRINTED.filter((p) => p !== carries && !!printedPattern(kind, p)).map((p) => ({ kind, pattern: p }));
+  const otherKinds = ctx.engine.kinds.filter((k) => k !== kind);
+  tries.push({ kind: otherKinds[Math.floor(rnd() * otherKinds.length)]!, pattern: "stock" });
+  const p0 = chance(ctx, cur, vs);
+  let best: { kind: Kind; pattern: Printed; p: number } | null = null;
+  for (const t of tries) {
+    const f: Fighter = { ...ctx.engine.stock(t.kind, { id: cur.id, name: cur.name, owner: who }) };
+    const b = t.pattern === "stock" ? null : printedPattern(t.kind, t.pattern);
+    if (b) f.build = b; else delete f.build;
+    const p = chance(ctx, f, vs);
+    if (!best || p > best.p) best = { ...t, p };
+  }
+  if (!best || best.p - p0 < BENCH_TUNE.margin - 1e-9) return false;
+  fitPattern(ctx, who, best.kind, best.pattern, vs, p0, best.p);
+  return true;
+}
+/** An understudy fits a printed pattern at the bench, by its own press: the machine, the record of the refit and a notice. */
+export function fitPattern(ctx: Ctx, who: string, kind: Kind, pattern: Printed, vs: Fighter, p0: number, p1: number): Refit | null {
+  const sl = slice(ctx), m = sl.machines[who];
+  if (!m) return null;
+  const was = m.kind, wasPattern = m.pattern ?? "stock";
+  m.kind = kind;
+  if (pattern !== "stock" && printedPattern(kind, pattern)) m.pattern = pattern; else delete m.pattern;
+  const vsWho = vs.owner ?? "company";
+  const r: Refit = { abs: absNow(ctx), week: weekKey(ctx, ctx.state.clock.shift), was, wasPattern, kind, pattern, against: vsWords(ctx, vs), vsWho, p0, p1 };
+  (sl.refits ??= {})[who] = r;
+  refreshOpen(ctx);
+  const name = whoName(ctx, who), crew = crewOf(ctx, who);
+  const mine = vsWho === "you" || crew === ctx.state.player.crewId || ctx.state.lines.some((l) => l.holder === ctx.state.player.crewId && claimsFor(ctx, l.id).some((c) => c.entrant === who || c.who === who));
+  ctx.notice(`${name} took ${m.name} to the bench. ${refitWords(ctx, r)}`, { cause: name, place: ID, kind: mine ? "hooter" : "board" });
+  return r;
 }
 
 function simStrays(ctx: Ctx): void {
@@ -1102,7 +1553,8 @@ export function fightDue(ctx: Ctx): number {
       if (winner !== "a" && c?.crewId === "company") companyClaimBeaten = true;
       // An understudy whose machine lost may refit it when next they look in.
       const loserWho = winner === "a" ? fx.b.owner : winner === "b" ? fx.a.owner : undefined;
-      if (loserWho && loserWho !== "you" && loserWho !== "company" && sl.machines[loserWho]) sl.sore[loserWho] = 1;
+      if (loserWho && loserWho !== "you" && loserWho !== "company" && sl.machines[loserWho]) { sl.sore[loserWho] = 1; (sl.soreVs ??= {})[loserWho] = packF(winner === "a" ? fx.a : fx.b); }
+      if (!unkept(fx.b)) foughtNow(ctx, fx.a, fx.b);
       if (c?.who === "you") { if (winner === "a") sl.stats.won++; else sl.stats.lost++; }
     }
     for (const fx of fxs) {
@@ -1111,7 +1563,8 @@ export function fightDue(ctx: Ctx): number {
       fx.result = { winner: b.winner === "a" ? fx.a.id : b.winner === "b" ? fx.b.id : null, seconds: b.seconds, summary: slipText(ctx, b) };
     }
     sl.claims = sl.claims.filter((c) => !fxs.some((f) => f.id === c.fixtureId));
-    sl.board.push(...bouts);
+    // The board keeps a printed pattern by its name (packF); a bout read back is unpacked.
+    sl.board.push(...bouts.map((x) => ({ ...x, a: packF(x.a), b: packF(x.b) })));
     if (!line) continue;
     const mineHeld = line.holder === ctx.state.player.crewId;
     if (best) {
@@ -1253,6 +1706,7 @@ export function clearStray(ctx: Ctx, name: string, m: Machine = "bench"): { ok: 
   const res = ctx.engine.runFight([a, b], seed);
   const winner: Bout["winner"] = res.winner === a.id ? "a" : res.winner === b.id ? "b" : null;
   const bout: Bout = { id: `s${sl.bouts}`, lineId: s.lineId ?? "", shift: ctx.state.clock.shift, era: ctx.state.clock.era, a, b, seed, aCrew: ctx.state.player.crewId, bCrew: "company", winner, seconds: res.seconds, reason: res.reason, took: false, yours: true, kind: "stray" };
+  foughtNow(ctx, a);
   if (winner === "a") {
     certify(ctx, a, b);
     ctx.state.strays = ctx.state.strays.filter((x) => x !== s);
@@ -1302,7 +1756,13 @@ export function scoutReport(ctx: Ctx, line: WorksLine, crewId = ctx.state.player
   if (!s || s.H !== H || s.crewId !== crewId || !line.holder) return null;
   if (H >= SHIFTS_PER_ERA) return "No hearing left this era.";
   const r = counterRoll(ctx, line, H);
-  return r.files ? `The gang's standing orders: files at the hearing ${hourLabel(ctx, H)} with a Class ${r.grade} ${line.gang.kind}.` : `The gang's standing orders: stands down at the hearing ${hourLabel(ctx, H)}.`;
+  const now = r.files ? `files at the hearing ${hourLabel(ctx, H)} with a Class ${r.grade} ${line.gang.kind}` : `stands down at the hearing ${hourLabel(ctx, H)}`;
+  // What the state of the line would make of the same orders: the roll is fixed, the chance it is read against is not.
+  const at = (state: Kept["state"]) => counterRoll(ctx, line, H, { state, dp: state === "well" ? -KEPT_SWING : state === "poor" ? KEPT_SWING : 0, dc: state === "well" ? -KEPT_CLASS : state === "poor" ? KEPT_CLASS : 0, why: "" });
+  const well = at("well"), poor = at("poor");
+  const turn = r.kept.state !== "well" && r.files && !well.files ? " Kept well when it decides, it would stand down."
+    : r.kept.state !== "poor" && !r.files && poor.files ? ` Kept poorly when it decides, it would file, with a Class ${poor.grade}.` : "";
+  return `The gang's standing orders: ${now}, as the line stands${r.kept.why ? ` (${r.kept.why})` : ""}.${turn}`;
 }
 /** Who bought the report on the crew's board for this line, if one is up. */
 export function scoutedBy(ctx: Ctx, line: WorksLine): string | null {
@@ -1385,6 +1845,8 @@ export const STAND_CHARGE = 9;
 export const RETAKE_FORM = 0.5;
 /** ...and against the unit the Audit would send for it next, this or more. */
 export const RETAKE_HOLD = 0.45;
+/** ...at the class the Audit would post with the line back in the town's hands, this many classes higher for a margin. */
+export const RETAKE_STEP = 1;
 /** True while Company units are up from the gate (weeks 7 and 8): the town's crews are on one side. */
 export function march(ctx: Ctx): boolean { return ctx.mod(MOD.auditMarch, 0) >= 1; }
 /** The Audit's claims on the calendar, soonest first. The Audit posts them and fights them at their whistle. */
@@ -1525,13 +1987,14 @@ function auditResults(ctx: Ctx): void {
     const lineId = lineOfFixture(fx);
     const winner: Bout["winner"] = fx.result.winner === fx.a.id ? "a" : fx.result.winner === fx.b.id ? "b" : null;
     sl.board.push({
-      id: fx.id, lineId, shift: fx.shift, era: ctx.state.clock.era, a: fx.a, b: fx.b, seed: fx.seed, aCrew: "company", bCrew: rec.crewId,
+      id: fx.id, lineId, shift: fx.shift, era: ctx.state.clock.era, a: packF(fx.a), b: packF(fx.b), seed: fx.seed, aCrew: "company", bCrew: rec.crewId,
       winner, seconds: fx.result.seconds, reason: rec.reason, took: winner === "a", yours: rec.crewId === crew || fx.b.owner === "you", kind: "hearing",
     });
     if (winner === "b") certify(ctx, fx.b, fx.a);
+    if (!unkept(fx.b)) foughtNow(ctx, fx.b);
     if (winner === "a") {
       delete sl.keptBy[lineId]; delete sl.lost[lineId];
-      if (fx.b.owner && sl.machines[fx.b.owner]) sl.sore[fx.b.owner] = 1;
+      if (fx.b.owner && sl.machines[fx.b.owner]) { sl.sore[fx.b.owner] = 1; (sl.soreVs ??= {})[fx.b.owner] = packF(fx.a); }
       (sl.gone ??= {})[lineId] = { crewId: rec.crewId, at: now };
     }
     if (rec.crewId !== crew) continue;
@@ -1560,8 +2023,12 @@ function auditDocket(ctx: Ctx): DocketLine[] {
     // Keeping: where a crew-mate's machine stands and yours does better against the unit, put yours in its place.
     const mine = k !== "you" && !sealed ? chance(ctx, playerFighter(ctx), own.a) : 0;
     const better = k !== "you" && !sealed && mine - p >= 0.05 && !busyAt(ctx, "you", own.shift, line.id);
-    const stands = unkept(own.b) ? "no machine stands for the line" : `${own.b.owner === "you" ? "your " : own.b.owner ? `${whoName(ctx, own.b.owner)}'s ` : ""}${own.b.name} stands for the line, form ${pct(p)}%`;
-    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}. ${own.a.name} is a Class ${own.a.grade ?? "?"} ${own.a.kind}; ${stands}${sealed ? ". The entry is sealed" : better ? `. Your ${residentMachine(ctx, "you").name} stands at ${pct(mine)}%: stand it for this claim` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: "board" }, from: AUDIT };
+    const stands = unkept(own.b) ? "No machine stands for the line" : `${own.b.owner === "you" ? "Your " : own.b.owner ? `${whoName(ctx, own.b.owner)}'s ` : ""}${own.b.name} stands for it, form ${pct(p)}%`;
+    // The posted unit by name, class and kind, when it filed and when entries seal, and your machine as fitted against it.
+    const posted = `${own.a.name}, a Class ${own.a.grade ?? "?"} ${own.a.kind}, filed ${hourLabel(ctx, filedAt(own))}; entries seal ${hourLabel(ctx, sealsAt(own))}`;
+    const yours = sealed ? ". The entry is sealed" : k === "you" ? ". Try it against the unit at the bench" : better ? `. Your ${residentMachine(ctx, "you").name} as fitted stands at ${pct(mine)}%: stand it for this claim`
+      : `. Your ${residentMachine(ctx, "you").name} as fitted: ${pct(mine)}%. Try it against the unit at the bench`;
+    ownLine = { span: span(own.shift), text: `The Audit claims your crew's Line ${line.id}, heard ${hourLabel(ctx, own.shift)}: ${posted}. ${stands}${yours}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]}) to the gates`, mark: true, charge: 0, go: { place: ID, sub: sealed ? "board" : `unit:${own.id}` }, from: AUDIT };
     // It leads only where there is something to do about it (your machine stands better); a claim on your line you can do
     // nothing about waits behind a stand or a line to take back, which the card would otherwise hide (keeper three).
     if (better && !sealed) { out.push(ownLine); ownLine = null; }
@@ -1579,18 +2046,19 @@ function auditDocket(ctx: Ctx): DocketLine[] {
   if (best) {
     const { fx, line, form } = best;
     const l: DocketLine & { worth: number } = {
-      span: "tonight", text: `Stand ${residentMachine(ctx, "you").name} for ${crewName(ctx, line.holder)} at Line ${line.id}, heard ${hourLabel(ctx, fx.shift)}. The Audit's unit is a Class ${fx.a.grade ?? "?"} ${fx.a.kind}: your form ${Math.round(form.yours * 100)}%, their ${form.keeper.name}'s ${Math.round(form.theirs * 100)}%`,
-      pay: `Line ${line.id} stays the town's, and the stand is entered under your name`, mark: true, charge: STAND_CHARGE, go: { place: ID, sub: "board" }, worth: 1000, from: AUDIT,
+      span: "tonight", text: `Stand ${residentMachine(ctx, "you").name} for ${crewName(ctx, line.holder)} at Line ${line.id}, heard ${hourLabel(ctx, fx.shift)}; entries seal ${hourLabel(ctx, sealsAt(fx))}. ${fx.a.name} is a Class ${fx.a.grade ?? "?"} ${fx.a.kind}: your form ${Math.round(form.yours * 100)}%, their ${form.keeper.name}'s ${Math.round(form.theirs * 100)}%`,
+      pay: `Line ${line.id} stays the town's, and the stand is entered under your name`, mark: true, charge: STAND_CHARGE, go: { place: ID, sub: `unit:${fx.id}` }, worth: 1000, from: AUDIT,
     };
     out.push(l);
   }
   // A line the Company holds may still be claimed in the ordinary way. In the march that is taking it back for the town:
   // a line the Audit took first, then the soonest hearing. Filing that closes within the day is tonight's.
-  // The card knows how the Company reckons the town (audit/rules.ts, matchTarget): at `press` lines or more every unit
-  // is matched harder against every crew's keeper. A line taken back that lifts the town into that band costs the other
+  // The card knows how the Company reckons the town (audit/rules.ts, townStep): at `press` lines or more every unit
+  // files a class higher, against every crew. A line taken back that lifts the town into that band costs the other
   // crews more than it gains (seed 2026: the card's retakes held the town at six and it ended on one line, six left
   // alone), so the card does not offer it.
-  const pressed = AUDIT_TUNE.match > 0 && AUDIT_TUNE.matchBand > 0 && AUDIT_TUNE.press > 0 && ctx.state.lines.filter((l) => l.holder).length + 1 >= AUDIT_TUNE.press;
+  const heldN = ctx.state.lines.filter((l) => l.holder).length;
+  const pressed = AUDIT_TUNE.press > 0 && heldN + 1 >= AUDIT_TUNE.press;
   if (march(ctx) && !pressed) {
     const lostAt = new Map(ctx.state.fixtures.filter((f) => f.by === AUDIT && f.result?.winner === f.a.id).map((f) => [lineOfFixture(f), f.shift] as const));
     const cand = ctx.state.lines.filter((l) => !l.holder && canFile(ctx, l).ok)
@@ -1602,7 +2070,8 @@ function auditDocket(ctx: Ctx): DocketLine[] {
       // unit. A line taken back and lost again goes to that stronger unit and is harder for every crew to win (measured
       // on seed 314: the docket's weak retakes cost the town a line), so the card offers it only where the resident's
       // machine would likely hold it too.
-      if (H + CLOSE < SHIFTS_PER_ERA && chance(ctx, me, ctx.engine.company(l.gang.kind, shiftClass(unitClass(ctx, H + CLOSE), 1))) < RETAKE_HOLD) continue;
+      // The next unit's kind is drawn when it files; the line's own gang's kind stands for it here.
+      if (H + CLOSE < SHIFTS_PER_ERA && chance(ctx, me, ctx.engine.company(l.gang.kind, shiftClass(unitClass(ctx, H + CLOSE, heldN + 1), RETAKE_STEP))) < RETAKE_HOLD) continue;
       const lost = lostAt.get(l.id);
       out.push({
         span: H - CLOSE - now < SHIFTS_PER_DAY ? "tonight" : "week", mark: true, charge: CLAIM_CHARGE, go: { place: ID, sub: "board" }, from: AUDIT,
@@ -1627,6 +2096,7 @@ function auditDocket(ctx: Ctx): DocketLine[] {
 export function onAudit(ctx: Ctx): void {
   const sl = slice(ctx);
   for (const l of ctx.state.lines) { l.holder = null; delete l.heldSince; }
+  tendHours(ctx);
   sl.claims = [];
   sl.stands = {};
   sl.counter = {};
@@ -1643,6 +2113,7 @@ export function onAudit(ctx: Ctx): void {
 }
 
 export function whistle(ctx: Ctx): void {
+  seenElsewhere(ctx);
   tendFires(ctx);
   strikeCrewClaims(ctx);
   fightDue(ctx);
@@ -1652,8 +2123,10 @@ export function whistle(ctx: Ctx): void {
   ctx.state.fixtures = ctx.state.fixtures.filter((f) => f.by !== ID || f.shift >= now - SHIFTS_PER_WEEK);
   const sl = slice(ctx);
   for (const [id, r] of Object.entries(sl.retimed ?? {})) if (r.to < now) delete sl.retimed![id];
-  simRefit(ctx);
+  tendHours(ctx);
+  simBench(ctx);
   refreshOpen(ctx);
+  simChalk(ctx);
   companyCounterClaims(ctx);
   simFile(ctx);
   // A fourth whistle on Saturdays, by the town's resolution: the residents in town look at the board a second time at 22.00.
@@ -1691,6 +2164,15 @@ export function docket(ctx: Ctx): DocketLine[] {
     const keeps = k ? `${k === "you" ? "Your" : `${whoName(ctx, k)}'s`} ${residentMachine(ctx, k).name} keeps it${k !== "you" && !ctx.lampLit(k) ? `, and ${whoName(ctx, k)}'s lamp is out` : ""}` : "No machine keeps it";
     out.push({ span: span(H), text: `${co ? `Line ${line.id} faces a Company claim, Class ${co.grade} ${line.gang.kind}, ${hourLabel(ctx, H)}` : `Line ${line.id} faces ${cs.length} claim${cs.length > 1 ? "s" : ""} at ${hourLabel(ctx, H)}`}. ${keeps}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]})`, mark: true, charge: 0, go: { place: ID, sub: "board" } });
     if (out.length >= 4) break;
+  }
+  // A line well kept draws less of the Company: within two days of the gang's decision, its chance and class as the line
+  // stands, and the bin or the dock that moves them.
+  for (const line of ctx.state.lines.filter((l) => l.holder === crew)) {
+    if (out.length >= 5) break;
+    const pv = counterPreview(ctx, line);
+    if (!pv || pv.at - now > 2 * SHIFTS_PER_DAY) continue;
+    // Within a day of the decision it is the crew's own business, with the dock and the bins: among YOURS.
+    out.push({ span: pv.at - now <= SHIFTS_PER_DAY ? "yours" : "week", mark: pv.roll.kept.state === "poor", text: `Line ${line.id}'s hearing ${hourLabel(ctx, pv.H)}: the gang's chance of filing a claim is ${Math.round(pv.roll.p * 100)} in 100, with a Class ${pv.roll.grade} unit, judged as the line stands after ${hourLabel(ctx, pv.at)}.${keptHow(pv.roll.kept)}${pv.roll.kept.state === "neutral" && pv.roll.kept.why ? ` ${KEPT_DOCK} or fewer would cut the chance by ${Math.round(KEPT_SWING * 100)} and the unit by a class.` : ""}`, pay: `keep Line ${line.id} (${GOOD_LABEL[line.good]})`, charge: 0, go: { place: ID, sub: "board" } });
   }
   // Entries by rule: the claim the order names, one press at the yard.
   const rule = byRuleLine(ctx);

@@ -570,3 +570,17 @@ svg .t-en { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: v
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
   #blast { display: none; }
 }
+
+/* Advice paper: the cream the Offices give advice on, and nothing else is drawn on it (the yard's note on a fight). */
+.yard-note { display: block; background: #efe6c8; color: #2a2414; border-radius: 2px; padding: 9px 12px 9px; margin: 8px 0 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); position: relative; font-size: 13.5px; line-height: 1.45; }
+.yard-note::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: repeating-linear-gradient(90deg, #cbbf9a 0 5px, transparent 5px 9px); }
+.yard-note-h { font: 700 11px var(--mono); letter-spacing: 0.16em; color: #fff; background: #7a2f1c; padding: 1px 5px; border-radius: 2px; margin-right: 8px; }
+.yard-note .btn, .yard-note-line .btn { background: #2a2414; color: #efe6c8; border-color: #2a2414; }
+.yard-note .btn:hover:not(:disabled), .yard-note-line .btn:hover:not(:disabled) { background: #000; color: #fff; border-color: #000; }
+.yard-note-line { margin-top: 4px; background: #efe6c8; color: #2a2414; border-radius: 2px; padding: 4px 8px; font-size: 12.5px; }
+.yard-note-line .btn { padding: 2px 8px; font-size: 11.5px; }
+.yard-note-tag { display: inline-block; font: 700 10.5px var(--mono); letter-spacing: 0.04em; background: #efe6c8; color: #2a2414; border-radius: 2px; padding: 0 5px; }
+/* The yard: a held line's dock and bins, and its chalk, sit close under the line. */
+.claim-kept p, .claim-chalk p { margin: 0 0 4px; max-width: 110ch; }
+.claim-kept, .claim-chalk { margin: 6px 0; }
+.claim-chalk .row { margin-top: 2px; }
