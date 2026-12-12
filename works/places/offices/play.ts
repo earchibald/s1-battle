@@ -17,7 +17,7 @@ import type { Person, TraceBeat, TraceEv, Visit } from "./model";
 import * as N from "./night";
 import { LOOK, slipSmall, toneOf, findCr, type Tone } from "./events";
 import { caption } from "./words";
-import { sv } from "./draw";
+import { DOOR, sv } from "./draw";
 import { BACK, bayW, bayX, buildStage, figure, fitStage, FRONT, H, lampPool, placeAt, pctY, preloadFigs, setTorch, torchCone, W, type Fig, type Stage } from "./stage";
 import { BADGE, corridor, corridorLeft, eventLine, roleX, statusBar, tenderX, unitLabel, unstackLabels } from "./scene";
 import { drawerTabs, fitCap } from "./visit";
@@ -31,7 +31,7 @@ function anchor(st: Stage, e: TraceEv, figs: Map<string, Fig>, you: string): { x
   const look = LOOK[e.k], n = st.n;
   const who = e.who ? (e.who === you ? figs.get("you") : figs.get("mate")) : null;
   const above = (f: Fig, extra: number) => ({ x: f.x, y: f.y - f.ht - extra });
-  if (look.at === "door") return { x: bayX(n, n - 1) + bayW(n) * 0.22, y: BACK - 160 };
+  if (look.at === "door") return { x: bayX(n, n - 1) + bayW(n) * 0.22, y: BACK - DOOR - 10 };
   if (look.at === "machine" && e.machine) { const f = figs.get(`m:${e.machine}`); if (f) return above(f, 54); }
   if (look.at === "thing" && e.thing) { const t = st.things.find((x) => x.name === e.thing); if (t) return { x: t.x, y: t.top - 10 }; }
   if (who) return above(who, 30);

@@ -244,7 +244,7 @@
       "subject": "a thick desk diary lying open on its spine, the pages ruled in blank lines, a pencil laid across it"
     },
     {
-      "id": "filing-cabinet", "kind": "sprite", "view": "front", "pri": 1, "h": 0.55, "mount": "floor", "for": ["filing cabinet"],
+      "id": "filing-cabinet", "kind": "sprite", "view": "front", "pri": 1, "h": 0.55, "mount": "floor", "for": ["filing cabinet"], "process": { "holes": false },
       "subject": "a tall four-drawer steel filing cabinet, each drawer with a cup handle and an empty card holder, one drawer slightly open showing folders, dented and worn"
     },
     {
@@ -299,19 +299,19 @@
       "subject": "a large dust sheet thrown over a stack of furniture, hanging to the floor in heavy folds, the shapes beneath only hinted at"
     },
     {
-      "id": "time-clock", "kind": "sprite", "view": "front", "pri": 2, "h": 0.35, "mount": "wall", "y": 0.4, "for": ["time clock", "the master clock"],
+      "id": "time-clock", "kind": "sprite", "view": "front", "pri": 2, "h": 0.35, "mount": "wall", "y": 0.4, "for": ["time clock", "the master clock"], "process": { "holes": false },
       "subject": "a wall-mounted workers' time recording clock in a tall oak case: a round dial with plain tick marks and no numerals at the top, a slot for a clocking card and a big press lever below, a card rack beside it with blank cards"
     },
     {
-      "id": "strongroom", "kind": "sprite", "view": "front", "pri": 2, "h": 1.0, "mount": "floor", "for": ["strongroom"],
+      "id": "strongroom", "kind": "sprite", "view": "front", "pri": 2, "h": 1.0, "mount": "floor", "for": ["strongroom"], "process": { "holes": false },
       "subject": "the massive round-cornered steel door of a strongroom set into a wall, a big spoked wheel handle in the middle, a combination dial with tick marks only, heavy hinges and rows of bolts, all riveted and polished"
     },
     {
-      "id": "directors-desk", "kind": "sprite", "view": "front", "pri": 2, "h": 0.45, "mount": "floor", "for": ["director's desk"],
+      "id": "directors-desk", "kind": "sprite", "view": "front", "pri": 2, "h": 0.45, "mount": "floor", "for": ["director's desk"], "process": { "holes": false },
       "subject": "a broad mahogany partners' desk with a tooled leather top, a pedestal of drawers on each side, a brass inkstand, a green-shaded desk lamp and a blotter on it"
     },
     {
-      "id": "plan-chest", "kind": "sprite", "view": "front", "pri": 2, "h": 0.4, "mount": "floor", "for": ["plan chest"],
+      "id": "plan-chest", "kind": "sprite", "view": "front", "pri": 2, "h": 0.4, "mount": "floor", "for": ["plan chest"], "process": { "holes": false },
       "subject": "a wide low plan chest of many shallow drawers stacked one above another, each with two brass cup handles, a large rolled drawing lying on top"
     },
     {
@@ -319,7 +319,7 @@
       "subject": "a heavy black-enamelled cast-iron office safe on a plinth, a brass handle, two keyholes side by side under brass covers, ornate fine-line border panels"
     },
     {
-      "id": "window-curtains", "kind": "sprite", "view": "front", "pri": 2, "h": 0.95, "mount": "floor", "for": ["window curtains"],
+      "id": "window-curtains", "kind": "sprite", "view": "front", "pri": 2, "h": 0.95, "mount": "floor", "for": ["window curtains"], "process": { "holes": false },
       "subject": "a pair of heavy velvet window curtains drawn closed, hanging from a brass pole with rings to the floor in deep vertical folds, a tasselled tie-back hanging loose"
     },
     {

@@ -4,7 +4,7 @@
  */
 import * as E from "./model";
 import { M_COL } from "./plan";
-import { has, loadSet, RAMPS, standIn, tinted, type Kind, type Ramp } from "../../art";
+import { entry, has, loadSet, RAMPS, standIn, tinted, type Kind, type Ramp } from "../../art";
 
 export const NS = "http://www.w3.org/2000/svg";
 export type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -110,12 +110,15 @@ export type RampKey = keyof typeof RAMP;
  * offices plate is used the moment it exists.
  */
 const PERSON = { id: "proof/lamp-figure", invert: true }, DESK = { id: "proof/desk" }, CRATE = { id: "proof/crate" };
+/** A person's pose with no plate of its own borrows your walking or crouching plate (a neighbour's too, in their colour). */
+const WALK = { id: "offices/you-walk", invert: true }, CROUCH = { id: "offices/you-hide", invert: true };
 /**
  * The Company's units, your tender and the watchman have no stand-in plate: one tracked machine for all of them read as one
  * machine. Until their own plates exist each is drawn (unitShape, tenderShape, watchmanShape) with its own silhouette and size.
+ * A list is tried in order.
  */
-export const ALT: Record<string, { id: string; invert?: boolean }> = {
-  ...Object.fromEntries(["you", "neighbour"].flatMap((w) => ["walk", "stand", "hide", "reach"].map((p) => [`offices/${w}-${p}`, PERSON]))),
+export const ALT: Record<string, { id: string; invert?: boolean } | { id: string; invert?: boolean }[]> = {
+  ...Object.fromEntries(["you", "neighbour"].flatMap((w) => ["walk", "stand", "hide", "reach"].map((p) => [`offices/${w}-${p}`, [p === "hide" ? CROUCH : WALK, PERSON]]))),
   "offices/desks": DESK, "offices/directors-desk": DESK, "offices/kneehole-desk": DESK,
   "offices/crate": CRATE, "offices/packing-case": CRATE, "offices/parcel-hamper": CRATE, "offices/laundry-hamper": CRATE, "offices/mail-sack": CRATE, "offices/strongbox": CRATE,
   "offices/lift-gate": { id: "proof/cage-gate" },
@@ -125,23 +128,31 @@ export const ALT: Record<string, { id: string; invert?: boolean }> = {
 /** Plates whose drawing is a dark silhouette: drawn inverted, so that they show on the dark stage. */
 const SILHOUETTE = /^offices\/(you|neighbour|watchman)-/;
 const urls = new Map<string, string | null>();
+/** Width over height of the plate an id is drawn with (its own, or the stand-in it borrows), once known. */
+const aspects = new Map<string, number>();
 const loading = new Map<string, Promise<string | null>>();
+/** The plate an id is drawn with: its own, else the first stand-in in ALT that exists. Needs the sets loaded. */
+async function resolvePlate(id: string): Promise<{ use: string; invert: boolean } | null> {
+  await loadSet(id.split("/")[0]!);
+  if (has(id)) return { use: id, invert: SILHOUETTE.test(id) };
+  const alt = ALT[id];
+  for (const a of alt ? (Array.isArray(alt) ? alt : [alt]) : []) {
+    await loadSet(a.id.split("/")[0]!);
+    if (has(a.id)) return { use: a.id, invert: !!a.invert };
+  }
+  return null;
+}
 /** The object URL of a plate through a ramp, or null when neither the set nor the proof set has a plate for it (the drawn fallback stays). */
 function plateLoad(id: string, ramp: Ramp, kind: Kind): Promise<string | null> {
   const key = `${id}|${String(ramp)}`;
   let p = loading.get(key);
   if (!p) {
     p = (async () => {
-      await loadSet(id.split("/")[0]!);
-      let use = id, invert = SILHOUETTE.test(id);
-      if (!has(id)) {
-        const alt = ALT[id];
-        if (!alt) return null;
-        await loadSet(alt.id.split("/")[0]!);
-        if (!has(alt.id)) return null;
-        use = alt.id; invert = !!alt.invert;
-      }
-      const c = await tinted(use, ramp, { kind: kind === "backdrop" && use.startsWith("proof/brick") ? "texture" : kind, invert });
+      const r = await resolvePlate(id);
+      if (!r) return null;
+      const e = entry(r.use);
+      if (e && e.w > 0 && e.h > 0) aspects.set(id, e.w / e.h);
+      const c = await tinted(r.use, ramp, { kind: kind === "backdrop" && r.use.startsWith("proof/brick") ? "texture" : kind, invert: r.invert });
       return new Promise<string | null>((res) => c.toBlob((b) => res(b ? URL.createObjectURL(b) : null), "image/png"));
     })().catch(() => null).then((u) => { urls.set(key, u); return u; });
     loading.set(key, p);
@@ -149,17 +160,43 @@ function plateLoad(id: string, ramp: Ramp, kind: Kind): Promise<string | null> {
   return p;
 }
 /**
- * A plate as an SVG <image> in a box (x, y, w, h), placed by `fitTo` ("xMidYMax meet": standing on the box's floor). Until the plate
- * is loaded (or when the set has none) the `fallback` drawing shows instead; the image takes its place when it arrives.
+ * A cut-out plate keeps a little paper round the drawing (the processor's pad, about this much of its longest side), so that a
+ * plate sized by its height is drawn this much larger and set this much lower, to stand its drawing on the floor line.
  */
-export function plate(id: string, ramp: RampKey, box: { x: number; y: number; w: number; h: number }, fallback: SVGElement | null = null, kind: Kind = "sprite", fitTo = "xMidYMax meet", cls = ""): SVGElement {
+const PAD = 0.016;
+/**
+ * Size an <image> to its plate's own shape: `h` is the height of the drawing, standing on `bottom`, centred on `cx`. Used for
+ * everything that stands at a common scale (figures, machines, furniture), where fitting the plate into a fixed box would shrink
+ * a tall plate in a narrow box or a wide one in a tall box.
+ */
+export function sizeByHeight(img: Element, aspect: number, cx: number, bottom: number, h: number, within?: { l: number; r: number }): void {
+  const long = Math.max(1, aspect), k = 1 / (1 - 2 * PAD * long);
+  let ih = h * k, iw = ih * aspect;
+  // Kept within a span (a bay of the set): narrowed to it if wider, else moved along to fit.
+  if (within) {
+    const span = within.r - within.l;
+    if (iw > span) { iw = span; ih = iw / aspect; }
+    cx = Math.min(within.r - iw / 2, Math.max(within.l + iw / 2, cx));
+  }
+  const pad = PAD * long * ih;
+  img.setAttribute("x", String(cx - iw / 2)); img.setAttribute("y", String(bottom - ih + pad));
+  img.setAttribute("width", String(iw)); img.setAttribute("height", String(ih));
+}
+/**
+ * A plate as an SVG <image> in a box (x, y, w, h), placed by `fitTo` ("xMidYMax meet": standing on the box's floor). Until the plate
+ * is loaded (or when the set has none) the `fallback` drawing shows instead; the image takes its place when it arrives. With
+ * `byHeight` the plate is drawn the box's height, as wide as its own shape makes it, centred on the box and standing on its floor
+ * (and, given a span, kept within it).
+ */
+export function plate(id: string, ramp: RampKey, box: { x: number; y: number; w: number; h: number }, fallback: SVGElement | null = null, kind: Kind = "sprite", fitTo = "xMidYMax meet", cls = "", byHeight: boolean | { l: number; r: number } = false): SVGElement {
   const r = RAMP[ramp], key = `${id}|${String(r)}`, known = urls.get(key);
   const img = sv("image", { x: box.x, y: box.y, width: box.w, height: box.h, preserveAspectRatio: fitTo, class: `pl ${cls}`.trim(), "data-plate": id });
   const g = sv("g", { class: "plg" }, fallback, img);
-  if (known) { img.setAttribute("href", known); fallback?.remove(); }
+  const shape = () => { const a = aspects.get(id); if (byHeight && a) sizeByHeight(img, a, box.x + box.w / 2, box.y + box.h, box.h, typeof byHeight === "object" ? byHeight : undefined); };
+  if (known) { img.setAttribute("href", known); shape(); fallback?.remove(); }
   else {
     img.setAttribute("visibility", "hidden");
-    void plateLoad(id, r, kind).then((u) => { if (!u) return; img.setAttribute("href", u); img.removeAttribute("visibility"); fallback?.remove(); });
+    void plateLoad(id, r, kind).then((u) => { if (!u) return; img.setAttribute("href", u); shape(); img.removeAttribute("visibility"); fallback?.remove(); });
   }
   return g;
 }
@@ -167,6 +204,8 @@ export function plate(id: string, ramp: RampKey, box: { x: number; y: number; w:
 export function preload(ids: [string, RampKey][]): void { for (const [id, r] of ids) void plateLoad(id, RAMP[r], "sprite"); }
 /** The URL of a plate already loaded, for swapping a figure's pose in place; null if it is not loaded yet. */
 export function plateNow(id: string, ramp: RampKey): string | null { return urls.get(`${id}|${String(RAMP[ramp])}`) ?? null; }
+/** Width over height of a loaded plate (its own or its stand-in's), or null before it has loaded. */
+export function plateAspect(id: string): number | null { return aspects.get(id) ?? null; }
 /** The stand-in the art module draws for a plate it does not have: kept for a dev check, not drawn on the stage. */
 export const standInOf = (id: string): HTMLCanvasElement => standIn(id, "sprite");
 
@@ -180,13 +219,19 @@ export const THING_PLATE: Record<string, string> = {
   "broom cupboard": "broom-cupboard", "laundry hamper": "laundry-hamper", "packing case": "packing-case", "dust sheet": "dust-sheet",
   "window curtains": "window-curtains", "leather settee": "leather-settee",
 };
+/**
+ * The common scale of the stage, in its units: a door is DOOR high, a person three quarters of it, a tender about half a person.
+ * Heights below are the art spec's (scripts/works-art/specs/offices.json, `h` and `y`, in door heights) times DOOR.
+ */
+export const DOOR = 200;
+const d = (h: number, y = 0): [number, number] => [Math.round(h * DOOR), Math.round(y * DOOR)];
 /** How tall a thing stands on the stage (in stage units, the room 400 high) and how high off the floor it hangs (0: on the floor). */
 export const THING_SIZE: Record<string, [number, number]> = {
-  pigeonholes: [120, 95], "mail sack": [78, 0], "cart timetable": [46, 150], desks: [104, 0], "desk diary": [30, 104], "filing cabinet": [160, 0],
-  "side cabinet": [92, 0], strongbox: [58, 0], "shredder log": [46, 150], shelves: [200, 0], crate: [86, 0], "service card": [46, 150],
-  "duty roster": [46, 150], "time clock": [120, 80], strongroom: [220, 0], "director's desk": [104, 0], "plan chest": [88, 0], "head's safe": [122, 0],
-  "kneehole desk": [104, 0], "stationery cupboard": [190, 0], "coat cupboard": [190, 0], "parcel hamper": [80, 0], "broom cupboard": [180, 0],
-  "laundry hamper": [100, 0], "packing case": [96, 0], "dust sheet": [130, 0], "window curtains": [250, 0], "leather settee": [80, 0],
+  pigeonholes: d(0.5, 0.35), "mail sack": d(0.4), "cart timetable": d(0.18, 0.5), desks: d(0.42), "desk diary": d(0.15, 0.52), "filing cabinet": d(0.55),
+  "side cabinet": d(0.42), strongbox: d(0.32), "shredder log": d(0.18, 0.5), shelves: d(0.8), crate: d(0.35), "service card": d(0.18, 0.5),
+  "duty roster": d(0.18, 0.5), "time clock": d(0.35, 0.4), strongroom: d(1), "director's desk": d(0.45), "plan chest": d(0.4), "head's safe": d(0.45),
+  "kneehole desk": d(0.42), "stationery cupboard": d(0.85), "coat cupboard": d(0.9), "parcel hamper": d(0.38), "broom cupboard": d(0.85),
+  "laundry hamper": d(0.4), "packing case": d(0.5), "dust sheet": d(0.5), "window curtains": d(0.95), "leather settee": d(0.4),
 };
 /** An article's plate, by its name. */
 export function articlePlate(name: string): string {
@@ -201,7 +246,7 @@ export function articlePlate(name: string): string {
 /** A Company machine's plate, by its name. */
 export const MACHINE_PLATE: Record<string, string> = { "mail cart": "mail-cart", "floor polisher": "floor-polisher", shredder: "shredder", "franking machine": "franking-machine", commissionaire: "commissionaire" };
 /** A machine's height and width on the stage: the polisher low and wide, the shredder a hopper, the commissionaire a tall column. */
-export const MACHINE_H: Record<string, number> = { "mail cart": 96, "floor polisher": 66, shredder: 112, "franking machine": 92, commissionaire: 178 };
+export const MACHINE_H: Record<string, number> = { "mail cart": d(0.46)[0], "floor polisher": d(0.34)[0], shredder: d(0.52)[0], "franking machine": d(0.44)[0], commissionaire: d(0.9)[0] };
 export const MACHINE_W: Record<string, number> = { "mail cart": 128, "floor polisher": 164, shredder: 98, "franking machine": 108, commissionaire: 76 };
 /** A room's backdrop, by its kind. */
 export const BACKDROP: Record<E.RoomKind, string> = { landing: "landing", corridor: "corridor", office: "office", store: "store", "back office": "back-office" };

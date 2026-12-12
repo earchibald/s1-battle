@@ -19,7 +19,7 @@ import {
   VERB_WORD, CYCLE_MS, type BotOpt, type Hazard, type Keyed, type Opt,
 } from "./plan";
 import { carryPanel, giveOrder, logPanel, mateStrip, ORDER_KEY, timeCard, type Mark } from "./panels";
-import { personShape, sv, tenderPic, tenderShape } from "./draw";
+import { DOOR, personShape, sv, tenderPic, tenderShape } from "./draw";
 import { bayAt, bayL, bayW, bayX, BACK, buildStage, fitStage, FRONT, H, LANE_Y, PATH_Y, placeAt, pctX, pctY, preloadFigs, sweepCone, torchCone, W, type Fig, type Stage, type ThingBox } from "./stage";
 import { ui, resetDraft, type Drawer } from "./ui";
 import { mountPlay } from "./play";
@@ -456,16 +456,16 @@ export function visitScreen(el: HTMLElement, ctx: Ctx, s: Visit, p: Person): () 
   const edges: HTMLElement[] = [];
   const walkHere = (to: number | "back", label: string, keyName: string, cls: string) => h(`button.stg-edge.${cls}`, { type: "button", title: `${label}. Key shift ${keyName}.`, onclick: (e: MouseEvent) => { e.stopPropagation(); doWalk(to); } }, h("span.k", keyName), label);
   const liftHere = E.liftsOf(s).includes(p.room);
-  if (liftHere) edges.push(placeAt(mark(h("button.stg-edge.lift", { type: "button", disabled: wmHere, title: wmHere ? "Not with the watchman on this landing: play a turn here first." : `Leave by the lift: you keep all you carry, ${N.homeText(N.takeHome(p, true))}. Key shift L.`, onclick: (e: MouseEvent) => { e.stopPropagation(); doFree("leave"); } }, h("span.k", "L"), "leave by the lift", h("span.freetag", "FREE")), "leave"), 4, BACK - 156, "0, -100%"));
-  else if (room.kind === "landing") edges.push(placeAt(h("div.stg-note", `no lift here: it is ${E.num(E.walksOut(s, p.room), "walk")} back`), 4, BACK - 156, "0, -100%"));
+  if (liftHere) edges.push(placeAt(mark(h("button.stg-edge.lift", { type: "button", disabled: wmHere, title: wmHere ? "Not with the watchman on this landing: play a turn here first." : `Leave by the lift: you keep all you carry, ${N.homeText(N.takeHome(p, true))}. Key shift L.`, onclick: (e: MouseEvent) => { e.stopPropagation(); doFree("leave"); } }, h("span.k", "L"), "leave by the lift", h("span.freetag", "FREE")), "leave"), 4, BACK - DOOR - 6, "0, -100%"));
+  else if (room.kind === "landing") edges.push(placeAt(h("div.stg-note", `no lift here: it is ${E.num(E.walksOut(s, p.room), "walk")} back`), 4, BACK - DOOR - 6, "0, -100%"));
   if (room.back !== null) edges.push(placeAt(walkHere("back", `back to ${room.back}`, "B", "back"), 4, BACK - (liftHere || room.kind === "landing" ? 128 : 156), "0, -100%"));
   const onTo = room.exits.find((j) => j !== 7);
   if (onTo !== undefined) {
     const e2 = shutHere ? h("div.stg-door.shut", { title: doorWhy() }, h("b", `DOOR SHUT, FORCE ${room.door!.force}`), doorChips.length ? h("div.tg-c", doorChips) : h("small", "fetch its key, or bring a saw, a jack or a pass key"))
       : walkHere(onTo, `on to ${onTo}`, "W", "on");
-    edges.push(placeAt(e2, W - 4, BACK - 156, "-100%, -100%"));
+    edges.push(placeAt(e2, W - 4, BACK - DOOR - 6, "-100%, -100%"));
   }
-  if (room.exits.includes(7)) edges.push(placeAt(walkHere(7, "store, 7", "D", "side"), bayX(n, 1) + bayW(n) * 0.18 + 22, BACK - 124, "-50%, -100%"));
+  if (room.exits.includes(7)) edges.push(placeAt(walkHere(7, "store, 7", "D", "side"), bayX(n, 1) + bayW(n) * 0.18 + 22, BACK - DOOR - 4, "-50%, -100%"));
   over.append(...edges);
 
   // ---- the beat track: what each beat holds, the chosen one lit; at rest, the last turn's three beats as they came out

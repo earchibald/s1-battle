@@ -1,4 +1,221 @@
 {
  "set": "offices",
- "items": []
+ "items": [
+  {
+   "id": "commissionaire",
+   "kind": "sprite",
+   "file": "commissionaire.webp",
+   "w": 389,
+   "h": 512,
+   "tile": false,
+   "subject": "a tall upright guard machine: a cylindrical riveted steel column on a short caterpillar tread, banded with rows of rivets like braid, a peaked hood at the top with one round lamp under it for an eye, a single long jointed iron arm holding a heavy ring of keys; tall, plainly a machine and not a person"
+  },
+  {
+   "id": "directors-desk",
+   "kind": "sprite",
+   "file": "directors-desk.webp",
+   "w": 512,
+   "h": 402,
+   "tile": false,
+   "subject": "a broad mahogany partners' desk with a tooled leather top, a pedestal of drawers on each side, a brass inkstand, a green-shaded desk lamp and a blotter on it"
+  },
+  {
+   "id": "filing-cabinet",
+   "kind": "sprite",
+   "file": "filing-cabinet.webp",
+   "w": 238,
+   "h": 512,
+   "tile": false,
+   "subject": "a tall four-drawer steel filing cabinet, each drawer with a cup handle and an empty card holder, one drawer slightly open showing folders, dented and worn"
+  },
+  {
+   "id": "floor-polisher",
+   "kind": "sprite",
+   "file": "floor-polisher.webp",
+   "w": 512,
+   "h": 383,
+   "tile": false,
+   "subject": "a self-driving electric floor polisher machine: a domed riveted motor casing sitting on a wide round brush head close to the floor, a coiled cable on a hook, a small round lamp at the front like a single eye; no handle, plainly a machine"
+  },
+  {
+   "id": "franking-machine",
+   "kind": "sprite",
+   "file": "franking-machine.webp",
+   "w": 512,
+   "h": 323,
+   "tile": false,
+   "subject": "a self-propelled postal franking machine on a cast-iron stand with small castors: a heavy enamelled casing with a feed table, a big lever arm, a round dial with plain tick marks only, and a small round lamp on top; plainly a machine"
+  },
+  {
+   "id": "heads-safe",
+   "kind": "sprite",
+   "file": "heads-safe.webp",
+   "w": 376,
+   "h": 512,
+   "tile": false,
+   "subject": "a heavy black-enamelled cast-iron office safe on a plinth, a brass handle, two keyholes side by side under brass covers, ornate fine-line border panels"
+  },
+  {
+   "id": "mail-cart",
+   "kind": "sprite",
+   "file": "mail-cart.webp",
+   "w": 512,
+   "h": 288,
+   "tile": false,
+   "subject": "a self-propelled Post Room mail cart: a deep canvas sack hung in a riveted steel frame on four small rubber wheels, a riveted motor box at the back, a bumper bar, and one round caged lamp at the front; no handles for a person, plainly a machine"
+  },
+  {
+   "id": "plan-chest",
+   "kind": "sprite",
+   "file": "plan-chest.webp",
+   "w": 512,
+   "h": 266,
+   "tile": false,
+   "subject": "a wide low plan chest of many shallow drawers stacked one above another, each with two brass cup handles, a large rolled drawing lying on top"
+  },
+  {
+   "id": "shredder",
+   "kind": "sprite",
+   "file": "shredder.webp",
+   "w": 508,
+   "h": 512,
+   "tile": false,
+   "subject": "a cast-iron paper shredding machine on castors: a wide feed hopper on top with toothed rollers inside, a heavy geared drive wheel and motor on the side, a bin beneath for strips, a small round lamp on the front; plainly a machine"
+  },
+  {
+   "id": "strongroom",
+   "kind": "sprite",
+   "file": "strongroom.webp",
+   "w": 359,
+   "h": 512,
+   "tile": false,
+   "subject": "the massive round-cornered steel door of a strongroom set into a wall, a big spoked wheel handle in the middle, a combination dial with tick marks only, heavy hinges and rows of bolts, all riveted and polished"
+  },
+  {
+   "id": "tender-fixer",
+   "kind": "sprite",
+   "file": "tender-fixer.webp",
+   "w": 512,
+   "h": 337,
+   "tile": false,
+   "subject": "a compact tool-carrying machine: a boxy riveted steel body on short caterpillar tracks, two motor housings, a rack of spanners and drills along its side, a jointed steel arm folded forward carrying a toothed circular saw blade, one round caged lamp on top; plainly a machine"
+  },
+  {
+   "id": "tender-herald",
+   "kind": "sprite",
+   "file": "tender-herald.webp",
+   "w": 429,
+   "h": 512,
+   "tile": false,
+   "subject": "a machine bearing a great horn: a riveted box body on short caterpillar tracks, two motor housings, a large flared brass trumpet horn like a gramophone horn rising from its back and curving forward, a small air cylinder and valve beside it, a round caged lamp at the front; plainly a machine"
+  },
+  {
+   "id": "tender-lantern",
+   "kind": "sprite",
+   "file": "tender-lantern.webp",
+   "w": 356,
+   "h": 512,
+   "tile": false,
+   "subject": "a machine carrying a great lamp: a small riveted body on two wheels and a tread, a tall lattice mast rising from it bearing a big round searchlight lamp with a ribbed lens and a cooling-finned back, and a short brass horn bell mounted below the lamp; plainly a machine"
+  },
+  {
+   "id": "tender-porter",
+   "kind": "sprite",
+   "file": "tender-porter.webp",
+   "w": 453,
+   "h": 512,
+   "tile": false,
+   "subject": "a big heavy carrying machine: a tall deep riveted steel frame with four open shelves stacked one above another for parcels, three round motor housings along its base, two steel wheels and a small front castor, a screw jack with a square foot mounted at the front, one small caged lamp on top; plainly a machine"
+  },
+  {
+   "id": "tender-shover",
+   "kind": "sprite",
+   "file": "tender-shover.webp",
+   "w": 512,
+   "h": 279,
+   "tile": false,
+   "subject": "a squat heavily armoured pushing machine: a low wedge-shaped body clad in thick overlapping riveted plates, a broad flat buffer plate at the front on two rams, four bulging motor housings, small solid iron-tyred wheels, two screw jacks on its back and one small caged lamp; plainly a heavy machine"
+  },
+  {
+   "id": "tender-sneak",
+   "kind": "sprite",
+   "file": "tender-sneak.webp",
+   "w": 512,
+   "h": 308,
+   "tile": false,
+   "subject": "a small low slinking machine close to the ground: a slim riveted body on long rubber caterpillar tracks with many small road wheels, one tiny motor, a large hooded bullseye lamp with a shutter at the front, and a small folding arm carrying a little circular saw; plainly a machine"
+  },
+  {
+   "id": "tender-trolley",
+   "kind": "sprite",
+   "file": "tender-trolley.webp",
+   "w": 326,
+   "h": 512,
+   "tile": false,
+   "subject": "a small self-propelled sack truck machine: a light upright tubular steel frame with a flat toe plate and two spoked iron wheels, one small riveted motor box low between the wheels, two plain carrying hooks, and one small round caged lamp on a short stalk at the top where a head would be; plain and plainly a machine"
+  },
+  {
+   "id": "time-clock",
+   "kind": "sprite",
+   "file": "time-clock.webp",
+   "w": 314,
+   "h": 512,
+   "tile": false,
+   "subject": "a wall-mounted workers' time recording clock in a tall oak case: a round dial with plain tick marks and no numerals at the top, a slot for a clocking card and a big press lever below, a card rack beside it with blank cards"
+  },
+  {
+   "id": "wall-office",
+   "kind": "texture",
+   "file": "wall-office.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "the back wall of a works general office seen flat on: plain oak tongue-and-groove panelling up to a dado rail at about a third of the height, then painted plaster above with a picture rail near the top and a deep moulded skirting board at the bottom; the plaster is shaded with even diagonal hatching, the panelling with grain lines"
+  },
+  {
+   "id": "watchman-stand",
+   "kind": "sprite",
+   "file": "watchman-stand.webp",
+   "w": 141,
+   "h": 512,
+   "tile": false,
+   "subject": "a night watchman in a peaked cap and a long double-breasted greatcoat standing still and listening, head slightly turned, a heavy electric torch held down at his side, a bunch of keys at his belt, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the coat buttons, cap peak and arm; no face at all"
+  },
+  {
+   "id": "watchman-walk",
+   "kind": "sprite",
+   "file": "watchman-walk.webp",
+   "w": 253,
+   "h": 512,
+   "tile": false,
+   "subject": "a night watchman in a peaked cap and a long double-breasted greatcoat walking on his round, holding a heavy electric torch pointed ahead at chest height, a bunch of keys on a chain at his belt, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the coat buttons, cap peak and arm; no face at all"
+  },
+  {
+   "id": "window-curtains",
+   "kind": "sprite",
+   "file": "window-curtains.webp",
+   "w": 459,
+   "h": 512,
+   "tile": false,
+   "subject": "a pair of heavy velvet window curtains drawn closed, hanging from a brass pole with rings to the floor in deep vertical folds, a tasselled tie-back hanging loose"
+  },
+  {
+   "id": "you-hide",
+   "kind": "sprite",
+   "file": "you-hide.webp",
+   "w": 429,
+   "h": 512,
+   "tile": false,
+   "subject": "a plain person in a flat cap and a short jacket crouched low on their heels, hiding, head down, a small oil lamp held close to the ground in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm and cap brim; no face at all"
+  },
+  {
+   "id": "you-walk",
+   "kind": "sprite",
+   "file": "you-walk.webp",
+   "w": 289,
+   "h": 512,
+   "tile": false,
+   "subject": "a plain person in a flat cap and a short jacket walking, carrying a small oil lamp held out in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, collar and cap brim; no face at all"
+  }
+ ]
 }

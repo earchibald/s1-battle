@@ -10,7 +10,8 @@
 import { h } from "../../ui/kit";
 import * as E from "./model";
 import type { Person, Room, Visit } from "./model";
-import { articlePlate as articlePlateOf, BACKDROP, blockShape, thingShape, MACHINE_H, MACHINE_PLATE, MACHINE_W, personShape, plate, plateNow, preload, sv, tenderShape, THING_PLATE, THING_SIZE, unitShape, watchmanShape, type RampKey } from "./draw";
+import { M_COL } from "./plan";
+import { articlePlate as articlePlateOf, BACKDROP, blockShape, DOOR, thingShape, MACHINE_H, MACHINE_PLATE, MACHINE_W, personShape, plate, plateAspect, plateNow, preload, sizeByHeight, sv, tenderShape, THING_PLATE, THING_SIZE, unitShape, watchmanShape, type RampKey } from "./draw";
 
 /** The stage's own units: 1000 wide, 400 high. Things stand against the back wall at BACK; figures stand at FRONT. */
 export const W = 1000, H = 400, BACK = 278, FRONT = 344, EDGE = 58, TOP_MAX = 150;
@@ -65,7 +66,7 @@ export const FIXTURES: Record<string, { plate: string; size: [number, number] }>
   "lost property shelf": { plate: "lost-property-shelf", size: [86, 70] },
   "watchman's book": { plate: "watchmans-book", size: [52, 96] },
   tube: { plate: "tube-station", size: [150, 34] },
-  "landing clock": { plate: "time-clock", size: [120, 70] },
+  "landing clock": { plate: "time-clock", size: THING_SIZE["time clock"]! },
   "watchman's cubby": { plate: "watchman-cubby", size: [170, 0] },
 };
 /** The things of a room spot by spot, with the box each takes on the stage. */
@@ -162,6 +163,12 @@ export function buildStage(s: Visit, idx: number, opts: { wet?: boolean; lamp?: 
   // The set: the room's backdrop plate across the back (up into the headroom), the boards in front, the bays.
   L.back.append(sv("rect", { x: 0, y: T, width: W, height: H - T, fill: "#07120e" }),
     plate(`offices/${BACKDROP[room.kind]}`, "room", { x: 0, y: T, w: W, h: BACK + 8 - T }, null, "backdrop", "xMidYMid slice", "bd"));
+  // An office's wall is its own panelled elevation, a tile 1.4 doors tall repeated along the room, over the backdrop (which shows
+  // until it loads, or if there is no such plate).
+  if (room.kind === "office") {
+    const tw = DOOR * 1.4;
+    for (let x = 0; x < W; x += tw) L.back.append(plate("offices/wall-office", "room", { x, y: BACK - tw, w: tw + 0.5, h: tw }, null, "texture", "none", "wl"));
+  }
   const floorId = opts.wet ? "floor-water" : room.kind === "office" ? "floor-lino" : room.kind === "back office" ? "floor-parquet" : "floor-boards";
   L.back.append(sv("rect", { x: 0, y: BACK, width: W, height: H - BACK, fill: "#0a1410" }), plate(`offices/${floorId}`, "floor", { x: 0, y: BACK, w: W, h: H - BACK }, null, "texture", "xMidYMid slice", "fl"),
     sv("rect", { x: 0, y: BACK - 3, width: W, height: 6, fill: "#0a1612", opacity: 0.95 }), sv("rect", { x: 0, y: T, width: W, height: H - T, fill: "url(#stg-shade)" }),
@@ -174,25 +181,27 @@ export function buildStage(s: Visit, idx: number, opts: { wet?: boolean; lamp?: 
   // The edges: the way back (or the lift) on the left, the far door on the right. A shut door is drawn in ink, not as a warning.
   const lift = E.liftsOf(s).includes(idx), backTo = room.back, onTo = room.exits.find((j) => j !== 7);
   const edgeDoor = (x: number, shut: boolean, id: string) => {
-    L.back.append(plate(`offices/${id}`, "thing", { x: x - 30, y: BACK - 150, w: 60, h: 150 }, blockShape(52, 148, shut ? "#081210" : "#1d3a30"), "sprite", "xMidYMax meet"));
-    if (shut) L.back.append(sv("g", {}, sv("rect", { x: x - 27, y: BACK - 149, width: 54, height: 148, fill: "none", stroke: "#cfe3d6", "stroke-width": 2 }),
-      sv("rect", { x: x - 10, y: BACK - 86, width: 12, height: 16, rx: 2, fill: "#cfe3d6", stroke: INK }), sv("circle", { cx: x - 4, cy: BACK - 80, r: 2.4, fill: INK })));
+    L.back.append(plate(`offices/${id}`, "thing", { x: x - 30, y: BACK - DOOR, w: 60, h: DOOR }, blockShape(54, DOOR - 2, shut ? "#081210" : "#1d3a30"), "sprite", "xMidYMax meet"));
+    if (shut) L.back.append(sv("g", {}, sv("rect", { x: x - 27, y: BACK - DOOR + 1, width: 54, height: DOOR - 2, fill: "none", stroke: "#cfe3d6", "stroke-width": 2 }),
+      sv("rect", { x: x - 10, y: BACK - DOOR * 0.55 - 8, width: 12, height: 16, rx: 2, fill: "#cfe3d6", stroke: INK }), sv("circle", { cx: x - 4, cy: BACK - DOOR * 0.55, r: 2.4, fill: INK })));
   };
   if (lift) edgeDoor(EDGE / 2, false, "lift-gate");
   else if (backTo !== null) edgeDoor(EDGE / 2, false, "door-open");
   if (onTo !== undefined) edgeDoor(W - EDGE / 2, !!room.door && !E.hasKey(s, idx), room.door && !E.hasKey(s, idx) ? "door" : "door-open");
-  if (room.exits.includes(7)) L.back.append(plate("offices/door", "thing", { x: bayX(n, 1) + bayW(n) * 0.18, y: BACK - 120, w: 44, h: 118 }, blockShape(40, 116), "sprite"));
+  if (room.exits.includes(7)) L.back.append(plate("offices/door", "thing", { x: bayX(n, 1) + bayW(n) * 0.18, y: BACK - DOOR, w: 60, h: DOOR - 2 }, blockShape(56, DOOR - 4), "sprite"));
   // Hanging lamps, unlit, one a bay, on cords from the dark above.
   for (let sp = 0; sp < n; sp++) L.back.append(sv("line", { x1: bayX(n, sp), y1: T, x2: bayX(n, sp), y2: 6, stroke: "#2c463c", "stroke-width": 1.5 }),
     plate("offices/ceiling-lamp", "thing", { x: bayX(n, sp) - 20, y: 4, w: 40, h: 40 }, sv("path", { d: `M${bayX(n, sp) - 16} 26 Q${bayX(n, sp)} 4 ${bayX(n, sp) + 16} 26 Z`, fill: "#1d3a30", stroke: INK, "stroke-width": 1.5 }), "sprite", "xMidYMin meet", "cl"));
 
   // The furniture (and a landing's fixtures), each standing in its bay.
+  // A plate is drawn at its own shape and the common scale, within its bay, so things may stand in front of one another:
+  // the tallest at the back.
   const things = layoutThings(s, idx);
-  for (const t of things) {
-    const id = t.kind === "fix" ? FIXTURES[t.name]!.plate : THING_PLATE[t.name], ht = t.bottom - t.top;
+  for (const t of [...things].sort((a, b) => (b.bottom - b.top) - (a.bottom - a.top))) {
+    const id = t.kind === "fix" ? FIXTURES[t.name]!.plate : THING_PLATE[t.name], ht = t.bottom - t.top, l = bayL(n, t.spot) + 2 - t.x;
     const g = sv("g", { class: `thing k-${t.kind}`, "data-thing": t.name, transform: `translate(${t.x} ${t.bottom})` });
     const shape = t.kind === "fix" ? fixtureShape(t.name, t.w, ht) : thingShape(t.name, Math.min(t.w, ht * (/curtains|shelves|settee|pigeon|plan chest|side cabinet/.test(t.name) ? 1.3 : 0.75)), ht);
-    g.append(plate(`offices/${id ?? "file"}`, "thing", { x: -t.w / 2, y: -ht, w: t.w, h: ht }, shape, "sprite"));
+    g.append(plate(`offices/${id ?? "file"}`, "thing", { x: -t.w / 2, y: -ht, w: t.w, h: ht }, shape, "sprite", "xMidYMax meet", "", { l, r: l + bayW(n) - 4 }));
     L.things.append(g);
   }
   // What lies on the floor: small plates at the back of the boards, at their spots.
@@ -235,9 +244,13 @@ export interface Fig {
   /** Show or hide the figure (in cover, gone from the floor). */
   show(on: boolean, dim?: boolean): void;
 }
-const PERSON_H = 150, WATCH_H = 162;
-/** Your tender is a small machine: well under half your height, so that it never reads as a second person. */
-export const TENDER_H: Record<string, number> = { trolley: 50, porter: 62, sneak: 44, fixer: 52, lantern: 64, shover: 54, herald: 56 };
+/** A person stands three quarters of a door; crouched in cover, a little over half of that. The watchman is a big man. */
+const PERSON_H = Math.round(DOOR * 0.75), WATCH_H = Math.round(DOOR * 0.8), CROUCH = 0.6;
+/**
+ * Your tender is a small machine, about half your height by its frame (the art spec's heights, a shade under): the sneak low, the
+ * lantern's mast and the porter's shelves tall. Its plate reads plainly as a machine, so it never passes for a second person.
+ */
+export const TENDER_H: Record<string, number> = { trolley: 72, porter: 92, sneak: 50, fixer: 72, lantern: 98, shover: 56, herald: 80 };
 /** Your tender trails half a bay behind you, and a little upstage. */
 export const TENDER_BACK = 0.46, TENDER_UP = 14;
 function poseId(kind: FigKind, p: Pose, name: string): string {
@@ -260,19 +273,24 @@ export function preloadFigs(tender: string, mateTender: string | null, machines:
 
 /** A figure on the boards: its plate (or its own drawn shape until the plate arrives), standing on (x, FRONT), with its label. */
 export function figure(st: Stage, kind: FigKind, name: string, label: string | null, opts: { badge?: string; badgeCls?: string; front?: number } = {}): Fig {
-  const ht = kind === "you" || kind === "mate" ? PERSON_H : kind === "watchman" ? WATCH_H : kind === "tender" ? TENDER_H[name] ?? 52 : MACHINE_H[name] ?? 96;
-  const wd = kind === "machine" ? MACHINE_W[name] ?? ht * 1.2 : kind === "tender" ? (ht * 42) / 32 : ht * 0.62;
+  const ht = kind === "you" || kind === "mate" ? PERSON_H : kind === "watchman" ? WATCH_H : kind === "tender" ? TENDER_H[name] ?? 72 : MACHINE_H[name] ?? 92;
+  // Drawn at the common scale: a plate is the figure's height and as wide as its own shape (wd is its width once known).
+  const known = plateAspect(poseId(kind, "stand", name));
+  const wd = known ? ht * known : kind === "machine" ? MACHINE_W[name] ?? ht * 1.2 : kind === "tender" ? (ht * 42) / 32 : ht * 0.62;
   const ramp = RAMP_OF[kind], fill = kind === "you" ? "#c98d2a" : "#4f8fb0";
+  const poseH = (p: Pose): number => ((kind === "you" || kind === "mate") && (p === "hide" || p === "flat") ? ht * CROUCH : ht);
   const body = sv("g", { class: "fig-body" }) as SVGGElement;
-  const img = (p: Pose) => plate(poseId(kind, p, name), ramp, { x: -wd / 2, y: -ht, w: wd, h: ht },
-    kind === "machine" ? unitShape(name) : kind === "tender" ? tenderShape(name, ht) : kind === "watchman" ? watchmanShape(ht) : personShape(ht, fill, p === "hide"), "sprite", "xMidYMax meet");
+  const img = (p: Pose) => plate(poseId(kind, p, name), ramp, { x: -wd / 2, y: -poseH(p), w: wd, h: poseH(p) },
+    kind === "machine" ? unitShape(name) : kind === "tender" ? tenderShape(name, ht) : kind === "watchman" ? watchmanShape(ht) : personShape(ht, fill, p === "hide"), "sprite", "xMidYMax meet", "", true);
   let cur: Pose = "stand";
   body.append(img("stand"));
   const g = sv("g", { class: `fig fig-${kind}`, "data-fig": kind === "machine" ? `m:${name}` : kind === "tender" ? `t:${name}` : kind }) as SVGGElement;
   g.append(sv("ellipse", { cx: 0, cy: 2, rx: wd * 0.42, ry: 7, fill: "#000", opacity: 0.45, class: "fig-shadow" }), body);
   if (label) {
     const lw = label.length * 7.6 + 14, ly = -ht - 14;
-    g.append(sv("g", { class: `fig-label lab-${kind}`, transform: `translate(0 ${ly})` }, sv("rect", { x: -lw / 2, y: -12, width: lw, height: 17, rx: 8 }), sv("text", { x: 0, y: 1, "text-anchor": "middle" }, label)));
+    // A Company unit's label is edged in its own colour, the one its token and lane carry in the plan and the lines of text.
+    const edge = kind === "machine" && M_COL[name] ? `stroke:${M_COL[name]};stroke-width:2` : undefined;
+    g.append(sv("g", { class: `fig-label lab-${kind}`, transform: `translate(0 ${ly})` }, sv("rect", { x: -lw / 2, y: -12, width: lw, height: 17, rx: 8, style: edge }), sv("text", { x: 0, y: 1, "text-anchor": "middle" }, label)));
   }
   if (opts.badge) {
     const bw = opts.badge.length * 7.2 + 12;
@@ -285,9 +303,12 @@ export function figure(st: Stage, kind: FigKind, name: string, label: string | n
     pose(p) {
       if (p === cur) return;
       cur = p;
-      const want = p === "flat" ? "hide" : p, u = plateNow(poseId(kind, want, name), ramp);
+      const want = p === "flat" ? "hide" : p, id = poseId(kind, want, name), u = plateNow(id, ramp);
       if (kind === "you" || kind === "mate" || kind === "watchman") {
-        if (u) { const im = body.querySelector("image"); if (im) { im.setAttribute("href", u); im.removeAttribute("visibility"); body.querySelector(".fb")?.remove(); } }
+        if (u) {
+          const im = body.querySelector("image"), a = plateAspect(id);
+          if (im) { im.setAttribute("href", u); if (a) sizeByHeight(im, a, 0, 0, poseH(want)); im.removeAttribute("visibility"); body.querySelector(".fb")?.remove(); }
+        }
         else if (kind !== "watchman") { body.replaceChildren(img(want)); }
       }
       body.style.transform = p === "flat" ? "rotate(-82deg) translate(10px, 18px)" : "";
