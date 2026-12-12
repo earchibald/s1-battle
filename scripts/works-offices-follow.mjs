@@ -1,7 +1,9 @@
 // A person in the real screen who presses only what the ADVICE note says: its N button for a step between turns, its Pencil it
 // in and then Enter for a turn, until the night ends. Scrapes the night book and the docket. Fails on any loss line, and on any
 // moment the advice offers nothing while the night is not over.
-//   node scripts/works-offices-follow.mjs [--phone] [--port 5273] seed[:pair] seed@3w/drawing ...
+// A played turn is shown happening on the stage (window.__ofc.playing): by default the follower skips it with a key, as a
+// person may; with --watch it waits for each play-through to finish by itself.
+//   node scripts/works-offices-follow.mjs [--phone] [--watch] [--port 5273] seed[:pair] seed@3w/drawing ...
 // Needs the dev server (npx vite --port 5273), Chrome, and playwright-core: set WORKS_PLAYWRIGHT to the folder that holds
 // its node_modules. Per-night logs go to WORKS_FOLLOW_OUT (default the system temp folder).
 import { createRequire } from "node:module";
@@ -12,6 +14,15 @@ const { chromium } = require("playwright-core");
 
 const args = process.argv.slice(2);
 const phone = args.includes("--phone");
+const watch = args.includes("--watch");
+/** After a press: a play-through, if one started, is skipped (or watched to its end); then the screen is the visit's again. */
+async function settled(page) {
+  await page.waitForTimeout(60);
+  const playing = await page.evaluate(() => !!window.__ofc?.playing).catch(() => false);
+  if (playing && !watch) await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ofc?.playing, null, { timeout: watch ? 20000 : 5000 });
+  await page.waitForTimeout(30);
+}
 const port = args.includes("--port") ? args[args.indexOf("--port") + 1] : "5273";
 // seed, seed:pair, seed@3w/drawing (a whistle skip and a department), seed@3w/drawing:pair
 const runs = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--port").map((a) => { const m = a.match(/^(\d+)(?:@(\w+)\/(\w+))?(:pair)?$/); return { seed: Number(m[1]), skip: m[2] ?? "", dept: m[3] ?? "", pair: !!m[4] }; });
@@ -22,7 +33,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const rows = [];
 let failed = 0;
 for (const run of runs) {
-  const page = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 1000 }, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
+  const page = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 }, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
   const errors = [], faults = [], steps = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(`http://localhost:${port}/works.html?fresh=1&seed=${run.seed}${run.skip ? `&skip=${run.skip}` : ""}#offices${run.dept ? `/${run.dept}` : ""}`);
@@ -65,14 +76,23 @@ for (const run of runs) {
       steps.push(`turn: ${text.slice(0, 160)}`);
       await pencil.first().click();
       await page.keyboard.press("Enter");
+      await settled(page);
     } else if (has && await nBtn.count()) {
       steps.push(`step: ${text.slice(0, 160)}`);
       await page.keyboard.press("n");
+      await settled(page);
     } else if (has && /Pencilled in\. Play it/.test(text)) {
       steps.push(`turn (already pencilled): ${text.slice(0, 160)}`);
       await page.keyboard.press("Enter");
+      await settled(page);
+    } else if (await page.evaluate(() => window.__ofc?.stage === "briefing").catch(() => false)) {
+      // The dev server reloaded the page (an edit somewhere in the tree): a fresh game is at its briefing. Not the screen's fault.
+      faults.push("the page reloaded under the run (the dev server picked up an edit): rerun this seed");
+      break;
     } else {
       faults.push(`the advice offers nothing with the night not over: "${text.slice(0, 200)}"`);
+      await page.screenshot({ path: `${OUT}/fault-${run.seed}${phone ? "-phone" : ""}.png` }).catch(() => undefined);
+      faults.push(`screen: ${(await page.evaluate(() => JSON.stringify(window.__ofc ?? null) + " " + (document.querySelector("#place")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 300)).catch(() => ""))}`);
       break;
     }
     await page.waitForTimeout(60);
@@ -108,7 +128,7 @@ for (const run of runs) {
   await page.close();
 }
 await browser.close();
-console.log(`\n${phone ? "Phone 390x844" : "Desktop 1400x1000"}: a person pressing only what the ADVICE note says`);
+console.log(`\n${phone ? "Phone 390x844" : "Desktop 1400x900"}: a person pressing only what the ADVICE note says${watch ? ", watching every turn played out" : ", skipping each turn's play-through"}`);
 console.log("seed         partner  rooms     strongroom  prize  memo  folio  cr   tape  lost   faults");
 for (const r of rows) console.log(`${String(r.seed).padEnd(12)} ${(r.pair || "alone").padEnd(8)} ${r.rooms.padEnd(9)} ${r.strongroom.padEnd(11)} ${(r.prize ? "out" : "-").padEnd(6)} ${String(r.memo).padEnd(5)} ${(r.folio ? "out" : "-").padEnd(6)} ${String(r.cr).padEnd(4)} ${String(r.tape).padEnd(5)} ${r.lost.padEnd(6)} ${r.faults}`);
 console.log(failed ? `FAILED on ${failed} of ${rows.length} nights` : `all ${rows.length} nights clean`);

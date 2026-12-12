@@ -1,0 +1,29 @@
+{
+ "id": "pithead",
+ "set": "proof",
+ "kind": "backdrop",
+ "model": "gemini-nano-banana-3",
+ "ms": 16293,
+ "attempts": 1,
+ "usage": {
+  "promptTokenCount": 313,
+  "candidatesTokenCount": 1120,
+  "totalTokenCount": 3254,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 313
+   }
+  ],
+  "candidatesTokensDetails": [
+   {
+    "modality": "IMAGE",
+    "tokenCount": 1120
+   }
+  ],
+  "thoughtsTokenCount": 1821,
+  "serviceTier": "standard"
+ },
+ "at": "2026-12-12T05:35:48.826Z",
+ "prompt": "A plate from an old British engineering works manual, about 1900 to 1960. Monochrome line engraving in the manner of a steel engraving or linocut: pure black ink on plain white paper. Strong confident black outlines; shade is built only from parallel hatching and cross-hatching lines, never from grey washes, airbrush, soft gradients or photographic tone. High contrast, crisp, clean lines, no paper texture, no stains, no colour of any kind. Absolutely no text, letters, numbers, labels, captions, signatures, frames, borders or watermarks anywhere in the image. Heavy industry, riveted iron and steel, cast iron, brick, timber, rope and chain, honest worn materials. Any machine reads plainly as a machine: riveted casings, treads or wheels, gauges, lamps in place of eyes; never a face, never a human shape. Any person is a small plain figure with no facial detail.\n\nA wide scene plate, a view across a works interior or yard, drawn as a frontispiece engraving with deep space and a clear horizon. Keep the composition calm and readable with large shapes, sky or ceiling areas left mostly plain white paper with sparse hatching so text could sit over it. No people in the foreground.\n\nSubject: a colliery pithead seen across the yard at dusk: a tall riveted steel headframe with two great winding wheels, the brick engine house beside it, a tall chimney, a spoil heap behind and a line of coal wagons on rails in front"
+}

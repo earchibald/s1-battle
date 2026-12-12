@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arena Soundboard</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #16181b;
+        --panel: #202328;
+        --line: #33373e;
+        --ink: #e4e1d9;
+        --dim: #9a978f;
+        --accent: #e0a040;
+        --hot: #d65a3a;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+      header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+      h1 { font-size: 16px; margin: 0 12px 0 0; letter-spacing: 0.02em; }
+      main { padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+      section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+      section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); margin: 0 0 8px; }
+      .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+      button { background: #2d3138; color: var(--ink); border: 1px solid #454a53; border-radius: 4px; padding: 5px 10px; font: inherit; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      button.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
+      button.big { background: var(--hot); border-color: var(--hot); font-weight: 600; }
+      label { color: var(--dim); display: inline-flex; align-items: center; gap: 4px; }
+      input[type="range"] { width: 110px; accent-color: var(--accent); }
+      output { font-variant-numeric: tabular-nums; color: var(--ink); min-width: 2.5em; display: inline-block; }
+      #status { color: var(--dim); font-size: 12px; }
+      .seg button { border-radius: 0; }
+      .seg button:first-child { border-radius: 4px 0 0 4px; }
+      .seg button:last-child { border-radius: 0 4px 4px 0; }
+      @media (max-width: 600px) { main { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Arena soundboard</h1>
+      <button id="start" class="big">Start audio</button>
+      <span class="seg"><button id="modeNew" class="on">New engine</button><button id="modeOld">Old synthesis</button></span>
+      <button id="mute">Mute</button>
+      <label>Floor x <input id="posx" type="range" min="-10" max="10" step="0.5" value="0" /><output id="posxv">0</output></label>
+      <label>Floor y <input id="posy" type="range" min="-10" max="10" step="0.5" value="0" /><output id="posyv">0</output></label>
+      <button id="runall">Play every sound</button>
+      <span id="status">not started</span>
+    </header>
+    <main id="board"></main>
+    <script type="module" src="/dev/soundboard.ts"></script>
+  </body>
+</html>

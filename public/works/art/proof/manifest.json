@@ -1,0 +1,77 @@
+{
+ "set": "proof",
+ "items": [
+  {
+   "id": "brick-wall",
+   "kind": "texture",
+   "file": "brick-wall.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "an old engine-house brick wall in English bond, worn and sooty bricks with deep raked mortar joints, a few cracked and spalled bricks, every brick shaded with fine hatching"
+  },
+  {
+   "id": "cage-gate",
+   "kind": "sprite",
+   "file": "cage-gate.webp",
+   "w": 425,
+   "h": 512,
+   "tile": false,
+   "subject": "the folding steel lattice gate of a colliery shaft cage, a criss-cross trellis of flat steel bars held in a heavy riveted iron frame with a drop bar and a latch"
+  },
+  {
+   "id": "crate",
+   "kind": "sprite",
+   "file": "crate.webp",
+   "w": 512,
+   "h": 365,
+   "tile": false,
+   "subject": "a stout wooden packing crate of planks with iron corner straps and bolts, rope handles at the ends, plank grain drawn in hatching, sides left free of any marking"
+  },
+  {
+   "id": "desk",
+   "kind": "sprite",
+   "file": "desk.webp",
+   "w": 490,
+   "h": 512,
+   "tile": false,
+   "subject": "a heavy oak clerk's desk from a works office, with a sloped top, a row of pigeonholes holding rolled papers along the back, a brass reading lamp and a stack of ledgers on it"
+  },
+  {
+   "id": "lamp-figure",
+   "kind": "sprite",
+   "file": "lamp-figure.webp",
+   "w": 264,
+   "h": 512,
+   "tile": false,
+   "subject": "a workman in a flat cap and jacket walking, carrying a miner's safety lamp in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, collar and cap brim; no face at all"
+  },
+  {
+   "id": "pithead",
+   "kind": "backdrop",
+   "file": "pithead.webp",
+   "w": 1024,
+   "h": 576,
+   "tile": false,
+   "subject": "a colliery pithead seen across the yard at dusk: a tall riveted steel headframe with two great winding wheels, the brick engine house beside it, a tall chimney, a spoil heap behind and a line of coal wagons on rails in front"
+  },
+  {
+   "id": "stone-floor",
+   "kind": "texture",
+   "file": "stone-floor.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a floor of worn square and oblong stone flags laid in courses, with wide gritty joints, chipped corners and cracks; every flag is shaded all over with close parallel hatching so the whole surface reads as a mid-dark tone, no flag left plain white"
+  },
+  {
+   "id": "tracked-machine",
+   "kind": "sprite",
+   "file": "tracked-machine.webp",
+   "w": 512,
+   "h": 417,
+   "tile": false,
+   "subject": "a small tracked mine machine about the size of a wheelbarrow: a riveted iron box body on two caterpillar treads, a short stubby arm with a clamp at the front, and one round caged lamp mounted on top where a head would be"
+  }
+ ]
+}

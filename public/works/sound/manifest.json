@@ -1,0 +1,471 @@
+{
+ "step": {
+  "takes": [
+   "step-1.mp3",
+   "step-2.mp3",
+   "step-3.mp3",
+   "step-4.mp3"
+  ],
+  "gain": 0.55,
+  "loop": false
+ },
+ "step-wet": {
+  "takes": [
+   "step-wet-1.mp3",
+   "step-wet-2.mp3",
+   "step-wet-3.mp3",
+   "step-wet-4.mp3"
+  ],
+  "gain": 0.55,
+  "loop": false
+ },
+ "step-grit": {
+  "takes": [
+   "step-grit-1.mp3",
+   "step-grit-2.mp3",
+   "step-grit-3.mp3",
+   "step-grit-4.mp3"
+  ],
+  "gain": 0.55,
+  "loop": false
+ },
+ "step-plate": {
+  "takes": [
+   "step-plate-1.mp3",
+   "step-plate-2.mp3",
+   "step-plate-3.mp3",
+   "step-plate-4.mp3"
+  ],
+  "gain": 0.55,
+  "loop": false
+ },
+ "watch-step": {
+  "takes": [
+   "watch-step-1.mp3",
+   "watch-step-2.mp3",
+   "watch-step-3.mp3",
+   "watch-step-4.mp3"
+  ],
+  "gain": 0.5,
+  "loop": false
+ },
+ "turn": {
+  "takes": [
+   "turn-1.mp3",
+   "turn-2.mp3"
+  ],
+  "gain": 0.5,
+  "loop": false
+ },
+ "bump": {
+  "takes": [
+   "bump-1.mp3",
+   "bump-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "cage-gate": {
+  "takes": [
+   "cage-gate-1.mp3",
+   "cage-gate-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "cage-run": {
+  "takes": [
+   "cage-run-1.mp3",
+   "cage-run-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "cage-land": {
+  "takes": [
+   "cage-land-1.mp3",
+   "cage-land-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "lever": {
+  "takes": [
+   "lever-1.mp3",
+   "lever-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "wheel": {
+  "takes": [
+   "wheel-1.mp3",
+   "wheel-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "sluice": {
+  "takes": [
+   "sluice-1.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "damper": {
+  "takes": [
+   "damper-1.mp3",
+   "damper-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "door-open": {
+  "takes": [
+   "door-open-1.mp3",
+   "door-open-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "door-shut": {
+  "takes": [
+   "door-shut-1.mp3",
+   "door-shut-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "hatch": {
+  "takes": [
+   "hatch-1.mp3",
+   "hatch-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "crate-open": {
+  "takes": [
+   "crate-open-1.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "brass": {
+  "takes": [
+   "brass-1.mp3",
+   "brass-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "lamp-up": {
+  "takes": [
+   "lamp-up-1.mp3",
+   "lamp-up-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "lamp-gutter": {
+  "takes": [
+   "lamp-gutter-1.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "weld": {
+  "takes": [
+   "weld-1.mp3",
+   "weld-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "fusee": {
+  "takes": [
+   "fusee-1.mp3",
+   "fusee-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "drip": {
+  "takes": [
+   "drip-1.mp3",
+   "drip-2.mp3"
+  ],
+  "gain": 0.6,
+  "loop": false
+ },
+ "timber-creak": {
+  "takes": [
+   "timber-creak-1.mp3"
+  ],
+  "gain": 0.7,
+  "loop": false
+ },
+ "props-out": {
+  "takes": [
+   "props-out-1.mp3"
+  ],
+  "gain": 0.9,
+  "loop": false
+ },
+ "alarm-face": {
+  "takes": [
+   "alarm-face-1.mp3",
+   "alarm-face-2.mp3"
+  ],
+  "gain": 0.75,
+  "loop": false
+ },
+ "win": {
+  "takes": [
+   "win-1.mp3",
+   "win-2.mp3"
+  ],
+  "gain": 0.75,
+  "loop": false
+ },
+ "loss": {
+  "takes": [
+   "loss-1.mp3",
+   "loss-2.mp3"
+  ],
+  "gain": 0.8,
+  "loop": false
+ },
+ "drawer": {
+  "takes": [
+   "drawer-1.mp3",
+   "drawer-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "paper": {
+  "takes": [
+   "paper-1.mp3",
+   "paper-2.mp3"
+  ],
+  "gain": 0.7,
+  "loop": false
+ },
+ "stamp": {
+  "takes": [
+   "stamp-1.mp3",
+   "stamp-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "sign": {
+  "takes": [
+   "sign-1.mp3",
+   "sign-2.mp3"
+  ],
+  "gain": 0.7,
+  "loop": false
+ },
+ "punch-clock": {
+  "takes": [
+   "punch-clock-1.mp3",
+   "punch-clock-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "tube": {
+  "takes": [
+   "tube-1.mp3",
+   "tube-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "safe-open": {
+  "takes": [
+   "safe-open-1.mp3",
+   "safe-open-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "key": {
+  "takes": [
+   "key-1.mp3",
+   "key-2.mp3"
+  ],
+  "gain": 0.8,
+  "loop": false
+ },
+ "curtain": {
+  "takes": [
+   "curtain-1.mp3",
+   "curtain-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "saw-cut": {
+  "takes": [
+   "saw-cut-1.mp3",
+   "saw-cut-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "jack-lift": {
+  "takes": [
+   "jack-lift-1.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "horn": {
+  "takes": [
+   "horn-1.mp3",
+   "horn-2.mp3"
+  ],
+  "gain": 0.8,
+  "loop": false
+ },
+ "knock-flat": {
+  "takes": [
+   "knock-flat-1.mp3",
+   "knock-flat-2.mp3"
+  ],
+  "gain": 0.85,
+  "loop": false
+ },
+ "machine-roll": {
+  "takes": [
+   "machine-roll-1.mp3",
+   "machine-roll-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "torch-click": {
+  "takes": [
+   "torch-click-1.mp3",
+   "torch-click-2.mp3"
+  ],
+  "gain": 0.7,
+  "loop": false
+ },
+ "caught": {
+  "takes": [
+   "caught-1.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "haul": {
+  "takes": [
+   "haul-1.mp3",
+   "haul-2.mp3"
+  ],
+  "gain": 1,
+  "loop": false
+ },
+ "whistle": {
+  "takes": [
+   "whistle-1.mp3",
+   "whistle-2.mp3"
+  ],
+  "gain": 0.85,
+  "loop": false
+ },
+ "ui-tick": {
+  "takes": [
+   "ui-tick-1.mp3",
+   "ui-tick-2.mp3"
+  ],
+  "gain": 0.4,
+  "loop": false,
+  "wet": 0
+ },
+ "ui-pencil": {
+  "takes": [
+   "ui-pencil-1.mp3",
+   "ui-pencil-2.mp3"
+  ],
+  "gain": 0.45,
+  "loop": false,
+  "wet": 0
+ },
+ "ui-play": {
+  "takes": [
+   "ui-play-1.mp3",
+   "ui-play-2.mp3"
+  ],
+  "gain": 0.5,
+  "loop": false,
+  "wet": 0
+ },
+ "ui-deny": {
+  "takes": [
+   "ui-deny-1.mp3",
+   "ui-deny-2.mp3"
+  ],
+  "gain": 0.5,
+  "loop": false,
+  "wet": 0
+ },
+ "deep-stores": {
+  "takes": [
+   "deep-stores-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 14.25
+ },
+ "deep-wet": {
+  "takes": [
+   "deep-wet-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 14.25
+ },
+ "deep-hot": {
+  "takes": [
+   "deep-hot-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 13.65
+ },
+ "deep-old": {
+  "takes": [
+   "deep-old-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 14.25
+ },
+ "offices-night": {
+  "takes": [
+   "offices-night-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 14.25
+ },
+ "pit-top": {
+  "takes": [
+   "pit-top-1.mp3"
+  ],
+  "gain": 1,
+  "loop": true,
+  "loopStart": 0.25,
+  "loopEnd": 13.65
+ }
+}

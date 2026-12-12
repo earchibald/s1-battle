@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>The Works: sound board</title>
+    <style>
+      :root { --bg: #1b1a17; --ink: #e9e3d3; --muted: #9a927f; --line: #3b382f; --brass: #c9a14a; --sampled: #2e3b2a; --synth: #3b2e2a; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; }
+      h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: 0.02em; }
+      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 20px 0 8px; }
+      .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; }
+      button { font: inherit; color: var(--ink); background: #2a2822; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; cursor: pointer; text-align: left; }
+      button:hover { border-color: var(--brass); }
+      button.sampled { background: var(--sampled); }
+      button.synth { background: var(--synth); }
+      button.on { outline: 2px solid var(--brass); }
+      button.playing { border-color: var(--brass); }
+      .tag { display: block; font-size: 11px; color: var(--muted); }
+      #status { color: var(--muted); }
+      .key span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+    </style>
+  </head>
+  <body>
+    <h1>The Works: sound board</h1>
+    <div class="bar">
+      <button id="unlock">Start sound</button>
+      <button id="mute">Mute</button>
+      <button id="all">Play each in turn</button>
+      <button id="standins">Playing recordings</button>
+      <label>Pan <input id="pan" type="range" min="-1" max="1" step="0.1" value="0" /></label>
+      <label>Rate <input id="rate" type="range" min="0.5" max="1.5" step="0.05" value="1" /></label>
+      <span class="key"><span style="background: var(--sampled)"></span>recorded<span style="background: var(--synth)"></span>synthesised stand-in</span>
+    </div>
+    <div id="status">Loading the manifest.</div>
+    <h2>Ambience beds</h2>
+    <div class="grid" id="beds"></div>
+    <h2>One-shots</h2>
+    <div class="grid" id="shots"></div>
+    <script type="module" src="/dev/works-soundboard.ts"></script>
+  </body>
+</html>

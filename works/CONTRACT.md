@@ -20,8 +20,11 @@ work around it inside your directory and say so in your final report; the coordi
 | `works/places/lines/` | `lines` | the yard: your bot, lines, hearings |
 | `works/places/trade/` | `trade` | runs, rates, docks and bins, wants, favours |
 | `works/places/town/` | `town` | wall, schemes, train, chairs, meetings, house |
-| `works/places/deep/` except `face/` | `deep` | the descent |
+| `works/places/deep/` except `face/` and `crawl/` | `deep` | the descent |
+| `works/places/deep/crawl/` | | the descent seen first-person (three.js view, automap, its word slots) |
 | `works/places/deep/face/` | | a fight at a face with the operator |
+| `works/art/`, `scripts/works-art/`, `public/works/art/`, `dev/works-art.*` | | art: plates, ramps, the hatch pass |
+| `works/sound/`, `scripts/works-sound/`, `public/works/sound/`, `dev/works-soundboard.*` | | the sound kit |
 | `works/places/offices/` | `offices` | the Offices at night |
 | `works/places/tote/` | `tote` | betting |
 | `works/systems/goals/` | `goals` | docket, ambition, Register, Shift Report, first-visit guide |
@@ -164,6 +167,39 @@ The prototype is played by one person with every other house worked by rule, and
   (nothing pressed), "lamp" (the person is seen at each whistle) or "sheet" (seen, and each system's `standIn(ctx)` fills
   the person's boxes by rule: postings only, nothing bought, no slip answered, no charge spent). The address takes
   `skip=12`, `skip=1w3d`, `as=lamp` and `clock=real`.
+
+## Pictures, sound and words in a place
+
+Art and sound are shared kits, not places: any place may import `works/art/` and `works/sound/` (and nothing else
+outside its own directory). Both are safe to import under Node and touch the page only when called from `mount`.
+`works/art/README.md` is the full manual for the art; read it before adding any.
+
+- **Plates.** A plate is one grey engraving (ink black, paper white, alpha for things that stand), named
+  `"<set>/<id>"` and kept at `public/works/art/<set>/<id>.webp` with the set's `manifest.json`. A place asks for its
+  ids by name and never for a file. An id with no plate yet draws a hatched stand-in, so a place may use ids before the
+  art exists; a place that cannot bear stand-ins resolves its ids to a fitting plate it has (as
+  `works/places/deep/crawl/plates.ts` does with the proof set). Plates are made from a spec,
+  `scripts/works-art/specs/<set>.json`, by `node scripts/works-art/gen.mjs`; the raw pictures stay out of git.
+  Look at every new plate on `/dev/works-art.html?sets=<set>` before using it.
+- **Ramps.** Colour is put back at run time: `tinted(id, ramp)`, `variant(id, seed, {ramp})` and, in three.js,
+  `texture(id, ramp)`, `sprite`, `standee`. A ramp runs from ink to light: `stores`, `wet`, `hot`, `old` for the four
+  horizons of the Deep, `officesNight`, `paper`, `alarm`, `chalk` for drawings on the dark page, `plate` for none. One
+  plate through several ramps and seeds is many things; prefer that to asking for more plates. `createHatch(renderer)`
+  turns a three.js scene's darkness into cross-hatching. Seeds for variation come from `ctx.seedFor`, never
+  `Math.random`, so a chamber looks the same each time it is drawn.
+- **The sound kit.** `sfx(name, {gain, pan, rate, delay})` plays a one-shot and `ambience(name | null)` sets the one
+  looping bed (cross-faded). Names are fixed in `works/sound/synth.ts` (`SFX_NAMES`, `AMBIENCE_NAMES`); a name with
+  no recording plays a synthesised stand-in, and an unknown name is silent. Recordings are listed in
+  `public/works/sound/manifest.json` and heard on `/dev/works-soundboard.html`. The shell opens sound on the first
+  press, owns the mute switch and sounds the whistle and the tick between places; a place plays only what its own
+  presses and its own animation cause, and stops its bed in its cleanup. Sound is presentation: it may vary at random
+  and no rule may read it.
+- **Word slots.** Sizeable prose the player reads in a place (what you see as you walk in, the caption under a beat)
+  is commissioned, not written by whoever builds the place. Leave it as slots in a JSON file in your directory
+  (`works/places/deep/crawl/words.json`, `works/places/offices/stage-words.json`): each slot has an `id`, `where` it
+  shows, the `facts` it may use, its `placeholders` (`{name}`, `{room}`), a `max` length, how many `variants`, and
+  `text`, filled in later. The screen picks a variant by seed, fills the placeholders, and shows nothing (or a terse
+  label) while a slot is empty or a placeholder is left unfilled. Button labels and one-line notices stay in the code.
 
 The game is free and non-commercial. Nothing is sold, there is no premium currency, no streaks, no daily login reward,
 no timers that punish absence. Every goal says what it pays before the player commits.

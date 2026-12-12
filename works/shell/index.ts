@@ -42,6 +42,11 @@ import { PUTBACK_KEY, clockNote, clockwork, crewLines, dueFor, moveRows, owed, p
 import { clockSheet } from "./clocksheet";
 import type { Clockwork, StandIn } from "../core/types";
 import { mountPicture } from "../systems/audit/view";
+import { isMuted, setMuted, sfx, unlockSound } from "../sound";
+
+/** The strip's sound switch: a speaker, struck through when the sound is off. Remembered by the sound kit. */
+const SPEAKER = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z" fill="currentColor" stroke="none"/><path d="M11 5.5c1 .8 1 4.2 0 5M12.8 3.8c2 1.8 2 6.6 0 8.4" class="waves"/></svg>';
+const SPEAKER_OFF = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3h-2.5z" fill="currentColor" stroke="none"/><path d="M11 6l4 4M15 6l-4 4"/></svg>';
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 /** Length of the hooter animation before the shift is run and the page redrawn (ms). The CSS runs 820 ms in all. */
@@ -336,7 +341,13 @@ export function startShell(root: HTMLElement): World {
       h("div.strip-row",
         h("div.cell.brand",
           h("div.brand-text", h("span.title", APP), h("span.town", st.town.name)),
-          h("button.help", { type: "button", title: "The rule book, at this place (?)", "aria-label": "The rule book", "aria-keyshortcuts": "?", onclick: () => openBook() }, "?")),
+          h("span.brand-tools", { style: { display: "flex", gap: "8px", alignItems: "center" } },
+            h("button.help", { type: "button", title: "The rule book, at this place (?)", "aria-label": "The rule book", "aria-keyshortcuts": "?", onclick: () => openBook() }, "?"),
+            h("button.help.sound-switch", {
+              type: "button", title: isMuted() ? "Sound is off" : "Sound is on", "aria-label": "Sound", "aria-pressed": isMuted() ? "false" : "true",
+              innerHTML: isMuted() ? SPEAKER_OFF : SPEAKER,
+              onclick: () => { unlockSound(); setMuted(!isMuted()); if (!isMuted()) sfx("ui-tick", { gain: 0.6 }); drawStrip(true); },
+            }))),
         cell("clock-cell", null,
           h("span.clock-line", h("span.clock", ctx.when()), lamps, h("span.sr-only", `, shift ${w + 1} of ${SHIFTS_PER_DAY} today`)),
           h("span.clock-line.weekline", h("span.cell-label", `Week ${ctx.week()} of ${WEEKS_PER_ERA}`), pips)),
@@ -515,6 +526,8 @@ export function startShell(root: HTMLElement): World {
     }
     if (sheet) { sheet = null; dropSheet(); }
     const newPlace = id !== current || kitMode;
+    // A soft tick when the resident moves to another place or view; the whistle's own move back to the docket is quiet.
+    if (!how.whistle && (newPlace || s !== sub)) sfx("ui-tick", { gain: 0.5 });
     if (!how.fromHash && (newPlace || s !== sub)) keepScroll();
     current = id; sub = s; kitMode = false;
     freshTabs.delete(id);
@@ -541,6 +554,8 @@ export function startShell(root: HTMLElement): World {
     const before = snapshot(world, badgesBefore);
     // The button is disabled while the shift runs, which drops focus: a keyboard hand gets it back on the new one.
     const hadFocus = !!(document.activeElement as HTMLElement | null)?.classList.contains("whistle");
+    // The works whistle itself, pressed or sounded by the clock. Sound is not motion: it plays under reduced motion too.
+    sfx("whistle", { gain: how.auto ? 0.6 : 0.85 });
     if (!reduce) blast(label);
     strip.querySelectorAll<HTMLButtonElement>(".whistle").forEach((b) => { b.disabled = true; });
     setTimeout(() => {
@@ -693,6 +708,14 @@ export function startShell(root: HTMLElement): World {
     go(id, s, { fromHash: true });
   });
   watchSheets();
+  // Browsers keep sound shut until the first press or key; the sound kit is opened then, once.
+  const openSound = () => {
+    unlockSound();
+    window.removeEventListener("pointerdown", openSound, true);
+    window.removeEventListener("keydown", openSound, true);
+  };
+  window.addEventListener("pointerdown", openSound, true);
+  window.addEventListener("keydown", openSound, true);
 
   const world: World = new World(load(), { go: (id, s) => go(id, s), redraw: () => { save(); draw(); }, save });
   world.use(SYSTEMS);

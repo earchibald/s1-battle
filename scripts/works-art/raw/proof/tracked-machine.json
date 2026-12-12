@@ -1,0 +1,29 @@
+{
+ "id": "tracked-machine",
+ "set": "proof",
+ "kind": "sprite",
+ "model": "gemini-nano-banana-3",
+ "ms": 8610,
+ "attempts": 1,
+ "usage": {
+  "promptTokenCount": 352,
+  "candidatesTokenCount": 1120,
+  "totalTokenCount": 2444,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 352
+   }
+  ],
+  "candidatesTokensDetails": [
+   {
+    "modality": "IMAGE",
+    "tokenCount": 1120
+   }
+  ],
+  "thoughtsTokenCount": 972,
+  "serviceTier": "standard"
+ },
+ "at": "2026-12-12T05:35:32.484Z",
+ "prompt": "A plate from an old British engineering works manual, about 1900 to 1960. Monochrome line engraving in the manner of a steel engraving or linocut: pure black ink on plain white paper. Strong confident black outlines; shade is built only from parallel hatching and cross-hatching lines, never from grey washes, airbrush, soft gradients or photographic tone. High contrast, crisp, clean lines, no paper texture, no stains, no colour of any kind. Absolutely no text, letters, numbers, labels, captions, signatures, frames, borders or watermarks anywhere in the image. Heavy industry, riveted iron and steel, cast iron, brick, timber, rope and chain, honest worn materials. Any machine reads plainly as a machine: riveted casings, treads or wheels, gauges, lamps in place of eyes; never a face, never a human shape. Any person is a small plain figure with no facial detail.\n\nA single object drawn alone, whole and complete, centred, filling about three quarters of the frame with a clear empty margin all round, nothing cropped at the edges. The ground is flat pure white paper with nothing else: no floor, no cast shadow, no ground line, no background, no scenery, no sticker border or white halo. A firm black outline runs all round the object so it can be cut out cleanly. Shade inside the object with hatching only.\n\nSeen in three-quarter view from slightly above.\n\nSubject: a small tracked mine machine about the size of a wheelbarrow: a riveted iron box body on two caterpillar treads, a short stubby arm with a clamp at the front, and one round caged lamp mounted on top where a head would be"
+}

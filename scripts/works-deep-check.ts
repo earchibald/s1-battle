@@ -21,6 +21,8 @@ import { Face } from "../works/places/deep/face/rules";
 import { playOut, ruleOfThumb, type Operator } from "../works/places/deep/face/operators";
 import { orderCode, replay, setupOf } from "../works/places/deep/face/settle";
 import { answerSlip, askText, sendAsk } from "../works/systems/goals/neighbours";
+import { DX, DY, crawlModel, stepTarget, type Dir } from "../works/places/deep/crawl/model";
+import { crawlDemo, crawlDemoOf } from "../works/places/deep/crawl/demo";
 
 const args = process.argv.slice(2);
 const N = Number(args[args.indexOf("--n") + 1]) || (args.includes("--quick") ? 40 : 120);
@@ -1273,6 +1275,73 @@ console.log("\nA face left mid-fight");
   const gs = R.slice(g.ctx); const facesBefore = gs.stats.wrecks;
   g.soundWhistle();
   check(gs.descent === null && (gs.last?.how === "wrecked" || gs.last?.notes.some((n) => n.includes("fought it alone")) === true) && gs.stats.wrecks >= facesBefore, `at the whistle a begun face is fought out alone before the cage comes up (${gs.last?.how})`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 7. The first-person view (crawl/): it shows what the chart shows, no more and no less, and its steps are the rules' moves
+
+console.log("\nThe view from the cab");
+{
+  const tally = { cells: 0, steps: 0, refused: 0, leaks: 0, missing: 0, sides: 0, wrongStep: 0, oldReach: 0, oldReachOk: 0, thresholds: 0, plates: 0 };
+  for (const level of [1, 2, 5, 8, 10, 11]) for (let i = 0; i < 6; i++) {
+    const w = world(5100 + level * 13 + i, 8); const ctx = w.ctx; const s = R.slice(ctx); s.taught = true;
+    if (R.startDescent(ctx, level, { free: true })) continue;
+    s.descent!.visit.ambush = [];
+    const rnd = R.mulberry(77 + level * 5 + i);
+    for (let n = 0; n < 40 && s.descent && s.descent.cells > 0; n++) {
+      const d = s.descent; const plan = R.planOf(ctx, d.level); const sg = R.sight(ctx); const m = crawlModel(ctx)!;
+      // No more: every cell the view draws is charted or lit; every tell is on the frontier.
+      for (const c of m.cells) {
+        tally.cells++;
+        const okShown = c.known === "tell" ? sg.frontier.has(c.id) && !sg.lit.has(c.id) && !sg.charted.has(c.id) : sg.charted.has(c.id) || sg.lit.has(c.id);
+        if (!okShown) tally.leaks++;
+        // A side is an opening only where a road runs; rock only where none does.
+        const ch = plan.chambers[c.id]!;
+        for (let k = 0; k < 4; k++) {
+          const nb = plan.chambers.find((x) => x.x === ch.x + DX[k] && x.y === ch.y + DY[k]);
+          const way = !!nb && ch.ways.includes(nb.id);
+          if ((c.sides[k] === "open" && !way) || (c.sides[k] === "wall" && way)) tally.sides++;
+        }
+        // A face's plate is read only where the chart reads it.
+        if (c.plate && c.plate !== "?" && c.known === "tell") tally.plates++;
+      }
+      // No less: every chamber the chart shows (charted, lit or a "?") is in the view's model.
+      for (const id of [...sg.charted, ...sg.frontier]) if (!m.byId[id]) tally.missing++;
+      if (horizonOf(d.level).n === 4) { tally.oldReach++; if (sg.reach === Math.max(0, d.issue.reach + R.lampBonus(ctx) - 1)) tally.oldReachOk++; }
+      // A step: the view's target is the plan's neighbour on that side, and it is refused exactly when the rules refuse it.
+      const dir = Math.floor(rnd() * 4) as Dir;
+      const tg = stepTarget(ctx, dir); const here = plan.chambers[d.visit.at]!;
+      const nb = plan.chambers.find((x) => x.x === here.x + DX[dir] && x.y === here.y + DY[dir]);
+      if (nb && here.ways.includes(nb.id)) { if (tg.to !== nb.id || tg.why !== R.canMove(ctx, nb.id)) tally.wrongStep++; }
+      else if (tg.to !== -1 || !tg.why) tally.wrongStep++;
+      if (tg.why) { tally.refused++; continue; }
+      const r = R.move(ctx, tg.to); tally.steps++;
+      if (r.ok && r.what !== "moved") {
+        tally.thresholds++;
+        const mm = crawlModel(ctx)!;
+        if (!mm.pending || mm.pending.chamber !== tg.to || !mm.byId[tg.to]?.pending) tally.wrongStep++;
+        R.standOff(ctx) && s.descent?.pending && (s.descent.pending = null);
+        if (s.descent?.pending) s.descent.pending = null;
+      }
+    }
+  }
+  check(tally.leaks === 0, `the view draws nothing the chart does not show (${tally.cells} cells looked at, ${tally.leaks} over)`);
+  check(tally.missing === 0, `the view leaves out nothing the chart shows (${tally.missing} missing)`);
+  check(tally.sides === 0, `an opening is drawn only where a road runs and rock only where none does (${tally.sides} wrong)`);
+  check(tally.plates === 0, "a class plate is never read for a chamber the lamp has not reached");
+  check(tally.wrongStep === 0 && tally.steps > 100 && tally.refused > 20, `a step from the view is the rules' move, refused when they refuse it (${tally.steps} steps, ${tally.refused} refused, ${tally.thresholds} faces met at the threshold)`);
+  check(tally.oldReach > 0 && tally.oldReachOk === tally.oldReach, "in the Old Workings the lamp reaches one chamber less");
+  // The set pieces for screenshots.
+  for (const [sub, lvl] of [["crawl-demo", 2], ["crawl-demo/5", 5], ["crawl-demo/8", 8], ["crawl-demo/11", 11]] as const) {
+    const w = world(1961, 8); const ctx = w.ctx; const cd = crawlDemoOf(sub)!;
+    crawlDemo(ctx, cd.level, cd.kind);
+    const m = crawlModel(ctx); const here = m?.byId[m.at];
+    const ahead = here ? m!.byId[here.next[m!.travel]!] : undefined;
+    // With the Stores lamp's own reach (no town bonus) the chamber ahead is often a tell: something is shown either way.
+    check(!!m && m.level === lvl && !m.pending && !!ahead && (ahead.known === "tell" ? !!ahead.tell : ahead.kind !== "unknown"), `#deep/${sub}: standing on Level ${lvl} with a road ahead into ${ahead?.known === "tell" ? `the dark (${ahead.tell})` : `the ${ahead?.name} (${ahead?.kind})`}`);
+  }
+  const w = world(1961, 8); crawlDemo(w.ctx, 2, "face");
+  check(!!crawlModel(w.ctx)?.pending, "#deep/crawl-face-demo: at the threshold of a face, the machines standing ahead");
 }
 
 console.log(failures ? `\nFAILED: ${failures}` : "\nok");

@@ -1,0 +1,20 @@
+{
+  "set": "deep-extra",
+  "notes": "Plates the first-person descent wants beyond the deep set (works/places/deep/crawl). Not generated yet: the Gemini prepaid credits were depleted (HTTP 402) when this was written. Run: node scripts/works-art/gen.mjs scripts/works-art/specs/deep-extra.json",
+  "items": [
+    {
+      "id": "pit-top",
+      "kind": "backdrop",
+      "subject": "the top of a colliery shaft seen from the banksman's platform: a tall riveted steel headframe with two winding wheels overhead, the winding rope running down to a cage standing at the shaft mouth with its lattice gate drawn, a lamp room window lit along one side, tubs on rails, steel plates of the platform floor in the foreground"
+    },
+    {
+      "id": "fall",
+      "kind": "sprite",
+      "view": "three-quarter",
+      "subject": "a heap of fallen roof in a mine roadway: broken slabs of rock and shale piled high, two snapped timber props sticking out of the heap at angles, a split crown bar across the top, dust settling",
+      "process": {
+        "holes": false
+      }
+    }
+  ]
+}

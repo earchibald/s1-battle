@@ -1,0 +1,7 @@
+{
+  "step": 0.55, "step-wet": 0.55, "step-grit": 0.55, "step-plate": 0.55, "watch-step": 0.5, "turn": 0.5,
+  "drip": 0.6, "timber-creak": 0.7, "paper": 0.7, "sign": 0.7, "torch-click": 0.7, "key": 0.8,
+  "ui-tick": 0.4, "ui-pencil": 0.45, "ui-play": 0.5, "ui-deny": 0.5,
+  "whistle": 0.85, "horn": 0.8, "alarm-face": 0.75, "win": 0.75, "loss": 0.8, "knock-flat": 0.85, "props-out": 0.9,
+  "deep-stores": 1, "deep-wet": 1, "deep-hot": 1, "deep-old": 1, "offices-night": 1, "pit-top": 1
+}

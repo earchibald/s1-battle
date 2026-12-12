@@ -6,3 +6,6 @@ dist
 .claude/worktrees/
 data/
 __pycache__/
+
+# Works art: raw model output is large (about 1.5 MB an image); plates in public/works/art and the prompt sidecars are kept
+scripts/works-art/raw/**/*.png

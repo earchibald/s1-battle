@@ -1,29 +1,86 @@
 /**
- * Procedural sound engine. Everything is synthesized with Web Audio, so there are no asset files:
- * saw whine that tracks blade spin, hammer thuds, pneumatic flips, metallic clangs, pit alarm,
- * crowd that swells on big hits, and a few cartoon flourishes (slide whistle into the pit).
+ * Arena sound: a steel-works boxing hall.
+ *
+ * Hybrid engine. One-shots are recorded takes (generated with ElevenLabs, processed by scripts/arena-sound) played
+ * round-robin with a little pitch and gain variation, often with a synthesized sub thump or transient underneath for
+ * weight. Continuous sounds (saw spin, drive motors, torch, kill-saw grind, pit klaxon) are looped recordings whose
+ * playback rate, filter and level track the game state. Until a sample has decoded, or if its file is missing, the
+ * original synthesis (legacy.ts) plays instead, so there is never silence.
+ *
+ * Mix: four buses (impacts, machines, crowd, interface) into a limiter; machines and the crowd bed duck under big
+ * hits; a convolution hall (generated impulse response) with a per-sound send; big hits also get a short low-passed
+ * slap-back off the far wall; sounds are panned by where on the floor they happened when the caller says.
+ * Crowd: a looping bed, a tension loop that builds as a machine nears destruction, and reactions at three sizes
+ * (murmur, cheer, roar) plus a gasp.
  *
  * Browsers only start audio after a user gesture, so `unlock()` is called from the first click/key.
+ * Every method from the original engine keeps its name and meaning; the new parameters are optional.
  */
 
-type Ctx = AudioContext;
+import { LegacySynth } from "./legacy";
+import { SampleBank, hallImpulse } from "./samples";
+
+/** A point on the arena floor in sim units (metres; the floor runs -10..10 on both axes). */
+export type FloorPos = { x: number; y: number };
+/** Where a sound sits for the listener: pan -1 (left) .. 1 (right), near 0 (far side of the hall) .. 1 (close). */
+export type Placement = { pan: number; near: number };
+export type Projector = (p: FloorPos) => Placement;
+export type EngineMode = "new" | "old";
+type BusName = "impacts" | "machines" | "crowd" | "ui";
+type WeaponKind = "hammer" | "grabber" | "flipper" | "ram";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+const dbToGain = (d: number) => Math.pow(10, d / 20);
+const CENTRE: Placement = { pan: 0, near: 0.6 };
+const PIT: FloorPos = { x: 0, y: 7.6 };
+
+type PlayOpts = {
+  bus: BusName;
+  gain?: number;
+  rate?: number;
+  place?: Placement;
+  /** reverb send 0..1 */
+  send?: number;
+  /** slap-back send 0..1 (big hits) */
+  slap?: number;
+  delay?: number;
+  /** pitch/gain variation; off for interface sounds */
+  vary?: boolean;
+  lowpass?: number;
+};
+
+type LoopVoice = { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode; send: GainNode };
 
 export class SoundEngine {
-  private ctx: Ctx | null = null;
-  private master!: GainNode;
-  private sfx!: GainNode;
-  private crowd!: GainNode;
-  private crowdSwell!: GainNode;
-  private noiseBuf!: AudioBuffer;
-  private sawVoices = new Map<string, { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; filter: BiquadFilterNode }>();
-  private motors = new Map<string, { osc: OscillatorNode; gain: GainNode }>();
-  private torches = new Map<string, { gain: GainNode; filter: BiquadFilterNode }>();
-  private grind: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
-  private alarm: { osc: OscillatorNode; gain: GainNode; lfo: OscillatorNode } | null = null;
+  private ctx: AudioContext | null = null;
   muted = false;
+  mode: EngineMode = "new";
+  private master!: GainNode;
+  private meter: AnalyserNode | null = null;
+  private newOut!: GainNode;
+  private oldOut!: GainNode;
+  private legacyIn!: GainNode;
+  private buses!: Record<BusName, GainNode>;
+  private machinesDuck!: GainNode;
+  private bedDuck!: GainNode;
+  private reverbIn!: GainNode;
+  private slapIn!: GainNode;
+  private legacy: LegacySynth | null = null;
+  private bank = new SampleBank(`${import.meta.env.BASE_URL ?? "/"}audio/arena/`);
+  private projector: Projector | null = null;
   private lastPlayed = new Map<string, number>();
+  private saws = new Map<string, LoopVoice>();
+  private motors = new Map<string, LoopVoice>();
+  private torches = new Map<string, LoopVoice>();
+  private grind: LoopVoice | null = null;
+  private alarm: LoopVoice | null = null;
+  private bed: LoopVoice | null = null;
+  private tense: LoopVoice | null = null;
+  private room: LoopVoice | null = null;
+  private tension = 0;
+  private bedSwell = 1;
+  private reactionUntil = 0;
+  private reactionSize = 0;
 
   constructor() {
     try {
@@ -37,10 +94,36 @@ export class SoundEngine {
     return this.ctx !== null && this.ctx.state === "running";
   }
 
-  /** Create/resume the context. Safe to call repeatedly; call from a user gesture. */
+  /** Create/resume the context and start loading the recordings. Safe to call repeatedly; call from a user gesture. */
   unlock() {
     if (!this.ctx) this.build();
     if (this.ctx && this.ctx.state !== "running") void this.ctx.resume();
+    if (this.ctx) void this.bank.load(this.ctx).then(() => this.startBeds());
+  }
+
+  /** Resolves when every recording has been fetched and decoded (or has failed). For tests and the soundboard. */
+  whenLoaded(): Promise<void> {
+    return this.ctx ? this.bank.load(this.ctx) : Promise.resolve();
+  }
+
+  /** Loading progress and any files that failed, for the soundboard. */
+  loadState() {
+    return { decoded: this.bank.decoded, expected: this.bank.expected, failed: [...this.bank.failed] };
+  }
+
+  /** Peak level (0..1) of the last ~46 ms at the output, after mute. For the soundboard's meter and headless checks. */
+  level(): number {
+    if (!this.meter) return 0;
+    const d = new Float32Array(this.meter.fftSize);
+    this.meter.getFloatTimeDomainData(d);
+    let p = 0;
+    for (let i = 0; i < d.length; i++) p = Math.max(p, Math.abs(d[i]));
+    return p;
+  }
+
+  /** Lets the game turn a floor position into pan and distance as seen from the current camera. */
+  setProjector(fn: Projector | null) {
+    this.projector = fn;
   }
 
   setMuted(m: boolean) {
@@ -50,7 +133,20 @@ export class SoundEngine {
     } catch {
       /* ignore */
     }
-    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.05);
+  }
+
+  /** A/B switch: "old" is the original synthesis exactly as it was; "new" is this engine. */
+  setMode(m: EngineMode) {
+    this.mode = m;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.oldOut.gain.setTargetAtTime(m === "old" ? 0.9 : 0, t, 0.03);
+    this.newOut.gain.setTargetAtTime(m === "new" ? 1 : 0, t, 0.03);
+    this.legacyIn.gain.setTargetAtTime(m === "new" ? 1 : 0, t, 0.03);
+    this.legacy?.silenceContinuous();
+    this.legacy?.crowdBed.gain.setTargetAtTime(m === "old" || !this.bank.has("crowd_bed") ? 1 : 0, t, 0.1);
+    if (m === "old") this.silenceLoops();
   }
 
   private build() {
@@ -58,60 +154,88 @@ export class SoundEngine {
     if (!AC) return;
     const ctx = new AC();
     this.ctx = ctx;
+
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.9;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 4;
-    this.master.connect(comp).connect(ctx.destination);
-    this.sfx = ctx.createGain();
-    this.sfx.gain.value = 0.8;
-    this.sfx.connect(this.master);
+    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.connect(ctx.destination);
+    this.meter = ctx.createAnalyser();
+    this.meter.fftSize = 2048;
+    this.master.connect(this.meter);
 
-    // White noise buffer reused by everything percussive.
-    const len = ctx.sampleRate * 2;
-    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    // New path: buses -> newOut -> limiter -> master.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -4;
+    limiter.knee.value = 2;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.15;
+    this.newOut = ctx.createGain();
+    this.newOut.gain.value = this.mode === "new" ? 1 : 0;
+    this.newOut.connect(limiter).connect(this.master);
 
-    // Crowd bed: brown-ish noise through a bandpass, always murmuring, swells on big moments.
-    this.crowd = ctx.createGain();
-    this.crowd.gain.value = 0.05;
-    this.crowdSwell = ctx.createGain();
-    this.crowdSwell.gain.value = 1;
-    const crowdSrc = ctx.createBufferSource();
-    crowdSrc.buffer = this.noiseBuf;
-    crowdSrc.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = 600;
-    bp.Q.value = 0.5;
-    const lp = ctx.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.value = 1400;
-    crowdSrc.connect(bp).connect(lp).connect(this.crowdSwell).connect(this.crowd).connect(this.master);
-    crowdSrc.start();
-    // Slow wobble so the murmur isn't static.
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.13;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 0.02;
-    lfo.connect(lfoGain).connect(this.crowd.gain);
-    lfo.start();
+    // Old path: exactly the original master chain.
+    const oldComp = ctx.createDynamicsCompressor();
+    oldComp.threshold.value = -14;
+    oldComp.ratio.value = 4;
+    this.oldOut = ctx.createGain();
+    this.oldOut.gain.value = this.mode === "old" ? 0.9 : 0;
+    this.oldOut.connect(oldComp).connect(this.master);
 
-    // Kill-saw grind loop, silent until the saws rise.
-    const g = ctx.createGain();
-    g.gain.value = 0;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.loop = true;
-    const f = ctx.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = 2200;
-    f.Q.value = 2;
-    src.connect(f).connect(g).connect(this.sfx);
-    src.start();
-    this.grind = { src, gain: g };
+    const bus = (level: number, via?: AudioNode) => {
+      const g = ctx.createGain();
+      g.gain.value = level;
+      g.connect(via ?? this.newOut);
+      return g;
+    };
+    this.machinesDuck = bus(1);
+    this.bedDuck = ctx.createGain();
+    const crowd = bus(0.85);
+    this.bedDuck.connect(crowd);
+    this.buses = { impacts: bus(1), machines: bus(0.6, this.machinesDuck), crowd, ui: bus(0.55) };
+
+    // Hall reverb, fed by per-sound sends.
+    this.reverbIn = ctx.createGain();
+    const conv = ctx.createConvolver();
+    conv.buffer = hallImpulse(ctx);
+    const revHp = ctx.createBiquadFilter();
+    revHp.type = "highpass";
+    revHp.frequency.value = 160;
+    const revOut = ctx.createGain();
+    revOut.gain.value = 0.42;
+    this.reverbIn.connect(revHp).connect(conv).connect(revOut).connect(this.newOut);
+
+    // Slap-back off the far wall: one dull, delayed repeat for big hits.
+    this.slapIn = ctx.createGain();
+    const slapDelay = ctx.createDelay(0.5);
+    slapDelay.delayTime.value = 0.14;
+    const slapLp = ctx.createBiquadFilter();
+    slapLp.type = "lowpass";
+    slapLp.frequency.value = 850;
+    const slapOut = ctx.createGain();
+    slapOut.gain.value = 0.32;
+    this.slapIn.connect(slapDelay).connect(slapLp).connect(slapOut);
+    slapOut.connect(this.buses.impacts);
+    slapOut.connect(this.reverbIn);
+
+    // The original synthesis: always available; its output goes to the old chain or (as fallback) into the new mix.
+    const legacy = new LegacySynth(ctx);
+    this.legacy = legacy;
+    legacy.out.connect(this.oldOut);
+    this.legacyIn = ctx.createGain();
+    this.legacyIn.gain.value = this.mode === "new" ? 1 : 0;
+    legacy.out.connect(this.legacyIn).connect(this.buses.impacts);
+    this.legacyIn.connect(this.reverbIn);
+  }
+
+  // ---- plumbing ----
+
+  private place(at?: FloorPos | null): Placement {
+    if (!at) return CENTRE;
+    if (this.projector) {
+      const p = this.projector(at);
+      return { pan: clamp(p.pan, -1, 1), near: clamp(p.near, 0, 1) };
+    }
+    return { pan: clamp(at.x / 10, -1, 1) * 0.6, near: clamp(0.6 - at.y / 25, 0, 1) };
   }
 
   /** Rate-limit a named one-shot so 30 saw sparks a second don't become a wall of noise. */
@@ -124,373 +248,535 @@ export class SoundEngine {
     return true;
   }
 
-  private noise(duration: number, opts: { type?: BiquadFilterType; freq?: number; freqEnd?: number; q?: number; gain?: number; attack?: number }) {
-    if (!this.ctx) return null;
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.loop = true;
-    src.loopStart = Math.random();
-    src.loopEnd = src.loopStart + 1;
-    const f = ctx.createBiquadFilter();
-    f.type = opts.type ?? "lowpass";
-    f.frequency.setValueAtTime(opts.freq ?? 1000, ctx.currentTime);
-    if (opts.freqEnd) f.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), ctx.currentTime + duration);
-    f.Q.value = opts.q ?? 0.8;
-    const g = ctx.createGain();
-    const a = opts.attack ?? 0.003;
-    g.gain.setValueAtTime(0, ctx.currentTime);
-    g.gain.linearRampToValueAtTime(opts.gain ?? 0.5, ctx.currentTime + a);
-    g.gain.exponentialRampToValueAtTime(0.0005, ctx.currentTime + duration);
-    src.connect(f).connect(g).connect(this.sfx);
-    src.start();
-    src.stop(ctx.currentTime + duration + 0.05);
-    return g;
+  private get live(): boolean {
+    return this.ctx !== null && this.mode === "new";
   }
 
-  private tone(freq: number, duration: number, opts: { type?: OscillatorType; freqEnd?: number; gain?: number; attack?: number; delay?: number } = {}) {
-    if (!this.ctx) return;
+  /** Play a recorded take. Returns false when there is nothing decoded to play (the caller then synthesizes). */
+  private play(name: string, o: PlayOpts): boolean {
     const ctx = this.ctx;
-    const t0 = ctx.currentTime + (opts.delay ?? 0);
+    if (!ctx) return false;
+    const buf = this.bank.next(name);
+    if (!buf) return false;
+    const vary = o.vary ?? true;
+    const place = o.place ?? CENTRE;
+    const t0 = ctx.currentTime + (o.delay ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = (o.rate ?? 1) * (vary ? 1 + (Math.random() - 0.5) * 0.07 : 1);
+    const g = ctx.createGain();
+    const distance = 0.65 + 0.35 * place.near;
+    g.gain.value = (o.gain ?? 1) * distance * (vary ? dbToGain((Math.random() - 0.5) * 3) : 1);
+    let node: AudioNode = src;
+    if (o.lowpass) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = o.lowpass;
+      node = node.connect(lp);
+    }
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = place.pan;
+    node.connect(g).connect(pan).connect(this.buses[o.bus]);
+    const send = (o.send ?? 0.2) * (1.35 - 0.6 * place.near);
+    if (send > 0) {
+      const s = ctx.createGain();
+      s.gain.value = send;
+      pan.connect(s).connect(this.reverbIn);
+    }
+    if (o.slap) {
+      const s = ctx.createGain();
+      s.gain.value = o.slap;
+      pan.connect(s).connect(this.slapIn);
+    }
+    src.start(t0);
+    return true;
+  }
+
+  /** A synthesized sub-bass drop under a hit: the weight a recording through small speakers tends to lose. */
+  private sub(freq: number, dur: number, gain: number, place: Placement = CENTRE, delay = 0) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t0 = ctx.currentTime + delay;
     const o = ctx.createOscillator();
-    o.type = opts.type ?? "sine";
-    o.frequency.setValueAtTime(freq, t0);
-    if (opts.freqEnd) o.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), t0 + duration);
+    o.type = "sine";
+    o.frequency.setValueAtTime(freq * 2.2, t0);
+    o.frequency.exponentialRampToValueAtTime(freq, t0 + 0.06);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.6, t0 + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(opts.gain ?? 0.3, t0 + (opts.attack ?? 0.005));
-    g.gain.exponentialRampToValueAtTime(0.0005, t0 + duration);
-    o.connect(g).connect(this.sfx);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = place.pan * 0.4;
+    o.connect(g).connect(pan).connect(this.buses.impacts);
     o.start(t0);
-    o.stop(t0 + duration + 0.05);
+    o.stop(t0 + dur + 0.05);
   }
 
-  /** Inharmonic partials = metal. */
-  private clang(base: number, duration: number, gain: number) {
-    const ratios = [1, 1.93, 2.71, 3.4, 4.97];
-    ratios.forEach((r, i) => this.tone(base * r, duration * (1 - i * 0.12), { gain: gain / (i + 1.5), type: "sine" }));
+  /** A short bright click to sharpen a hit whose recording starts soft. */
+  private snap(gain: number, place: Placement = CENTRE, freq = 3200) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const n = Math.floor(ctx.sampleRate * 0.03);
+    const b = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n / 6));
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = place.pan;
+    src.connect(hp).connect(g).connect(pan).connect(this.buses.impacts);
+    src.start();
+  }
+
+  /** Pull the machines and the crowd bed down for a moment so a big hit owns the room. */
+  private duck(depthDb: number, hold = 0.18, release = 0.6) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const low = dbToGain(-depthDb);
+    for (const g of [this.machinesDuck.gain, this.bedDuck.gain]) {
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(Math.min(g.value, 1), t);
+      g.linearRampToValueAtTime(low, t + 0.02);
+      g.setValueAtTime(low, t + 0.02 + hold);
+      g.setTargetAtTime(1, t + 0.02 + hold, release / 3);
+    }
+  }
+
+  private loop(name: string, bus: BusName, send = 0.15): LoopVoice | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const buf = this.bank.next(name);
+    if (!buf) return null;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 18000;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const pan = ctx.createStereoPanner();
+    const s = ctx.createGain();
+    s.gain.value = send;
+    src.connect(filter).connect(gain).connect(pan).connect(this.buses[bus]);
+    pan.connect(s).connect(this.reverbIn);
+    src.start(ctx.currentTime, Math.random() * buf.duration);
+    return { src, gain, filter, pan, send: s };
+  }
+
+  private silenceLoops() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const v of [...this.saws.values(), ...this.motors.values(), ...this.torches.values(), this.grind, this.alarm]) v?.gain.gain.setTargetAtTime(0, t, 0.05);
+  }
+
+  /** Crowd bed, tension loop and room tone start as soon as they have decoded. */
+  private startBeds() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    if (!this.bed) {
+      this.bed = this.loop("crowd_bed", "crowd", 0.1);
+      if (this.bed) {
+        this.bed.pan.disconnect();
+        this.bed.pan.connect(this.bedDuck);
+        this.bed.pan.connect(this.bed.send);
+        this.bed.gain.gain.setTargetAtTime(0.55, t, 1.5);
+        this.legacy?.crowdBed.gain.setTargetAtTime(this.mode === "old" ? 1 : 0, t, 0.5);
+      }
+    }
+    if (!this.tense) {
+      this.tense = this.loop("crowd_tense", "crowd", 0.1);
+      if (this.tense) {
+        this.tense.pan.disconnect();
+        this.tense.pan.connect(this.bedDuck);
+        this.tense.pan.connect(this.tense.send);
+      }
+    }
+    if (!this.room) {
+      this.room = this.loop("room_tone", "machines", 0);
+      this.room?.gain.gain.setTargetAtTime(0.5, t, 2);
+    }
+  }
+
+  private bedLevel() {
+    if (!this.ctx || !this.bed) return;
+    const t = this.ctx.currentTime;
+    this.bed.gain.gain.setTargetAtTime(0.55 * this.bedSwell * (1 - this.tension * 0.35), t, 0.4);
+    this.tense?.gain.gain.setTargetAtTime(this.tension * 0.85, t, 0.8);
   }
 
   // ---- continuous sounds driven from the frame loop ----
 
-  /** Per-saw whine: pitch and level follow blade spin. A bar spinner uses the same voice an octave down. */
-  updateSaw(id: string, spin: number, alive: boolean, biting: boolean, pitchMul = 1) {
+  /** Per-saw whine: pitch and level follow blade spin. A bar spinner uses the same voice lower and heavier. */
+  updateSaw(id: string, spin: number, alive: boolean, biting: boolean, pitchMul = 1, at?: FloorPos) {
     if (!this.ctx) return;
-    const ctx = this.ctx;
-    let v = this.sawVoices.get(id);
+    if (!this.live || !this.bank.has("saw_loop")) {
+      if (this.mode === "old" || !this.bank.has("saw_loop")) this.legacy?.updateSaw(id, spin, alive, biting, pitchMul);
+      return;
+    }
+    let v = this.saws.get(id);
     if (!v) {
-      const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      const osc2 = ctx.createOscillator();
-      osc2.type = "sine";
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.Q.value = 1.2;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      const mix = ctx.createGain();
-      mix.gain.value = 0.5;
-      osc.connect(mix);
-      osc2.connect(mix);
-      mix.connect(filter).connect(gain).connect(this.sfx);
-      osc.start();
-      osc2.start();
-      v = { osc, osc2, gain, filter };
-      this.sawVoices.set(id, v);
+      v = this.loop("saw_loop", "machines", 0.12) ?? undefined;
+      if (!v) return;
+      this.saws.set(id, v);
+      this.legacy?.updateSaw(id, 0, false, false, pitchMul);
     }
-    const t = ctx.currentTime;
-    // Low, mellow hum that rises with spin; it only gets loud for the moment the blade is in something.
-    const f = (70 + spin * spin * 260) * pitchMul;
-    v.osc.frequency.setTargetAtTime(f, t, 0.08);
-    v.osc2.frequency.setTargetAtTime(f * 2 + 1.5, t, 0.08);
-    v.filter.frequency.setTargetAtTime(220 + spin * 700 + (biting ? 1800 : 0), t, 0.05);
-    const level = alive ? 0.004 + spin * 0.018 + (biting ? 0.05 : 0) : 0;
+    const t = this.ctx.currentTime;
+    const heavy = pitchMul < 1;
+    v.src.playbackRate.setTargetAtTime(clamp((0.3 + spin * 0.8) * (heavy ? 0.62 : 1), 0.15, 1.4), t, 0.08);
+    v.filter.frequency.setTargetAtTime(500 + spin * spin * 5500 + (biting ? 6000 : 0), t, 0.05);
+    const level = alive ? Math.pow(spin, 1.4) * (heavy ? 0.5 : 0.38) + (biting ? 0.25 : 0) : 0;
     v.gain.gain.setTargetAtTime(level, t, 0.06);
+    if (at) v.pan.pan.setTargetAtTime(this.place(at).pan, t, 0.05);
   }
 
-  /** Per-bot drive motor: a quiet low hum whose pitch and level follow how hard the bot is driving. */
-  updateMotor(id: string, drive: number, alive: boolean, pitch: number) {
+  /** Per-bot drive motor: a geared electric growl whose pitch and level follow how hard the bot is driving. */
+  updateMotor(id: string, drive: number, alive: boolean, pitch: number, at?: FloorPos) {
     if (!this.ctx) return;
-    const ctx = this.ctx;
-    let m = this.motors.get(id);
-    if (!m) {
-      const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      const lp = ctx.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 320;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      osc.connect(lp).connect(gain).connect(this.sfx);
-      osc.start();
-      m = { osc, gain };
-      this.motors.set(id, m);
+    if (!this.live || !this.bank.has("motor_loop")) {
+      if (this.mode === "old" || !this.bank.has("motor_loop")) this.legacy?.updateMotor(id, drive, alive, pitch);
+      return;
     }
-    const t = ctx.currentTime;
-    m.osc.frequency.setTargetAtTime(pitch * (0.8 + drive * 1.1), t, 0.12);
-    m.gain.gain.setTargetAtTime(alive ? 0.002 + drive * 0.022 : 0, t, 0.12);
+    let v = this.motors.get(id);
+    if (!v) {
+      v = this.loop("motor_loop", "machines", 0.08) ?? undefined;
+      if (!v) return;
+      this.motors.set(id, v);
+      this.legacy?.updateMotor(id, 0, false, pitch);
+    }
+    const t = this.ctx.currentTime;
+    v.src.playbackRate.setTargetAtTime(clamp((pitch / 55) * (0.62 + drive * 0.75), 0.3, 2.2), t, 0.12);
+    v.filter.frequency.setTargetAtTime(350 + drive * 3200, t, 0.1);
+    v.gain.gain.setTargetAtTime(alive ? 0.04 + drive * 0.3 : 0, t, 0.12);
+    if (at) v.pan.pan.setTargetAtTime(this.place(at).pan, t, 0.05);
   }
 
-  /** Per-torch roar: filtered noise that opens up while the flame is on. */
-  updateTorch(id: string, firing: boolean, alive: boolean) {
+  /** Per-torch roar: a gas jet that opens up while the flame is on. */
+  updateTorch(id: string, firing: boolean, alive: boolean, at?: FloorPos) {
     if (!this.ctx) return;
-    const ctx = this.ctx;
+    if (!this.live || !this.bank.has("torch_loop")) {
+      if (this.mode === "old" || !this.bank.has("torch_loop")) this.legacy?.updateTorch(id, firing, alive);
+      return;
+    }
     let v = this.torches.get(id);
     if (!v) {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value = 700;
-      filter.Q.value = 0.7;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      src.connect(filter).connect(gain).connect(this.sfx);
-      src.start();
-      v = { gain, filter };
+      v = this.loop("torch_loop", "machines", 0.2) ?? undefined;
+      if (!v) return;
       this.torches.set(id, v);
+      this.legacy?.updateTorch(id, false, false);
     }
-    const t = ctx.currentTime;
+    const t = this.ctx.currentTime;
     const on = firing && alive;
-    v.filter.frequency.setTargetAtTime(on ? 900 + Math.random() * 300 : 500, t, 0.08);
-    v.gain.gain.setTargetAtTime(on ? 0.11 : 0, t, on ? 0.04 : 0.12);
+    v.filter.frequency.setTargetAtTime(on ? 6000 : 900, t, 0.06);
+    v.gain.gain.setTargetAtTime(on ? 0.55 : 0, t, on ? 0.03 : 0.1);
+    if (at) v.pan.pan.setTargetAtTime(this.place(at).pan, t, 0.05);
   }
 
-  /** Kill saws: grind loop level follows how far they're raised. */
+  /** Kill saws: grind loop level and speed follow how far they're raised. */
   updateGrind(raise: number) {
-    if (!this.ctx || !this.grind) return;
-    this.grind.gain.gain.setTargetAtTime(raise * 0.12, this.ctx.currentTime, 0.1);
+    if (!this.ctx) return;
+    if (!this.live || !this.bank.has("grind_loop")) {
+      if (this.mode === "old" || !this.bank.has("grind_loop")) this.legacy?.updateGrind(raise);
+      return;
+    }
+    if (!this.grind) {
+      this.grind = this.loop("grind_loop", "machines", 0.25);
+      if (!this.grind) return;
+      this.legacy?.updateGrind(0);
+    }
+    const t = this.ctx.currentTime;
+    this.grind.src.playbackRate.setTargetAtTime(0.7 + raise * 0.35, t, 0.15);
+    this.grind.filter.frequency.setTargetAtTime(800 + raise * 9000, t, 0.1);
+    this.grind.gain.gain.setTargetAtTime(raise * 0.55, t, 0.1);
   }
 
   /** Pit warning klaxon on/off. */
   updateAlarm(on: boolean) {
     if (!this.ctx) return;
-    const ctx = this.ctx;
-    if (on && !this.alarm) {
-      const osc = ctx.createOscillator();
-      osc.type = "square";
-      osc.frequency.value = 660;
-      const lfo = ctx.createOscillator();
-      lfo.type = "square";
-      lfo.frequency.value = 3;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 0.05;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      lfo.connect(lfoGain).connect(gain.gain);
-      osc.connect(gain).connect(this.sfx);
-      osc.start();
-      lfo.start();
-      gain.gain.setTargetAtTime(0.05, ctx.currentTime, 0.1);
-      this.alarm = { osc, gain, lfo };
-    } else if (!on && this.alarm) {
-      const a = this.alarm;
-      this.alarm = null;
-      a.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
-      a.osc.stop(ctx.currentTime + 0.5);
-      a.lfo.stop(ctx.currentTime + 0.5);
+    if (!this.live || !this.bank.has("alarm_loop")) {
+      if (this.mode === "old" || !this.bank.has("alarm_loop")) this.legacy?.updateAlarm(on);
+      return;
     }
+    if (!this.alarm) {
+      this.alarm = this.loop("alarm_loop", "machines", 0.35);
+      if (!this.alarm) return;
+      this.alarm.pan.pan.value = this.place(PIT).pan;
+      this.legacy?.updateAlarm(false);
+    }
+    this.alarm.gain.gain.setTargetAtTime(on ? 0.42 : 0, this.ctx.currentTime, on ? 0.05 : 0.15);
+  }
+
+  /** How close the closest machine is to destruction, 0 (no danger) .. 1 (on its last legs): the crowd builds with it. */
+  updateTension(level: number) {
+    const v = clamp(level, 0, 1);
+    if (Math.abs(v - this.tension) < 0.02) return;
+    this.tension = v;
+    this.bedLevel();
   }
 
   // ---- one-shots ----
 
+  /** Crowd reaction sized by intensity 0..1: a murmur of approval, a cheer, or a roar. */
   crowdReact(intensity: number) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const g = this.crowdSwell.gain;
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(Math.max(g.value, 1), t);
-    g.linearRampToValueAtTime(1 + intensity * 9, t + 0.25);
-    g.exponentialRampToValueAtTime(1, t + 1.6 + intensity * 1.5);
+    if (!this.live) return this.legacy?.crowdReact(intensity);
+    const size = intensity < 0.5 ? 1 : intensity < 0.85 ? 2 : 3;
+    const now = this.ctx.currentTime;
+    // Don't stack reactions: a bigger one may cut in, a smaller one waits its turn.
+    if (now < this.reactionUntil && size <= this.reactionSize) return;
+    const name = size === 1 ? "crowd_murmur" : size === 2 ? "crowd_cheer" : "crowd_roar";
+    if (!this.play(name, { bus: "crowd", gain: size === 1 ? 0.55 : size === 2 ? 0.85 : 1.25, send: 0.18 })) {
+      this.legacy?.crowdReact(intensity);
+      return;
+    }
+    this.reactionSize = size;
+    this.reactionUntil = now + (size === 1 ? 1.2 : size === 2 ? 2 : 3);
+    // the bed swells with them and settles back
+    this.bedSwell = 1 + size * 0.25;
+    this.bedLevel();
+    window.setTimeout(() => {
+      this.bedSwell = 1;
+      this.bedLevel();
+    }, size * 1000);
   }
 
-  sawBite(power: number) {
+  /** The whole hall draws breath: for a near thing or a machine going over the edge. */
+  crowdGasp() {
+    if (!this.live) return;
+    if (!this.gate("gasp", 1.2)) return;
+    this.play("crowd_gasp", { bus: "crowd", gain: 0.9, send: 0.2 });
+  }
+
+  sawBite(power: number, at?: FloorPos) {
+    if (!this.live) return this.legacy?.sawBite(power);
     if (!this.gate("sawbite", 0.12)) return;
-    this.noise(0.18, { type: "highpass", freq: 2500, gain: 0.25 + power * 0.3 });
-    this.tone(900 + power * 600, 0.12, { type: "square", gain: 0.06, freqEnd: 400 });
+    const p = this.place(at);
+    if (!this.play("saw_bite", { bus: "impacts", gain: 0.45 + power * 0.45, place: p, send: 0.2, rate: 0.95 + power * 0.1 })) this.legacy?.sawBite(power);
   }
 
-  hammerWindup() {
+  hammerWindup(at?: FloorPos) {
+    if (!this.live) return this.legacy?.hammerWindup();
     if (!this.gate("windup", 0.3)) return;
-    this.noise(0.25, { type: "bandpass", freq: 900, freqEnd: 2500, q: 3, gain: 0.12, attack: 0.05 });
+    if (!this.play("hammer_windup", { bus: "machines", gain: 0.4, place: this.place(at), send: 0.15 })) this.legacy?.hammerWindup();
   }
 
-  hammerStrike(landed: boolean, crit = false) {
-    this.tone(95, 0.35, { freqEnd: 28, gain: 0.9 });
-    this.noise(0.12, { freq: 1800, freqEnd: 200, gain: 0.5 });
+  hammerStrike(landed: boolean, crit = false, at?: FloorPos) {
+    if (!this.live) return this.legacy?.hammerStrike(landed, crit);
+    const p = this.place(at);
     if (landed) {
-      this.clang(320, 0.6, 0.35);
-      if (crit) this.clang(540, 0.9, 0.3);
+      if (!this.play("hammer_strike", { bus: "impacts", gain: 1, place: p, send: 0.4, slap: 0.55, rate: crit ? 0.92 : 1 })) this.legacy?.hammerStrike(true, crit);
+      this.sub(48, 0.55, 0.95, p);
+      this.snap(0.35, p);
+      this.duck(crit ? 9 : 7, 0.22, 0.8);
     } else {
-      this.noise(0.4, { freq: 400, freqEnd: 60, gain: 0.3 });
+      if (!this.play("hammer_miss", { bus: "impacts", gain: 0.85, place: p, send: 0.35, slap: 0.3 })) this.legacy?.hammerStrike(false);
+      this.sub(42, 0.4, 0.7, p);
+      this.duck(4, 0.12, 0.5);
     }
   }
 
-  grab() {
-    this.clang(480, 0.25, 0.25);
-    this.noise(0.15, { type: "bandpass", freq: 3000, q: 4, gain: 0.3 });
-    this.tone(140, 0.25, { type: "square", gain: 0.08, freqEnd: 90 });
+  grab(at?: FloorPos) {
+    if (!this.live) return this.legacy?.grab();
+    const p = this.place(at);
+    if (!this.play("grab", { bus: "impacts", gain: 0.85, place: p, send: 0.25 })) this.legacy?.grab();
+    this.sub(70, 0.2, 0.35, p);
   }
 
-  release() {
-    this.noise(0.3, { type: "bandpass", freq: 1800, freqEnd: 600, q: 2, gain: 0.2 });
+  release(at?: FloorPos) {
+    if (!this.live) return this.legacy?.release();
+    if (!this.play("release", { bus: "machines", gain: 0.8, place: this.place(at), send: 0.2 })) this.legacy?.release();
   }
 
-  crush() {
+  crush(at?: FloorPos) {
+    if (!this.live) return this.legacy?.crush();
     if (!this.gate("crush", 0.3)) return;
-    this.noise(0.25, { type: "bandpass", freq: 700, freqEnd: 250, q: 5, gain: 0.18 });
-    this.tone(70, 0.3, { type: "sawtooth", gain: 0.05, freqEnd: 50 });
+    if (!this.play("crush", { bus: "impacts", gain: 0.6, place: this.place(at), send: 0.15 })) this.legacy?.crush();
   }
 
-  flip(hit: boolean) {
-    // Pneumatic dump ("PSSHH"), the plate slamming its stop ("THWACK"), and, on a hit, the whoosh of airtime.
-    this.noise(0.32, { type: "bandpass", freq: 5000, freqEnd: 500, q: 1.2, gain: 0.9 });
-    this.tone(170, 0.22, { type: "triangle", gain: 0.6, freqEnd: 45, delay: 0.03 });
-    this.noise(0.08, { freq: 2500, freqEnd: 300, gain: 0.5, attack: 0.001 });
+  flip(hit: boolean, at?: FloorPos) {
+    if (!this.live) return this.legacy?.flip(hit);
+    const p = this.place(at);
+    const fired = this.play("flip_fire", { bus: "impacts", gain: hit ? 0.7 : 0.85, place: p, send: 0.3 });
     if (hit) {
-      this.clang(300, 0.4, 0.35);
-      this.noise(0.75, { type: "bandpass", freq: 350, freqEnd: 2600, q: 1.5, gain: 0.28, attack: 0.08 });
+      const landed = this.play("flip_hit", { bus: "impacts", gain: 1, place: p, send: 0.4, slap: 0.4 });
+      if (!fired && !landed) this.legacy?.flip(true);
+      this.sub(58, 0.4, 0.8, p);
+      this.snap(0.3, p, 2500);
+      this.duck(6, 0.15, 0.6);
+    } else {
+      if (!fired) this.legacy?.flip(false);
+      this.sub(75, 0.22, 0.45, p);
     }
   }
 
-  spinnerHit(power: number, crit: boolean) {
+  spinnerHit(power: number, crit: boolean, at?: FloorPos) {
+    if (!this.live) return this.legacy?.spinnerHit(power, crit);
     if (!this.gate("spinhit", 0.1)) return;
-    this.clang(180 + power * 120, 0.5, 0.3 + power * 0.3);
-    this.noise(0.25, { type: "bandpass", freq: 1500, freqEnd: 300, q: 1.5, gain: 0.35 });
-    this.tone(90, 0.3, { freqEnd: 30, gain: 0.5 });
-    if (crit) this.noise(0.6, { type: "bandpass", freq: 400, freqEnd: 2200, q: 1.5, gain: 0.25, attack: 0.05 });
+    const p = this.place(at);
+    if (!this.play("spinner_hit", { bus: "impacts", gain: 0.6 + power * 0.4, place: p, send: 0.35, slap: power > 0.6 ? 0.35 : 0, rate: 1.05 - power * 0.1 })) this.legacy?.spinnerHit(power, crit);
+    this.sub(60, 0.3, 0.4 + power * 0.4, p);
+    if (power > 0.6) this.duck(4, 0.1, 0.4);
   }
 
-  torchHit() {
+  torchHit(at?: FloorPos) {
+    if (!this.live) return this.legacy?.torchHit();
     if (!this.gate("torchhit", 0.25)) return;
-    this.noise(0.3, { type: "highpass", freq: 1800, freqEnd: 600, gain: 0.14, attack: 0.02 });
+    if (!this.play("torch_hit", { bus: "impacts", gain: 0.55, place: this.place(at), send: 0.25 })) this.legacy?.torchHit();
   }
 
-  boost() {
-    this.noise(0.5, { type: "bandpass", freq: 300, freqEnd: 1800, q: 1.2, gain: 0.3, attack: 0.03 });
-    this.tone(70, 0.6, { type: "sawtooth", freqEnd: 160, gain: 0.08, attack: 0.05 });
+  boost(at?: FloorPos) {
+    if (!this.live) return this.legacy?.boost();
+    if (!this.play("boost", { bus: "machines", gain: 1, place: this.place(at), send: 0.2 })) this.legacy?.boost();
   }
 
-  slam(speed: number, crit: boolean) {
+  slam(speed: number, crit: boolean, at?: FloorPos) {
+    if (!this.live) return this.legacy?.slam(speed, crit);
     if (!this.gate("slam", 0.12)) return;
     const k = clamp(speed / 9, 0, 1);
-    this.tone(80, 0.35, { freqEnd: 25, gain: 0.5 + k * 0.5 });
-    this.noise(0.18, { freq: 1200, freqEnd: 150, gain: 0.4 + k * 0.3 });
-    this.clang(150 + Math.random() * 40, 0.4, 0.2 + k * 0.3);
-    if (crit) this.clang(300, 0.7, 0.3);
+    const p = this.place(at);
+    if (!this.play("ram_slam", { bus: "impacts", gain: 0.55 + k * 0.45, place: p, send: 0.35, slap: k > 0.6 ? 0.45 : 0, rate: 1.08 - k * 0.12 })) this.legacy?.slam(speed, crit);
+    this.sub(50, 0.4, 0.4 + k * 0.55, p);
+    if (k > 0.5) this.duck(3 + k * 4, 0.15, 0.6);
   }
 
-  /** One-shot weapon back online: a sharp click and a short hiss. Distinct per kind so ears can track it. */
-  recharged(kind: "hammer" | "grabber" | "flipper" | "ram") {
-    const f = kind === "hammer" ? 900 : kind === "grabber" ? 1400 : kind === "ram" ? 600 : 2100;
-    this.tone(f, 0.05, { type: "square", gain: 0.07 });
-    this.tone(f * 1.5, 0.08, { type: "square", gain: 0.05, delay: 0.05 });
-    if (kind === "flipper") this.noise(0.25, { type: "highpass", freq: 3500, gain: 0.12, attack: 0.02 });
-    if (kind === "hammer") this.noise(0.2, { type: "bandpass", freq: 500, freqEnd: 900, q: 3, gain: 0.1, attack: 0.03 });
+  /** One-shot weapon back online: a latch or valve, distinct per kind so ears can track it. */
+  recharged(kind: WeaponKind, at?: FloorPos) {
+    if (!this.live) return this.legacy?.recharged(kind);
+    if (!this.play(`recharge_${kind}`, { bus: "machines", gain: 0.45, place: this.place(at), send: 0.12 })) this.legacy?.recharged(kind);
   }
 
-  landing(force: number, crit = false) {
-    this.tone(110, 0.3, { freqEnd: 35, gain: 0.5 + force * 0.4 });
-    this.noise(0.2, { freq: 900, freqEnd: 150, gain: 0.3 + force * 0.3 });
-    this.clang(200 + Math.random() * 60, 0.5, 0.2 + force * 0.2);
-    if (crit) this.clang(410, 0.8, 0.3);
+  landing(force: number, crit = false, at?: FloorPos) {
+    if (!this.live) return this.legacy?.landing(force, crit);
+    const p = this.place(at);
+    const f = clamp(force, 0, 1);
+    if (!this.play("landing", { bus: "impacts", gain: 0.6 + f * 0.4, place: p, send: 0.35, slap: f > 0.5 ? 0.4 : 0, rate: 1.06 - f * 0.12 })) this.legacy?.landing(force, crit);
+    this.sub(45, 0.45, 0.5 + f * 0.45, p);
+    if (f > 0.4) this.duck(3 + f * 4, 0.12, 0.5);
   }
 
-  wall(speed: number) {
+  wall(speed: number, at?: FloorPos) {
+    if (!this.live) return this.legacy?.wall(speed);
     if (!this.gate("wall", 0.08)) return;
     const k = clamp((speed - 1) / 8, 0, 1);
-    this.clang(240 + Math.random() * 80, 0.35 + k * 0.4, 0.12 + k * 0.4);
-    if (k > 0.3) this.tone(80, 0.25, { freqEnd: 30, gain: 0.3 * k });
+    const p = this.place(at);
+    if (!this.play("wall_hit", { bus: "impacts", gain: 0.3 + k * 0.7, place: p, send: 0.3, slap: k > 0.6 ? 0.3 : 0, rate: 1.12 - k * 0.2, lowpass: 2500 + k * 15000 })) this.legacy?.wall(speed);
+    if (k > 0.3) this.sub(55, 0.3, 0.5 * k, p);
   }
 
-  sawsChew() {
+  sawsChew(at?: FloorPos) {
+    if (!this.live) return this.legacy?.sawsChew();
     if (!this.gate("chew", 0.15)) return;
-    this.noise(0.2, { type: "highpass", freq: 3000, gain: 0.3 });
+    if (!this.play("saws_chew", { bus: "impacts", gain: 0.6, place: this.place(at), send: 0.2 })) this.legacy?.sawsChew();
   }
 
-  crit() {
-    // bright "ding" chord on top of whatever the hit itself did
-    this.tone(1320, 0.5, { gain: 0.12, attack: 0.002 });
-    this.tone(1980, 0.4, { gain: 0.07, attack: 0.002, delay: 0.02 });
-    this.tone(2640, 0.35, { gain: 0.04, attack: 0.002, delay: 0.04 });
+  /** A critical hit: the struck-steel ring on top of whatever the hit itself did, and the crowd up on its feet. */
+  crit(at?: FloorPos) {
+    if (!this.live) return this.legacy?.crit();
+    const p = this.place(at);
+    if (!this.play("critical", { bus: "impacts", gain: 0.8, place: p, send: 0.5, slap: 0.3 })) this.legacy?.crit();
+    this.duck(6, 0.2, 0.7);
     this.crowdReact(0.6);
   }
 
-  destroyed() {
-    this.tone(70, 0.9, { freqEnd: 20, gain: 1.0 });
-    this.noise(0.9, { freq: 3500, freqEnd: 80, gain: 0.8, attack: 0.01 });
-    for (let i = 0; i < 6; i++) this.tone(300 + Math.random() * 900, 0.15, { type: "square", gain: 0.05, delay: 0.1 + Math.random() * 0.6 });
-    this.clang(180, 1.2, 0.3);
+  destroyed(at?: FloorPos) {
+    if (!this.live) return this.legacy?.destroyed();
+    const p = this.place(at);
+    if (!this.play("destroyed", { bus: "impacts", gain: 1, place: p, send: 0.5, slap: 0.6 })) this.legacy?.destroyed();
+    this.sub(36, 1.2, 1, p);
+    this.snap(0.4, p, 2000);
+    this.duck(10, 0.4, 1.2);
+    this.tension = 0;
+    this.bedLevel();
     this.crowdReact(1);
   }
 
-  pitted() {
-    // slide whistle down, then a distant thump
-    this.tone(1400, 1.1, { type: "triangle", freqEnd: 180, gain: 0.25, attack: 0.03 });
-    this.tone(60, 0.4, { freqEnd: 25, gain: 0.6, delay: 1.05 });
-    this.noise(0.5, { freq: 600, freqEnd: 100, gain: 0.4, attack: 0.01 });
-    this.crowdReact(0.9);
+  pitted(at?: FloorPos) {
+    if (!this.live) return this.legacy?.pitted();
+    const p = this.place(at ?? PIT);
+    if (!this.play("pitted", { bus: "impacts", gain: 0.95, place: p, send: 0.5 })) this.legacy?.pitted();
+    this.crowdGasp();
+    this.sub(34, 0.8, 0.8, p, 1.0);
+    window.setTimeout(() => this.crowdReact(0.9), 900);
   }
 
-  pitOpen() {
-    this.tone(55, 1.2, { type: "sawtooth", freqEnd: 30, gain: 0.35, attack: 0.1 });
-    this.noise(1.0, { type: "bandpass", freq: 300, freqEnd: 120, q: 1, gain: 0.3, attack: 0.1 });
+  pitOpen(at?: FloorPos) {
+    if (!this.live) return this.legacy?.pitOpen();
+    const p = this.place(at ?? PIT);
+    if (!this.play("pit_open", { bus: "machines", gain: 1, place: p, send: 0.4 })) this.legacy?.pitOpen();
+    this.sub(38, 0.9, 0.6, p);
     this.crowdReact(0.5);
   }
 
   sawsRising() {
-    this.noise(0.9, { type: "bandpass", freq: 500, freqEnd: 2500, q: 2, gain: 0.25, attack: 0.1 });
-    this.tone(120, 0.9, { type: "sawtooth", freqEnd: 420, gain: 0.08, attack: 0.1 });
+    if (!this.live) return this.legacy?.sawsRising();
+    if (!this.play("saws_rising", { bus: "machines", gain: 0.9, send: 0.3 })) this.legacy?.sawsRising();
   }
 
-  /** Flame vent: a gas whoosh that opens up into a roar. */
-  ventErupt() {
+  /** Flame vent: a whump of ignition and a column of fire. */
+  ventErupt(at?: FloorPos) {
+    if (!this.live) return this.legacy?.ventErupt();
     if (!this.gate("vent", 0.2)) return;
-    this.noise(1.1, { type: "bandpass", freq: 500, freqEnd: 1600, q: 0.7, gain: 0.3, attack: 0.06 });
-    this.tone(70, 0.5, { freqEnd: 45, gain: 0.18, attack: 0.03 });
+    if (!this.play("vent_erupt", { bus: "machines", gain: 0.8, place: this.place(at), send: 0.3 })) this.legacy?.ventErupt();
   }
 
-  /** Launch pad charging: a rising pneumatic hiss with a pressure tone under it. */
-  padCharge() {
-    this.noise(1.5, { type: "bandpass", freq: 900, freqEnd: 4500, q: 2.5, gain: 0.13, attack: 0.3 });
-    this.tone(180, 1.5, { type: "triangle", freqEnd: 520, gain: 0.07, attack: 0.3 });
+  /** Launch pad charging: pressure building under the floor. */
+  padCharge(at?: FloorPos) {
+    if (!this.live) return this.legacy?.padCharge();
+    if (!this.play("pad_charge", { bus: "machines", gain: 0.75, place: this.place(at), send: 0.2 })) this.legacy?.padCharge();
   }
 
-  /** Launch pad firing: valve crack and a floor thump; louder when it actually throws somebody. */
-  padFire(caught: boolean) {
-    this.noise(0.25, { type: "bandpass", freq: 4500, freqEnd: 600, q: 1.2, gain: caught ? 0.7 : 0.35, attack: 0.001 });
-    this.tone(95, 0.3, { freqEnd: 40, gain: caught ? 0.6 : 0.3 });
-    this.clang(310, 0.4, caught ? 0.2 : 0.1);
-    if (caught) this.noise(0.7, { type: "bandpass", freq: 350, freqEnd: 2400, q: 1.5, gain: 0.22, attack: 0.08 });
+  /** Launch pad firing: an air cannon and a plate slamming up; heavier when it actually throws somebody. */
+  padFire(caught: boolean, at?: FloorPos) {
+    if (!this.live) return this.legacy?.padFire(caught);
+    const p = this.place(at);
+    if (!this.play("pad_fire", { bus: "impacts", gain: caught ? 1 : 0.6, place: p, send: 0.35, slap: caught ? 0.4 : 0 })) this.legacy?.padFire(caught);
+    this.sub(55, 0.35, caught ? 0.8 : 0.4, p);
+    if (caught) this.duck(5, 0.15, 0.5);
   }
 
   /** Shock plate charging: a mains buzz winding up. */
-  shockCharge() {
-    this.tone(100, 1.9, { type: "sawtooth", freqEnd: 240, gain: 0.07, attack: 0.4 });
-    this.tone(1200, 1.9, { type: "square", freqEnd: 3600, gain: 0.018, attack: 0.6 });
+  shockCharge(at?: FloorPos) {
+    if (!this.live) return this.legacy?.shockCharge();
+    if (!this.play("shock_charge", { bus: "machines", gain: 0.7, place: this.place(at), send: 0.2 })) this.legacy?.shockCharge();
   }
 
-  /** Shock plate discharge: a crackling zap. */
-  shockFire(caught: boolean) {
-    const g = caught ? 1 : 0.55;
-    this.noise(0.35, { type: "highpass", freq: 3500, gain: 0.45 * g, attack: 0.001 });
-    for (let i = 0; i < 5; i++) this.tone(900 + Math.random() * 2600, 0.06, { type: "square", gain: 0.07 * g, delay: i * 0.045 });
-    this.tone(120, 0.35, { type: "sawtooth", freqEnd: 50, gain: 0.22 * g });
+  /** Shock plate discharge: a crackling arc. */
+  shockFire(caught: boolean, at?: FloorPos) {
+    if (!this.live) return this.legacy?.shockFire(caught);
+    const p = this.place(at);
+    if (!this.play("shock_fire", { bus: "impacts", gain: caught ? 1 : 0.6, place: p, send: 0.35 })) this.legacy?.shockFire(caught);
+    if (caught) {
+      this.sub(50, 0.3, 0.5, p);
+      this.duck(4, 0.12, 0.4);
+    }
   }
 
   countdownBeep(final: boolean) {
-    this.tone(final ? 1320 : 880, final ? 0.6 : 0.12, { type: "square", gain: 0.12 });
-    if (final) this.crowdReact(0.7);
+    if (!this.live) return this.legacy?.countdownBeep(final);
+    if (final) {
+      if (!this.play("countdown_go", { bus: "ui", gain: 1, send: 0.45, vary: false })) this.legacy?.countdownBeep(true);
+      this.crowdReact(0.7);
+    } else if (!this.play("countdown_beep", { bus: "ui", gain: 0.9, send: 0.35, vary: false })) this.legacy?.countdownBeep(false);
   }
 
   matchEnd() {
-    // air horn + crowd
-    [220, 277, 330].forEach((f, i) => this.tone(f, 1.4, { type: "sawtooth", gain: 0.12, attack: 0.05, delay: i * 0.02 }));
+    if (!this.live) return this.legacy?.matchEnd();
+    if (!this.play("match_end", { bus: "ui", gain: 1, send: 0.5, vary: false })) this.legacy?.matchEnd();
+    this.tension = 0;
+    this.bedLevel();
     this.crowdReact(1);
   }
 
   uiClick() {
-    this.tone(1200, 0.05, { type: "square", gain: 0.04 });
+    if (!this.live) return this.legacy?.uiClick();
+    if (!this.play("ui_click", { bus: "ui", gain: 0.35, send: 0.03 })) this.legacy?.uiClick();
   }
 }

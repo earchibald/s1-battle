@@ -1,0 +1,31 @@
+{
+  "model": "gemini-nano-banana-3",
+  "fallbackModels": ["gemini-3-pro-image"],
+  "concurrency": 3,
+  "imageSize": "1K",
+  "common": "A plate from an old British engineering works manual, about 1900 to 1960. Monochrome line engraving in the manner of a steel engraving or linocut: pure black ink on plain white paper. Strong confident black outlines; shade is built only from parallel hatching and cross-hatching lines, never from grey washes, airbrush, soft gradients or photographic tone. High contrast, crisp, clean lines, no paper texture, no stains, no colour of any kind. Absolutely no text, letters, numbers, labels, captions, signatures, frames, borders or watermarks anywhere in the image. Heavy industry, riveted iron and steel, cast iron, brick, timber, rope and chain, honest worn materials. Any machine reads plainly as a machine: riveted casings, treads or wheels, gauges, lamps in place of eyes; never a face, never a human shape. Any person is a small plain figure with no facial detail.",
+  "kinds": {
+    "texture": {
+      "aspect": "1:1",
+      "prompt": "A flat, straight-on, orthographic surface texture filling the whole square edge to edge, as one would draw a sample of material for a tiling pattern. No perspective, no vanishing point, no horizon, no objects in front, no lighting falloff, no vignette, evenly shaded all over so it can repeat. The pattern continues off every edge and must tile seamlessly when repeated. Medium scale detail, lines clear at small size."
+    },
+    "sprite": {
+      "aspect": "1:1",
+      "prompt": "A single object drawn alone, whole and complete, centred, filling about three quarters of the frame with a clear empty margin all round, nothing cropped at the edges. The ground is flat pure white paper with nothing else: no floor, no cast shadow, no ground line, no background, no scenery, no sticker border or white halo. A firm black outline runs all round the object so it can be cut out cleanly. Shade inside the object with hatching only."
+    },
+    "backdrop": {
+      "aspect": "16:9",
+      "prompt": "A wide scene plate, a view across a works interior or yard, drawn as a frontispiece engraving with deep space and a clear horizon. Keep the composition calm and readable with large shapes, sky or ceiling areas left mostly plain white paper with sparse hatching so text could sit over it. No people in the foreground."
+    }
+  },
+  "views": {
+    "front": "Seen straight from the front, flat elevation.",
+    "side": "Seen exactly side-on, flat elevation, facing right.",
+    "three-quarter": "Seen in three-quarter view from slightly above."
+  },
+  "process": {
+    "texture": { "size": 512, "blackPct": 1.0, "whitePct": 99.0, "gamma": 1.0, "seamBand": 0.14 },
+    "sprite": { "size": 512, "blackPct": 0.5, "whitePct": 99.5, "gamma": 1.0, "cutWhite": 232, "cutSoft": 22, "pad": 12 },
+    "backdrop": { "width": 1024, "blackPct": 0.8, "whitePct": 99.2, "gamma": 1.0 }
+  }
+}

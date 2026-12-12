@@ -8,6 +8,10 @@ import type { Ctx } from "../../core/types";
 import { bar, button, facts, fold, grid, h, note, panel, para, row, screen, table, tag, toast } from "../../ui/kit";
 import { BOSSES, HORIZONS, LOCKER_HOLDS, MAINS, OFFICIALS, OLD_HANDS, PLACES, TUNE, bossOn, horizonOf, mainOn, officialOn } from "./data";
 import * as R from "./rules";
+import { icon, s } from "./glyphs";
+import { deepAmbience, drawCrawl, glAvailable, leaveDeep, planWanted, publishMode, resetCrawlView, setPlanMode } from "./crawl/view";
+import { crawlDemo, crawlDemoOf } from "./crawl/demo";
+import { pitHead } from "./crawl/pittop";
 
 let tab: "top" | "locker" = "top";
 let picked = 0;
@@ -17,19 +21,6 @@ let faceToken = 0;
 /** The printed answer to the last ask at the pit top, and the whistle it was had at. */
 let askSaid: { line: string; at: number; good: boolean } | null = null;
 let lastSub: string | undefined;
-
-type Kid = SVGElement | string | number | null | false | undefined;
-const NS = "http://www.w3.org/2000/svg";
-function s(tagName: string, attrs: Record<string, string | number | undefined | false | (() => void)> = {}, ...kids: Kid[]): SVGElement {
-  const el = document.createElementNS(NS, tagName);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === false) continue;
-    if (typeof v === "function") el.addEventListener(k.replace(/^on/, ""), v);
-    else el.setAttribute(k, String(v));
-  }
-  for (const k of kids) if (k !== null && k !== false && k !== undefined) el.append(k instanceof Node ? k : String(k));
-  return el;
-}
 
 const CSS = `
 .deep-cols { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
@@ -88,6 +79,12 @@ const CSS = `
 .deep-force { font: 12.5px/1.5 var(--mono); color: var(--ink); margin: 6px 0 12px; }
 .deep-head + .deep-force { margin-top: -6px; }
 .deep-force .cause { color: var(--dim); }
+#place.deep-top { padding-bottom: 0; }
+body:has(#place.deep-top) #foot { display: none; }
+.dp-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; min-height: 0; }
+.dp-grid .dp-col { min-height: 0; overflow-y: auto; padding-right: 4px; }
+.dp-grid .dp-col > * { margin-bottom: 12px; }
+@media (max-width: 880px) { .dp-grid { grid-template-columns: minmax(0, 1fr); height: auto !important; } .dp-grid .dp-col { overflow: visible; } body:has(#place.deep-top) #foot { display: block; } }
 .deep-legend { display: flex; gap: 4px 14px; flex-wrap: wrap; font: 11px var(--mono); color: var(--dim); margin: -6px 0 12px; }
 /* A phone: the cab's sheet wraps instead of scrolling sideways, the ways and acts tables fit, the face has the width. */
 @media (max-width: 700px) {
@@ -115,6 +112,7 @@ const faceKey = (ctx: Ctx): string => { const d = R.slice(ctx).descent; return d
 
 export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => void) {
   injectStyle();
+  el.classList.remove("deep-top");
   if (sub !== lastSub) {
     lastSub = sub;
     // A demo descent is free, so it is set up only on an unsaved ?fresh visit (screenshots), never in a saved game.
@@ -126,6 +124,9 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
       const pd = R.slice(ctx).descent?.pending; if (pd && face) pd.sent = true;
     }
     if (sub === "locker") tab = "locker";
+    // The first-person view's set pieces (crawl/demo.ts): on an unsaved ?fresh visit only, as the demos above.
+    const cd = crawlDemoOf(sub);
+    if (cd && /[?&]fresh/.test(location.search)) { crawlDemo(ctx, cd.level, cd.kind, cd.steps); setPlanMode(false); resetCrawlView(); }
   }
   // A begun face that was begun on this page (the resident went to another screen and came back) carries on where the
   // orders stopped. One begun before the page was loaded is settled from the saved orders: the machine fights the rest
@@ -141,15 +142,39 @@ export function mount(el: HTMLElement, ctx: Ctx, sub?: string): void | (() => vo
   const st = R.slice(ctx);
   el.append(h("h2", "The Deep"));
   const d = st.descent;
+  let crawlDone: (() => void) | null = null;
+  let planKey: ((e: KeyboardEvent) => void) | null = null;
   if (d) {
     // `sent` is saved with the descent: a page loaded again before the bell comes back to the floor.
     if (d.pending && (d.pending.sent || d.pending.ambush)) drawFace(el, ctx);
-    else drawDescent(el, ctx);
+    // The descent is walked in the first person (crawl/); the whole plan is the Plan toggle, and what shows without WebGL.
+    else if (!planWanted()) crawlDone = drawCrawl(el, ctx, { plan: (onMove) => planSvg(ctx, onMove) });
+    if (!el.querySelector(".dc") && !(d.pending && (d.pending.sent || d.pending.ambush))) {
+      drawDescent(el, ctx);
+      if (glAvailable()) {
+        planKey = (e: KeyboardEvent) => {
+          if ((e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector(".modal-wrap") && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select")) { e.preventDefault(); setPlanMode(false); ctx.redraw(); }
+        };
+        window.addEventListener("keydown", planKey);
+      }
+    }
   } else {
     if (tab === "locker") drawLocker(el, ctx); else drawTop(el, ctx);
   }
-  return () => { faceToken++; };
+  deepAmbience(ctx);
+  if (!crawlDone) publishMode(ctx, !d ? "top" : d.pending && (d.pending.sent || d.pending.ambush) ? "face" : "plan");
+  const mine = ++deepMounts;
+  return () => {
+    faceToken++;
+    el.classList.remove("deep-top");
+    crawlDone?.();
+    if (planKey) window.removeEventListener("keydown", planKey);
+    // Leaving the Deep for another place (the shell sets the address before it draws the next place): the bed stops
+    // here, before that place starts its own. A redraw of the Deep keeps it.
+    if (deepMounts === mine && !/^#?deep(\/|$)/.test(location.hash)) leaveDeep();
+  };
 }
+let deepMounts = 0;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The section: twelve levels in four horizons, the shaft down one side
@@ -197,28 +222,6 @@ function sectionSvg(ctx: Ctx, onPick?: (level: number) => void): SVGElement {
 // ---------------------------------------------------------------------------------------------------------------------
 // The plan of a level
 
-function icon(kind: string, cx: number, cy: number, o: { letter?: string; on?: boolean } = {}): SVGElement {
-  const g = s("g", { transform: `translate(${cx},${cy})` });
-  const p = (dd: string, cls = "ico") => g.append(s("path", { class: cls, d: dd }));
-  const t = (txt: string, dy = 4) => g.append(s("text", { class: "ico-t", x: 0, y: dy, "text-anchor": "middle" }, txt));
-  switch (kind) {
-    case "foot": p("M-7,-7 h14 v14 h-14 z M-2.5,-7 v14 M2.5,-7 v14 M0,-7 v-5"); break;
-    case "inset": p("M-8,8 h16 M-1,8 L5,-5"); g.append(s("circle", { class: o.on ? "ico-fill" : "ico", cx: 5.5, cy: -7, r: 3 })); break;
-    case "shaft": p("M-7,-7 L0,0 L7,-7 M-7,1 L0,8 L7,1"); break;
-    case "gate": p("M-8,9 v-11 a8,8 0 0 1 16,0 v11 M-3,9 v-17 M3,9 v-17 M-8,2 h16"); break;
-    case "face": p("M0,-11 L11,0 L0,11 L-11,0 z"); t(o.letter ?? "?"); break;
-    case "boss": p("M0,-11 L11,0 L0,11 L-11,0 z M0,-15 L15,0 L0,15 L-15,0 z"); t(o.letter ?? "?"); break;
-    case "cache": p("M-8,-7 h16 v14 h-16 z M-8,-7 L8,7 M8,-7 L-8,7"); break;
-    case "refuge": p("M-9,9 v-9 a9,9 0 0 1 18,0 v9 z"); t(o.letter ?? "", 6); break;
-    case "hatch": p("M-9,-7 h18 v14 h-18 z M-9,-2 h18 M-9,3 h18"); break;
-    case "store": p("M-9,8 h18 M-7,8 v-6 h14 v6 M-3,2 v-6 h6 v6"); break;
-    case "office": p("M0,0 h9 M5,0 v4 M8.5,0 v3"); g.append(s("circle", { class: "ico", cx: -4, cy: 0, r: 4 })); break;
-    case "main": p("M-9,0 h18 M0,-9 v18"); g.append(s("circle", { class: "ico", cx: 0, cy: 0, r: 9 }), s("circle", { class: "ico-fill", cx: 0, cy: 0, r: 2.5 })); break;
-    case "unknown": t("?", 5); break;
-    default: g.append(s("circle", { class: "ico-fill", cx: 0, cy: 0, r: 3 }));
-  }
-  return g;
-}
 const LEGEND: [string, string][] = [["foot", "shaft foot"], ["inset", "inset switch"], ["face", "face, with its class plate"], ["cache", "cache"], ["refuge", "refuge"], ["hatch", "hatch"], ["office", "official"], ["main", "main"], ["shaft", "shaft down"]];
 function legend(): HTMLElement {
   return h("div.deep-legend", LEGEND.map(([k, label]) => {
@@ -242,7 +245,8 @@ function planSvg(ctx: Ctx, onMove: (to: number) => void): SVGElement {
   for (const a of plan.chambers) for (const bId of a.ways) {
     if (a.id >= bId) continue;
     const b = plan.chambers[bId]!;
-    if (!shown(a.id) || !shown(b.id) || !(sg.charted.has(a.id) || sg.charted.has(b.id))) continue;
+    // A road is drawn where one end is charted, or where the lamp lights both ends (the lamp follows the road).
+    if (!shown(a.id) || !shown(b.id) || !(sg.charted.has(a.id) || sg.charted.has(b.id) || (sg.lit.has(a.id) && sg.lit.has(b.id)))) continue;
     const key = R.edgeKey(a.id, b.id);
     const wet = plan.wet.includes(key) || plan.flood.includes(key); const shut = R.wetShut(ctx, plan, a.id, b.id); const fallen = R.fallShut(ctx, a.id, b.id);
     const low = plan.wet.includes(key);
@@ -427,7 +431,8 @@ function drawDescent(el: HTMLElement, ctx: Ctx): void {
       // Until the first inset of the era is thrown, say how to read the lamp and what moving costs.
       st.insets.length ? null : note(`Each chamber entered spends one of the cab's cells (${d.cells} left) and no charge. The lamp gives a sign for a chamber it cannot see into: cable hum is the inset switch, a chalk arrow a refuge, score marks a face, dust a cache, a draught the shaft.`)));
   }
-  el.append(headLine(ctx), h("div.deep-cols", h("div", sectionSvg(ctx) as unknown as Node, panel("The slate", h("div.deep-slate", d.log.map((l) => h("div", l))))), right));
+  const back = glAvailable() ? row(button("First-person view", () => { setPlanMode(false); ctx.redraw(); }, { tone: "go", title: "Back to the view from the cab (V)" }), h("span.note", "The whole plan of the level. Press V for the view from the cab.")) : null;
+  el.append(back ?? "", headLine(ctx), h("div.deep-cols", h("div", sectionSvg(ctx) as unknown as Node, panel("The slate", h("div.deep-slate", d.log.map((l) => h("div", l))))), right));
 }
 
 function drawFace(el: HTMLElement, ctx: Ctx): void {
@@ -618,20 +623,33 @@ function drawTop(el: HTMLElement, ctx: Ctx): void {
   const page = ctx.state.flags["hatch.registerDesk"] ? note(`Your page at the Register's desk: descents ${st.stats.descents}, wrecked ${st.stats.wrecks}, deepest Level ${st.stats.deepest}, best tally ${st.stats.bestTally} faces.`) : null;
   const intro = nc ? para("Twelve levels down. You ride behind your machine a stop at a time, and at every stop choose: go on, or come up.") : para("Twelve levels under the working floors. You ride a cab behind your machine, cross each level a chamber at a time, and at every chamber choose: go on, or signal the winder.");
   const section = () => sectionSvg(ctx, (l) => { picked = l; ctx.redraw(); }) as unknown as Node;
+  // The heading and the line under it go on the headframe's plate. Under it, one window: the cage and what it costs
+  // on the left with the Go Down button, everything else in a column of its own on the right that scrolls by itself.
+  el.querySelector(":scope > h2")?.remove();
+  el.append(pitHead("The Deep", intro));
+  const leftCol = h("div.dp-col", cage, slipPanel, page);
+  let rightParts: (Node | null)[];
   if (nc) {
     // A place in the cage booked with you is something to act on, and stays out of the fold (R.pitTopLayout).
     const lay = R.pitTopLayout(ctx);
     const parts: Partial<Record<R.TopPart, () => Node | null>> = { section, lampRoom: () => lampRoom, below: () => below, hatches: () => hatches, mains: () => mains, cast: () => cast };
-    el.append(...[intro, h("div", cage, slipPanel),
+    rightParts = [
       ...lay.open.filter((k) => parts[k]).map((k) => parts[k]!()),
       ...lay.folded.filter((k) => parts[k]).map((k) => fold(R.TOP_FOLDS[k as keyof typeof R.TOP_FOLDS], parts[k]!() as HTMLElement)),
-    ].filter((x): x is HTMLElement => !!x));
+    ];
   } else {
-    el.append(intro,
-      h("div.deep-cols", h("div", section()), h("div", cage, lampRoom, slipPanel)),
-      grid(below, hatches), mains, cast);
+    leftCol.append(lampRoom);
+    rightParts = [section(), below, hatches, mains, cast];
   }
-  if (page) el.append(page);
+  const grid2 = h("div.dp-grid", leftCol, h("div.dp-col", rightParts.filter((x): x is Node => !!x)));
+  el.append(grid2);
+  el.classList.add("deep-top");
+  const fitTop = () => {
+    if (!grid2.isConnected) { window.removeEventListener("resize", fitTop); return; }
+    const top = grid2.getBoundingClientRect().top + window.scrollY;
+    grid2.style.height = `${Math.max(320, Math.floor(window.innerHeight - top - 8))}px`;
+  };
+  requestAnimationFrame(fitTop); window.addEventListener("resize", fitTop);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

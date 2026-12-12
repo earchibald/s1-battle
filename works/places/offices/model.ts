@@ -476,6 +476,83 @@ export function wmWhere(s: Visit): string {
   return `in room ${s.watch}`;
 }
 
+// ---- the trace: what happened on each beat, for the screen's play-through
+
+/**
+ * ADDED: a beat-by-beat account of a turn, for a screen that wants to show it happening. Written only while `resolve` is
+ * given a trace to fill (and `go` likewise); it reads the visit and never writes it, and it throws no die, so a turn played
+ * with a trace ends exactly as one played without. Event kinds are listed in TRACE_KINDS.
+ */
+export const TRACE_KINDS = [
+  // a person (you, or the neighbour beside you)
+  "hide.in", "hide.none", "caught.torch", "caught.cover", "read.ok", "clock.punched", "stamp.ok", "stamp.counter", "stamp.nostamp", "stamp.nouse",
+  "sign.ok", "sign.already", "sign.full", "sign.nosig", "seal.notsealed", "search.sealed", "search.empty", "pick.pocket", "pick.hand", "pick.tender",
+  "pick.floor", "pick.key", "shoulder.push", "memo.ok", "memo.fail", "feed.ok", "feed.nocard", "act.nothing", "turn.free",
+  // a Company machine meeting a person
+  "knock.flat", "take.paper", "take.nopaper", "shut.blocked", "machine.rough",
+  // the tender
+  "shield.took", "shield.stood", "shield.spent", "hold.ok", "hold.just", "hold.shoved", "hold.spent", "lift.ok", "lift.jingle", "lift.none",
+  "force.ok", "force.held", "force.nothing", "saw.door", "saw.cut", "saw.through", "saw.nouse", "jack.ok", "jack.short", "jack.nouse",
+  "horn.ok", "horn.hunted", "tool.none", "carry.ok", "carry.no",
+  // seals and the far door
+  "seal.open", "seal.wage", "seal.broken", "door.gave", "door.held",
+  // noise and the watchman
+  "noise.quiet", "noise.torch", "noise.coming", "noise.already", "noise.hunted", "watch.walk", "watch.doorway", "overtime.on", "overtime.caught",
+  // walking between rooms
+  "walk.in", "walk.wade",
+] as const;
+export type TraceKind = (typeof TRACE_KINDS)[number];
+export interface TraceEv {
+  k: TraceKind;
+  /** The person it happened to or who did it ("you" is the player's name in the model). */
+  who?: string; you?: boolean;
+  /** A tender's pattern name, when the tender did it. */
+  tender?: string;
+  /** The Company machine in it, and what kind of machine that is. */
+  machine?: string; mkind?: Machine["kind"];
+  /** The spot of the room it happened at, when it has one. */
+  spot?: number | null;
+  /** The thing it was done to (a box, a record, a cover), or the article found. */
+  thing?: string | null;
+  /** Articles in it (found, scattered, taken), as the screen names them. */
+  items?: string[];
+  /** A count or a figure: force against a door, plating used, ticks he listens, a room number. */
+  n?: number; of?: number; room?: number;
+}
+export interface TraceMachine { name: string; kind: Machine["kind"]; spot: number | null; held: boolean; off: boolean; fed: boolean }
+export interface TracePerson { name: string; you: boolean; spot: number; cover: string | null; verb: Verb; target: string | null; out: Person["out"]; bot: BotAct | null; tender: string }
+export interface TraceCarry { hands: string[]; pockets: string[]; load: string[]; boxes: number }
+export interface TraceBeat {
+  c: number;
+  /** Where his torch falls on this beat (null: he is not in the room), as the beat began and as it ended. */
+  torch0: number | null; torch: number | null;
+  machines: TraceMachine[];
+  /** Where each person in the turn stands when the beat is over, and what they did. */
+  people: TracePerson[];
+  ev: TraceEv[];
+  carry: Record<string, TraceCarry>;
+  ring: number; passkeys: number;
+}
+export interface Trace {
+  room: number;
+  /** Where each person stood, and in what cover, as the turn began. */
+  start: Record<string, { spot: number; cover: string | null }>;
+  watchFrom: number; watchTo: number;
+  pre: TraceEv[]; beats: TraceBeat[]; post: TraceEv[];
+  /** The events of the beat being played (internal). */
+  cur?: TraceEv[];
+}
+export const newTrace = (): Trace => ({ room: -1, start: {}, watchFrom: 0, watchTo: 0, pre: [], beats: [], post: [] });
+let TR: Trace | null = null;
+const artNames = (xs: Art[]): string[] => xs.map((a) => a.name);
+function ev(e: TraceEv): void { if (TR) (TR.cur ?? TR.pre).push(e); }
+const evP = (p: Person, k: TraceKind, more: Omit<TraceEv, "k" | "who" | "you"> = {}): void => { if (TR) ev({ k, who: p.name, you: p.you, ...more }); };
+function trCarry(s: Visit, crew: Person[]): Pick<TraceBeat, "carry" | "ring" | "passkeys"> {
+  const carry: Record<string, TraceCarry> = {};
+  for (const p of crew) carry[p.name] = { hands: artNames(p.hands), pockets: artNames(p.pockets), load: artNames(p.tender.load), boxes: p.boxes };
+  return { carry, ring: s.ring.length, passkeys: s.passkeys };
+}
+
 // ---- time and the watchman
 
 interface Beat { wm: number[] | null; c: number }
@@ -483,7 +560,7 @@ interface Beat { wm: number[] | null; c: number }
 /** A loud thing in room idx. A tender's tread swallows some. The rest turns the watchman toward it and puts the machines out of step. */
 function noise(s: Visit, idx: number, out: string[], live: Beat | null, tender: Tender | null = null, spot: number | null = null): void {
   if (tender !== null && tender.silent > 0) {
-    tender.silent -= 1; out.push(`(Quietly: the ${tender.name} has tread ${tender.silent} left.)`); return;
+    tender.silent -= 1; out.push(`(Quietly: the ${tender.name} has tread ${tender.silent} left.)`); ev({ k: "noise.quiet", tender: tender.name, n: tender.silent, spot }); return;
   }
   s.stats.loud += 1;
   const room = s.rooms[idx]!;
@@ -497,20 +574,25 @@ function noise(s: Visit, idx: number, out: string[], live: Beat | null, tender: 
   if (live !== null && live.wm !== null && s.watch === idx) {
     if (spot !== null) for (let cc = live.c + 1; cc < 3; cc++) live.wm[cc] = spot;
     out.push("LOUD, with the watchman in the room. His torch swings to where the noise came from. The machines here change step.");
+    ev({ k: "noise.torch", spot, room: idx });
   } else if (after !== null) {
     out.push(`LOUD. The watchman (${wmWhere(s)}) is looking for ${after.you ? "you" : after.name} and does not turn for it. The machines here change step: what was known of their rounds is out of date.`);
+    ev({ k: "noise.hunted", who: after.name, you: after.you, spot, room: s.watch });
   } else if (s.divert === idx && s.watch !== idx) {
     s.wait = LISTEN;
     out.push(`LOUD. The watchman (${wmWhere(s)}) is already on his way here. The machines here change step: what was known of their rounds is out of date.`);
+    ev({ k: "noise.already", spot, room: s.watch });
   } else {
     s.divert = idx; s.wait = s.listen ?? LISTEN;
     out.push(`LOUD${s.listen ? ", and the dictaphone has it on the cylinder" : ""}. The watchman (${wmWhere(s)}) leaves his round and heads this way, to listen for ${num(s.wait, "tick")}. The machines here change step: what was known of their rounds is out of date.`);
+    ev({ k: "noise.coming", spot, room: s.watch, n: s.wait });
   }
   if (lit) out.push(lit);
 }
 function overOut(s: Visit, p: Person, out: string[], how: string): void {
   const room = s.rooms[p.room]!;
   p.out = "shown out"; p.cover = null; s.stats.caught += 1; s.stats.overCaught += 1;
+  evP(p, "overtime.caught", { spot: p.spot, room: p.room, items: artNames(p.hands) });
   for (const a of p.hands) a.spot = p.spot;
   const n = p.hands.length;
   p.fell.push(...p.hands); room.floor.push(...p.hands); p.hands = [];
@@ -561,6 +643,7 @@ export function tick(s: Visit, out: string[], moved: Record<string, number> = {}
     const r = rngFor(s), n = s.rooms[s.watch]!.spots.length;
     s.wmRound = [r.randrange(n), r.randrange(n), r.randrange(n)];
     out.push(`The watchman walks on: now ${wmWhere(s)}${word}`);
+    ev({ k: "watch.walk", room: s.watch, n: before });
   }
   const live = s.people.filter((q) => q.out === null);
   for (const q of live.filter((x) => x.over)) {
@@ -569,6 +652,7 @@ export function tick(s: Visit, out: string[], moved: Record<string, number> = {}
   }
   for (const q of live.filter((x) => x.out === null && x.boxes <= 0 && !x.over)) {
     q.over = true; s.hunt.push(q.name); s.stats.overtime += 1;
+    evP(q, "overtime.on", { room: q.room });
     if (s.home === null && hunted(s) === q) { s.home = { room: s.watch, dir: s.dir }; s.rest = 0; }
     if (wmIn(s, q.room)) overOut(s, q, out, say(q, "{Ns} card is full, and the watchman is in the room."));
     else {
@@ -611,6 +695,7 @@ export function missing(s: Visit, idx: number, bx: Box): string[] {
 function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
   if (bx.open || missing(s, idx, bx).length) return;
   bx.open = true; out.push(`The seal on the ${bx.name} has everything it needs. It opens.`);
+  ev({ k: "seal.open", thing: bx.name, spot: bx.spot });
   if (bx.wage && !bx.paid) {
     const who = namesOn(s, idx, bx), share = Math.floor(bx.wage / Math.max(1, who.length)), drawn = paid(share);
     bx.paid = true;
@@ -618,13 +703,15 @@ function checkOpen(s: Visit, idx: number, bx: Box, out: string[]): void {
     const names = who.map((n) => (P(s, n).you ? "you" : n));
     // What is printed is what is credited: the packet is drawn at the hatch's tenth, a share to each name.
     out.push(`Inside is a wage packet of ${drawn * who.length} cr: ${drawn} cr to ${names.length < 3 ? names.join(" and ") : "each of " + names.join(", ")}, paid at once and safe whatever happens next.`);
+    ev({ k: "seal.wage", thing: bx.name, spot: bx.spot, n: drawn, of: drawn * who.length, items: who });
   }
 }
 function brokenOpen(bx: Box, out: string[]): void {
   bx.open = true;
-  if (bx.wage && !bx.paid) { bx.paid = true; out.push(`The wage packet in the ${bx.name} was made out to the names on a finished seal. With the seal broken it pays nobody.`); }
+  if (bx.wage && !bx.paid) { bx.paid = true; out.push(`The wage packet in the ${bx.name} was made out to the names on a finished seal. With the seal broken it pays nobody.`); ev({ k: "seal.broken", thing: bx.name, spot: bx.spot, n: paid(bx.wage) }); }
 }
 function shownOut(s: Visit, p: Person, room: Room, sp: number, out: string[], doing = ""): void {
+  evP(p, doing ? "caught.cover" : "caught.torch", { spot: sp, thing: p.cover, items: artNames(p.hands) });
   p.out = "shown out"; p.cover = null; s.stats.caught += 1;
   for (const a of p.hands) a.spot = sp;
   p.fell.push(...p.hands); room.floor.push(...p.hands); p.hands = [];
@@ -632,12 +719,14 @@ function shownOut(s: Visit, p: Person, room: Room, sp: number, out: string[], do
 }
 function pickUp(s: Visit, p: Person, a: Art, out: string[], room: Room): boolean {
   delete a.putBy; delete a.left;
-  if (a.name === "door key") { s.ring.push(a); out.push(say(p, `{N} found the key to the far door of room ${a.door}. It goes on the ring.`)); return true; }
+  const got = (k: TraceKind) => evP(p, k, { spot: a.spot ?? p.spot, thing: a.name, n: paid(a.value), room: a.door, tender: k === "pick.tender" ? p.tender.name : undefined });
+  if (a.name === "door key") { s.ring.push(a); out.push(say(p, `{N} found the key to the far door of room ${a.door}. It goes on the ring.`)); got("pick.key"); return true; }
   const where = roomFor(p, a), t = p.tender;
-  if (where === "pockets") { p.pockets.push(a); out.push(say(p, `{N} pocketed a ${a.name}.`)); return true; }
-  if (where === "hands" && a.hands === 0) { p.hands.push(a); out.push(say(p, `{N} found a ${a.name} with both pockets full, and hold{s} it in a hand.`)); return true; }
-  if (where === "hands") { p.hands.push(a); out.push(say(p, `{N} picked up ${worth(a)}.`)); return true; }
-  if (where === "tender") { t.load.push(a); out.push(say(p, `{N} found ${worth(a)} with no hand free; the ${t.name} carries it.`)); return true; }
+  if (where === "pockets") { p.pockets.push(a); out.push(say(p, `{N} pocketed a ${a.name}.`)); got("pick.pocket"); return true; }
+  if (where === "hands" && a.hands === 0) { p.hands.push(a); out.push(say(p, `{N} found a ${a.name} with both pockets full, and hold{s} it in a hand.`)); got("pick.hand"); return true; }
+  if (where === "hands") { p.hands.push(a); out.push(say(p, `{N} picked up ${worth(a)}.`)); got("pick.hand"); return true; }
+  if (where === "tender") { t.load.push(a); out.push(say(p, `{N} found ${worth(a)} with no hand free; the ${t.name} carries it.`)); got("pick.tender"); return true; }
+  got("pick.floor");
   a.left = p.name; room.floor.push(a);
   out.push(say(p, "{N} found ") + (a.hands === 0 ? `a ${a.name} with both pockets and both hands full` : say(p, `${worth(a)} and {has} no room for it`)) + ". It is on the floor.");
   return false;
@@ -736,11 +825,23 @@ export function hornRooms(s: Visit, p: Person): number[] {
   return s.rooms.map((_r, j) => j);
 }
 
-/** Play one turn in a room. Everyone there takes part; anyone not named hides. Returns what happened, a line at a time. */
-export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
+/**
+ * Play one turn in a room. Everyone there takes part; anyone not named hides. Returns what happened, a line at a time.
+ * `trace` (ADDED), when given, is filled with the turn beat by beat for a screen; it changes nothing that happens.
+ */
+export function resolve(s: Visit, plans: Record<string, Plan>, trace?: Trace): string[] {
+  const was = TR;
+  TR = trace ?? null;
+  try { return resolveTurn(s, plans); } finally { TR = was; }
+}
+function resolveTurn(s: Visit, plans: Record<string, Plan>): string[] {
   const idx = P(s, Object.keys(plans)[0]!).room, room = s.rooms[idx]!, things = room.things, out: string[] = [];
   const hu = heldUp(s, idx);
   if (hu) return [hu];
+  if (TR) {
+    TR.room = idx; TR.watchFrom = s.watch;
+    for (const q of here(s, idx)) TR.start[q.name] = { spot: q.spot, cover: q.cover };
+  }
   for (const q of here(s, idx)) if (!(q.name in plans)) plans[q.name] = { me: [...HIDE3], bot: null };
   let crew = Object.keys(plans).map((n) => P(s, n));
   const aside = crew.filter((p) => p.boxes <= 0);
@@ -777,33 +878,37 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
   for (let c = 0; c < 3; c++) {
     live.c = c;
     out.push(`Beat ${c + 1}.` + (wm ? ` The watchman's torch is on ${atThe(room, wm[c]!)}.` : ""));
+    if (TR) { TR.cur = []; TR.beats.push({ c, torch0: wm ? wm[c]! : null, torch: null, machines: [], people: [], ev: TR.cur, carry: {}, ring: 0, passkeys: 0 }); }
     const heldM = new Set<string>(), shield = new Map<string, Tender>(), stood = new Map<string, Tender>(), tookAny = new Set<string>();
     for (const p of crew) {                           // tenders whose act is in place as the beat starts
       const b = plans[p.name]!.bot, t = p.tender;
       if (!b || b[0] !== c) continue;
       if (b[1] === "lift") {
-        if (!wm) out.push(`The ${t.name} has nobody to lift a key from: the watchman is not in the room.`);
+        if (!wm) { out.push(`The ${t.name} has nobody to lift a key from: the watchman is not in the room.`); evP(p, "lift.none", { tender: t.name }); }
         else if (t.silent > 0) {
           t.silent -= 1; s.passkeys += 1;
           out.push(`The ${t.name} slipped a key off the watchman's ring as he turned (tread ${t.silent} left). It is a pass key: it opens any one door, once.`);
+          evP(p, "lift.ok", { tender: t.name, spot: p.spot, n: s.passkeys });
         } else {
           for (let cc = c; cc < 3; cc++) wm[cc] = p.spot;
           out.push(`The ${t.name} reached for the watchman's keys with no tread left, and they jingled. His torch comes round to ${atThe(room, p.spot)}.`);
+          evP(p, "lift.jingle", { tender: t.name, spot: p.spot });
         }
       }
       if (b[1] === "shield") {
         const who = b[2] || p.name;
         if (!crew.some((q) => q.name === who && q.out === null)) out.push(`(The ${t.name} has nobody of that name to shield.)`);
         else if (t.took < t.plating) { shield.set(who, t); stood.set(who, t); }
-        else out.push(`The ${t.name} has no plating left and will not stand in front of anything else.`);
+        else { out.push(`The ${t.name} has no plating left and will not stand in front of anything else.`); evP(p, "shield.spent", { tender: t.name, spot: p.spot }); }
       }
       if (b[1] === "hold") {
         const m = by(b[2]);
         if (m && m.t === "machine") {
-          if (t.took >= t.plating && t.motors <= m.push) out.push(`The ${t.name} has no plating left and cannot hold the ${m.name}.`);
-          else if (t.motors > m.push) { heldM.add(m.name); out.push(`The ${t.name} held the ${m.name} where it stood.`); }
-          else if (t.motors === m.push) { heldM.add(m.name); t.took += 1; out.push(`The ${t.name} held the ${m.name} where it stood, only just (plating ${t.took} of ${t.plating} used).`); }
-          else { t.took += 1; out.push(`The ${t.name} tried to hold the ${m.name} (push ${m.push}) and was shoved aside (plating ${t.took} of ${t.plating} used).`); }
+          const hev = (k: TraceKind) => evP(p, k, { tender: t.name, machine: m.name, mkind: m.kind, n: t.took, of: t.plating });
+          if (t.took >= t.plating && t.motors <= m.push) { out.push(`The ${t.name} has no plating left and cannot hold the ${m.name}.`); hev("hold.spent"); }
+          else if (t.motors > m.push) { heldM.add(m.name); out.push(`The ${t.name} held the ${m.name} where it stood.`); hev("hold.ok"); }
+          else if (t.motors === m.push) { heldM.add(m.name); t.took += 1; out.push(`The ${t.name} held the ${m.name} where it stood, only just (plating ${t.took} of ${t.plating} used).`); hev("hold.just"); }
+          else { t.took += 1; out.push(`The ${t.name} tried to hold the ${m.name} (push ${m.push}) and was shoved aside (plating ${t.took} of ${t.plating} used).`); hev("hold.shoved"); }
         }
       }
     }
@@ -818,6 +923,14 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       }
       at.set(spM, [...(at.get(spM) ?? []), m]);
       where.set(m.name, spM);
+      if (m.off) ev({ k: "machine.rough", machine: m.name, mkind: m.kind, spot: spM, n: m.round[c] });
+    }
+    if (TR) {
+      const prevB = TR.beats[TR.beats.length - 2];
+      TR.beats[TR.beats.length - 1]!.machines = things.filter((m): m is Machine => m.t === "machine" && !m.gone).map((m) => ({
+        name: m.name, kind: m.kind, held: heldM.has(m.name), off: !!m.off, fed: false,
+        spot: where.get(m.name) ?? prevB?.machines.find((x) => x.name === m.name)?.spot ?? m.round[Math.max(0, c - 1)] ?? null,
+      }));
     }
     const acts = new Map<string, Act>();
     for (const p of crew) if (p.out === null) acts.set(p.name, plans[p.name]!.me[c]!);
@@ -835,6 +948,8 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       if (at.has(sp)) at.set(sp, at.get(sp)!.filter((x) => x !== m));
       p.spot = sp;
       out.push(say(p, `{N} fed a punch card to the ${m.name} at ${atThe(room, sp)}, from beside it. The card stopped it, and it trundled off to another floor.`));
+      evP(p, "feed.ok", { machine: m.name, mkind: m.kind, spot: sp });
+      if (TR) { const tm = TR.beats[TR.beats.length - 1]!.machines.find((x) => x.name === m.name); if (tm) tm.fed = true; }
     }
     const occ = new Set<string>(), gettingIn = new Set<string>();   // cover: whoever is in one keeps it; then first choices; then any free
     for (const p of crew) {
@@ -853,6 +968,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       } else if (pas === 2) {
         if (!failedHide.has(p.name)) { failedHide.add(p.name); if (wm) s.stats.hideFail += 1; }
         out.push(say(p, `{N} looked for cover and none was free. {N} {is} standing at ${atThe(room, p.spot)} in plain view.`));
+        evP(p, "hide.none", { spot: p.spot, thing: tg });
       }
     }
     for (const p of crew) {                           // people act
@@ -861,7 +977,7 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       if (verb === "hide") {
         const isNew = gettingIn.has(p.name);
         if (p.cover && isNew && wm && wm[c] === p.spot) { shownOut(s, p, room, p.spot, out, `, getting into the ${p.cover}`); continue; }
-        if (p.cover) { if (isNew) out.push(say(p, `{N} got into the ${p.cover} at ${atThe(room, p.spot)}.`)); continue; }   // in cover: nothing can knock, rob or find you
+        if (p.cover) { if (isNew) { out.push(say(p, `{N} got into the ${p.cover} at ${atThe(room, p.spot)}.`)); evP(p, "hide.in", { spot: p.spot, thing: p.cover }); } continue; }   // in cover: nothing can knock, rob or find you
         verb = "stay"; target = null;
       }
       let sp: number | null = null;
@@ -869,21 +985,22 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       if (!(VERBS as readonly string[]).includes(verb)) { verb = "stay"; target = null; }
       if (["read", "search", "operate", "stamp", "sign"].includes(verb)) {
         if (tt && tt.t !== "machine") sp = tt.spot;
-        else { out.push(`(There is no '${target}' here to ${verb}. Nothing happened.)`); verb = "stay"; target = null; }
+        else { out.push(`(There is no '${target}' here to ${verb}. Nothing happened.)`); evP(p, "act.nothing", { thing: target }); verb = "stay"; target = null; }
       }
       if (verb === "memo") {
         const desk = by("director's desk");
         if (desk && desk.t === "box") sp = desk.spot;
-        else { out.push("(There is no department head's desk in this room to stamp a form at.)"); verb = "stay"; target = null; }
+        else { out.push("(There is no department head's desk in this room to stamp a form at.)"); evP(p, "act.nothing", { thing: target }); verb = "stay"; target = null; }
       }
       if (verb === "take") {
         const a = findNamed(room.floor, target);
         if (a) sp = a.spot ?? 1;
-        else { out.push("(There is no such thing on the floor.)"); verb = "stay"; target = null; }
+        else { out.push("(There is no such thing on the floor.)"); evP(p, "act.nothing", { thing: target }); verb = "stay"; target = null; }
       }
       if (verb === "shoulder") sp = room.spots.length - 1;
       if (verb === "feed" && !fedNow.has(p.name)) {
         out.push(tt && tt.t === "machine" && !tt.gone ? say(p, "{N} {has} no punch card.") : tt && tt.t === "machine" ? `(The ${tt.name} has gone already.)` : "(There is no such machine here.)");
+        evP(p, "feed.nocard", { machine: tt && tt.t === "machine" ? tt.name : undefined, spot: p.spot });
         verb = "stay"; target = null;
       }
       if (verb === "stay" && target !== null && room.spots.includes(target)) sp = room.spots.indexOf(target);
@@ -895,13 +1012,14 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         if (!m.off) s.known[`${idx}:${m.name}:c${c}`] = sp;
         const g = shield.get(p.name);
         if (m.kind === "shut") {
-          if (["search", "stamp", "sign", "shoulder", "memo"].includes(verb)) { out.push(say(p, `The ${m.name} was standing at ${atThe(room, sp)}. {N} could not get near it.`)); stopped = true; }
+          if (["search", "stamp", "sign", "shoulder", "memo"].includes(verb)) { out.push(say(p, `The ${m.name} was standing at ${atThe(room, sp)}. {N} could not get near it.`)); evP(p, "shut.blocked", { machine: m.name, mkind: m.kind, spot: sp, thing: target }); stopped = true; }
           continue;
         }
-        if (m.kind === "take" && !p.hands.some((a) => a.paper)) { out.push(say(p, `The ${m.name} was running at ${atThe(room, sp)}. {N} had no paper in hand for it to take.`)); continue; }
+        if (m.kind === "take" && !p.hands.some((a) => a.paper)) { out.push(say(p, `The ${m.name} was running at ${atThe(room, sp)}. {N} had no paper in hand for it to take.`)); evP(p, "take.nopaper", { machine: m.name, mkind: m.kind, spot: sp }); continue; }
         if (g) {
           g.took += 1; tookAny.add(p.name);
           out.push(say(p, `The ${m.name} came through ${atThe(room, sp)}. The ${g.name} was in front of {n} and took it (plating ${g.took} of ${g.plating} used).`));
+          evP(p, "shield.took", { machine: m.name, mkind: m.kind, spot: sp, tender: g.name, n: g.took, of: g.plating });
           if (g.took >= g.plating) shield.delete(p.name);
           continue;
         }
@@ -909,8 +1027,10 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
           const paper = p.hands.find((a) => a.paper)!;
           p.hands.splice(p.hands.indexOf(paper), 1);
           out.push(say(p, `The ${m.name} was running at ${atThe(room, sp)} and took ${worth(paper)} out of {ns} hand. It is gone.`));
+          evP(p, "take.paper", { machine: m.name, mkind: m.kind, spot: sp, thing: paper.name, items: [paper.name], n: paid(paper.value) });
           continue;
         }
+        evP(p, "knock.flat", { machine: m.name, mkind: m.kind, spot: sp, items: artNames(p.hands) });
         for (const a of p.hands) { a.spot = sp; a.left = p.name; }
         const n = p.hands.length;
         room.floor.push(...p.hands); p.hands = [];
@@ -924,34 +1044,36 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         const m = by(tt.of) as Machine;
         m.round.forEach((s2, cc) => { s.known[`${idx}:${m.name}:c${cc}`] = s2; });
         out.push(say(p, `{N} read the ${target}: the ${m.name} is at ${roundText(room, m)}.`));
+        evP(p, "read.ok", { thing: target, machine: m.name, mkind: m.kind, spot: tt.spot });
       } else if (verb === "operate" && tt && tt.t === "clock") {
         if (!tt.punched.includes(p.name)) tt.punched.push(p.name);
         out.push(say(p, "{N} punched the time clock."));
+        evP(p, "clock.punched", { thing: tt.name, spot: tt.spot });
         for (const bx of boxesOf(room)) checkOpen(s, idx, bx, out);
       } else if ((verb === "stamp" || verb === "sign") && tt && tt.t === "box") {
         const bx = tt;
-        if (bx.open) { out.push(say(p, `The ${target} is not sealed. {N} did nothing.`)); continue; }
+        if (bx.open) { out.push(say(p, `The ${target} is not sealed. {N} did nothing.`)); evP(p, "seal.notsealed", { thing: bx.name, spot: bx.spot }); continue; }
         if (verb === "stamp") {
           const st = pocketThing(p, "stamp");
-          if (!st) { out.push(say(p, "{N} {has} no stamp.")); continue; }
+          if (!st) { out.push(say(p, "{N} {has} no stamp.")); evP(p, "stamp.nostamp", { thing: bx.name, spot: bx.spot }); continue; }
           if (bx.wants.includes("stamp") && !bx.stamped) {
-            st[0].splice(st[0].indexOf(st[1]), 1); bx.stamped = p.name; out.push(say(p, `{N} stamped the seal on the ${target}.`));
+            st[0].splice(st[0].indexOf(st[1]), 1); bx.stamped = p.name; out.push(say(p, `{N} stamped the seal on the ${target}.`)); evP(p, "stamp.ok", { thing: bx.name, spot: bx.spot });
           } else if (bx.wants.includes("two") && !bx.pair && bx.sigs.length < 2 && !bx.sigs.includes("a counter-stamp")) {
-            st[0].splice(st[0].indexOf(st[1]), 1); bx.sigs.push("a counter-stamp"); out.push(say(p, `{N} counter-stamped the ${target} in place of a second signature.`));
-          } else { out.push(say(p, `The seal on the ${target} has no use for a stamp now. {N} keep{s} it.`)); continue; }
+            st[0].splice(st[0].indexOf(st[1]), 1); bx.sigs.push("a counter-stamp"); out.push(say(p, `{N} counter-stamped the ${target} in place of a second signature.`)); evP(p, "stamp.counter", { thing: bx.name, spot: bx.spot });
+          } else { out.push(say(p, `The seal on the ${target} has no use for a stamp now. {N} keep{s} it.`)); evP(p, "stamp.nouse", { thing: bx.name, spot: bx.spot }); continue; }
         } else {
-          if (!bx.wants.includes("two")) { out.push(`The seal on the ${target} does not ask for signatures.`); continue; }
-          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second ${bx.pair ? "visitor's signature on tonight's docket" : "person, or a stamp"}.`)); continue; }
-          if (bx.sigs.length >= 2) { out.push(`The ${target} has both its signatures.`); continue; }
-          bx.sigs.push(p.name); out.push(say(p, `{N} signed for the ${target}.`));
+          if (!bx.wants.includes("two")) { out.push(`The seal on the ${target} does not ask for signatures.`); evP(p, "sign.nosig", { thing: bx.name, spot: bx.spot }); continue; }
+          if (bx.sigs.includes(p.name)) { out.push(say(p, `{N} {has} already signed for the ${target}. It needs a second ${bx.pair ? "visitor's signature on tonight's docket" : "person, or a stamp"}.`)); evP(p, "sign.already", { thing: bx.name, spot: bx.spot }); continue; }
+          if (bx.sigs.length >= 2) { out.push(`The ${target} has both its signatures.`); evP(p, "sign.full", { thing: bx.name, spot: bx.spot }); continue; }
+          bx.sigs.push(p.name); out.push(say(p, `{N} signed for the ${target}.`)); evP(p, "sign.ok", { thing: bx.name, spot: bx.spot, n: bx.sigs.length, of: 2 });
         }
         if (!bx.by.includes(p.name)) bx.by.push(p.name);
         checkOpen(s, idx, bx, out);
       } else if (verb === "search" && tt && tt.t === "box") {
         const bx = tt;
         checkOpen(s, idx, bx, out);
-        if (!bx.open) { out.push(say(p, `{N} tried the ${target}. Its seal still needs: ${missing(s, idx, bx).join(", ")}.`)); continue; }
-        if (bx.searched >= bx.layers.length) { out.push(say(p, `{N} searched the ${target}: empty.`)); continue; }
+        if (!bx.open) { out.push(say(p, `{N} tried the ${target}. Its seal still needs: ${missing(s, idx, bx).join(", ")}.`)); evP(p, "search.sealed", { thing: bx.name, spot: bx.spot, items: missing(s, idx, bx) }); continue; }
+        if (bx.searched >= bx.layers.length) { out.push(say(p, `{N} searched the ${target}: empty.`)); evP(p, "search.empty", { thing: bx.name, spot: bx.spot }); continue; }
         const layer = bx.layers[bx.searched]!; bx.searched += 1;
         for (const a of [...layer].sort((x, y) => y.value - x.value)) { a.spot = bx.spot; pickUp(s, p, a, out, room); }
       } else if (verb === "take") {
@@ -959,20 +1081,22 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         if (a) { room.floor.splice(room.floor.indexOf(a), 1); pickUp(s, p, a, out, room); }
       } else if (verb === "shoulder" && room.door) {
         room.shoulders.push(p.name);
+        evP(p, "shoulder.push", { spot: sp, n: room.door.force });
       } else if (verb === "memo") {                   // ADDED: the book's Memos. A form, a stamp, the head's desk.
         const form = findNamed(carried(p), target);
         const st = pocketThing(p, "stamp");
-        if (!form || !form.memo) out.push(say(p, "{N} {has} no such form."));
-        else if (form.stamped) out.push(`The ${form.name} is stamped already.`);
-        else if (!st) out.push(say(p, "{N} {has} no stamp."));
+        if (!form || !form.memo) { out.push(say(p, "{N} {has} no such form.")); evP(p, "memo.fail", { spot: sp }); }
+        else if (form.stamped) { out.push(`The ${form.name} is stamped already.`); evP(p, "memo.fail", { spot: sp, thing: form.name }); }
+        else if (!st) { out.push(say(p, "{N} {has} no stamp.")); evP(p, "memo.fail", { spot: sp, thing: form.name }); }
         else {
           st[0].splice(st[0].indexOf(st[1]), 1); form.stamped = true;
           out.push(say(p, `{N} stamped the ${form.name} at the director's desk. It is a memo once it reaches the out-tray: send it up a tube or carry it out.`));
+          evP(p, "memo.ok", { spot: sp, thing: form.name });
         }
       }
     }
     for (const [who, t] of stood) {                   // a shield that was in place and had nothing to take
-      if (!tookAny.has(who) && P(s, who).out === null) out.push(say(P(s, who), `The ${t.name} stood in front of {n} on this beat. Nothing came, and no plating was used.`));
+      if (!tookAny.has(who) && P(s, who).out === null) { out.push(say(P(s, who), `The ${t.name} stood in front of {n} on this beat. Nothing came, and no plating was used.`)); evP(P(s, who), "shield.stood", { tender: t.name, spot: P(s, who).spot }); }
     }
     /**
      * Who helps a tender (named by its own name or its owner's) or a person at the shoulder on this beat: anyone whose act is
@@ -990,39 +1114,41 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
         if (target === "door" && room.door) atDoor.push({ p, jack: false });
         else if (tb && tb.t === "box" && !tb.open && tb.brute.force !== undefined) {
           noise(s, idx, out, live, t, p.spot);
-          if (t.motors + helpers >= tb.brute.force) { out.push(`The ${t.name} forced the ${target}.`); brokenOpen(tb, out); }
-          else out.push(`The ${t.name} heaved at the ${target} (force ${tb.brute.force}) and it held.`);
-        } else out.push(`The ${t.name} found nothing there that force would open.`);
+          if (t.motors + helpers >= tb.brute.force) { out.push(`The ${t.name} forced the ${target}.`); evP(p, "force.ok", { tender: t.name, thing: tb.name, spot: tb.spot, n: t.motors + helpers, of: tb.brute.force }); brokenOpen(tb, out); }
+          else { out.push(`The ${t.name} heaved at the ${target} (force ${tb.brute.force}) and it held.`); evP(p, "force.held", { tender: t.name, thing: tb.name, spot: tb.spot, n: t.motors + helpers, of: tb.brute.force }); }
+        } else { out.push(`The ${t.name} found nothing there that force would open.`); evP(p, "force.nothing", { tender: t.name, thing: target, spot: p.spot }); }
       } else if (verb === "tool") {
-        if (t.uses <= 0 || !t.tool) { out.push(`The ${t.name} has no tool to use.`); continue; }
+        if (t.uses <= 0 || !t.tool) { out.push(`The ${t.name} has no tool to use.`); evP(p, "tool.none", { tender: t.name, spot: p.spot }); continue; }
         if (t.tool === "saw") {
           if (target === "door" && room.door) {
+            evP(p, "saw.door", { tender: t.name, spot: room.spots.length - 1, n: t.uses - 1 });
             t.uses -= 1; noise(s, idx, out, live, t, p.spot); room.door = null; out.push(`The ${t.name} sawed the lock out of the far door.`);
           } else if (tb && tb.t === "box" && tb.brute.cut !== undefined && !tb.open) {
             t.uses -= 1; noise(s, idx, out, live, t, p.spot); tb.cuts += 1;
-            if (tb.cuts >= tb.brute.cut) { out.push(`The ${t.name} sawed through the ${target}. It is open.`); brokenOpen(tb, out); }
-            else out.push(`The ${t.name} sawed at the ${target}. One more cut will do it.`);
-          } else out.push("A saw is no use on that.");
+            if (tb.cuts >= tb.brute.cut) { out.push(`The ${t.name} sawed through the ${target}. It is open.`); evP(p, "saw.through", { tender: t.name, thing: tb.name, spot: tb.spot, n: tb.cuts, of: tb.brute.cut }); brokenOpen(tb, out); }
+            else { out.push(`The ${t.name} sawed at the ${target}. One more cut will do it.`); evP(p, "saw.cut", { tender: t.name, thing: tb.name, spot: tb.spot, n: tb.cuts, of: tb.brute.cut }); }
+          } else { out.push("A saw is no use on that."); evP(p, "saw.nouse", { tender: t.name, thing: target, spot: p.spot }); }
         } else if (t.tool === "jack") {
           if (target === "door" && room.door) { t.uses -= 1; atDoor.push({ p, jack: true }); }
           else if (tb && tb.t === "box" && tb.brute.force !== undefined && !tb.open) {
             t.uses -= 1;
-            if (t.motors + 2 + helpers >= tb.brute.force) { out.push(`The ${t.name} jacked the ${target} open without a sound.`); brokenOpen(tb, out); }
-            else out.push(`The ${t.name}'s jack was not enough for the ${target}.`);
-          } else out.push("A jack is no use on that.");
+            if (t.motors + 2 + helpers >= tb.brute.force) { out.push(`The ${t.name} jacked the ${target} open without a sound.`); evP(p, "jack.ok", { tender: t.name, thing: tb.name, spot: tb.spot, n: t.motors + 2 + helpers, of: tb.brute.force }); brokenOpen(tb, out); }
+            else { out.push(`The ${t.name}'s jack was not enough for the ${target}.`); evP(p, "jack.short", { tender: t.name, thing: tb.name, spot: tb.spot, n: t.motors + 2 + helpers, of: tb.brute.force }); }
+          } else { out.push("A jack is no use on that."); evP(p, "jack.nouse", { tender: t.name, thing: target, spot: p.spot }); }
         } else {
           const after = hunted(s);
-          if (after) { out.push(`The ${t.name} did not sound its horn: the watchman is looking for ${after.you ? "you" : after.name} and nothing turns him.`); continue; }
+          if (after) { out.push(`The ${t.name} did not sound its horn: the watchman is looking for ${after.you ? "you" : after.name} and nothing turns him.`); evP(p, "horn.hunted", { tender: t.name, spot: p.spot }); continue; }
           t.uses -= 1;
           const n = target !== null && /^\d+$/.test(target) ? Number(target) : 0;
           const tgt = n < s.rooms.length ? n : 0;
           s.divert = tgt; s.wait = HORN_LISTEN;
           out.push(`The ${t.name} threw its voice down the corridor. The watchman (${wmWhere(s)}) will go to room ${tgt} and listen there for ${HORN_LISTEN} ticks.`);
+          evP(p, "horn.ok", { tender: t.name, spot: p.spot, room: tgt, n: HORN_LISTEN });
         }
       } else if (verb === "carry") {
         const a = findNamed(room.floor, target);
-        if (a && a.hands === 1 && t.load.length < t.frame) { room.floor.splice(room.floor.indexOf(a), 1); delete a.putBy; delete a.left; t.load.push(a); out.push(`The ${t.name} picked up ${worth(a)}.`); }
-        else out.push(`The ${t.name} could not pick that up` + (a && a.hands !== 1 ? ": it carries one-hand articles only." : a ? ": its frame is full." : ": there is no such thing on the floor."));
+        if (a && a.hands === 1 && t.load.length < t.frame) { room.floor.splice(room.floor.indexOf(a), 1); delete a.putBy; delete a.left; t.load.push(a); out.push(`The ${t.name} picked up ${worth(a)}.`); evP(p, "carry.ok", { tender: t.name, thing: a.name, spot: a.spot ?? p.spot, n: paid(a.value) }); }
+        else { out.push(`The ${t.name} could not pick that up` + (a && a.hands !== 1 ? ": it carries one-hand articles only." : a ? ": its frame is full." : ": there is no such thing on the floor.")); evP(p, "carry.no", { tender: t.name, thing: a?.name ?? null, spot: a?.spot ?? p.spot }); }
       }
     }
     if (room.door && (room.shoulders.length || atDoor.length)) {
@@ -1034,13 +1160,25 @@ export function resolve(s: Visit, plans: Record<string, Plan>): string[] {
       else for (const t of forcers) noise(s, idx, out, live, t, null);
       if (e.force >= f) room.door = null;
       out.push(`${e.parts.join(", ")}: force ${e.force} against the far door's ${f}, ` + (e.force >= f ? "and it gave. The door is open." : "and it held."));
+      ev({ k: e.force >= f ? "door.gave" : "door.held", spot: room.spots.length - 1, n: e.force, of: f, items: e.parts });
     }
     room.shoulders = [];
+    if (TR) {
+      const b = TR.beats[TR.beats.length - 1]!;
+      b.torch = wm ? wm[c]! : null;
+      b.people = crew.map((q) => {
+        const a = plans[q.name]!.me[c] ?? (["stay", null] as Act), bt = plans[q.name]!.bot;
+        return { name: q.name, you: q.you, spot: q.spot, cover: q.cover, verb: a[0], target: a[1], out: q.out, bot: bt && bt[0] === c ? bt : null, tender: q.tender.name };
+      });
+      Object.assign(b, trCarry(s, crew));
+      TR.cur = TR.post;
+    }
   }
   for (const m of things) if (m.t === "machine") delete m.off;
-  for (const n of free) { const q = P(s, n); if (q.out === null) out.push(say(q, "({N} did nothing but keep out of sight: no charge, but it was a turn and filled a box of {ns} card.)")); }
+  for (const n of free) { const q = P(s, n); if (q.out === null) { out.push(say(q, "({N} did nothing but keep out of sight: no charge, but it was a turn and filled a box of {ns} card.)")); evP(q, "turn.free"); } }
   rollRough(s, idx);
   tick(s, out);
+  if (TR) { TR.watchTo = s.watch; TR.cur = undefined; }
   return out;
 }
 
@@ -1056,8 +1194,17 @@ export function doorText(s: Visit, idx: number): string {
 }
 /** Charge a walk into room j would cost: 2 for a room this person has not been in. */
 export function walkCharge(p: Person, j: number): number { return p.entered.includes(j) ? 0 : CH_ROOM; }
-/** Walk one room: `to` is a room in this room's exits, or "back". `useKey` spends a pass key on a shut door. */
-export function go(s: Visit, names: string[], to: number | "back", useKey = false): Done {
+/**
+ * Walk one room: `to` is a room in this room's exits, or "back". `useKey` spends a pass key on a shut door. `trace` (ADDED), when
+ * given, is filled with what the walk did (its events in `pre`, the watchman's rooms in watchFrom and watchTo); it changes nothing.
+ */
+export function go(s: Visit, names: string[], to: number | "back", useKey = false, trace?: Trace): Done {
+  const was = TR;
+  TR = trace ?? null;
+  if (TR) TR.watchFrom = s.watch;
+  try { const d = goOn(s, names, to, useKey); if (TR) TR.watchTo = s.watch; return d; } finally { TR = was; }
+}
+function goOn(s: Visit, names: string[], to: number | "back", useKey: boolean): Done {
   const ps = names.map((n) => P(s, n)), idx = ps[0]!.room, room = s.rooms[idx]!;
   if (ps.some((p) => p.room !== idx || p.out)) return no("Those people are not together.");
   if (wmIn(s, idx)) return no("The watchman is in this room, and nobody walks out of a room he is in. Play a turn here; he moves on when it is over.");
@@ -1089,9 +1236,11 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
     else p.overWalks += 1;
   }
   if (!s.seen.includes(j)) s.seen.push(j);
+  if (TR) { TR.room = j; for (const p of ps) { TR.start[p.name] = { spot: door, cover: null }; evP(p, "walk.in", { room: j, n: idx, spot: door }); } }
   const note: string[] = [];
   if (s.wet?.includes(j)) {                              // ADDED: standing water. Wading in is a noise, unless a tender's tread takes it.
     note.push(say(ps[0]!, `Room ${j} stands in water, and {n} wade{s} in.`));
+    evP(ps[0]!, "walk.wade", { room: j });
     noise(s, j, note, null, ps[0]!.tender);
   }
   lampSees(s, j);
@@ -1100,7 +1249,7 @@ export function go(s: Visit, names: string[], to: number | "back", useKey = fals
   tick(s, note, moved);
   const left = ps.filter((p) => p.out === null);
   const text = [msg + `Room ${j}, the ${s.rooms[j]!.name}.`];
-  if (was === j && j !== 0 && s.watch === idx && left.length) text.push(say(left[0]!, "{N} passed the watchman in the doorway. He took no notice."));
+  if (was === j && j !== 0 && s.watch === idx && left.length) { text.push(say(left[0]!, "{N} passed the watchman in the doorway. He took no notice.")); evP(left[0]!, "watch.doorway", { room: j }); }
   text.push(...note);
   if (wmIn(s, j) && left.length) text.push("THE WATCHMAN IS IN THIS ROOM. Nobody walks out until a turn has been played here.");
   return { ok: true, text };

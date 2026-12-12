@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Works art plates</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { --bg: #0f211b; --bg2: #152d26; --ink: #e4ede4; --dim: #9fb4a7; --line: #3b5b4e; --lamp: #f0b63a; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 ui-monospace, Menlo, monospace; }
+      header { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+      h1 { font-size: 16px; margin: 0; color: var(--lamp); }
+      h2 { font-size: 14px; margin: 26px 18px 8px; color: var(--lamp); }
+      .note { color: var(--dim); }
+      .ramps { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 18px; }
+      .ramp { width: 150px; }
+      .ramp div { height: 14px; border: 1px solid var(--line); }
+      .card { margin: 10px 18px; padding: 10px; background: var(--bg2); border: 1px solid var(--line); }
+      .card .title { display: flex; gap: 12px; align-items: baseline; margin-bottom: 6px; }
+      .card .id { color: var(--lamp); font-weight: bold; }
+      .card .stand { color: #ff9a73; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+      figure { margin: 0; text-align: center; color: var(--dim); font-size: 11px; }
+      figure canvas, figure img { display: block; max-width: 150px; max-height: 150px; background: repeating-conic-gradient(#25453a 0 25%, #1a3229 0 50%) 0 0 / 16px 16px; }
+      figure.wide canvas { max-width: 300px; max-height: 300px; }
+      .strip { margin-top: 8px; }
+      #three { display: flex; gap: 10px; padding: 0 18px; flex-wrap: wrap; }
+      #three canvas { width: 560px; height: 340px; border: 1px solid var(--line); }
+      label { color: var(--dim); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Works art plates</h1>
+      <span class="note">?sets=proof,deep,offices &nbsp; ?hatch=0..1 &nbsp; ?only=plates|three</span>
+      <span id="status" class="note"></span>
+    </header>
+    <div class="ramps" id="ramps"></div>
+    <h2>Lamp and hatch</h2>
+    <div class="note" style="padding: 0 18px 6px">Left: plain render. Right: same scene through the hatch pass.
+      <label>intensity <input id="hint" type="range" min="0" max="1" step="0.05" value="1" /></label>
+      <label>ramp <select id="hramp"></select></label></div>
+    <div id="three"></div>
+    <div id="sets"></div>
+    <script type="module" src="/dev/works-art.ts"></script>
+  </body>
+</html>

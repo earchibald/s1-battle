@@ -1,0 +1,1636 @@
+{
+ "meta": {
+  "place": "The Offices at night: the stage (works/places/offices/stage-words.json)",
+  "written": true,
+  "note": "beat.<event>: the caption under the stage while a turn plays, one per kind of event the rules can report (model.ts TRACE_KINDS); .mate is the same event for the neighbour signed in beside you. room.<kind>: a line when you walk into a room. Placeholders are filled by the screen. Company voice: plain, dry, British, no exclamation marks, no em dashes; the player is you. A stamped slip over the bay already says the outcome in capitals (GAINED, KNOCKED FLAT, HELD), so the caption may say how it looked or sounded rather than repeat it."
+ },
+ "slots": [
+  {
+   "id": "beat.hide.in",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you get into a piece of cover in the room: {thing}",
+    "in cover no machine knocks you, takes from you or finds you",
+    "his torch passes over cover unless it falls on it as you get in"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You take cover: {thing}. Machines and torch pass over.",
+    "Out of sight at {thing}, clear of machines and the watchman's beam."
+   ]
+  },
+  {
+   "id": "beat.hide.in.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you get into a piece of cover in the room: {thing}",
+    "in cover no machine knocks you, takes from you or finds you",
+    "his torch passes over cover unless it falls on it as you get in"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} takes cover: {thing}. Machines and torch pass over.",
+    "Out of sight at {thing}, {name} stays clear of machines and beam."
+   ]
+  },
+  {
+   "id": "beat.hide.none",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you looked for cover and every piece in the room was taken",
+    "you stand in plain view at your spot this beat"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Nowhere to get out of sight here; you stand in plain view.",
+    "You find no cover to take and stay in the open at your spot."
+   ]
+  },
+  {
+   "id": "beat.caught.torch",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "the night watchman's torch fell on your spot this beat",
+    "you are shown out of the building",
+    "you keep wage packets and what went up the tube; what was in your hands stays on the floor"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The watchman's torch falls on you. Shown out; packets and tube are safe.",
+    "Caught in the beam and shown out. What was in your hands stays behind."
+   ]
+  },
+  {
+   "id": "beat.caught.torch.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "the night watchman's torch fell on your spot this beat",
+    "you are shown out of the building",
+    "you keep wage packets and what went up the tube; what was in your hands stays on the floor"
+   ],
+   "placeholders": [
+    "{name}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} is caught in the watchman's torch and shown out.",
+    "The watchman's beam finds {name}, shown out with hands left behind."
+   ]
+  },
+  {
+   "id": "beat.caught.cover",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "his torch fell on the cover just as you got into it: {thing}",
+    "you are shown out",
+    "you keep wage packets and what went up the tube"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The watchman's torch catches you at {thing}. You are shown out.",
+    "Too late into cover at {thing}; the beam finds you, shown out."
+   ]
+  },
+  {
+   "id": "beat.caught.cover.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "his torch fell on the cover just as you got into it: {thing}",
+    "you are shown out",
+    "you keep wage packets and what went up the tube"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} is caught taking cover at {thing} and shown out.",
+    "Too late at {thing}; the watchman's torch catches {name}, shown out."
+   ]
+  },
+  {
+   "id": "beat.read.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you read a record in the room: {thing}",
+    "it gives the round of a Company machine: {machine}",
+    "its spot on each of the three beats is now known"
+   ],
+   "placeholders": [
+    "{thing}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You read {thing}; the {machine}'s round is now set out.",
+    "From {thing}, you have the {machine}'s spot on each beat."
+   ]
+  },
+  {
+   "id": "beat.clock.punched",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you punched the room's time clock",
+    "the strongroom's seal wants this room's clock punched"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You punch the room's time clock, answering the strongroom seal.",
+    "The room's time clock is punched, as the strongroom seal asks."
+   ]
+  },
+  {
+   "id": "beat.clock.punched.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you punched the room's time clock",
+    "the strongroom's seal wants this room's clock punched"
+   ],
+   "placeholders": [
+    "{name}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} punches the room's time clock for the strongroom seal.",
+    "The room's time clock is punched by {name}, as the strongroom asks."
+   ]
+  },
+  {
+   "id": "beat.stamp.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you stamped the seal on {thing}",
+    "a stamp is used up from your pocket"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You stamp the seal on {thing}, spending one stamp.",
+    "One of your stamps goes down on the seal of {thing}."
+   ]
+  },
+  {
+   "id": "beat.stamp.ok.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you stamped the seal on {thing}",
+    "a stamp is used up from your pocket"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} stamps the seal on {thing}, using up a stamp.",
+    "One of {name}'s stamps goes onto the seal of {thing}."
+   ]
+  },
+  {
+   "id": "beat.stamp.counter",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you counter-stamped {thing} in place of a second signature",
+    "a stamp stands for one of two names, alone"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You counter-stamp {thing}; the stamp stands for a second signature.",
+    "A stamp stands in for the second name on {thing}."
+   ]
+  },
+  {
+   "id": "beat.stamp.nostamp",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you went to stamp {thing} with no stamp in pocket or hand",
+    "nothing happened"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You reach to stamp {thing}, but you have no stamp on you.",
+    "No stamp in hand or pocket; the seal on {thing} stays untouched."
+   ]
+  },
+  {
+   "id": "beat.stamp.nouse",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "the seal on {thing} has no use for a stamp now",
+    "you keep the stamp"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The seal on {thing} has no use for a stamp; you keep yours.",
+    "No stamp wanted on {thing} now. Your stamp stays with you."
+   ]
+  },
+  {
+   "id": "beat.sign.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you put your name on the seal of {thing}",
+    "the seal wants two names"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You put your name on the seal of {thing}, which wants two.",
+    "Your signature goes down on {thing}; two names are asked for."
+   ]
+  },
+  {
+   "id": "beat.sign.ok.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you put your name on the seal of {thing}",
+    "the seal wants two names"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} puts a name to the seal of {thing}.",
+    "On the seal of {thing}, {name} signs one of the two names."
+   ]
+  },
+  {
+   "id": "beat.sign.already",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "your name is on {thing} already",
+    "it wants a second person, or a stamp"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your name is already on {thing}; you cannot sign it again.",
+    "No signing {thing} twice; the seal bears your signature."
+   ]
+  },
+  {
+   "id": "beat.sign.full",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "{thing} has both its signatures already"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Both signatures are down on {thing} already.",
+    "No more names wanted on {thing}; it already holds two."
+   ]
+  },
+  {
+   "id": "beat.sign.nosig",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "the seal on {thing} does not ask for signatures"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The seal on {thing} asks for no signature.",
+    "Your name has no place on the seal of {thing}."
+   ]
+  },
+  {
+   "id": "beat.seal.notsealed",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "{thing} is not sealed",
+    "nothing to stamp or sign; it can be searched"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "No seal sits on {thing}; it is ready to search.",
+    "Nothing to stamp or sign on {thing}, which opens to a search."
+   ]
+  },
+  {
+   "id": "beat.search.sealed",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you tried {thing}",
+    "its seal still wants something: a clock punched, a stamp or names"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You try {thing}, but its seal still holds fast.",
+    "Still sealed: {thing} will not open until its seal is finished."
+   ]
+  },
+  {
+   "id": "beat.search.empty",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you searched {thing}",
+    "there was nothing left in it"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You go through {thing} and find nothing left inside.",
+    "Cleared out already: nothing remains in {thing}."
+   ]
+  },
+  {
+   "id": "beat.search.empty.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you searched {thing}",
+    "there was nothing left in it"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} searches {thing} and comes away with nothing.",
+    "Nothing left in {thing} when {name} goes through it."
+   ]
+  },
+  {
+   "id": "beat.pick.pocket",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you found {thing} and put it in a pocket",
+    "you have two pockets",
+    "{n} is what the gatehouse hatch pays for it, in cr"
+   ],
+   "placeholders": [
+    "{thing}",
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You pocket {thing}, worth {n} cr at the gatehouse hatch.",
+    "Into your pocket goes {thing}; the hatch pays {n} cr."
+   ]
+  },
+  {
+   "id": "beat.pick.pocket.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you found {thing} and put it in a pocket",
+    "you have two pockets",
+    "{n} is what the gatehouse hatch pays for it, in cr"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}",
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} pockets {thing}, {n} cr at the gatehouse hatch.",
+    "Into {name}'s pocket goes {thing}, good for {n} cr."
+   ]
+  },
+  {
+   "id": "beat.pick.hand",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you found {thing} and hold it in your hand",
+    "you have two hands",
+    "a machine that knocks you flat scatters what is in your hands"
+   ],
+   "placeholders": [
+    "{thing}",
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You take {thing} in hand ({n} cr); a knock will scatter it.",
+    "Carried in your hand: {thing}, {n} cr; lost if you are shown out."
+   ]
+  },
+  {
+   "id": "beat.pick.hand.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you found {thing} and hold it in your hand",
+    "you have two hands",
+    "a machine that knocks you flat scatters what is in your hands"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}",
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} takes {thing} in hand ({n} cr); a knock scatters it.",
+    "In {name}'s hand: {thing}, {n} cr; lost if shown out."
+   ]
+  },
+  {
+   "id": "beat.pick.tender",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you found {thing} with no hand free",
+    "your tender, the {tender}, carries it on its frame"
+   ],
+   "placeholders": [
+    "{thing}",
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Hands full, you load {thing} onto the {tender}'s frame.",
+    "Your {tender} takes {thing} on its frame, your hands being full."
+   ]
+  },
+  {
+   "id": "beat.pick.tender.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "you found {thing} with no hand free",
+    "your tender, the {tender}, carries it on its frame"
+   ],
+   "placeholders": [
+    "{name}",
+    "{thing}",
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} loads {thing} onto the {tender}'s frame, hands full.",
+    "No hand free for {name}; the {tender} carries {thing}."
+   ]
+  },
+  {
+   "id": "beat.pick.key",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you found a door key",
+    "it opens the far door of room {room}",
+    "it goes on the ring you all share"
+   ],
+   "placeholders": [
+    "{room}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You find the key for room {room}'s far door and put it on the ring.",
+    "A door key for room {room}'s far door goes onto the shared ring."
+   ]
+  },
+  {
+   "id": "beat.pick.floor",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you found {thing} with no hand, pocket or frame free",
+    "it is left on the floor of this room"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You find {thing} with nowhere to put it; it stays on the floor.",
+    "Left on the floor here: no room to carry {thing}."
+   ]
+  },
+  {
+   "id": "beat.shoulder.push",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you put your shoulder to the far door",
+    "it is loud",
+    "each shoulder adds 1 against the door's force"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You put your shoulder to the far door; it makes a loud noise.",
+    "A shoulder against the far door, adding your weight with a noise."
+   ]
+  },
+  {
+   "id": "beat.memo.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you stamped a form at the director's desk: {thing}",
+    "a stamped form is a memo once it is brought out"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You stamp {thing} at the director's desk; bring it out as a memo.",
+    "Stamped at the director's desk: {thing}, ready to leave as a memo."
+   ]
+  },
+  {
+   "id": "beat.memo.fail",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "the form was not stamped at the director's desk",
+    "it wants a stamp, and a form not stamped already"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You cannot stamp {thing} at the desk: you have no stamp or blank form.",
+    "Stamping {thing} fails: form absent, stamped, or no stamp on you."
+   ]
+  },
+  {
+   "id": "beat.feed.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you fed a punch card to {machine} from beside it",
+    "the card stops it; it leaves for another floor for the rest of the night"
+   ],
+   "placeholders": [
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You feed a punch card to the {machine}; it leaves for another floor.",
+    "Stopped by your punch card, the {machine} heads off to another floor."
+   ]
+  },
+  {
+   "id": "beat.feed.nocard",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "you went to feed a machine with no punch card on you"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Nothing fed: no punch card in pocket or hand, or no such machine here.",
+    "You feed nothing; the machine is absent, or you have no punch card."
+   ]
+  },
+  {
+   "id": "beat.act.nothing",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "what you meant to do was not there to be done",
+    "you stood where you were"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Nothing is there to act on, so you keep your spot.",
+    "You stand where you are; what you reached for is not there."
+   ]
+  },
+  {
+   "id": "beat.turn.free",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "the whole turn was spent keeping out of sight",
+    "it cost no charge",
+    "it still filled a box of your time card"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "A whole turn out of sight: no charge, one box of your time card.",
+    "Out of sight all turn: free of charge, taking a box on your time card."
+   ]
+  },
+  {
+   "id": "beat.knock.flat",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, by a Company machine that knocks people flat",
+   "facts": [
+    "the Company's {machine} came through your spot",
+    "it knocked you flat; you lost this beat",
+    "what was in your hands is scattered on the floor here",
+    "it is a noise: the watchman may come"
+   ],
+   "placeholders": [
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} knocks you flat; hands scatter and the noise carries.",
+    "Put down by the {machine}: beat lost, hands scattered, a loud noise."
+   ]
+  },
+  {
+   "id": "beat.knock.flat.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "the Company's {machine} came through your spot",
+    "it knocked you flat; you lost this beat",
+    "what was in your hands is scattered on the floor here",
+    "it is a noise: the watchman may come"
+   ],
+   "placeholders": [
+    "{name}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} is knocked flat by the {machine}, hands scattered noisily.",
+    "The {machine} puts {name} down; beat lost, hands scattered."
+   ]
+  },
+  {
+   "id": "beat.take.paper",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, by a Company machine that takes paper",
+   "facts": [
+    "the Company's {machine} was running at your spot",
+    "it took a paper out of your hand: {thing}",
+    "the paper is gone for good"
+   ],
+   "placeholders": [
+    "{machine}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} takes {thing} straight from your hand, gone for good.",
+    "Lost for good: the {machine} draws {thing} right out of your hand."
+   ]
+  },
+  {
+   "id": "beat.take.paper.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "the Company's {machine} was running at your spot",
+    "it took a paper out of your hand: {thing}",
+    "the paper is gone for good"
+   ],
+   "placeholders": [
+    "{name}",
+    "{machine}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} loses {thing} to the {machine}, taken from hand for good.",
+    "The {machine} pulls {thing} from {name}'s hand, gone for good."
+   ]
+  },
+  {
+   "id": "beat.take.nopaper",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, by a Company machine that takes paper",
+   "facts": [
+    "the Company's {machine} ran at your spot",
+    "you had no paper in hand, so it took nothing"
+   ],
+   "placeholders": [
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} runs at your spot, finding no paper in your hand.",
+    "With no paper in your hand, the {machine} gets nothing from you."
+   ]
+  },
+  {
+   "id": "beat.shut.blocked",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, by the commissionaire, a Company machine that blocks",
+   "facts": [
+    "the Company's {machine} stood at your spot",
+    "it blocks searching, stamping, signing and shouldering there",
+    "you could not get near what you came for"
+   ],
+   "placeholders": [
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} stands square in your way; you cannot get near.",
+    "Blocked at your spot by the {machine}, with no way past it."
+   ]
+  },
+  {
+   "id": "beat.shut.blocked.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "the Company's {machine} stood at your spot",
+    "it blocks searching, stamping, signing and shouldering there",
+    "you could not get near what you came for"
+   ],
+   "placeholders": [
+    "{name}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} is barred from the spot by the {machine}.",
+    "The {machine} stands in {name}'s way, blocking the spot."
+   ]
+  },
+  {
+   "id": "beat.machine.rough",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the room, by a Company machine",
+   "facts": [
+    "the Company's {machine} is running rough",
+    "on one beat of the three it is a spot to one side of its posted round"
+   ],
+   "placeholders": [
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} is running rough, one spot off its posted round.",
+    "Off its round by a spot: the Company's {machine} runs rough."
+   ]
+  },
+  {
+   "id": "beat.shield.took",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, stood in front of you",
+    "the Company's {machine} hit the tender instead of you",
+    "it used one of the tender's plating"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} stands between you and the {machine}; one plating spent.",
+    "Shielded from the {machine} by your {tender}, costing one plating."
+   ]
+  },
+  {
+   "id": "beat.shield.stood",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, stood in front of you this beat",
+    "nothing came; no plating was used"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} stands in front of you; nothing comes, plating untouched.",
+    "Nothing reaches your spot; the {tender} keeps its plating."
+   ]
+  },
+  {
+   "id": "beat.shield.spent",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, has no plating left",
+    "it will not stand in front of anything"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} has no plating left and will not shield you.",
+    "Out of plating, the {tender} stands aside from any knock."
+   ]
+  },
+  {
+   "id": "beat.hold.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, held the Company's {machine} where it stood",
+    "its force is more than the machine's push; no plating used"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} holds the {machine} fast, with no plating spent.",
+    "Held still by the {tender}, the {machine} costs no plating."
+   ]
+  },
+  {
+   "id": "beat.hold.just",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, held the {machine} only just",
+    "its force equals the machine's push; one plating used"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} holds the {machine} only just, spending one plating.",
+    "Only just: the {tender} checks the {machine}, losing a plating."
+   ]
+  },
+  {
+   "id": "beat.hold.shoved",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, tried to hold the {machine}",
+    "the machine pushes harder; the tender was shoved aside and used a plating",
+    "the machine goes on its round"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {machine} shoves the {tender} aside, costing a plating.",
+    "Shoved aside by the {machine}, your {tender} loses a plating."
+   ]
+  },
+  {
+   "id": "beat.hold.spent",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, has no plating left to hold the {machine}"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{machine}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} has no plating left to hold the {machine}.",
+    "Out of plating, the {tender} leaves the {machine} to its round."
+   ]
+  },
+  {
+   "id": "beat.lift.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, slipped a key off the watchman's ring as he turned",
+    "it is a pass key: it opens any one shut door, once",
+    "it used one of the tender's tread"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} slips a pass key off the watchman's ring; one tread used.",
+    "One tread spent: the {tender} takes a pass key off the watchman's ring."
+   ]
+  },
+  {
+   "id": "beat.lift.jingle",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, reached for the watchman's keys with no tread left",
+    "the keys jingled; his torch comes round to your spot"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "No tread left: your {tender} jingles the watchman's keys; the torch turns.",
+    "The {tender} jingles the watchman's keys; his beam swings to your spot."
+   ]
+  },
+  {
+   "id": "beat.lift.none",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender went to lift a key; the watchman is not in the room"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} reaches for a key, with no watchman in the room.",
+    "The watchman is not here; the {tender} finds no keys to lift."
+   ]
+  },
+  {
+   "id": "beat.force.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, forced {thing} open",
+    "a seal broken by force pays no wage packet"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} forces {thing} open, forfeiting any wage packet.",
+    "Forced open by the {tender}: {thing} gives, paying no wage packet."
+   ]
+  },
+  {
+   "id": "beat.force.held",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, heaved at {thing}",
+    "it held: the tender's force is short of what it needs"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} heaves at {thing}, short of the force to open it.",
+    "Still fast: {thing} holds against the {tender}'s heave."
+   ]
+  },
+  {
+   "id": "beat.force.nothing",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender found nothing there that force would open"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} finds nothing there that force will open.",
+    "Nothing to force at that spot; the {tender} stands back."
+   ]
+  },
+  {
+   "id": "beat.saw.door",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, sawed the lock out of the far door",
+    "the door is open from now on",
+    "a saw is loud unless the tender has tread left"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} saws the lock out of the far door, leaving it open.",
+    "The far door lock parts under the {tender}'s saw; the way stands open."
+   ]
+  },
+  {
+   "id": "beat.saw.cut",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, sawed at {thing}",
+    "it needs another cut"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} cuts into {thing}; it will take another cut.",
+    "One cut made in {thing} by the {tender}, with another still needed."
+   ]
+  },
+  {
+   "id": "beat.saw.through",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, sawed through {thing}",
+    "it is open",
+    "a sawn seal pays no wage packet"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} saws through {thing}; it opens, with no wage packet.",
+    "Through {thing} goes the {tender}'s saw: open, no wage packet paid."
+   ]
+  },
+  {
+   "id": "beat.saw.nouse",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender's saw is no use on that"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {tender}'s saw gets no purchase on that.",
+    "No work for the {tender}'s saw there."
+   ]
+  },
+  {
+   "id": "beat.jack.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, jacked {thing} open",
+    "a jack makes no sound"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} jacks {thing} open, making no sound.",
+    "Quietly done: the {tender}'s jack eases {thing} open."
+   ]
+  },
+  {
+   "id": "beat.jack.short",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender's jack was not enough for {thing}"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {tender}'s jack comes up short against {thing}.",
+    "Too much for the {tender}'s jack: {thing} does not budge."
+   ]
+  },
+  {
+   "id": "beat.jack.nouse",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender's jack is no use on that"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The {tender}'s jack has no use there.",
+    "Nothing for the {tender}'s jack to lift at that spot."
+   ]
+  },
+  {
+   "id": "beat.horn.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, threw its voice down the corridor with its horn",
+    "the watchman goes to room {room} and listens there for 2 ticks"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{room}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender}'s horn sends the watchman to room {room} for 2 ticks.",
+    "A blast from the {tender} draws the watchman to room {room} for 2 ticks."
+   ]
+  },
+  {
+   "id": "beat.horn.hunted",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender did not sound its horn",
+    "the watchman is looking for someone on overtime and nothing turns him"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} holds its horn; nothing turns the watchman during overtime.",
+    "The {tender} saves its horn; with overtime on, the watchman will not turn."
+   ]
+  },
+  {
+   "id": "beat.tool.none",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender has no use of its tool left tonight"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} has no tool fitted, or no use of it left tonight.",
+    "No tool for the {tender} to work: none carried, or every use spent."
+   ]
+  },
+  {
+   "id": "beat.carry.ok",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender, the {tender}, picked {thing} up off the floor onto its frame"
+   ],
+   "placeholders": [
+    "{tender}",
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} lifts {thing} off the floor onto its frame.",
+    "Up off the floor goes {thing}, onto the {tender}'s frame."
+   ]
+  },
+  {
+   "id": "beat.carry.no",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "your tender could not pick that up: its frame is full, or it takes one-hand things only"
+   ],
+   "placeholders": [
+    "{tender}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your {tender} loads nothing: frame full, absent, or not a one-hand thing.",
+    "No load for the {tender}: nothing to lift, frame full, or not one-hand."
+   ]
+  },
+  {
+   "id": "beat.seal.open",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to a sealed thing in the room",
+   "facts": [
+    "the seal on {thing} has everything it asks for",
+    "it opens; it can be searched now"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The seal on {thing} is satisfied; it opens to a search.",
+    "All requirements met, {thing} unseals and can be searched."
+   ]
+  },
+  {
+   "id": "beat.seal.wage",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to a sealed thing in the room",
+   "facts": [
+    "inside {thing} is a wage packet",
+    "it is paid at once to the names on the finished seal, {n} cr to each",
+    "a wage packet is yours whatever happens afterwards"
+   ],
+   "placeholders": [
+    "{thing}",
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Wage packet in {thing}: {n} cr to each name on the seal, to keep.",
+    "Inside {thing}, a wage packet pays {n} cr a name, kept regardless."
+   ]
+  },
+  {
+   "id": "beat.seal.broken",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to a sealed thing in the room",
+   "facts": [
+    "{thing} was opened by force or saw",
+    "its wage packet was made out to the names on a finished seal, so it pays nobody"
+   ],
+   "placeholders": [
+    "{thing}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Opened without a finished seal, {thing}'s wage packet pays nobody.",
+    "The seal on {thing} was broken open, so its wage packet goes unpaid."
+   ]
+  },
+  {
+   "id": "beat.door.gave",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the far door",
+   "facts": [
+    "the far door took everyone's force together this beat: {n} against its {of}",
+    "it gave; the way on is open"
+   ],
+   "placeholders": [
+    "{n}",
+    "{of}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The far door takes {n} against {of} and gives; the way on is open.",
+    "Force of {n} against {of}: the far door gives way."
+   ]
+  },
+  {
+   "id": "beat.door.held",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the far door",
+   "facts": [
+    "the far door took everyone's force together this beat: {n} against its {of}",
+    "it held"
+   ],
+   "placeholders": [
+    "{n}",
+    "{of}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The far door takes {n} against {of} and holds fast.",
+    "Short of {of} with only {n}, the far door does not give."
+   ]
+  },
+  {
+   "id": "beat.noise.quiet",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to your tender",
+   "facts": [
+    "a loud act made quietly: your tender's tread took the sound",
+    "{n} tread left"
+   ],
+   "placeholders": [
+    "{n}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Your tender's tread takes the sound; {n} tread left.",
+    "Done quietly on the tender's tread, with {n} left."
+   ]
+  },
+  {
+   "id": "beat.noise.torch",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "a noise with the watchman in the room",
+    "his torch swings to where it came from for the rest of the turn",
+    "the machines here change step: their posted rounds are out of date"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The watchman's torch swings to the noise; posted rounds go out of date.",
+    "At the sound, his beam turns round and the room's machines change step."
+   ]
+  },
+  {
+   "id": "beat.noise.coming",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "a noise in this room",
+    "the night watchman leaves his round and heads here to listen",
+    "the machines here change step: their posted rounds are out of date"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The noise draws the watchman off his round; posted rounds go out of date.",
+    "At the sound, the watchman heads here to listen; machines change step."
+   ]
+  },
+  {
+   "id": "beat.noise.already",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "a noise in this room",
+    "the night watchman is already on his way here"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Another noise here, though the watchman is already on his way.",
+    "The sound changes nothing; the watchman is already heading here."
+   ]
+  },
+  {
+   "id": "beat.noise.hunted",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "a noise in this room",
+    "the watchman is looking for someone on overtime and does not turn for it"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The noise goes unheeded; the watchman is after overtime.",
+    "Unmoved by that sound: the watchman keeps after overtime."
+   ]
+  },
+  {
+   "id": "beat.watch.walk",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "the turn is over: one tick passes",
+    "the night watchman walks on to room {room}"
+   ],
+   "placeholders": [
+    "{room}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "A tick passes; the night watchman walks on to room {room}.",
+    "Turn done; the night watchman moves on to room {room}."
+   ]
+  },
+  {
+   "id": "beat.watch.doorway",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the night watchman",
+   "facts": [
+    "you passed the night watchman in the doorway as you walked",
+    "he took no notice"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "You pass the watchman in the doorway; he takes no notice.",
+    "In the doorway you cross the watchman's path, unnoticed."
+   ]
+  },
+  {
+   "id": "beat.overtime.on",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you",
+   "facts": [
+    "your time card is full: you are on overtime",
+    "you can walk but not play a turn",
+    "the watchman leaves his round and comes for you, a room a tick"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "Time card full: overtime. Walk only; the watchman is coming for you.",
+    "On overtime now, no turns left; the watchman leaves his round for you."
+   ]
+  },
+  {
+   "id": "beat.overtime.caught",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, by the night watchman",
+   "facts": [
+    "the watchman came for you on overtime and found you",
+    "you are shown out, keeping wage packets and what went up the tube"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The watchman reaches you on overtime. Shown out, with packets and tube.",
+    "Found on overtime and shown out; wage packets and the tube are safe."
+   ]
+  },
+  {
+   "id": "beat.overtime.caught.mate",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to the neighbour who signed in beside you, named by {name}",
+   "facts": [
+    "the watchman came for you on overtime and found you",
+    "you are shown out, keeping wage packets and what went up the tube"
+   ],
+   "placeholders": [
+    "{name}"
+   ],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "{name} is caught on overtime and shown out, keeping packets and tube.",
+    "Found on overtime, {name} is shown out; packets and tube are safe."
+   ]
+  },
+  {
+   "id": "beat.walk.wade",
+   "where": "caption under the stage of the Offices, during a turn's play-through, as this happens on its beat; it happens to you, walking in",
+   "facts": [
+    "this room stands in water",
+    "wading in is a noise unless your tender's tread takes it"
+   ],
+   "placeholders": [],
+   "max": 80,
+   "variants": 2,
+   "text": [
+    "The floor stands in water; wading in makes a noise unless tread takes it.",
+    "Standing water in this room, loud to wade unless your tender's tread holds."
+   ]
+  },
+  {
+   "id": "room.landing",
+   "where": "one line of scene-setting under the stage of the Offices at night, as you walk into a room of this kind",
+   "facts": [
+    "a stair landing of the administration block, after hours",
+    "a lift with a lattice gate on some landings; a pneumatic tube; a shelf; the watchman's book on a nail",
+    "the second landing has a clock that adds boxes to a time card, once",
+    "{name} is the room's name, e.g. lift landing or second landing"
+   ],
+   "placeholders": [
+    "{room}",
+    "{name}"
+   ],
+   "max": 100,
+   "variants": 3,
+   "text": [
+    "Room {room}, {name}: a stair landing after hours, with its shelf and pneumatic tube.",
+    "Out onto {name}, room {room}, in the administration block: the shelf and the tube.",
+    "After hours on {name} (room {room}): the stair landing, the shelf and the pneumatic tube."
+   ]
+  },
+  {
+   "id": "room.corridor",
+   "where": "one line of scene-setting under the stage of the Offices at night, as you walk into a room of this kind",
+   "facts": [
+    "a long office corridor after hours",
+    "the Company's mail cart runs it on a round; pigeonholes and a mail sack",
+    "a broom cupboard or a laundry hamper to hide in",
+    "{name} is the room's name, e.g. post corridor"
+   ],
+   "placeholders": [
+    "{room}",
+    "{name}"
+   ],
+   "max": 100,
+   "variants": 3,
+   "text": [
+    "Room {room}, {name}: pigeonholes, a mail sack and the mail cart on its round.",
+    "Down {name} (room {room}) after hours; the Company's mail cart keeps its round.",
+    "A long corridor, {name} (room {room}), with pigeonholes and a mail sack."
+   ]
+  },
+  {
+   "id": "room.office",
+   "where": "one line of scene-setting under the stage of the Offices at night, as you walk into a room of this kind",
+   "facts": [
+    "a general office of clerks' desks after hours",
+    "the Company's floor polisher runs its round; in some a shredder",
+    "filing cabinets, side cabinets, sometimes a strongbox",
+    "a kneehole desk or a stationery cupboard to hide in",
+    "{name} is the room's name, e.g. accounts office"
+   ],
+   "placeholders": [
+    "{room}",
+    "{name}"
+   ],
+   "max": 100,
+   "variants": 3,
+   "text": [
+    "Room {room}, {name}: clerks' desks, a filing cabinet and the floor polisher.",
+    "Into {name}, room {room}: a side cabinet and the floor polisher on its round.",
+    "Clerks' desks stand in {name} (room {room}), with a filing cabinet and a side cabinet."
+   ]
+  },
+  {
+   "id": "room.store",
+   "where": "one line of scene-setting under the stage of the Offices at night, as you walk into a room of this kind",
+   "facts": [
+    "the stationery store, off room 2",
+    "shelves of stamps and punch cards, a crate",
+    "the Company's franking machine works there",
+    "a packing case or a dust sheet to hide in"
+   ],
+   "placeholders": [
+    "{room}",
+    "{name}"
+   ],
+   "max": 100,
+   "variants": 3,
+   "text": [
+    "Room {room}, {name}: shelves of stamps and punch cards, and the franking machine.",
+    "Off room 2 is {name} (room {room}): a crate, shelves and the franking machine.",
+    "Stamps and punch cards fill {name} (room {room}), where the franking machine works."
+   ]
+  },
+  {
+   "id": "room.back-office",
+   "where": "one line of scene-setting under the stage of the Offices at night, as you walk into a room of this kind",
+   "facts": [
+    "the director's office at the back of the department",
+    "the strongroom, the director's desk, the plan chest, the head's safe by the window",
+    "the floor polisher and the commissionaire, a tall guard machine, work it",
+    "the window curtains or a leather settee to hide in"
+   ],
+   "placeholders": [
+    "{room}",
+    "{name}"
+   ],
+   "max": 100,
+   "variants": 3,
+   "text": [
+    "Room {room}, {name}: strongroom, director's desk and the head's safe by the window.",
+    "At the back sits {name} (room {room}): plan chest, strongroom and the commissionaire.",
+    "Here in {name} (room {room}): floor polisher, commissionaire and the strongroom."
+   ]
+  }
+ ]
+}

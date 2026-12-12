@@ -1,0 +1,415 @@
+{
+  "set": "offices",
+  "notes": [
+    "The Offices at night, drawn as a toy theatre: a side elevation of one room, things standing on a floor line.",
+    "Scale, in door heights (h): a door is 1.0; a person 0.75; a tender about half a person (0.28 to 0.55 by its frame). Each sprite's h is its drawn height in the room, measured from the floor line to the top of the plate's trimmed image.",
+    "mount: floor (stands on the floor line), wall (hung on the back wall; y is the height of its bottom edge above the floor, in door heights), ceiling (hangs from the top of the stage), carried (an article: drawn in a hand, on a tender or on a card, no floor scale).",
+    "view: furniture against the back wall is a front elevation; anything that moves along the room (people, tenders, the Company's machines) is a side elevation facing right. Mirror for facing left.",
+    "Textures are square and tile both ways. Walls are elevations meant to repeat along the back wall (one tile tall is about 1.4 door heights). Floors are seen from above; squash them vertically for a floor strip.",
+    "for: the names in works/places/offices (model.ts and night.ts) that this plate stands for. pri: 1 what every visit shows, 2 common, 3 rare.",
+    "Prizes vary by department (24 names in night.ts ROTA): five prize plates stand for them, mapped in each prize item's for list. Unmapped prize names use prize-ledger."
+  ],
+  "items": [
+    {
+      "id": "wall-office", "kind": "texture", "tile": true, "pri": 1, "for": ["office", "general office", "accounts office", "typing office", "drawing office"],
+      "subject": "the back wall of a works general office seen flat on: plain oak tongue-and-groove panelling up to a dado rail at about a third of the height, then painted plaster above with a picture rail near the top and a deep moulded skirting board at the bottom; the plaster is shaded with even diagonal hatching, the panelling with grain lines"
+    },
+    {
+      "id": "wall-corridor", "kind": "texture", "tile": true, "pri": 1, "for": ["corridor", "post corridor", "long corridor"],
+      "subject": "the wall of an institutional office corridor seen flat on: glazed rectangular brick tiles laid in courses up to a bullnose band at about two fifths of the height, distempered plaster above shaded with even hatching, a run of exposed conduit pipe along the top"
+    },
+    {
+      "id": "wall-corridor-doors", "kind": "texture", "tile": true, "pri": 1, "for": ["corridor", "door"],
+      "subject": "a stretch of office corridor wall seen flat on with one plain four-panel wooden office door in the middle, its upper half a single blank frosted glass pane, a moulded architrave round it; glazed tile dado to either side and hatched plaster above"
+    },
+    {
+      "id": "wall-store", "kind": "texture", "tile": true, "pri": 2, "for": ["store", "stationery store", "shelves"],
+      "subject": "a whole wall of deep wooden store shelving seen flat on, plank shelves on upright posts filled edge to edge with stacked cardboard boxes, tied bundles of paper, rolls, ledgers lying flat and parcels in brown paper; deep shadow hatched between the shelves; no labels on anything"
+    },
+    {
+      "id": "wall-landing", "kind": "texture", "tile": true, "pri": 1, "for": ["landing", "lift landing", "second landing"],
+      "subject": "the wall of a stair landing in a works office block seen flat on: large glazed wall tiles in courses up to a moulded tile band, a second band of narrow tiles, then hatched plaster above, a cast-iron hot-water pipe running along near the floor on brackets"
+    },
+    {
+      "id": "wall-back-office", "kind": "texture", "tile": true, "pri": 2, "for": ["back office"],
+      "subject": "the wall of a director's room seen flat on: tall dark oak panelling from floor to near the ceiling in raised and fielded panels, a carved cornice at the top, every panel shaded with close hatching so the whole reads dark and rich"
+    },
+    {
+      "id": "floor-boards", "kind": "texture", "tile": true, "pri": 1, "for": ["corridor", "store", "landing"],
+      "subject": "worn pine floorboards seen straight from above, long narrow boards running left to right with staggered butt joints, nail heads in rows, grain and knots drawn in fine lines, every board hatched to a mid tone"
+    },
+    {
+      "id": "floor-lino", "kind": "texture", "tile": true, "pri": 1, "for": ["office"],
+      "subject": "office linoleum seen straight from above, laid in large square tiles in a plain two-tone chequer, the dark squares closely cross-hatched and the light squares lightly hatched, worn and scuffed with fine scratches"
+    },
+    {
+      "id": "floor-parquet", "kind": "texture", "tile": true, "pri": 2, "for": ["back office"],
+      "subject": "oak parquet flooring seen straight from above, small wooden blocks laid in a herringbone pattern, each block shaded with grain hatching in its own direction"
+    },
+    {
+      "id": "floor-water", "kind": "texture", "tile": true, "pri": 3, "for": ["wet rooms in the Basement"],
+      "subject": "a few inches of still dark water lying over a floor of square stone flags seen straight from above, the flag joints showing faintly through, the water drawn as long horizontal ripple lines and close hatching"
+    },
+    {
+      "id": "landing", "kind": "backdrop", "pri": 1, "for": ["landing", "lift landing"],
+      "subject": "the lift landing of a works office block at night: a lattice-gated lift shaft in the middle of the back wall, a stair rising to one side with an iron balustrade, glazed tile walls, brass pneumatic tube pipes running up the wall beside the lift, a single unlit pendant lamp; empty"
+    },
+    {
+      "id": "corridor", "kind": "backdrop", "pri": 1, "for": ["corridor"],
+      "subject": "a long works office corridor at night running away from the viewer, panelled doors with blank frosted glass panes along one side, a tiled dado, pendant lamps unlit, a pigeonhole rack on the wall and a mail cart standing halfway down; empty"
+    },
+    {
+      "id": "office", "kind": "backdrop", "pri": 1, "for": ["office", "general office"],
+      "subject": "a large works general office at night: rows of clerks' desks with sloped tops, filing cabinets along the wall, tall windows with moonlight falling across the floor, pendant lamps unlit; empty"
+    },
+    {
+      "id": "store", "kind": "backdrop", "pri": 2, "for": ["store", "stationery store"],
+      "subject": "a works stationery store at night: deep shelving to the ceiling stacked with boxes and bundles, packing cases on the floor, a franking machine on a stand, a single bare bulb unlit; empty"
+    },
+    {
+      "id": "back-office", "kind": "backdrop", "pri": 2, "for": ["back office"],
+      "subject": "a works director's office at night: a broad partners' desk, dark oak panelling, heavy curtains at a tall window, a great steel strongroom door with a wheel handle set into the far wall, a plan chest, a leather settee; empty"
+    },
+
+    {
+      "id": "door", "kind": "sprite", "view": "front", "pri": 1, "h": 1.0, "mount": "floor", "for": ["door"],
+      "subject": "a plain four-panel wooden office door in its moulded frame, the upper half a single blank frosted glass pane, a brass knob and a keyhole escutcheon, closed"
+    },
+    {
+      "id": "door-open", "kind": "sprite", "view": "front", "pri": 2, "h": 1.0, "mount": "floor", "for": ["door", "forced door"],
+      "subject": "an office doorway in its moulded frame with the door standing open into darkness: only the dark opening and the frame and the edge of the open door are seen; the opening is almost all solid black",
+      "process": { "holes": false }
+    },
+    {
+      "id": "lift-gate", "kind": "sprite", "view": "front", "pri": 1, "h": 1.05, "mount": "floor", "for": ["lift"],
+      "subject": "the folding steel lattice gate of an office passenger lift, a criss-cross trellis of flat steel bars between two heavy riveted iron posts, a brass handle, a round dial indicator above in an iron frame with a single pointer and plain tick marks only",
+      "process": { "holeMin": 0.0004 }
+    },
+    {
+      "id": "lift-car", "kind": "sprite", "view": "front", "pri": 2, "h": 1.05, "mount": "floor", "for": ["lift"],
+      "subject": "an open office lift car seen from the landing with its gate folded back: a wooden-panelled box with a small bench seat, a brass handrail and a control lever on a pillar, the hoisting cables rising from its roof into darkness"
+    },
+    {
+      "id": "tube-station", "kind": "sprite", "view": "front", "pri": 1, "h": 1.0, "mount": "floor", "for": ["tube", "pneumatic tube"],
+      "subject": "a pneumatic tube station on an office landing: two polished brass pipes coming down from the ceiling into a brass receiving box with a hinged flap and a lever, mounted on a cast-iron pillar; the pipes are tall and thin"
+    },
+    {
+      "id": "tube-carrier", "kind": "sprite", "view": "side", "pri": 3, "h": 0.1, "mount": "carried", "for": ["what goes up the tube"],
+      "subject": "a pneumatic tube carrier: a leather-banded brass cylinder with a screw cap and a felt buffer ring at each end, lying on its side"
+    },
+    {
+      "id": "watchmans-book", "kind": "sprite", "view": "front", "pri": 1, "h": 0.25, "mount": "wall", "y": 0.45, "for": ["the watchman's book"],
+      "subject": "a thick bound log book hanging open on a nail by a loop of string, a pencil tied to it on a cord, the open pages ruled with blank lines only"
+    },
+    {
+      "id": "lost-property-shelf", "kind": "sprite", "view": "front", "pri": 2, "h": 0.3, "mount": "wall", "y": 0.35, "for": ["shelf by the lift", "Lost Property"],
+      "subject": "a single wooden shelf on two cast-iron brackets fixed to a wall, empty, with a small row of coat hooks beneath it"
+    },
+    {
+      "id": "ceiling-lamp", "kind": "sprite", "view": "front", "pri": 1, "h": 0.3, "mount": "ceiling", "for": ["lamp"],
+      "subject": "an unlit office pendant lamp hanging from a short chain: an enamelled conical steel shade with a rolled rim and a dark bulb inside, a ceiling rose at the top"
+    },
+    {
+      "id": "night-window", "kind": "sprite", "view": "front", "pri": 1, "h": 0.8, "mount": "wall", "y": 0.25, "for": ["window"],
+      "subject": "a tall sash window of a works office seen from inside at night: the many small panes almost all solid black, a crescent moon and the dark roofline of factory chimneys just visible through them, a heavy painted frame and a sill",
+      "process": { "holes": false }
+    },
+
+    {
+      "id": "you-walk", "kind": "sprite", "view": "side", "pri": 1, "h": 0.75, "mount": "floor", "for": ["you"],
+      "subject": "a plain person in a flat cap and a short jacket walking, carrying a small oil lamp held out in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, collar and cap brim; no face at all"
+    },
+    {
+      "id": "you-stand", "kind": "sprite", "view": "side", "pri": 1, "h": 0.75, "mount": "floor", "for": ["you"],
+      "subject": "a plain person in a flat cap and a short jacket standing still, holding a small oil lamp low at the side in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, collar and cap brim; no face at all"
+    },
+    {
+      "id": "you-hide", "kind": "sprite", "view": "side", "pri": 1, "h": 0.45, "mount": "floor", "for": ["you", "hide"],
+      "subject": "a plain person in a flat cap and a short jacket crouched low on their heels, hiding, head down, a small oil lamp held close to the ground in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm and cap brim; no face at all"
+    },
+    {
+      "id": "you-reach", "kind": "sprite", "view": "side", "pri": 1, "h": 0.82, "mount": "floor", "for": ["you", "search", "take"],
+      "subject": "a plain person in a flat cap and a short jacket standing and reaching forward and up with one arm as if into a drawer or a shelf, a small oil lamp in the other hand held low, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arms, collar and cap brim; no face at all"
+    },
+    {
+      "id": "neighbour-walk", "kind": "sprite", "view": "side", "pri": 2, "h": 0.78, "mount": "floor", "for": ["the neighbour who comes in with you"],
+      "subject": "a plain heavy-set person in a bowler hat and a long overcoat walking, carrying a small oil lamp in one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, coat collar and hat brim; no face at all"
+    },
+    {
+      "id": "neighbour-stand", "kind": "sprite", "view": "side", "pri": 2, "h": 0.78, "mount": "floor", "for": ["the neighbour who comes in with you"],
+      "subject": "a plain heavy-set person in a bowler hat and a long overcoat standing still with hands at their sides, a small oil lamp hanging from one hand, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arm, coat collar and hat brim; no face at all"
+    },
+    {
+      "id": "neighbour-hide", "kind": "sprite", "view": "side", "pri": 2, "h": 0.47, "mount": "floor", "for": ["the neighbour who comes in with you", "hide"],
+      "subject": "a plain heavy-set person in a bowler hat and a long overcoat crouched low, hiding, head down, a small oil lamp held close to the ground, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the coat collar and hat brim; no face at all"
+    },
+    {
+      "id": "neighbour-reach", "kind": "sprite", "view": "side", "pri": 2, "h": 0.84, "mount": "floor", "for": ["the neighbour who comes in with you", "search", "take"],
+      "subject": "a plain heavy-set person in a bowler hat and a long overcoat reaching forward and up with one arm as if into a drawer or a shelf, a small oil lamp in the other hand held low, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the arms, coat collar and hat brim; no face at all"
+    },
+    {
+      "id": "watchman-walk", "kind": "sprite", "view": "side", "pri": 1, "h": 0.8, "mount": "floor", "for": ["the watchman", "the relief watchman"],
+      "subject": "a night watchman in a peaked cap and a long double-breasted greatcoat walking on his round, holding a heavy electric torch pointed ahead at chest height, a bunch of keys on a chain at his belt, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the coat buttons, cap peak and arm; no face at all"
+    },
+    {
+      "id": "watchman-stand", "kind": "sprite", "view": "side", "pri": 1, "h": 0.8, "mount": "floor", "for": ["the watchman", "listening"],
+      "subject": "a night watchman in a peaked cap and a long double-breasted greatcoat standing still and listening, head slightly turned, a heavy electric torch held down at his side, a bunch of keys at his belt, drawn as a plain silhouette figure: almost all solid black with only a few thin white lines marking the coat buttons, cap peak and arm; no face at all"
+    },
+    {
+      "id": "watchman-cubby", "kind": "sprite", "view": "front", "pri": 3, "h": 1.0, "mount": "floor", "for": ["the watchman's cubby"],
+      "subject": "a night watchman's cubby: a small open-fronted wooden booth with a plain wooden chair inside, a tin kettle on a gas ring on a shelf, a hook with a coat on it and a clock with a plain dial and tick marks only, empty of any person"
+    },
+
+    {
+      "id": "tender-trolley", "kind": "sprite", "view": "side", "pri": 1, "h": 0.4, "mount": "floor", "for": ["trolley"],
+      "subject": "a small self-propelled sack truck machine: a light upright tubular steel frame with a flat toe plate and two spoked iron wheels, one small riveted motor box low between the wheels, two plain carrying hooks, and one small round caged lamp on a short stalk at the top where a head would be; plain and plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-porter", "kind": "sprite", "view": "side", "pri": 1, "h": 0.52, "mount": "floor", "for": ["porter"],
+      "subject": "a big heavy carrying machine: a tall deep riveted steel frame with four open shelves stacked one above another for parcels, three round motor housings along its base, two steel wheels and a small front castor, a screw jack with a square foot mounted at the front, one small caged lamp on top; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-sneak", "kind": "sprite", "view": "side", "pri": 1, "h": 0.28, "mount": "floor", "for": ["sneak"],
+      "subject": "a small low slinking machine close to the ground: a slim riveted body on long rubber caterpillar tracks with many small road wheels, one tiny motor, a large hooded bullseye lamp with a shutter at the front, and a small folding arm carrying a little circular saw; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-fixer", "kind": "sprite", "view": "side", "pri": 1, "h": 0.4, "mount": "floor", "for": ["fixer"],
+      "subject": "a compact tool-carrying machine: a boxy riveted steel body on short caterpillar tracks, two motor housings, a rack of spanners and drills along its side, a jointed steel arm folded forward carrying a toothed circular saw blade, one round caged lamp on top; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-lantern", "kind": "sprite", "view": "side", "pri": 1, "h": 0.55, "mount": "floor", "for": ["lantern"],
+      "subject": "a machine carrying a great lamp: a small riveted body on two wheels and a tread, a tall lattice mast rising from it bearing a big round searchlight lamp with a ribbed lens and a cooling-finned back, and a short brass horn bell mounted below the lamp; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-shover", "kind": "sprite", "view": "side", "pri": 1, "h": 0.3, "mount": "floor", "for": ["shover"],
+      "subject": "a squat heavily armoured pushing machine: a low wedge-shaped body clad in thick overlapping riveted plates, a broad flat buffer plate at the front on two rams, four bulging motor housings, small solid iron-tyred wheels, two screw jacks on its back and one small caged lamp; plainly a heavy machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "tender-herald", "kind": "sprite", "view": "side", "pri": 1, "h": 0.45, "mount": "floor", "for": ["herald"],
+      "subject": "a machine bearing a great horn: a riveted box body on short caterpillar tracks, two motor housings, a large flared brass trumpet horn like a gramophone horn rising from its back and curving forward, a small air cylinder and valve beside it, a round caged lamp at the front; plainly a machine",
+      "process": { "holes": false }
+    },
+
+    {
+      "id": "mail-cart", "kind": "sprite", "view": "side", "pri": 1, "h": 0.42, "mount": "floor", "for": ["mail cart"],
+      "subject": "a self-propelled Post Room mail cart: a deep canvas sack hung in a riveted steel frame on four small rubber wheels, a riveted motor box at the back, a bumper bar, and one round caged lamp at the front; no handles for a person, plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "floor-polisher", "kind": "sprite", "view": "side", "pri": 1, "h": 0.32, "mount": "floor", "for": ["floor polisher"],
+      "subject": "a self-driving electric floor polisher machine: a domed riveted motor casing sitting on a wide round brush head close to the floor, a coiled cable on a hook, a small round lamp at the front like a single eye; no handle, plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "shredder", "kind": "sprite", "view": "side", "pri": 2, "h": 0.5, "mount": "floor", "for": ["shredder"],
+      "subject": "a cast-iron paper shredding machine on castors: a wide feed hopper on top with toothed rollers inside, a heavy geared drive wheel and motor on the side, a bin beneath for strips, a small round lamp on the front; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "franking-machine", "kind": "sprite", "view": "side", "pri": 2, "h": 0.42, "mount": "floor", "for": ["franking machine"],
+      "subject": "a self-propelled postal franking machine on a cast-iron stand with small castors: a heavy enamelled casing with a feed table, a big lever arm, a round dial with plain tick marks only, and a small round lamp on top; plainly a machine",
+      "process": { "holes": false }
+    },
+    {
+      "id": "commissionaire", "kind": "sprite", "view": "side", "pri": 2, "h": 0.9, "mount": "floor", "for": ["commissionaire"],
+      "subject": "a tall upright guard machine: a cylindrical riveted steel column on a short caterpillar tread, banded with rows of rivets like braid, a peaked hood at the top with one round lamp under it for an eye, a single long jointed iron arm holding a heavy ring of keys; tall, plainly a machine and not a person",
+      "process": { "holes": false }
+    },
+
+    {
+      "id": "pigeonholes", "kind": "sprite", "view": "front", "pri": 1, "h": 0.5, "mount": "wall", "y": 0.35, "for": ["pigeonholes"],
+      "subject": "a wall-mounted wooden pigeonhole rack for post, five rows of square open cubbies, some holding folded letters and envelopes, the insides of the cubbies hatched dark; no labels",
+      "process": { "holes": false }
+    },
+    {
+      "id": "mail-sack", "kind": "sprite", "view": "front", "pri": 1, "h": 0.4, "mount": "floor", "for": ["mail sack"],
+      "subject": "a full canvas post sack standing on the floor, tied at the neck with cord and a lead seal, sagging and creased; no lettering on it"
+    },
+    {
+      "id": "cart-timetable", "kind": "sprite", "view": "front", "pri": 1, "h": 0.18, "mount": "wall", "y": 0.5, "for": ["cart timetable", "duty roster", "service card", "shredder log", "a record"],
+      "subject": "a small card in a tin frame pinned to a wall by two tacks, ruled into a grid of blank boxes, one corner curling; no writing visible"
+    },
+    {
+      "id": "desks", "kind": "sprite", "view": "front", "pri": 1, "h": 0.42, "mount": "floor", "for": ["desks"],
+      "subject": "a row of three plain clerks' desks pushed together, sloped writing tops with lift-up lids, inkwells set in them, wooden stools tucked beneath, papers lying on them"
+    },
+    {
+      "id": "desk-diary", "kind": "sprite", "view": "front", "pri": 1, "h": 0.08, "mount": "carried", "for": ["desk diary", "a record"],
+      "subject": "a thick desk diary lying open on its spine, the pages ruled in blank lines, a pencil laid across it"
+    },
+    {
+      "id": "filing-cabinet", "kind": "sprite", "view": "front", "pri": 1, "h": 0.55, "mount": "floor", "for": ["filing cabinet"],
+      "subject": "a tall four-drawer steel filing cabinet, each drawer with a cup handle and an empty card holder, one drawer slightly open showing folders, dented and worn"
+    },
+    {
+      "id": "side-cabinet", "kind": "sprite", "view": "front", "pri": 1, "h": 0.42, "mount": "floor", "for": ["side cabinet"],
+      "subject": "a low oak office side cabinet with two panelled doors and a drawer above them, brass keyholes, a plain top"
+    },
+    {
+      "id": "strongbox", "kind": "sprite", "view": "front", "pri": 2, "h": 0.32, "mount": "floor", "for": ["strongbox"],
+      "subject": "a small heavy iron strongbox on short feet, riveted bands round it, a big brass keyhole plate and a hasp with a padlock, a carrying handle on top"
+    },
+    {
+      "id": "kneehole-desk", "kind": "sprite", "view": "front", "pri": 1, "h": 0.42, "mount": "floor", "for": ["kneehole desk"],
+      "subject": "a wooden kneehole office desk with a pedestal of drawers on each side and a deep dark kneehole space between them, hatched almost black inside, a blotter on top",
+      "process": { "holes": false }
+    },
+    {
+      "id": "stationery-cupboard", "kind": "sprite", "view": "front", "pri": 1, "h": 0.85, "mount": "floor", "for": ["stationery cupboard"],
+      "subject": "a tall plain wooden stationery cupboard with two long panelled doors, a turnbuckle catch, a cornice on top"
+    },
+    {
+      "id": "coat-cupboard", "kind": "sprite", "view": "front", "pri": 2, "h": 0.9, "mount": "floor", "for": ["coat cupboard"],
+      "subject": "a tall narrow wooden coat cupboard with one panelled door standing slightly ajar, the hem of a coat showing in the dark gap"
+    },
+    {
+      "id": "parcel-hamper", "kind": "sprite", "view": "front", "pri": 2, "h": 0.38, "mount": "floor", "for": ["parcel hamper"],
+      "subject": "a large wicker parcel hamper with a hinged lid, leather straps and buckles, iron corner pieces, standing on the floor"
+    },
+    {
+      "id": "broom-cupboard", "kind": "sprite", "view": "front", "pri": 2, "h": 0.85, "mount": "floor", "for": ["broom cupboard"],
+      "subject": "a narrow painted wooden broom cupboard with a single plain door with a ventilation grille near the top, a broom handle leaning against it"
+    },
+    {
+      "id": "laundry-hamper", "kind": "sprite", "view": "front", "pri": 2, "h": 0.4, "mount": "floor", "for": ["laundry hamper"],
+      "subject": "a tall square wicker laundry hamper on castors with a lid, a fold of cloth hanging out under the lid"
+    },
+    {
+      "id": "store-shelves", "kind": "sprite", "view": "front", "pri": 2, "h": 0.8, "mount": "floor", "for": ["shelves"],
+      "subject": "a free-standing wooden store shelf unit four shelves high holding stacked cardboard boxes, tied paper bundles and a few tins, the spaces behind hatched dark; no labels",
+      "process": { "holes": false }
+    },
+    {
+      "id": "crate", "kind": "sprite", "view": "front", "pri": 2, "h": 0.35, "mount": "floor", "for": ["crate"],
+      "subject": "a stout wooden packing crate with its lid nailed down, iron corner straps, rope handles at the sides, plank grain drawn in hatching; no stencilled marks"
+    },
+    {
+      "id": "packing-case", "kind": "sprite", "view": "front", "pri": 2, "h": 0.5, "mount": "floor", "for": ["packing case"],
+      "subject": "a big open-topped wooden packing case on its side with straw spilling out of it, the dark inside hatched deep, large enough for a person to crouch in",
+      "process": { "holes": false }
+    },
+    {
+      "id": "dust-sheet", "kind": "sprite", "view": "front", "pri": 2, "h": 0.5, "mount": "floor", "for": ["dust sheet"],
+      "subject": "a large dust sheet thrown over a stack of furniture, hanging to the floor in heavy folds, the shapes beneath only hinted at"
+    },
+    {
+      "id": "time-clock", "kind": "sprite", "view": "front", "pri": 2, "h": 0.35, "mount": "wall", "y": 0.4, "for": ["time clock", "the master clock"],
+      "subject": "a wall-mounted workers' time recording clock in a tall oak case: a round dial with plain tick marks and no numerals at the top, a slot for a clocking card and a big press lever below, a card rack beside it with blank cards"
+    },
+    {
+      "id": "strongroom", "kind": "sprite", "view": "front", "pri": 2, "h": 1.0, "mount": "floor", "for": ["strongroom"],
+      "subject": "the massive round-cornered steel door of a strongroom set into a wall, a big spoked wheel handle in the middle, a combination dial with tick marks only, heavy hinges and rows of bolts, all riveted and polished"
+    },
+    {
+      "id": "directors-desk", "kind": "sprite", "view": "front", "pri": 2, "h": 0.45, "mount": "floor", "for": ["director's desk"],
+      "subject": "a broad mahogany partners' desk with a tooled leather top, a pedestal of drawers on each side, a brass inkstand, a green-shaded desk lamp and a blotter on it"
+    },
+    {
+      "id": "plan-chest", "kind": "sprite", "view": "front", "pri": 2, "h": 0.4, "mount": "floor", "for": ["plan chest"],
+      "subject": "a wide low plan chest of many shallow drawers stacked one above another, each with two brass cup handles, a large rolled drawing lying on top"
+    },
+    {
+      "id": "heads-safe", "kind": "sprite", "view": "front", "pri": 2, "h": 0.45, "mount": "floor", "for": ["head's safe"],
+      "subject": "a heavy black-enamelled cast-iron office safe on a plinth, a brass handle, two keyholes side by side under brass covers, ornate fine-line border panels"
+    },
+    {
+      "id": "window-curtains", "kind": "sprite", "view": "front", "pri": 2, "h": 0.95, "mount": "floor", "for": ["window curtains"],
+      "subject": "a pair of heavy velvet window curtains drawn closed, hanging from a brass pole with rings to the floor in deep vertical folds, a tasselled tie-back hanging loose"
+    },
+    {
+      "id": "leather-settee", "kind": "sprite", "view": "front", "pri": 2, "h": 0.4, "mount": "floor", "for": ["leather settee"],
+      "subject": "a buttoned leather chesterfield settee with rolled arms, on short turned legs, the dark space under it hatched black"
+    },
+
+    {
+      "id": "file", "kind": "sprite", "view": "front", "pri": 1, "h": 0.08, "mount": "carried", "for": ["document", "timetable fragment", "routing slip", "sign table", "ledger page", "every department's paper"],
+      "subject": "a buff card office file folder tied with tape, papers showing at the edge, a little dog-eared; blank, no writing"
+    },
+    {
+      "id": "form", "kind": "sprite", "view": "front", "pri": 1, "h": 0.08, "mount": "carried", "for": ["form", "form T-4", "form A-9", "form S-1", "form W-2", "form M-7"],
+      "subject": "a single printed office form lying flat, ruled into boxes and lines, a perforated stub along one side, a round blank space for a stamp; the boxes empty, no letters or numbers"
+    },
+    {
+      "id": "punch-tape", "kind": "sprite", "view": "front", "pri": 1, "h": 0.08, "mount": "carried", "for": ["punch tape"],
+      "subject": "a reel of paper punch tape on a small flanged spool, a loose length unrolled and curling, punched with rows of small round holes"
+    },
+    {
+      "id": "stamp", "kind": "sprite", "view": "side", "pri": 1, "h": 0.08, "mount": "carried", "for": ["stamp"],
+      "subject": "an office rubber stamp with a turned wooden handle and a rubber face on a brass mount, standing upright"
+    },
+    {
+      "id": "key", "kind": "sprite", "view": "front", "pri": 1, "h": 0.06, "mount": "carried", "for": ["door key", "passkey"],
+      "subject": "a large old iron door key with a looped bow and a cut bit, on a small iron ring"
+    },
+    {
+      "id": "wage-envelope", "kind": "sprite", "view": "front", "pri": 1, "h": 0.06, "mount": "carried", "for": ["wage packet"],
+      "subject": "a small buff pay envelope with a window cut-out, sealed, coins making a bulge in it; no writing on it"
+    },
+    {
+      "id": "punch-card", "kind": "sprite", "view": "front", "pri": 2, "h": 0.05, "mount": "carried", "for": ["punch card"],
+      "subject": "a single stiff punched card with one corner cut off, columns of small oblong holes punched through it; no printing"
+    },
+    {
+      "id": "petty-cash", "kind": "sprite", "view": "front", "pri": 2, "h": 0.07, "mount": "carried", "for": ["petty cash"],
+      "subject": "a small black japanned tin cash box with a carrying handle and a lock, the lid open to show coins and a folded note in the tray"
+    },
+    {
+      "id": "blueprint", "kind": "sprite", "view": "front", "pri": 2, "h": 0.08, "mount": "carried", "for": ["blueprint", "floor plan", "tracing"],
+      "subject": "a rolled engineering drawing tied with a ribbon, one end partly unrolled to show fine drawn lines of a machine part"
+    },
+    {
+      "id": "tin-of-tea", "kind": "sprite", "view": "front", "pri": 3, "h": 0.06, "mount": "carried", "for": ["tin of tea"],
+      "subject": "a square tea tin with a hinged lid and plain embossed decoration, no lettering"
+    },
+    {
+      "id": "stationery", "kind": "sprite", "view": "front", "pri": 3, "h": 0.06, "mount": "carried", "for": ["stationery"],
+      "subject": "a tied bundle of office stationery: a ream of paper, pencils, a pot of paste and a box of pen nibs, held with string"
+    },
+    {
+      "id": "desk-lamp", "kind": "sprite", "view": "side", "pri": 3, "h": 0.15, "mount": "carried", "for": ["desk lamp"],
+      "subject": "a brass office desk lamp on a heavy round base with a hinged arm and a conical metal shade, unlit"
+    },
+    {
+      "id": "hat-stand", "kind": "sprite", "view": "front", "pri": 3, "h": 0.7, "mount": "floor", "for": ["hat stand"],
+      "subject": "a bentwood hat and coat stand with curled hooks at the top and a ring for umbrellas, a bowler hat hanging on one hook"
+    },
+    {
+      "id": "wall-clock", "kind": "sprite", "view": "front", "pri": 3, "h": 0.2, "mount": "wall", "y": 0.7, "for": ["wall clock"],
+      "subject": "a round office wall clock in a dark wooden case, a plain dial with tick marks only and no numerals, two hands"
+    },
+    {
+      "id": "inkstand", "kind": "sprite", "view": "front", "pri": 3, "h": 0.06, "mount": "carried", "for": ["brass inkstand"],
+      "subject": "a brass desk inkstand: a tray with two glass inkwells with hinged brass lids and a pen rest, a dip pen laid across it"
+    },
+    {
+      "id": "prize-clock", "kind": "sprite", "view": "front", "pri": 3, "h": 0.95, "mount": "floor", "for": ["long-case clock", "boardroom clock", "master clock"],
+      "subject": "a tall long-case clock in a carved mahogany case, a brass dial with tick marks only and no numerals, a pendulum seen through a glass panel in the trunk"
+    },
+    {
+      "id": "prize-ledger", "kind": "sprite", "view": "front", "pri": 3, "h": 0.12, "mount": "carried", "for": ["great ledger", "great post ledger", "great time book", "Minute book", "bound visitors' book", "bound order book", "vault ledger", "share register"],
+      "subject": "a huge leather-bound ledger with brass corners and two brass clasps, very thick, its spine banded and tooled; no lettering"
+    },
+    {
+      "id": "prize-portrait", "kind": "sprite", "view": "front", "pri": 3, "h": 0.5, "mount": "carried", "for": ["Chairman's portrait", "long-service board", "roll of honour", "sorting-frame nameboard", "master plan of the works"],
+      "subject": "a heavy carved gilt picture frame holding a dark oil painting of an industrial works with chimneys under a dark sky, the painting mostly deep cross-hatched shadow"
+    },
+    {
+      "id": "prize-seal-press", "kind": "sprite", "view": "side", "pri": 3, "h": 0.12, "mount": "carried", "for": ["Company seal press", "Company seal", "Company crest", "deed box"],
+      "subject": "a cast-iron embossing seal press with a long lever arm and a heavy round boss, on a decorated iron base"
+    },
+    {
+      "id": "prize-instrument", "kind": "sprite", "view": "side", "pri": 3, "h": 0.12, "mount": "carried", "for": ["adding machine", "letter scales", "brass theodolite", "brass pressure gauge", "brass hooter", "drawing-office model", "Chief Cashier's chair"],
+      "subject": "a heavy brass mechanical adding machine with rows of round keys, a side crank handle and a row of number wheels showing plain tick marks only"
+    },
+    {
+      "id": "dictaphone", "kind": "sprite", "view": "side", "pri": 3, "h": 0.3, "mount": "floor", "for": ["the dictaphone"],
+      "subject": "an office dictating machine on a small cabinet: a wax cylinder phonograph mechanism with a speaking tube and mouthpiece on a coiled hose, a brass horn, a cabinet of drawers for cylinders below"
+    }
+  ]
+}

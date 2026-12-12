@@ -889,6 +889,14 @@ export function askNow(ctx: Ctx, id: string): Done {
   signFor(ctx, pr, id);
   return { ok: true, text: [`${r.name} signed the docket and comes in with you tonight.`] };
 }
+/**
+ * The last press that played a turn or walked a room, for the screen's play-through: the visit as it stood before (a copy),
+ * the trace the rules filled, and the night book's lines. Module memory only, never saved; null until a press.
+ */
+export interface LastPlay { kind: "turn" | "walk"; shift: number; seq: number; before: Visit; trace: E.Trace; lines: string[]; you: string; mate: string | null }
+export let lastPlay: LastPlay | null = null;
+let playSeq = 0;
+export function clearLastPlay(): void { lastPlay = null; }
 export function playTurn(ctx: Ctx, plan: Plan): Done {
   const S = sl(ctx), p = me(ctx);
   if (!p || !S.night) return { ok: false, text: ["You are not clocked in."] };
@@ -901,11 +909,13 @@ export function playTurn(ctx: Ctx, plan: Plan): Done {
   const cost = E.turnCharge(s, p, plans[p.name]!);
   if (ctx.state.player.charge < cost) return { ok: false, text: [`A further turn in this room takes ${cost} charge, and you have none.`] };
   const boxes = p.boxes, turn = p.turns + 1, where = s.rooms[p.room]!.name;
+  const before = JSON.parse(JSON.stringify(s)) as Visit, trace = E.newTrace();
   const pre = press(ctx);
-  const out = E.resolve(s, plans);
+  const out = E.resolve(s, plans, trace);
   if (p.boxes === boxes) { pressLines = null; return { ok: false, text: out }; }
   ctx.spendCharge(cost, "Offices: a further turn");
   say(ctx, [`TURN ${turn}, ${where}.`, ...out]);
+  lastPlay = { kind: "turn", shift: S.night.shift, seq: ++playSeq, before, trace, lines: [`TURN ${turn}, ${where}.`, ...out], you: p.name, mate: mq && plans[mq.name] ? mq.name : null };
   after(ctx, boxes, "T", false, pre);
   return { ok: true, text: out };
 }
@@ -919,10 +929,12 @@ export function walk(ctx: Ctx, to: number | "back", useKey = false): Done {
   // KEEP WITH ME and KEEP WATCH walk where you walk, on the same tick. The partner's room charge is its own tally, never yours.
   const both = !!mq && Pol.follows(orderOf(ctx), mq, p, s, to);
   const pre = press(ctx);
-  const d = E.go(s, both ? [p.name, mq!.name] : [p.name], to, useKey);
+  const before = JSON.parse(JSON.stringify(s)) as Visit, trace = E.newTrace();
+  const d = E.go(s, both ? [p.name, mq!.name] : [p.name], to, useKey, trace);
   if (!d.ok) { pressLines = null; return d; }
   ctx.spendCharge(cost, "Offices: a new room");
   say(ctx, d.text);
+  lastPlay = { kind: "walk", shift: S.night!.shift, seq: ++playSeq, before, trace, lines: d.text, you: p.name, mate: both ? mq!.name : null };
   after(ctx, boxes, "W", both, pre);
   return d;
 }

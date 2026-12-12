@@ -1,0 +1,1363 @@
+{
+  "meta": {
+    "place": "deep: the descent, first-person view (works/places/deep/crawl)",
+    "written": true
+  },
+  "slots": [
+    {
+      "id": "see.1.foot",
+      "where": "under the first-person view of the descent, as you enter a foot chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "the shaft foot: where the cage sets the cab down on a level",
+        "the cage hangs here from its rope, riveted steel box",
+        "on Level 1 it is called the landing"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Painted brick and steel joists overhead; the riveted cage hangs here from its rope.",
+        "Wood-block floors, racking and dust: {name}, where the cage sets the cab down on the level."
+      ]
+    },
+    {
+      "id": "see.1.inset",
+      "where": "under the first-person view of the descent, as you enter an inset chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "the inset switch: a tall iron lever in a quadrant frame",
+        "thrown, the cage stops at this level for you until the Audit",
+        "throwing it sends what you carry up in the bucket",
+        "once thrown, a bucket here sends up what you carry"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A tall iron lever in a quadrant frame; thrown, the cage stops here until the Audit.",
+        "Painted brick, steel joists: {name}. Inset switch for the cage, and a bucket for what you carry."
+      ]
+    },
+    {
+      "id": "see.1.shaft",
+      "where": "under the first-person view of the descent, as you enter a shaft chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "a staple shaft down to the next level, timber-lined",
+        "taking it costs 4 charge",
+        "not on Level 12"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A timber-lined staple shaft drops through the wood-block floor; 4 charge to go down.",
+        "Past the dead conveyors: {name}, a timber-lined staple shaft to the next level for 4 charge."
+      ]
+    },
+    {
+      "id": "see.1.face",
+      "where": "under the first-person view of the descent, as you enter a face chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "machines of the level stand here: the face",
+        "a class plate on the lintel gives their class, A weakest to I",
+        "the cab stops at the threshold: send the machine in, slip past, or stand off",
+        "the machines are riveted iron, on treads, lamps for eyes",
+        "face names here: racking aisle, packing bay, crate stack, goods-in bay",
+        "a face's floor here is called the aisle"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Class plate on the lintel; painted brick and wood-block, no unit holding the aisle.",
+        "Under steel joists in painted brick: {name}. The face is settled, and nothing bars the aisle."
+      ]
+    },
+    {
+      "id": "see.1.cache",
+      "where": "under the first-person view of the descent, as you enter a cache chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "a cache: crates, scrap and brass, sometimes kit",
+        "emptied, it fills again next week",
+        "here the cache is a bonded store",
+        "crates of lenses, toolsteel, grit"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Painted brick and racking: lenses, tool steel or grit, brass, sometimes kit when full.",
+        "Bonded store under steel joists: {name}. Crates, scrap and brass; emptied, it fills next week."
+      ]
+    },
+    {
+      "id": "see.1.refuge",
+      "where": "under the first-person view of the descent, as you enter a refuge chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "Refuge A or Refuge B: a narrow steel door in a concrete frame",
+        "a bench mends the machine once a visit",
+        "what you carry can be banked here, safe if the machine is wrecked"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Steel door in a concrete frame; mend once a visit at the bench, and bank what you carry.",
+        "Narrow steel door in painted brick: {name}. Bench mends once a visit; bank safe from a wreck."
+      ]
+    },
+    {
+      "id": "see.1.passage",
+      "where": "under the first-person view of the descent, as you enter a passage chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "a road chamber with nothing to do in it",
+        "every step costs one of the cab's cells",
+        "names here: dead conveyor, gangway, sorting floor, lamp passage"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Painted brick and dead conveyors; a dead end may hold a tally tin of brass.",
+        "Steel joists over bare racking: {name}. A plain road chamber, costing one of the cab's cells."
+      ]
+    },
+    {
+      "id": "see.1.hatch",
+      "where": "under the first-person view of the descent, as you enter a hatch chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "an old hand's cabin with a hatch",
+        "the old hand sets a job; done, it pays brass and does the town a good turn",
+        "on Level 1: THE SIGNWRITER at the paint store",
+        "on Level 2: LAMPMAN No. 3 at the lamp cabin"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. An old hand's cabin in the racking; when the hatch is open, a job pays in brass.",
+        "Wood-block floor up to a cabin hatch: {name}. While open, the old hand sets a job for brass."
+      ]
+    },
+    {
+      "id": "see.1.store",
+      "where": "under the first-person view of the descent, as you enter a store chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "the store chamber an old hand's job sends you to",
+        "on Level 1: the unpainted board",
+        "on Level 2: the glass racking"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Painted brick, dust and steel joists; the store an old hand's job sends you to.",
+        "Off the dead conveyors: {name}, the store chamber named in an old hand's job."
+      ]
+    },
+    {
+      "id": "see.1.office",
+      "where": "under the first-person view of the descent, as you enter an office chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "a pit official's office off the road",
+        "the official is a named machine, two classes over the level",
+        "on Level 3: THE DEPUTY, a hammer, keeps the Deputy's office"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Painted brick off the road; a pit official's office, the official beaten or passed.",
+        "Under steel joists off the road: {name}. A pit official's office; no unit holds it now."
+      ]
+    },
+    {
+      "id": "see.1.boss",
+      "where": "under the first-person view of the descent, as you enter a boss chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "the post that holds the main's house",
+        "a named machine three classes over the level",
+        "a counter bell",
+        "on Level 3: THE STOREKEEPER, a grabber, at the issue counter"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A counter bell in painted brick; THE STOREKEEPER's post, with the way to the main open.",
+        "Wood-block floor and a counter bell: {name}. Nothing bars the main's house from here."
+      ]
+    },
+    {
+      "id": "see.1.main",
+      "where": "under the first-person view of the descent, as you enter a main chamber in The Old Stores (cab lamp light, first person)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "the house of a main: its lever is thrown by hand here",
+        "thrown, it holds for three shifts; once a week each",
+        "on Level 3: The stores conveyor, in the conveyor house"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. The stores conveyor lever stands here; thrown by hand, it holds for three shifts.",
+        "Under steel joists: {name}. The stores conveyor lever holds three shifts, thrown once a week."
+      ]
+    },
+    {
+      "id": "see.2.foot",
+      "where": "under the first-person view of the descent, as you enter a foot chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "the shaft foot: where the cage sets the cab down on a level",
+        "the cage hangs here from its rope, riveted steel box",
+        "on Level 1 it is called the landing",
+        "the sluice wheel stands here: worked, it drains the low galleries and floods the refuge roads"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Blue brick and duckboards; the riveted cage hangs here beside the sluice wheel.",
+        "Dripping brick vault: {name}. The sluice wheel drains low galleries and floods the refuge roads."
+      ]
+    },
+    {
+      "id": "see.2.inset",
+      "where": "under the first-person view of the descent, as you enter an inset chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "the inset switch: a tall iron lever in a quadrant frame",
+        "thrown, the cage stops at this level for you until the Audit",
+        "throwing it sends what you carry up in the bucket",
+        "once thrown, a bucket here sends up what you carry",
+        "the sluice wheel stands here too"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Quadrant lever in blue brick for the cage stop; the sluice wheel stands here too.",
+        "Standing water under duckboards: {name}. Inset lever, bucket up, and the sluice wheel."
+      ]
+    },
+    {
+      "id": "see.2.shaft",
+      "where": "under the first-person view of the descent, as you enter a shaft chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "a staple shaft down to the next level, timber-lined",
+        "taking it costs 4 charge",
+        "not on Level 12"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A timber-lined staple shaft cut through blue engineering brick; 4 charge to go down.",
+        "Dripping brick and duckboards: {name}. Timber-lined staple shaft to the next level, 4 charge."
+      ]
+    },
+    {
+      "id": "see.2.face",
+      "where": "under the first-person view of the descent, as you enter a face chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "machines of the level stand here: the face",
+        "a class plate on the lintel gives their class, A weakest to I",
+        "the cab stops at the threshold: send the machine in, slip past, or stand off",
+        "the machines are riveted iron, on treads, lamps for eyes",
+        "face names here: pump gallery, cable run, sluice chamber, culvert",
+        "a face's floor here is called the gallery"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Class plate on the lintel over duckboards; no unit holds the gallery now.",
+        "Blue brick and standing water: {name}. The face is settled and nothing bars the gallery."
+      ]
+    },
+    {
+      "id": "see.2.cache",
+      "where": "under the first-person view of the descent, as you enter a cache chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "a cache: crates, scrap and brass, sometimes kit",
+        "emptied, it fills again next week",
+        "here the cache is a sump store",
+        "crates of coolant, cells, windings",
+        "one cache a level is the named one: sump store, the fullest"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Duckboards in blue brick: coolant, cells or windings, brass, sometimes kit when full.",
+        "Dripping brick vault, a sump store: {name}. Crates, scrap and brass; emptied, fills next week."
+      ]
+    },
+    {
+      "id": "see.2.refuge",
+      "where": "under the first-person view of the descent, as you enter a refuge chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "Refuge A or Refuge B: a narrow steel door in a concrete frame",
+        "a bench mends the machine once a visit",
+        "what you carry can be banked here, safe if the machine is wrecked"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Steel door in concrete above standing water; bench mends once a visit, and you can bank.",
+        "Past the dripping vault, a concrete frame: {name}. Mend once a visit; bank safe from a wreck."
+      ]
+    },
+    {
+      "id": "see.2.passage",
+      "where": "under the first-person view of the descent, as you enter a passage chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "a road chamber with nothing to do in it",
+        "every step costs one of the cab's cells",
+        "names here: duckboards, wet heading, cable tunnel, tide gate"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Duckboards, cable runs and dripping brick; a dead end may hold a tally tin.",
+        "Blue engineering brick and standing water: {name}. Plain road, costing one of the cab's cells."
+      ]
+    },
+    {
+      "id": "see.2.hatch",
+      "where": "under the first-person view of the descent, as you enter a hatch chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "an old hand's cabin with a hatch",
+        "the old hand sets a job; done, it pays brass and does the town a good turn",
+        "on Level 4: TALLY CLERK at the time office",
+        "on Level 5: CHECKWEIGHER at the weighbridge",
+        "on Level 6: THE GAUGEMAN at the gauge house"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. An old hand's cabin over duckboards; when the hatch is open, a job pays in brass.",
+        "A cabin hatch in blue engineering brick: {name}. While open, the old hand sets a job for brass."
+      ]
+    },
+    {
+      "id": "see.2.store",
+      "where": "under the first-person view of the descent, as you enter a store chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "the store chamber an old hand's job sends you to",
+        "on Level 6: the low gauge, in a low gallery"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Blue brick in a low gallery under the tide table; where THE GAUGEMAN's job sends you.",
+        "Duckboards into a low gallery: {name}. The gauge THE GAUGEMAN's job asks you to read."
+      ]
+    },
+    {
+      "id": "see.2.office",
+      "where": "under the first-person view of the descent, as you enter an office chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "a pit official's office off the road",
+        "the official is a named machine, two classes over the level",
+        "on Level 6: THE OVERMAN, a ram, keeps the Overman's cabin"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Blue brick off the road; a pit official's office, the official beaten or passed.",
+        "Dripping vault over duckboards: {name}. The pit official's office; no official bars the road."
+      ]
+    },
+    {
+      "id": "see.2.boss",
+      "where": "under the first-person view of the descent, as you enter a boss chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "the post that holds the main's house",
+        "a named machine three classes over the level",
+        "a counter bell",
+        "on Level 6: THE PUMPMAN, a saw, at the pump house floor"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Counter bell over standing water; THE PUMPMAN's post, the road to the main open.",
+        "Dripping brick vault and a counter bell: {name}. The post stands open; nothing bars the main."
+      ]
+    },
+    {
+      "id": "see.2.main",
+      "where": "under the first-person view of the descent, as you enter a main chamber in The Wet Levels (cab lamp light, first person)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "the house of a main: its lever is thrown by hand here",
+        "thrown, it holds for three shifts; once a week each",
+        "on Level 6: The pumps, in the pump house"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Blue brick around the pumps lever; thrown by hand, it holds for three shifts.",
+        "Under a dripping brick vault: {name}. Throw the pumps main once a week for three shifts."
+      ]
+    },
+    {
+      "id": "see.3.foot",
+      "where": "under the first-person view of the descent, as you enter a foot chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "the shaft foot: where the cage sets the cab down on a level",
+        "the cage hangs here from its rope, riveted steel box",
+        "on Level 1 it is called the landing",
+        "the damper wheel stands here: turned, it moves the heat to the other set of plates"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick and chequer plates; the cage hangs from its rope beside the damper wheel.",
+        "Sooty trusses over cast-iron chequer plates: {name}. Work the damper wheel to shift the heat."
+      ]
+    },
+    {
+      "id": "see.3.inset",
+      "where": "under the first-person view of the descent, as you enter an inset chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "the inset switch: a tall iron lever in a quadrant frame",
+        "thrown, the cage stops at this level for you until the Audit",
+        "throwing it sends what you carry up in the bucket",
+        "once thrown, a bucket here sends up what you carry",
+        "the damper wheel stands here too"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Quadrant lever in firebrick for the cage stop; the damper wheel stands here too.",
+        "Cast-iron chequer plates under soot: {name}. Inset lever, bucket up, and the damper wheel."
+      ]
+    },
+    {
+      "id": "see.3.shaft",
+      "where": "under the first-person view of the descent, as you enter a shaft chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "a staple shaft down to the next level, timber-lined",
+        "taking it costs 4 charge",
+        "not on Level 12"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A timber-lined staple shaft drops through cast-iron chequer plates; 4 charge down.",
+        "Ash and firebrick: {name}. A timber-lined staple shaft down to the next level for 4 charge."
+      ]
+    },
+    {
+      "id": "see.3.face",
+      "where": "under the first-person view of the descent, as you enter a face chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "machines of the level stand here: the face",
+        "a class plate on the lintel gives their class, A weakest to I",
+        "the cab stops at the threshold: send the machine in, slip past, or stand off",
+        "the machines are riveted iron, on treads, lamps for eyes",
+        "face names here: furnace apron, charging floor, slag channel, casting bay",
+        "a face's floor here is called the apron"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick and a class plate on the lintel; no unit holds the apron now.",
+        "Chequer plates under sooty trusses: {name}. The face is settled and nothing bars the apron."
+      ]
+    },
+    {
+      "id": "see.3.cache",
+      "where": "under the first-person view of the descent, as you enter a cache chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "a cache: crates, scrap and brass, sometimes kit",
+        "emptied, it fills again next week",
+        "here the cache is a tool crib",
+        "crates of plate, toolsteel, grit",
+        "one cache a level is the named one: the Master's crib, the fullest"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A tool crib in firebrick: plate, tool steel or grit, brass, sometimes kit when full.",
+        "Under sooty trusses, a tool crib: {name}. Crates, scrap and brass; emptied, it fills next week."
+      ]
+    },
+    {
+      "id": "see.3.refuge",
+      "where": "under the first-person view of the descent, as you enter a refuge chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "Refuge A or Refuge B: a narrow steel door in a concrete frame",
+        "a bench mends the machine once a visit",
+        "what you carry can be banked here, safe if the machine is wrecked"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Narrow steel door in concrete among firebrick; mend once a visit and bank what you carry.",
+        "Concrete frame off the ash and chequer plates: {name}. Bench mends once a visit; bank safe here."
+      ]
+    },
+    {
+      "id": "see.3.passage",
+      "where": "under the first-person view of the descent, as you enter a passage chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "a road chamber with nothing to do in it",
+        "every step costs one of the cab's cells",
+        "names here: ash road, flue walk, cinder bank, tuyere passage"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick, slag channels and ash; a road chamber, and a dead end may hold a tally tin.",
+        "Cast-iron chequer plates under sooty trusses: {name}. Bare road, one of the cab's cells gone."
+      ]
+    },
+    {
+      "id": "see.3.hatch",
+      "where": "under the first-person view of the descent, as you enter a hatch chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "an old hand's cabin with a hatch",
+        "the old hand sets a job; done, it pays brass and does the town a good turn",
+        "on Level 8: THE URN at the canteen"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. THE URN keeps the hatch in firebrick; do its job for brass and a service to the town.",
+        "A lit hatch under sooty trusses: {name}. THE URN sets a job here that pays in brass."
+      ]
+    },
+    {
+      "id": "see.3.store",
+      "where": "under the first-person view of the descent, as you enter a store chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "the store chamber an old hand's job sends you to",
+        "on Level 8: the coke bunker"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick and ash under sooty trusses; where THE URN's job sends you.",
+        "Chequer plates and ash: {name}. The store chamber THE URN's job sends you to."
+      ]
+    },
+    {
+      "id": "see.3.office",
+      "where": "under the first-person view of the descent, as you enter an office chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "a pit official's office off the road",
+        "the official is a named machine, two classes over the level",
+        "on Level 9: THE ONSETTER, a flipper, keeps the Onsetter's box"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick off the road; a pit official's office, the official beaten or passed.",
+        "Sooty trusses over chequer plates: {name}. A pit official's office; no unit holds the floor."
+      ]
+    },
+    {
+      "id": "see.3.boss",
+      "where": "under the first-person view of the descent, as you enter a boss chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "the post that holds the main's house",
+        "a named machine three classes over the level",
+        "a counter bell",
+        "on Level 9: THE FURNACE MASTER, a torch, at the furnace stage"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Counter bell in firebrick; THE FURNACE MASTER's post, the way to the main open.",
+        "Chequer plates and a counter bell: {name}. The post stands open, and nothing bars the main."
+      ]
+    },
+    {
+      "id": "see.3.main",
+      "where": "under the first-person view of the descent, as you enter a main chamber in The Hot End (cab lamp light, first person)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "the house of a main: its lever is thrown by hand here",
+        "thrown, it holds for three shifts; once a week each",
+        "on Level 9: The dampers, in the damper house"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Firebrick around the dampers lever; thrown by hand, it holds for three shifts.",
+        "Under sooty trusses: {name}. Throw the dampers main by hand once a week; holds three shifts."
+      ]
+    },
+    {
+      "id": "see.4.foot",
+      "where": "under the first-person view of the descent, as you enter a foot chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the shaft foot: where the cage sets the cab down on a level",
+        "the cage hangs here from its rope, riveted steel box",
+        "on Level 1 it is called the landing"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Bare rock, timber props and no lighting; the riveted steel cage hangs here on its rope.",
+        "Low roof on crown bars: {name}, where the cage sets the cab down in the dark."
+      ]
+    },
+    {
+      "id": "see.4.inset",
+      "where": "under the first-person view of the descent, as you enter an inset chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the inset switch: a tall iron lever in a quadrant frame",
+        "thrown, the cage stops at this level for you until the Audit",
+        "throwing it sends what you carry up in the bucket",
+        "once thrown, a bucket here sends up what you carry"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Tall iron lever under timber props; thrown, the cage stops here until the Audit.",
+        "No lighting under crown bars: {name}. Quadrant lever for the cage stop, and a bucket up."
+      ]
+    },
+    {
+      "id": "see.4.shaft",
+      "where": "under the first-person view of the descent, as you enter a shaft chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "a staple shaft down to the next level, timber-lined",
+        "taking it costs 4 charge",
+        "not on Level 12"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. A timber-lined staple shaft cut in dark rock; 4 charge to go down to the next level.",
+        "Under timber props and crown bars: {name}, a staple shaft down for 4 charge."
+      ]
+    },
+    {
+      "id": "see.4.gate",
+      "where": "under the first-person view of the descent, as you enter a gate chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "No. 1 Gate, on Level 12 only",
+        "a pair of heavy riveted iron gates across the road",
+        "the plans stop here"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Heavy riveted iron gates across the rock road under timber props; the plans stop here.",
+        "A pair of riveted iron gates in the dark: {name}. Beyond the crown bars, the plans stop."
+      ]
+    },
+    {
+      "id": "see.4.face",
+      "where": "under the first-person view of the descent, as you enter a face chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "machines of the level stand here: the face",
+        "a class plate on the lintel gives their class, A weakest to I",
+        "the cab stops at the threshold: send the machine in, slip past, or stand off",
+        "the machines are riveted iron, on treads, lamps for eyes",
+        "face names here: stall, heading, crosscut, old face",
+        "a face's floor here is called the stall"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Class plate on the lintel under timber props; no unit holds the stall now.",
+        "Low roof on crown bars in bare rock: {name}. The face is settled and nothing bars the stall."
+      ]
+    },
+    {
+      "id": "see.4.cache",
+      "where": "under the first-person view of the descent, as you enter a cache chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "a cache: crates, scrap and brass, sometimes kit",
+        "emptied, it fills again next week",
+        "here the cache is a powder magazine",
+        "crates of windings, lenses, cells",
+        "one cache a level is the named one: No. 4 magazine, the fullest"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Powder magazine in rock: windings, lenses or cells, brass, sometimes kit when full.",
+        "Timbered rock, a powder magazine: {name}. Crates, scrap and brass; emptied, fills next week."
+      ]
+    },
+    {
+      "id": "see.4.refuge",
+      "where": "under the first-person view of the descent, as you enter a refuge chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "Refuge A or Refuge B: a narrow steel door in a concrete frame",
+        "a bench mends the machine once a visit",
+        "what you carry can be banked here, safe if the machine is wrecked"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Narrow steel door in concrete cut into rock; mend once a visit and bank what you carry.",
+        "A concrete frame under timber props: {name}. Bench mends once a visit; bank safe from a wreck."
+      ]
+    },
+    {
+      "id": "see.4.passage",
+      "where": "under the first-person view of the descent, as you enter a passage chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "a road chamber with nothing to do in it",
+        "every step costs one of the cab's cells",
+        "names here: timbered road, drift, airway, manhole"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Bare rock under a low timbered roof; a dead end may hold a tally tin of brass.",
+        "Timber props and crown bars in the dark: {name}. Plain road, one of the cab's cells gone."
+      ]
+    },
+    {
+      "id": "see.4.hatch",
+      "where": "under the first-person view of the descent, as you enter a hatch chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "an old hand's cabin with a hatch",
+        "the old hand sets a job; done, it pays brass and does the town a good turn",
+        "on Level 10: THE DIALLER at the dialling office"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. THE DIALLER keeps the hatch in rock; do its job for brass and a service to the town.",
+        "A lit hatch under crown bars: {name}. THE DIALLER sets a job here that pays in brass."
+      ]
+    },
+    {
+      "id": "see.4.store",
+      "where": "under the first-person view of the descent, as you enter a store chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the store chamber an old hand's job sends you to",
+        "on Level 10: the back sight"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Unlit rock under timber props and crown bars; where THE DIALLER's job sends you.",
+        "Cut in dark rock under a low roof: {name}. The store chamber THE DIALLER's job asks for."
+      ]
+    },
+    {
+      "id": "see.4.boss",
+      "where": "under the first-person view of the descent, as you enter a boss chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the post that holds the main's house",
+        "a named machine three classes over the level",
+        "a counter bell",
+        "on Level 12: PLANT ITEM 4/S, a spinner, at the seam shutter road"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Counter bell in bare rock; the post of PLANT ITEM 4/S, the road to the main open.",
+        "Under crown bars, a counter bell: {name}. The post stands open; nothing bars the main."
+      ]
+    },
+    {
+      "id": "see.4.main",
+      "where": "under the first-person view of the descent, as you enter a main chamber in The Old Workings (cab lamp light, first person)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the house of a main: its lever is thrown by hand here",
+        "thrown, it holds for three shifts; once a week each",
+        "on Level 12: The shutters on No. 4 Seam, in the shutter house"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 110,
+      "variants": 2,
+      "text": [
+        "{name}. Timbered rock around the No. 4 Seam shutters lever; thrown by hand, holds three shifts.",
+        "Under crown bars in the dark: {name}. Throw the shutters on No. 4 Seam once a week by hand."
+      ]
+    },
+    {
+      "id": "ahead.foot",
+      "where": "a faint caption over the view when a foot chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "the shaft foot: where the cage sets the cab down on a level",
+        "the cage hangs here from its rope, riveted steel box",
+        "what the doorway gives away before the lamp reaches it: a draught"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: the cage hanging on its rope.",
+        "A draught down the road: {name}."
+      ]
+    },
+    {
+      "id": "ahead.inset",
+      "where": "a faint caption over the view when an inset chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "the inset switch: a tall iron lever in a quadrant frame",
+        "thrown, the cage stops at this level for you until the Audit",
+        "what the doorway gives away before the lamp reaches it: cable hum"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: tall iron lever ahead.",
+        "Cable hum from the doorway: {name}."
+      ]
+    },
+    {
+      "id": "ahead.shaft",
+      "where": "a faint caption over the view when a shaft chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "a staple shaft down to the next level, timber-lined",
+        "taking it costs 4 charge",
+        "what the doorway gives away before the lamp reaches it: a draught"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: timbered shaft down, 4 charge.",
+        "Draught ahead: {name}, 4 charge down."
+      ]
+    },
+    {
+      "id": "ahead.gate",
+      "where": "a faint caption over the view when a gate chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "No. 1 Gate, on Level 12 only",
+        "a pair of heavy riveted iron gates across the road",
+        "what the doorway gives away before the lamp reaches it: cold air"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: riveted iron gates ahead.",
+        "Cold air beyond the doorway: {name}."
+      ]
+    },
+    {
+      "id": "ahead.face",
+      "where": "a faint caption over the view when a face chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "machines of the level stand here: the face",
+        "a class plate on the lintel gives their class, A weakest to I",
+        "what the doorway gives away before the lamp reaches it: score marks"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: class plate on the lintel.",
+        "Score marks ahead: {name}."
+      ]
+    },
+    {
+      "id": "ahead.cache",
+      "where": "a faint caption over the view when a cache chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "a cache: crates, scrap and brass, sometimes kit",
+        "emptied, it fills again next week",
+        "what the doorway gives away before the lamp reaches it: dust"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: a cache stands ahead.",
+        "Dust past the doorway: {name}."
+      ]
+    },
+    {
+      "id": "ahead.refuge",
+      "where": "a faint caption over the view when a refuge chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "Refuge A or Refuge B: a narrow steel door in a concrete frame",
+        "a bench mends the machine once a visit",
+        "what the doorway gives away before the lamp reaches it: a chalk arrow"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: narrow steel door, bench inside.",
+        "Chalk arrow ahead: {name}."
+      ]
+    },
+    {
+      "id": "ahead.passage",
+      "where": "a faint caption over the view when a passage chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "a road chamber with nothing to do in it",
+        "every step costs one of the cab's cells",
+        "what the doorway gives away before the lamp reaches it: quiet"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: quiet road, nothing in it.",
+        "Quiet down the road: {name}."
+      ]
+    },
+    {
+      "id": "ahead.hatch",
+      "where": "a faint caption over the view when a hatch chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "an old hand's cabin with a hatch",
+        "the old hand sets a job; done, it pays brass and does the town a good turn",
+        "what the doorway gives away before the lamp reaches it: a lit hatch"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: an old hand's cabin ahead.",
+        "Cabin hatch down the road: {name}."
+      ]
+    },
+    {
+      "id": "ahead.store",
+      "where": "a faint caption over the view when a store chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "the store chamber an old hand's job sends you to",
+        "what the doorway gives away before the lamp reaches it: dust, a tarpaulin"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: tarpaulin and dust ahead.",
+        "Dust and a tarpaulin: {name}."
+      ]
+    },
+    {
+      "id": "ahead.office",
+      "where": "a faint caption over the view when an office chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "a pit official's office off the road",
+        "the official is a named machine, two classes over the level",
+        "what the doorway gives away before the lamp reaches it: boot polish"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: pit official's office ahead.",
+        "Boot polish off the road: {name}."
+      ]
+    },
+    {
+      "id": "ahead.boss",
+      "where": "a faint caption over the view when a boss chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "the post that holds the main's house",
+        "a named machine three classes over the level",
+        "what the doorway gives away before the lamp reaches it: score marks, a counter bell"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: post holding the main ahead.",
+        "Counter bell and score marks: {name}."
+      ]
+    },
+    {
+      "id": "ahead.main",
+      "where": "a faint caption over the view when a main chamber stands down the road ahead, lit by the lamp",
+      "facts": [
+        "the house of a main: its lever is thrown by hand here",
+        "thrown, it holds for three shifts; once a week each",
+        "what the doorway gives away before the lamp reaches it: a hum in the floor"
+      ],
+      "placeholders": [
+        "{name}"
+      ],
+      "max": 50,
+      "variants": 2,
+      "text": [
+        "{name}: a main's lever stands ahead.",
+        "Hum in the floor ahead: {name}."
+      ]
+    },
+    {
+      "id": "idle.1",
+      "where": "under the view now and then while you stand still in The Old Stores (about every 25 seconds)",
+      "facts": [
+        "the Old Stores, Levels 1 to 3",
+        "racking, crates, dust, dead conveyors",
+        "walls of painted brick, wood-block floors, steel joists overhead",
+        "dry; the lamp is paraffin amber",
+        "you are in the cab behind your machine, lamp lit",
+        "nothing moves until you do: a step or an act is a turn"
+      ],
+      "placeholders": [],
+      "max": 90,
+      "variants": 3,
+      "text": [
+        "The cab lamp throws paraffin amber over racking and dead conveyors. Nothing moves.",
+        "Painted brick, stacked crates and steel joists overhead. Nothing stirs until you move.",
+        "Dry air under steel joists; your machine waits ahead of the cab until you move."
+      ]
+    },
+    {
+      "id": "idle.2",
+      "where": "under the view now and then while you stand still in The Wet Levels (about every 25 seconds)",
+      "facts": [
+        "the Wet Levels, Levels 4 to 6",
+        "flooded galleries on a tide table, pumps, cable runs",
+        "blue engineering brick, duckboards over standing water, a dripping brick vault",
+        "low galleries are under water with the tide in",
+        "you are in the cab behind your machine, lamp lit",
+        "nothing moves until you do: a step or an act is a turn"
+      ],
+      "placeholders": [],
+      "max": 90,
+      "variants": 3,
+      "text": [
+        "Standing water under the duckboards; the brick vault drips while your machine waits.",
+        "Blue engineering brick and cable runs under the cab lamp. Nothing moves until you do.",
+        "With the tide in, the low galleries lie under water; nothing here moves until you do."
+      ]
+    },
+    {
+      "id": "idle.3",
+      "where": "under the view now and then while you stand still in The Hot End (about every 25 seconds)",
+      "facts": [
+        "the Hot End, Levels 7 to 9",
+        "furnace floors, slag channels, ash",
+        "firebrick walls, cast-iron chequer plates, sooty trusses",
+        "hot plate glows and takes 6% of the machine's condition each crossing, double hot on hot",
+        "the air shimmers over the plates",
+        "you are in the cab behind your machine, lamp lit",
+        "nothing moves until you do: a step or an act is a turn"
+      ],
+      "placeholders": [],
+      "max": 90,
+      "variants": 3,
+      "text": [
+        "Air shimmers over cast-iron chequer plates; your machine waits ahead of the cab.",
+        "Glowing hot plate takes condition at a crossing without a grit box, double hot on hot.",
+        "Firebrick walls, ash and sooty trusses in the cab lamp. Nothing moves until you do."
+      ]
+    },
+    {
+      "id": "idle.4",
+      "where": "under the view now and then while you stand still in The Old Workings (about every 25 seconds)",
+      "facts": [
+        "the Old Workings, Levels 10 to 12",
+        "mine galleries in rock, timbered roof, no lighting",
+        "a lower roof on timber props and crown bars",
+        "the lamp reaches one chamber less here",
+        "no plan is kept: the chart is only what this descent has seen",
+        "every dead end holds a tally tin",
+        "you are in the cab behind your machine, lamp lit",
+        "nothing moves until you do: a step or an act is a turn"
+      ],
+      "placeholders": [],
+      "max": 90,
+      "variants": 3,
+      "text": [
+        "No lighting under the crown bars; the cab lamp reaches one chamber less in rock.",
+        "Mine galleries in rock, timbered roof; a dead end may hold a tally tin or an ambush.",
+        "Your machine waits ahead of the cab under timber props. Nothing moves until you do."
+      ]
+    }
+  ]
+}

@@ -1576,5 +1576,57 @@ function nightOf(dept: N.Dept, seed: number, tender = "fixer", dry = false): [E.
   }
 }
 
+// ---- 11. The trace (the screen's play-through): a turn or a walk played with a trace ends exactly as one played without,
+// word for word and to the last field of the visit, and the trace says what the rules did.
+{
+  let steps = 0, turns = 0, evs = 0, bad = 0;
+  const kinds = new Set<string>(E.TRACE_KINDS), seenKinds = new Set<string>();
+  const play = (i: number, traced: boolean): string[] => {
+    const rng = E.mkRng(i * 131 + 3), tenders = Object.keys(E.TENDERS), log: string[] = [];
+    const s = fresh(i + 5000, [rng.choice(tenders), rng.choice(tenders)], { publicRounds: i % 2 === 0, shelf: i % 3 === 0, book: i % 4 === 0 });
+    for (let step = 0; step < 60; step++) {
+      const live = s.people.filter((p) => p.out === null);
+      if (!live.length) break;
+      const lead = rng.choice(live), idx = lead.room, room = s.rooms[idx]!, grp = live.filter((p) => p.room === idx);
+      const names: (string | null)[] = [...room.things.map((t) => t.name), "door", ...room.cover.map((c) => c.name), ...room.spots, ...room.floor.map((a) => `#${a.id}`), null];
+      if (rng.random() < 0.6 || E.wmIn(s, idx)) {
+        const plans: Record<string, E.Plan> = {};
+        for (const p of grp) {
+          const forms = E.carried(p).filter((a) => a.memo).map((a) => `#${a.id}`);
+          plans[p.name] = { me: [0, 1, 2].map(() => [rng.choice(E.VERBS), rng.choice([...names, ...forms])] as E.Act),
+            bot: rng.random() < 0.5 ? null : [rng.randrange(3), rng.choice(E.BOT_VERBS), rng.choice([...names, p.name, "3"])] };
+        }
+        const tr = traced ? E.newTrace() : undefined, out = E.resolve(s, plans, tr);
+        log.push(...out, JSON.stringify(s));
+        if (tr) {
+          steps++;
+          if (tr.beats.length) turns++;
+          ok(tr.beats.length === 0 || tr.beats.length === 3, `11: a traced turn has three beats or none (${tr.beats.length})`);
+          for (const e of [...tr.pre, ...tr.beats.flatMap((b) => b.ev), ...tr.post]) { evs++; seenKinds.add(e.k); if (!kinds.has(e.k)) bad++; }
+          const last = tr.beats[2];
+          if (last) for (const pp of last.people) { const q = E.P(s, pp.name); ok(pp.spot === q.spot || q.out !== null, `11: the trace's last beat puts ${pp.name} where the turn left them`); }
+          if (tr.beats.length) ok(tr.watchTo === s.watch, "11: the trace's watchman ends where the visit's does");
+        }
+      }
+      const here = grp.filter((p) => p.out === null);
+      if (!here.length) continue;
+      const mv = rng.choice(["on", "back", "stay"]);
+      const tr = traced ? E.newTrace() : undefined;
+      if (mv === "on" && room.exits.length) log.push(...E.go(s, here.map((p) => p.name), rng.choice(room.exits), false, tr).text, JSON.stringify(s));
+      else if (mv === "back") log.push(...E.go(s, here.map((p) => p.name), "back", false, tr).text, JSON.stringify(s));
+      if (tr) for (const e of tr.pre) { evs++; seenKinds.add(e.k); if (!kinds.has(e.k)) bad++; }
+    }
+    return log;
+  };
+  let differ = 0;
+  for (let i = 0; i < Math.min(visits, 200); i++) {
+    const a = play(i, false), b = play(i, true);
+    if (a.length !== b.length || a.some((x, k) => x !== b[k])) differ++;
+  }
+  ok(differ === 0, `11: a traced visit plays exactly as an untraced one (${differ} differ)`);
+  ok(bad === 0, `11: every traced event is of a listed kind (${bad} not)`);
+  console.log(`\nThe trace: ${steps} traced turns (${turns} played), ${evs} events of ${seenKinds.size} kinds; ${differ} visits differ from untraced play.`);
+}
+
 console.log(failures ? `\nFAILED: ${failures} checks` : "\nok");
 process.exit(failures ? 1 : 0);

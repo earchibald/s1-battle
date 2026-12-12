@@ -51,6 +51,12 @@ let director = new CalloutDirector();
 const sound = new SoundEngine();
 // Browsers gate audio behind a gesture; the first click or key anywhere unlocks it.
 const unlock = () => sound.unlock();
+// Pan and distance for arena sounds come from where the event sits in the current camera view.
+sound.setProjector((p) => {
+  const w = toWorld(p);
+  const d = scene.camera.position.distanceTo(w);
+  return { pan: w.project(scene.camera).x * 0.8, near: (42 - d) / 26 };
+});
 window.addEventListener("pointerdown", unlock);
 window.addEventListener("keydown", unlock);
 /** Last time each saw bot's blade connected, for the whine's "biting" timbre. */
@@ -344,7 +350,7 @@ function handleEvent(e: SimEvent) {
       if (e.weapon === "saw") {
         effects.sparkBurst(at, dir, 0.4 + e.power * 0.6, 0xffd36e);
         if (e.amount >= 12) effects.debris(at, dir, 2, paint, 0.7);
-        sound.sawBite(e.power);
+        sound.sawBite(e.power, e.at);
         lastBite.set(e.attacker, now);
       } else if (e.weapon === "hammer") {
         effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), 1, 0xffffff);
@@ -353,47 +359,47 @@ function handleEvent(e: SimEvent) {
         effects.scorch(at, 0.9, 0.45);
         scene.kick(0.9);
         triggerSlowmo(0.35, 0.45);
-        sound.hammerStrike(true, crit);
+        sound.hammerStrike(true, crit, e.at);
       } else if (e.weapon === "flip") {
         effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), 0.5, 0x9ad7ff);
         effects.ring(at, 0x6ee7ff, 1);
         scene.kick(0.4);
-        sound.flip(true);
+        sound.flip(true, e.at);
       } else if (e.weapon === "landing") {
         effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), Math.min(1, e.amount / 15), 0xbbbbbb);
         effects.ring(at, 0xffffff, 0.9);
         scene.kick(0.5);
-        sound.landing(e.power, crit);
+        sound.landing(e.power, crit, e.at);
       } else if (e.weapon === "wall") {
         effects.sparkBurst(at, dir.negate(), Math.min(1, e.amount / 12), 0xffaa66);
         scene.kick(0.25);
       } else if (e.weapon === "saws") {
         if (e.power > 0) {
           effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), 0.5, 0xffc864);
-          sound.sawsChew();
+          sound.sawsChew(e.at);
         }
       } else if (e.weapon === "crush") {
         effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), crit ? 0.5 : 0.15, 0x2dd4bf);
-        sound.crush();
+        sound.crush(e.at);
       } else if (e.weapon === "spinner") {
         effects.sparkBurst(at, dir, 0.6 + e.power * 0.6, 0xd9b3ff);
         effects.ring(at, 0xb57bff, 0.9);
         effects.debris(at, dir, Math.round(3 + e.power * 4), paint);
         scene.kick(0.5);
-        sound.spinnerHit(e.power, crit);
+        sound.spinnerHit(e.power, crit, e.at);
         lastBite.set(e.attacker, now);
       } else if (e.weapon === "torch") {
         // power 0.2 is a lingering burn tick; a direct flame hit is 0.6.
         if (e.power > 0.3) {
           effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), 0.5, 0xff7a1a);
-          sound.torchHit();
+          sound.torchHit(e.at);
         } else effects.smokePuff(at, false);
       } else if (e.weapon === "ram") {
         effects.sparkBurst(at, dir, Math.min(1, e.amount / 14), 0xc8ffc0);
         effects.ring(at, 0x7cff6e, 1.1);
         if (e.amount >= 10) effects.debris(at, dir, Math.min(6, Math.round(e.amount / 4)), paint);
         scene.kick(0.6);
-        sound.slam(e.power * 9, crit);
+        sound.slam(e.power * 9, crit, e.at);
       } else if (e.weapon === "vent") {
         if (e.power > 0) {
           effects.sparkBurst(at, new THREE.Vector3(0, 1, 0), 0.5, 0xff7a1a);
@@ -412,7 +418,7 @@ function handleEvent(e: SimEvent) {
         effects.debris(at, dir, 5, paint);
         scene.kick(0.6);
         triggerSlowmo(0.45, 0.4);
-        sound.crit();
+        sound.crit(e.at);
       } else if (e.amount >= 20) sound.crowdReact(0.3);
       if (e.amount >= 2.5) labels.damage(e.at, e.amount, crit ? "big" : e.amount > 20 ? "big" : e.weapon === "saw" ? "saw" : e.weapon === "saws" || e.weapon === "shock" ? "hazard" : e.weapon === "torch" || e.weapon === "vent" ? "fire" : "");
       break;
@@ -423,28 +429,28 @@ function handleEvent(e: SimEvent) {
         effects.ring(toWorld(e.at), 0xffffff, 0.8);
         effects.scorch(toWorld(e.at), 0.55, 0.3); // the head leaves a dent in the floor
         scene.kick(0.35);
-        sound.hammerStrike(false);
+        sound.hammerStrike(false, false, e.at);
       }
       break;
     case "flip":
       effects.ring(toWorld(e.at), 0xff7a1a, 0.7);
-      if (!e.victim) sound.flip(false);
+      if (!e.victim) sound.flip(false, e.at);
       break;
     case "grab":
       effects.sparkBurst(toWorld(world.bot(e.victim)!.p, 0.6), new THREE.Vector3(0, 1, 0), 0.3, 0x2dd4bf);
-      sound.grab();
+      sound.grab(world.bot(e.victim)?.p);
       break;
     case "release":
-      sound.release();
+      sound.release(world.bot(e.bot)?.p);
       break;
     case "wall":
-      sound.wall(e.speed);
+      sound.wall(e.speed, e.at);
       break;
     case "boost":
-      sound.boost();
+      sound.boost(world.bot(e.bot)?.p);
       break;
     case "slam":
-      if (e.speed < 2.4) sound.wall(e.speed);
+      if (e.speed < 2.4) sound.wall(e.speed, e.at);
       break;
     case "pit_open":
       sound.pitOpen();
@@ -455,22 +461,22 @@ function handleEvent(e: SimEvent) {
     // Traps: a cue when each one telegraphs and fires; the crowd only reacts when a bot is actually caught.
     case "vent_erupt":
       effects.sparkBurst(toWorld(e.at, 0.2), new THREE.Vector3(0, 1, 0), 0.7, 0xff7a1a);
-      sound.ventErupt();
+      sound.ventErupt(e.at);
       break;
     case "pad_warning":
-      sound.padCharge();
+      sound.padCharge(e.at);
       break;
     case "pad_fire":
       effects.ring(toWorld(e.at, 0.1), 0xffd166, e.caught ? 1.6 : 1);
       if (e.caught) scene.kick(0.5);
-      sound.padFire(e.caught > 0);
+      sound.padFire(e.caught > 0, e.at);
       break;
     case "shock_warning":
-      sound.shockCharge();
+      sound.shockCharge(e.at);
       break;
     case "shock_fire":
       effects.ring(toWorld(e.at, 0.1), 0x66ddff, e.caught ? 1.8 : 1.2);
-      sound.shockFire(e.caught > 0);
+      sound.shockFire(e.caught > 0, e.at);
       break;
     case "trapped":
       sound.crowdReact(e.by ? 0.6 : 0.35);
@@ -489,7 +495,7 @@ function handleEvent(e: SimEvent) {
       for (let i = 0; i < 12; i++) effects.smokePuff(at, true);
       scene.kick(1.1);
       triggerSlowmo(0.25, 1.3);
-      sound.destroyed();
+      sound.destroyed(e.at);
       break;
     }
     case "pitted": {
@@ -498,7 +504,7 @@ function handleEvent(e: SimEvent) {
       for (let i = 0; i < 6; i++) effects.smokePuff(at, false);
       scene.kick(0.6);
       triggerSlowmo(0.3, 1.2);
-      sound.pitted();
+      sound.pitted(e.at);
       break;
     }
     case "decision": {
@@ -536,27 +542,31 @@ function updateAudio() {
   for (const b of world.bots) {
     const drive = paused || !fighting ? 0 : Math.min(1, Math.hypot(b.vel.x, b.vel.y) / b.def.stats.maxSpeed) * 0.7 + Math.abs(b.throttle) * 0.3;
     const boostPitch = b.kind === "ram" && b.weapon.boosting ? 1.6 : 1;
-    sound.updateMotor(b.id, b.controllable ? Math.min(1, drive * boostPitch) : 0, b.alive, MOTOR_PITCH[b.kind] * boostPitch);
+    sound.updateMotor(b.id, b.controllable ? Math.min(1, drive * boostPitch) : 0, b.alive, MOTOR_PITCH[b.kind] * boostPitch, b.p);
     if ((b.kind === "hammer" || b.kind === "grabber" || b.kind === "flipper" || b.kind === "ram") && fighting) {
       const prev = lastReady.get(b.id);
-      if (prev === false && b.weaponReady && b.alive) sound.recharged(b.kind);
+      if (prev === false && b.weaponReady && b.alive) sound.recharged(b.kind, b.p);
       lastReady.set(b.id, b.weaponReady);
     }
     if (b.kind === "saw" || b.kind === "spinner") {
       const biting = world.time - (lastBite.get(b.id) ?? -10) < 0.2;
-      sound.updateSaw(b.id, paused ? 0 : b.weapon.spin, b.alive && world.phase !== "ended", biting, b.kind === "spinner" ? 0.55 : 1);
+      sound.updateSaw(b.id, paused ? 0 : b.weapon.spin, b.alive && world.phase !== "ended", biting, b.kind === "spinner" ? 0.55 : 1, b.p);
     }
-    if (b.kind === "torch") sound.updateTorch(b.id, b.weapon.firing && fighting && !paused, b.alive);
+    if (b.kind === "torch") sound.updateTorch(b.id, b.weapon.firing && fighting && !paused, b.alive, b.p);
     if (b.kind === "hammer") {
       const prev = lastHammerPhase.get(b.id);
       if (prev !== b.weapon.hammerPhase) {
-        if (b.weapon.hammerPhase === "windup") sound.hammerWindup();
+        if (b.weapon.hammerPhase === "windup") sound.hammerWindup(b.p);
         lastHammerPhase.set(b.id, b.weapon.hammerPhase);
       }
     }
   }
   sound.updateGrind(fighting && !paused ? sawRaise(world.fightTime) : 0);
   sound.updateAlarm(fighting && pitPhase(world.fightTime) === "warning");
+  // The crowd builds as any machine nears destruction (under a third of its health).
+  let danger = 0;
+  if (fighting) for (const b of world.bots) if (b.alive) danger = Math.max(danger, 1 - b.hpFrac / 0.35);
+  sound.updateTension(Math.min(1, Math.max(0, danger)));
   if (world.phase === "countdown") {
     const tick = Math.ceil(world.countdown);
     if (tick !== lastCountdownTick && tick > 0) {
