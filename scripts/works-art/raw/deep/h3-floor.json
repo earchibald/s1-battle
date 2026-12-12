@@ -1,0 +1,20 @@
+{
+ "id": "h3-floor",
+ "set": "deep",
+ "kind": "texture",
+ "model": "gemini-nano-banana-3 via ElevenLabs",
+ "source": {
+  "width": 1344,
+  "height": 756,
+  "format": "jpeg",
+  "aspect": "16:9 (ElevenLabs default)",
+  "centreCropToSquare": {
+   "left": 294,
+   "top": 0,
+   "width": 756,
+   "height": 756
+  }
+ },
+ "at": "2026-12-12T08:04:08.049Z",
+ "prompt": "A plate from an old British engineering works manual, about 1900 to 1960. Monochrome line engraving in the manner of a steel engraving or linocut: pure black ink on plain white paper. Strong confident black outlines; shade is built only from parallel hatching and cross-hatching lines, never from grey washes, airbrush, soft gradients or photographic tone. High contrast, crisp, clean lines, no paper texture, no stains, no colour of any kind. Absolutely no text, letters, numbers, labels, captions, signatures, frames, borders or watermarks anywhere in the image. Heavy industry, riveted iron and steel, cast iron, brick, timber, rope and chain, honest worn materials. Any machine reads plainly as a machine: riveted casings, treads or wheels, gauges, lamps in place of eyes; never a face, never a human shape. Any person is a small plain figure with no facial detail.\n\nA flat, straight-on, orthographic surface texture filling the whole square edge to edge, as one would draw a sample of material for a tiling pattern. No perspective, no vanishing point, no horizon, no objects in front, no lighting falloff, no vignette, evenly shaded all over so it can repeat. The pattern continues off every edge and must tile seamlessly when repeated. Medium scale detail, lines clear at small size.\n\nSubject: a foundry floor of square cast-iron floor plates with a raised chequer pattern, bolted at the corners, scattered with ash and clinker; shaded all over with hatching so it reads mid-dark"
+}

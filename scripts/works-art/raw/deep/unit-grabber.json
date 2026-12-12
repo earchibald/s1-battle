@@ -1,0 +1,15 @@
+{
+ "id": "unit-grabber",
+ "set": "deep",
+ "kind": "sprite",
+ "model": "gemini-nano-banana-3 via ElevenLabs",
+ "source": {
+  "width": 1344,
+  "height": 756,
+  "format": "jpeg",
+  "aspect": "16:9 (ElevenLabs default)",
+  "centreCropToSquare": null
+ },
+ "at": "2026-12-12T08:03:32.231Z",
+ "prompt": "A plate from an old British engineering works manual, about 1900 to 1960. Monochrome line engraving in the manner of a steel engraving or linocut: pure black ink on plain white paper. Strong confident black outlines; shade is built only from parallel hatching and cross-hatching lines, never from grey washes, airbrush, soft gradients or photographic tone. High contrast, crisp, clean lines, no paper texture, no stains, no colour of any kind. Absolutely no text, letters, numbers, labels, captions, signatures, frames, borders or watermarks anywhere in the image. Heavy industry, riveted iron and steel, cast iron, brick, timber, rope and chain, honest worn materials. Any machine reads plainly as a machine: riveted casings, treads or wheels, gauges, lamps in place of eyes; never a face, never a human shape. Any person is a small plain figure with no facial detail.\n\nA single object drawn alone, whole and complete, centred, filling about three quarters of the frame with a clear empty margin all round, nothing cropped at the edges. The ground is flat pure white paper with nothing else: no floor, no cast shadow, no ground line, no background, no scenery, no sticker border or white halo. A firm black outline runs all round the object so it can be cut out cleanly. Shade inside the object with hatching only.\n\nSeen straight from the front, flat elevation.\n\nSubject: a squat tracked fighting machine with a riveted iron box body on two caterpillar treads, a pair of big jointed iron grab arms with clamping jaws reaching forward, and one caged lamp on top for an eye"
+}

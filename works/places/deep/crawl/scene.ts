@@ -23,6 +23,15 @@ export const S = 4;          // grid spacing, metres from chamber centre to cham
 const R = 3.1;               // a chamber's inside width
 const G = S - R;             // length of the gallery between two chambers
 const TS = 2.0;              // metres a texture repeat covers
+/**
+ * Metres one repeat covers for a generated plate drawn at another scale than TS assumes. The brick walls come at about
+ * 13 courses a plate (22 in the Hot End), which at TS would make courses of 15 cm, a brick twice its size; the floor
+ * blocks and the tub track are likewise drawn large. Only for the plate itself, never a stand-in resolved in its place.
+ */
+const PLATE_METRES: Record<string, number> = {
+  "deep/h1-wall": 1.1, "deep/h2-wall": 1.4, "deep/h3-wall": 1.7,
+  "deep/h1-floor": 1.3, "deep/h4-floor": 1.6,
+};
 /** How far behind the middle of its chamber the cab's eye stands, along the way it looks. */
 export const BACK = 0.55;
 
@@ -243,7 +252,9 @@ export class CrawlScene {
       ct.userData = { id, aspect: 512 / 417, real: false, ready };
       t = ct;
     } else {
-      t = texture(res.art, ramp, o.seed === undefined ? { kind, invert: o.invert } : { kind, invert: o.invert, seed: o.seed, variant: o.grime === undefined ? {} : { grime: o.grime } });
+      const k = res.art === id && PLATE_METRES[id] ? TS / PLATE_METRES[id]! : 1;
+      const repeat: [number, number] = [k, k];
+      t = texture(res.art, ramp, o.seed === undefined ? { kind, invert: o.invert, repeat } : { kind, invert: o.invert, repeat, seed: o.seed, variant: o.grime === undefined ? {} : { grime: o.grime } });
       (t.userData as { ready: Promise<unknown> }).ready.then(() => { this.dirty = true; this.kick(); });
     }
     this.texCache.set(key, t);
@@ -660,7 +671,7 @@ export class CrawlScene {
   }
 
   /** A lit standee of a plate, standing on the floor, `h` metres tall, turning to face the cab, with its shadow under it. */
-  private standee(id: string, h: number, x: number, z: number, opts: { seed?: number; billboard?: boolean; dark?: number; shadow?: boolean } = {}): THREE.Mesh {
+  private standee(id: string, h: number, x: number, z: number, opts: { seed?: number; billboard?: boolean; dark?: number; shadow?: boolean; maxW?: number } = {}): THREE.Mesh {
     const key = `st|${id}|${this.rampName(this.ramp())}|${opts.seed ?? ""}|${opts.dark ?? ""}`;
     const mat = this.mat(key, () => {
       const t = this.tex(id, { seed: opts.seed, grime: opts.seed === undefined ? undefined : 0.25, kind: "sprite" });
@@ -673,7 +684,7 @@ export class CrawlScene {
     let shadow: THREE.Mesh | null = null;
     if (opts.shadow !== false) { shadow = this.add(new THREE.PlaneGeometry(1, 1), this.shadowMat(), x, 0.008, z, -Math.PI / 2); shadow.renderOrder = 1; }
     const fit = () => {
-      const a = (mat.map?.userData as { aspect?: number })?.aspect ?? 1; const w = Math.min(h * a, 1.6);
+      const a = (mat.map?.userData as { aspect?: number })?.aspect ?? 1; const w = Math.min(h * a, opts.maxW ?? 1.6);
       mesh.scale.set(w, w / a, 1);
       shadow?.scale.set(w * 1.15, Math.min(0.7, w * 0.5), 1);
       this.dirty = true;
@@ -740,16 +751,19 @@ export class CrawlScene {
     // The horizon's plant (sluice or damper): its handwheel on the jamb beside the doorway ahead as the cab arrives.
     if (c.plant) this.buildPlantWheel(c, o);
     this.things.set(c.id, list);
-    // Machines at a face: a little beyond the middle of the chamber, facing the road the cab will come by.
+    // Machines at a face: a little beyond the middle of the chamber, facing the road the cab will come by. Two or more
+    // stand a little apart and staggered, every other one half a pace back, so a wide machine overlaps its mate from
+    // behind rather than through it, and none is wider than its share of the chamber.
     if (c.units.length && c.done === 0) {
       const ms: THREE.Object3D[] = [];
       const n = c.units.length; const fwd = new THREE.Vector3(DX[about(c.entry)], 0, DY[about(c.entry)]); const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
       c.units.forEach((u, i) => {
-        const off = n > 1 ? (i - (n - 1) / 2) * 1.05 : 0;
+        const off = n > 1 ? (i - (n - 1) / 2) * Math.min(1.25, 2.6 / n) : 0;
+        const behind = n > 1 ? (i % 2) * 0.45 : 0;
         const hgt = c.role === "boss" ? 1.6 : 1.15;
         const known = u.grade !== "?";
-        const p = o.clone().addScaledVector(fwd, 0.2).addScaledVector(side, off);
-        const mesh = this.standee(known ? unitId(u, c.role) : "deep/unit-stray", hgt, p.x, p.z, { dark: known ? undefined : 0.35 });
+        const p = o.clone().addScaledVector(fwd, 0.2 + behind).addScaledVector(side, off);
+        const mesh = this.standee(known ? unitId(u, c.role) : "deep/unit-stray", hgt, p.x, p.z, { dark: known ? undefined : 0.35, maxW: n > 1 ? Math.min(1.45, 2.9 / n) : 1.6 });
         mesh.userData.unit = true;
         ms.push(mesh);
       });

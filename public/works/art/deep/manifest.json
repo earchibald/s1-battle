@@ -1,4 +1,221 @@
 {
  "set": "deep",
- "items": []
+ "items": [
+  {
+   "id": "cache-bonded",
+   "kind": "sprite",
+   "file": "cache-bonded.webp",
+   "w": 512,
+   "h": 306,
+   "tile": false,
+   "subject": "a large stout bonded store crate of thick planks bound with iron straps, sealed with a heavy iron hasp and a lead seal on a wire, the lid nailed down, sides free of any marking"
+  },
+  {
+   "id": "foot-cage",
+   "kind": "sprite",
+   "file": "foot-cage.webp",
+   "w": 309,
+   "h": 512,
+   "tile": false,
+   "subject": "a colliery winding cage at the bottom of a shaft: a tall riveted steel box frame hanging from chains and a rope, with a folding lattice gate across its open front and guide shoes on its sides"
+  },
+  {
+   "id": "gate",
+   "kind": "sprite",
+   "file": "gate.webp",
+   "w": 512,
+   "h": 409,
+   "tile": false,
+   "subject": "a pair of heavy riveted iron gates across a tunnel opening, made of vertical bars and cross rails, with a drop bar and a big padlock and chain"
+  },
+  {
+   "id": "h1-floor",
+   "kind": "texture",
+   "file": "h1-floor.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a worn warehouse floor of end-grain wooden blocks laid in a herringbone pattern, scuffed and dusty, a few blocks cracked or sunk; every block shaded with close hatching, no block left plain white"
+  },
+  {
+   "id": "h1-racking",
+   "kind": "sprite",
+   "file": "h1-racking.webp",
+   "w": 512,
+   "h": 467,
+   "tile": false,
+   "subject": "a tall bay of steel stores racking with three shelves, holding small wooden boxes, bundled bar stock and coils of wire, its uprights bolted and braced with diagonal flat bars"
+  },
+  {
+   "id": "h1-wall",
+   "kind": "texture",
+   "file": "h1-wall.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a stores basement wall of painted brick in stretcher bond, the paint flaking in patches, sooty and dusty, mortar joints worn deep; every brick shaded with fine hatching so the whole surface reads mid-dark"
+  },
+  {
+   "id": "h2-floor",
+   "kind": "texture",
+   "file": "h2-floor.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a floor of timber duckboards, slatted planks on cross battens, with dark standing water showing in the gaps between the slats; slats and water both shaded with close hatching"
+  },
+  {
+   "id": "h2-wall",
+   "kind": "texture",
+   "file": "h2-wall.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a wet tunnel wall of blue engineering brick, streaked with water runs and lime stains, with two iron cable brackets carrying a pair of thick lead-sheathed cables running straight across; shaded all over with hatching"
+  },
+  {
+   "id": "h3-floor",
+   "kind": "texture",
+   "file": "h3-floor.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a foundry floor of square cast-iron floor plates with a raised chequer pattern, bolted at the corners, scattered with ash and clinker; shaded all over with hatching so it reads mid-dark"
+  },
+  {
+   "id": "h3-wall",
+   "kind": "texture",
+   "file": "h3-wall.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a furnace house wall of firebrick in courses, cracked and heat-scorched, bound with riveted iron straps and tie rods, soot thick near the top; every brick shaded with fine hatching"
+  },
+  {
+   "id": "h4-floor",
+   "kind": "texture",
+   "file": "h4-floor.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "a mine roadway floor of trodden dirt, small broken stone and coal dust, with two narrow rails of a tub track on wooden sleepers running straight across; shaded all over with hatching"
+  },
+  {
+   "id": "h4-wall",
+   "kind": "texture",
+   "file": "h4-wall.webp",
+   "w": 512,
+   "h": 512,
+   "tile": true,
+   "subject": "the rough rock wall of a mine roadway: layered sandstone and shale with a thin dark coal seam band, broken faces, pick marks and cracks; shaded all over with dense hatching so it reads dark"
+  },
+  {
+   "id": "inset-lever",
+   "kind": "sprite",
+   "file": "inset-lever.webp",
+   "w": 300,
+   "h": 512,
+   "tile": false,
+   "subject": "a tall iron signal lever in a cast-iron quadrant frame with a notched rack and a spring catch, a bell on a bracket above it and a pull wire running up from it"
+  },
+  {
+   "id": "main-damper",
+   "kind": "sprite",
+   "file": "main-damper.webp",
+   "w": 512,
+   "h": 492,
+   "tile": false,
+   "subject": "a large iron damper wheel on the side of a riveted flue duct, turning a geared rod to a damper plate, with a chain and counterweight"
+  },
+  {
+   "id": "main-sluice",
+   "kind": "sprite",
+   "file": "main-sluice.webp",
+   "w": 512,
+   "h": 426,
+   "tile": false,
+   "subject": "a sluice gate in a culvert wall: a heavy iron gate plate in grooved guides, raised by a threaded rod and a big handwheel on a cast-iron headstock on top"
+  },
+  {
+   "id": "passage-arch",
+   "kind": "sprite",
+   "file": "passage-arch.webp",
+   "w": 505,
+   "h": 512,
+   "tile": false,
+   "subject": "an empty arched brick doorway frame standing alone, a round arch of brick voussoirs with a keystone on two brick piers, the opening completely empty"
+  },
+  {
+   "id": "refuge-door",
+   "kind": "sprite",
+   "file": "refuge-door.webp",
+   "w": 424,
+   "h": 512,
+   "tile": false,
+   "subject": "the narrow steel door of an underground refuge chamber set in a concrete frame, with a wheel handle, a small round glass port and a lamp in a wire cage on a bracket beside it"
+  },
+  {
+   "id": "unit-flipper",
+   "kind": "sprite",
+   "file": "unit-flipper.webp",
+   "w": 512,
+   "h": 328,
+   "tile": false,
+   "subject": "a low wedge-shaped tracked fighting machine with a riveted iron body on two caterpillar treads, a wide flat steel lifting plate hinged at the front on a ram, and one caged lamp on the back for an eye"
+  },
+  {
+   "id": "unit-grabber",
+   "kind": "sprite",
+   "file": "unit-grabber.webp",
+   "w": 512,
+   "h": 288,
+   "tile": false,
+   "subject": "a squat tracked fighting machine with a riveted iron box body on two caterpillar treads, a pair of big jointed iron grab arms with clamping jaws reaching forward, and one caged lamp on top for an eye"
+  },
+  {
+   "id": "unit-hammer",
+   "kind": "sprite",
+   "file": "unit-hammer.webp",
+   "w": 405,
+   "h": 512,
+   "tile": false,
+   "subject": "a squat tracked fighting machine with a riveted iron box body on two caterpillar treads, a heavy steam hammer head raised high on a pivoting arm above it, and one caged lamp on the front for an eye"
+  },
+  {
+   "id": "unit-ram",
+   "kind": "sprite",
+   "file": "unit-ram.webp",
+   "w": 512,
+   "h": 398,
+   "tile": false,
+   "subject": "a heavy tracked fighting machine with a riveted iron box body on two wide caterpillar treads, a thick iron buffer beam and a battering ram post across its front like a locomotive buffer, one caged lamp on top for an eye"
+  },
+  {
+   "id": "unit-saw",
+   "kind": "sprite",
+   "file": "unit-saw.webp",
+   "w": 512,
+   "h": 374,
+   "tile": false,
+   "subject": "a squat tracked fighting machine with a riveted iron box body on two caterpillar treads, a big round toothed circular saw blade mounted out in front on an arm, and one caged lamp on top for an eye"
+  },
+  {
+   "id": "unit-spinner",
+   "kind": "sprite",
+   "file": "unit-spinner.webp",
+   "w": 512,
+   "h": 363,
+   "tile": false,
+   "subject": "a round squat fighting machine on four iron wheels, its whole top a heavy riveted steel drum with stub teeth that spins, a single caged lamp peering out from under the drum's rim"
+  },
+  {
+   "id": "unit-torch",
+   "kind": "sprite",
+   "file": "unit-torch.webp",
+   "w": 512,
+   "h": 386,
+   "tile": false,
+   "subject": "a squat tracked fighting machine with a riveted iron box body on two caterpillar treads, a gas cylinder strapped on its back and a long cutting-torch nozzle on a jointed arm, one caged lamp on top for an eye"
+  }
+ ]
 }
